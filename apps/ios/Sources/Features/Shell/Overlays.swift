@@ -880,7 +880,8 @@ private struct ToastCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if toast.undoTitle != nil {
+            // An undo's time running out; a toast with its own symbol ("ready", with Open) shows that.
+            if toast.undoTitle != nil, toast.symbol == nil {
                 CountdownRing(duration: toast.duration, color: theme.accent)
             } else if toast.isError {
                 Image(systemName: "exclamationmark.circle.fill")

@@ -10,6 +10,10 @@ import { execFileSync } from 'node:child_process';
 const file = process.env.AH_GH_STATE;
 const st = JSON.parse(readFileSync(file, 'utf8'));
 const a = process.argv.slice(2);
+// AH_DEMO_GH_SLOW=<seconds>: GitHub as slow as a busy repository's (listing its PRs), for walking
+// what waits on it (a review being created from a pull request's link).
+const slow = Number(process.env.AH_DEMO_GH_SLOW || 0);
+if (slow > 0 && a[0] === 'pr' && (a[1] === 'list' || a[1] === 'view')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow * 1000);
 appendFileSync(file + '.log', a.join(' ') + '\n');
 const save = () => writeFileSync(file, JSON.stringify(st, null, 2));
 const out = (v) => process.stdout.write(JSON.stringify(v));

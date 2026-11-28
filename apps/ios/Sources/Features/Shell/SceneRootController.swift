@@ -353,6 +353,14 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             case .newSession, .sendTo, .continueIn, .scrollback, .draft, .noteSend, .noteSaveFile, .noteCompare, .newSpace, .spaceSettings, .startChief, .spacePortal, .spaceContext:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.large()]
+            case .creatingReview:
+                // As tall as what it says (a medium sheet left a gap over its button), more at large text sizes.
+                controller.modalPresentationStyle = .formSheet
+                controller.sheetPresentationController?.detents = [.custom { [weak controller] context in
+                    let fits = controller.map { $0.sizeThatFits(in: CGSize(width: $0.view.bounds.width > 0 ? $0.view.bounds.width : 390, height: .greatestFiniteMagnitude)).height } ?? 340
+                    return min(context.maximumDetentValue, max(300, fits))
+                }]
+                controller.sheetPresentationController?.prefersGrabberVisible = true
             case .noteProject, .noteDelete:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.medium(), .large()]
