@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReviewState } from './api.ts';
-import { reviewApi, reviewHash } from './reviewApi.ts';
+import { reviewApi } from './reviewApi.ts';
 
 // A link to a pull request on GitHub, in a message or a box, is a chip that opens its review
 // here (POST /api/review/pulls/open), the stack it's in or a new one from its chain. Only for
@@ -70,19 +70,69 @@ export function reviewable(names: Set<string> | null, p: PullRef | null): p is P
 type Review = { state: ReviewState | null; open: (stack: string, pr?: number | null) => void };
 
 /**
+ * A review being started from a pull request's link (web/CreatingReview.tsx draws it): its dialog
+ * while `shown`; once you've gone back to the session, a notice when it's ready or couldn't be.
+ */
+export type Creation = {
+  id: number;
+  pull: PullRef;
+  /** The pull request on GitHub. */
+  url: string;
+  shown: boolean;
+  phase: 'creating' | 'ready' | 'failed';
+  error?: string;
+  route?: { stack: string; pr: number };
+};
+
+let creation: Creation | null = null;
+let made = 0;
+const watchers = new Set<() => void>();
+const set = (next: Creation | null) => {
+  creation = next;
+  for (const w of watchers) w();
+};
+
+export function useCreation(): Creation | null {
+  return useSyncExternalStore(
+    (w) => {
+      watchers.add(w);
+      return () => watchers.delete(w);
+    },
+    () => creation,
+  );
+}
+
+/** Back to the session: it goes on without its dialog, and says when it's done. */
+export function leaveCreation() {
+  if (creation) set({ ...creation, shown: false });
+}
+
+export function dropCreation() {
+  set(null);
+}
+
+/**
  * Opens a pull request's review. A layer in review now opens at once, from the live state. Else
- * Review opens now and the layer once the host has found or started its review (a second or two),
- * unless you've gone elsewhere since. `from` is the session the link was in.
+ * the host starts its review, which takes GitHub a few seconds: a dialog says so meanwhile, and
+ * the layer opens when it's ready (`from` is the session the link was in).
  */
 export async function openPullReview(p: PullRef, review: Review, from?: string): Promise<void> {
   const known = review.state?.branches.find((b) => b.repo.toLowerCase() === p.repo.toLowerCase() && b.pr === p.number);
   if (known) return review.open(known.stackId, known.pr);
-  const toast = (detail: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail }));
-  review.open('');
-  // Review's own page, the hash it takes (App's openReview may set it after this returns).
-  const waiting = `#${reviewHash()}`;
-  toast(`Opening ${pullLabel(p)}…`);
-  const out = await reviewApi().openPull(p.repo, p.number, from);
-  if (out.created) toast(`Started review of ${pullLabel(p)}`);
-  if (location.hash === waiting) review.open(out.stack.id, out.pr);
+  const id = ++made;
+  set({ id, pull: p, url: `https://github.com/${p.repo}/pull/${p.number}`, shown: true, phase: 'creating' });
+  const mine = () => (creation?.id === id ? creation : null);
+  try {
+    const out = await reviewApi().openPull(p.repo, p.number, from);
+    const route = { stack: out.stack.id, pr: out.pr };
+    const now = mine();
+    if (!now) return;
+    if (now.shown) {
+      set(null);
+      review.open(route.stack, route.pr);
+    } else set({ ...now, phase: 'ready', route });
+  } catch (e) {
+    const now = mine();
+    if (now) set({ ...now, phase: 'failed', error: e instanceof Error ? e.message : String(e) });
+  }
 }
