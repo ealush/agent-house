@@ -1,13 +1,15 @@
 // Settings → System → Update the host, through the routes: GET /api/system/version and
 // POST /api/system/update move a disposable clone (AH_UPDATE_REPO) of a disposable "GitHub",
 // build through AH_UPDATE_BUILD_CMD and restart through AH_RESTART_CMD, as system.test.ts
-// stubs the rebuild's. The checkout running these tests is never touched.
+// stubs the rebuild's. The checkout running these tests is never touched. The restart is the
+// update's watchdog's (server/updateWatchdog.ts): this host keeps answering, so an update is
+// kept unless the stubbed restart says the new server failed, as a failed migration does.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 let ah: Ah;
@@ -18,14 +20,21 @@ let first: string;
 let restarted: string;
 let builds: string;
 let failFlag: string;
+let failStart: string;
+let stopped: string;
+let started: string;
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
 }
 
-function publish(features: Record<string, number>, message: string): string {
+function publish(features: Record<string, number>, message: string, files: Record<string, string> = {}): string {
   mkdirSync(join(dev, 'packages/protocol'), { recursive: true });
   writeFileSync(join(dev, 'packages/protocol/versions.json'), JSON.stringify({ api: 28, features }));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dev, path)), { recursive: true });
+    writeFileSync(join(dev, path), text);
+  }
   git(dev, 'add', '-A');
   git(dev, 'commit', '--quiet', '--allow-empty', '-m', message);
   git(dev, 'push', '--quiet', 'origin', 'main');
@@ -47,20 +56,47 @@ before(async () => {
   restarted = join(base, 'restarted');
   builds = join(base, 'builds');
   failFlag = join(base, 'fail');
+  failStart = join(base, 'fail-start');
+  stopped = join(base, 'stopped');
+  started = join(base, 'started');
+  // The new server's word that its migrations failed, as main.ts writes it (updateFailedAtStartup).
+  const sayFailed = join(base, 'say-failed.mjs');
+  writeFileSync(
+    sayFailed,
+    `import { readFileSync, writeFileSync } from 'node:fs';
+const file = process.env.XDG_STATE_HOME + '/ah/update.json';
+writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), phase: 'failed', reason: 'prisma migrate deploy failed: P3018' }));
+`,
+  );
   process.env.AH_UPDATE_REPO = host;
-  process.env.AH_RESTART_CMD = `touch ${restarted}`;
+  process.env.AH_RESTART_CMD = `touch ${restarted}; if [ -f ${failStart} ]; then node ${sayFailed}; fi`;
+  process.env.AH_STOP_CMD = `touch ${stopped}`;
+  process.env.AH_START_CMD = `touch ${started}`;
+  process.env.AH_UPDATE_LOG_CMD = 'echo the end of the log';
+  process.env.AH_UPDATE_SETTLE_MS = '300';
+  process.env.AH_UPDATE_DEADLINE_MS = '5000';
   process.env.AH_UPDATE_BUILD_CMD = `git rev-parse HEAD >> ${builds}; if [ -f ${failFlag} ]; then echo build-broke >&2; exit 1; fi`;
   ah = await startAh();
 });
 after(async () => {
   delete process.env.AH_UPDATE_REPO;
-  delete process.env.AH_RESTART_CMD;
-  delete process.env.AH_UPDATE_BUILD_CMD;
+  for (const name of ['AH_RESTART_CMD', 'AH_UPDATE_BUILD_CMD', 'AH_STOP_CMD', 'AH_START_CMD', 'AH_UPDATE_LOG_CMD', 'AH_UPDATE_SETTLE_MS', 'AH_UPDATE_DEADLINE_MS']) delete process.env[name];
   await cleanup(ah);
   rmSync(base, { recursive: true, force: true });
 });
 
 const built = () => (existsSync(builds) ? readFileSync(builds, 'utf8').trim().split('\n') : []);
+const stateDir = () => join(ah.dir, 'state', 'ah');
+
+async function lastUpdate(phase: string) {
+  const cookie = await signIn(ah);
+  let last: { phase: string; from: string; to: string; reason: string | null; log: string | null } | null = null;
+  await until(async () => {
+    last = (await http(ah, 'GET', '/api/system/version', { cookie })).json().lastUpdate;
+    return last?.phase === phase;
+  }, 20_000, `lastUpdate ${phase}`);
+  return last!;
+}
 
 test('anonymous callers are refused: no version, nothing fetched, nothing moves', async () => {
   assert.equal((await http(ah, 'GET', '/api/system/version')).status, 401);
@@ -71,7 +107,7 @@ test('anonymous callers are refused: no version, nothing fetched, nothing moves'
 
 test('the host announces serverUpdate', async () => {
   const hello = await http(ah, 'GET', '/api/hello');
-  assert.equal(hello.json().features.serverUpdate, 1);
+  assert.equal(hello.json().features.serverUpdate, 2);
 });
 
 test('the version is the checkout’s commit, branch and app releases', async () => {
@@ -85,10 +121,11 @@ test('the version is the checkout’s commit, branch and app releases', async ()
   assert.equal(v.subject, 'first');
   assert.equal(v.clean, true);
   assert.deepEqual(v.appReleases, ['1.0']);
+  assert.equal(v.lastUpdate, null, 'no update yet');
 });
 
 test('a check says what GitHub has and what it lacks, and moves nothing', async () => {
-  const second = publish({ capabilities: 1, notes: 2 }, 'notes 2');
+  const second = publish({ capabilities: 1, notes: 2 }, 'notes 2', { 'apps/server/prisma/migrations/29990101000000_notes/migration.sql': 'CREATE TABLE "Next" ("id" INTEGER);' });
   const cookie = await signIn(ah);
   const res = await http(ah, 'POST', '/api/system/update', { body: { check: true, requires: { notes: 2, spaces: 1 } }, cookie });
   assert.equal(res.status, 200);
@@ -143,6 +180,14 @@ test('an update moves to GitHub’s main, builds it, answers, then restarts', as
   assert.equal(git(host, 'rev-parse', 'HEAD'), target);
   assert.equal(built().at(-1), target);
   await until(() => existsSync(restarted), 8000, 'restart command');
+  // The watchdog restarted ah and saw it answer: the update is kept.
+  const last = await lastUpdate('updated');
+  assert.equal(last.from, first);
+  assert.equal(last.to, target);
+  assert.ok(!existsSync(stopped), 'nothing stopped');
+  // The update brought migrations: the database was copied before the checkout moved.
+  const copies = readdirSync(join(stateDir(), 'backups', 'update'));
+  assert.deepEqual(copies, [`ah-before-${first.slice(0, 12)}.db`]);
 });
 
 test('already up to date: nothing builds and nothing restarts', async () => {
@@ -156,6 +201,30 @@ test('already up to date: nothing builds and nothing restarts', async () => {
   assert.equal(built().length, before);
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(!existsSync(restarted));
+});
+
+test('an update whose server fails at startup is rolled back: the commit that ran, built again, started', async () => {
+  const running = git(host, 'rev-parse', 'HEAD');
+  const third = publish({ capabilities: 1, notes: 2 }, 'third');
+  writeFileSync(failStart, '1');
+  try {
+    const cookie = await signIn(ah);
+    const res = await http(ah, 'POST', '/api/system/update', { body: { requires: { notes: 2 } }, cookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.json().to, third);
+    const last = await lastUpdate('rolled_back');
+    assert.match(last.reason!, /P3018/);
+    assert.match(last.log!, /the end of the log/);
+    assert.equal(git(host, 'rev-parse', 'HEAD'), running, 'the checkout is back');
+    assert.deepEqual(built().slice(-2), [third, running], 'the update built, then the commit that ran');
+    assert.ok(existsSync(stopped) && existsSync(started), 'ah stopped, then started on it');
+    const v = (await http(ah, 'GET', '/api/system/version', { cookie })).json();
+    assert.equal(v.commit, running);
+    assert.equal(v.clean, true, 'ready for the next update');
+    assert.deepEqual(readdirSync(join(stateDir(), 'backups', 'update')), [`ah-before-${first.slice(0, 12)}.db`], 'no migrations: no new copy');
+  } finally {
+    unlinkSync(failStart);
+  }
 });
 
 test('the update is audited', async () => {
