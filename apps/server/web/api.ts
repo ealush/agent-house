@@ -141,10 +141,24 @@ export type LoggingStatus = { server: boolean; dir: string; keepDays: number; da
 /** A device's log bundle as the host keeps it. */
 export type ClientBundle = { client: { app: string; device: string; version: string; build: string; os: string }; note?: string; entries: Array<Record<string, unknown>> };
 /** Settings → System → Version: the checkout this host runs (GET /api/system/version, feature `serverUpdate`). */
-export type HostVersion = { api: number; commit: string; branch: string | null; committedAt: string; subject: string; clean: boolean; appReleases: string[] };
+export type HostVersion = { api: number; commit: string; branch: string | null; committedAt: string; subject: string; clean: boolean; appReleases: string[]; lastUpdate?: LastUpdate | null };
+/**
+ * How the last update went (serverUpdate 2): `restarting` / `failed` while its watchdog still
+ * decides, then `updated`, `rolled_back` (the server from before runs again) or
+ * `rollback_failed`; `interrupted` when the watchdog stopped before saying.
+ */
+export type LastUpdate = {
+  phase: 'restarting' | 'failed' | 'updated' | 'rolled_back' | 'rollback_failed' | 'interrupted';
+  from: string;
+  to: string;
+  startedAt: number;
+  at: number;
+  reason: string | null;
+  log: string | null;
+};
 /** What an update from GitHub would do (POST /api/system/update `check: true`). */
 export type UpdateCheck = {
-  current: Omit<HostVersion, 'api'>;
+  current: Omit<HostVersion, 'api' | 'lastUpdate'>;
   target: { commit: string; committedAt: string; subject: string };
   behind: number;
   missing: string[];

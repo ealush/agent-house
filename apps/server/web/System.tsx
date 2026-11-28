@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type LoggingStatus, type UpdateCheck } from './api.ts';
+import { api, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
 import { asJsonl, clientLog, lastMinutes, type Window } from './clientLog.ts';
 import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
@@ -72,9 +72,49 @@ export function SystemPanel() {
   );
 }
 
+/** Is the last update's watchdog still deciding? */
+const watching = (u: LastUpdate | null | undefined) => u?.phase === 'restarting' || u?.phase === 'failed';
+
+/**
+ * How the last update went, when it's worth saying: still being checked, or undone and why.
+ * An update that took says nothing more than the version above it.
+ */
+function LastUpdateNote({ update }: { update: LastUpdate | null | undefined }) {
+  if (!update || update.phase === 'updated') return null;
+  const short = (sha: string) => sha.slice(0, 8);
+  if (watching(update)) return <p className="panel-msg">Updating to {short(update.to)}: waiting for the new server to start…</p>;
+  const said =
+    update.phase === 'rolled_back'
+      ? `The update to ${short(update.to)} didn't start, so ah went back to ${short(update.from)}, which runs again.`
+      : update.phase === 'rollback_failed'
+        ? `The update to ${short(update.to)} didn't start, and going back to ${short(update.from)} didn't finish either.`
+        : `The update to ${short(update.to)} was interrupted before it said whether the new server started.`;
+  // The reason's first line is the gist (Prisma's code, a timeout); the rest and ah's log are details.
+  const [gist, ...more] = (update.reason ?? '').split('\n');
+  return (
+    <>
+      <p className="warn" role="status">
+        {said} {gist && <>Why: {gist}</>}
+      </p>
+      {update.phase === 'rollback_failed' && (
+        <p className="hint">
+          On the host, <code>journalctl --user -u ah</code> says what ah is doing.
+        </p>
+      )}
+      {(more.join('').trim() || update.log) && (
+        <details className="update-why">
+          <summary>What it said</summary>
+          <pre>{[more.join('\n').trim(), update.log].filter(Boolean).join('\n\n')}</pre>
+        </details>
+      )}
+    </>
+  );
+}
+
 /**
  * The checkout this host runs, and an update from GitHub (server/update.ts): its main, when
- * it still speaks this API, built and restarted into. Hosts before `serverUpdate` show nothing.
+ * it still speaks this API, built and restarted into, and undone when it doesn't start
+ * (serverUpdate 2, `lastUpdate`). Hosts before `serverUpdate` show nothing.
  */
 function VersionCard() {
   const [version, setVersion] = useState<HostVersion | null>(null);
@@ -83,6 +123,25 @@ function VersionCard() {
   useEffect(() => {
     api.hostVersion().then(setVersion).catch(() => {});
   }, []);
+  // While an update's watchdog decides (this page may have reloaded into the new server, or
+  // the old one again), read the version until it says how it went.
+  const deciding = phase === 'restarting' || watching(version?.lastUpdate);
+  useEffect(() => {
+    if (!deciding) return;
+    const id = setInterval(() => {
+      api
+        .hostVersion()
+        .then((v) => {
+          setVersion(v);
+          if (!watching(v.lastUpdate) && v.lastUpdate) {
+            setPhase(null);
+            setCheck(null);
+          }
+        })
+        .catch(() => {}); // restarting: not answering yet
+    }, 2000);
+    return () => clearInterval(id);
+  }, [deciding]);
   if (!version) return null;
 
   async function look() {
@@ -97,10 +156,11 @@ function VersionCard() {
   }
 
   async function update() {
-    if (!(await askConfirm({ title: 'Update from GitHub?', body: "This host's checkout moves to GitHub's main, its dependencies are installed and it's built, then the server restarts. If the build fails, the checkout goes back and nothing restarts. Sessions keep running.", confirm: 'Update and restart', danger: true }))) return;
+    if (!(await askConfirm({ title: 'Update from GitHub?', body: "This host's checkout moves to GitHub's main, its dependencies are installed and it's built, then the server restarts. If the build fails, the checkout goes back and nothing restarts; if the new server doesn't start, ah goes back to this version and starts it again. Sessions keep running.", confirm: 'Update and restart', danger: true }))) return;
     setPhase('updating');
     try {
       const r = await api.update();
+      if (r.restarting) setVersion((v) => v && { ...v, lastUpdate: { phase: 'restarting', from: r.from, to: r.to, startedAt: Date.now(), at: Date.now(), reason: null, log: null } });
       setPhase(r.restarting ? 'restarting' : 'current');
     } catch (e) {
       showError(e, "Couldn't update the server");
@@ -130,10 +190,10 @@ function VersionCard() {
       )}
       {blocked && <p className="hint">{blocked}</p>}
       {phase === 'updating' && <p className="panel-msg">Updating: installing and building the new server… it restarts when the build finishes, and this page reconnects.</p>}
-      {phase === 'restarting' && <p className="panel-msg">Updated. Restarting… this page reconnects when the server is back.</p>}
+      {phase !== 'updating' && <LastUpdateNote update={version.lastUpdate} />}
       {phase === 'current' && <p className="panel-msg">Already up to date; nothing restarted.</p>}
       <div className="system-actions">
-        <button className="btn" disabled={phase !== null} onClick={() => void look()}>
+        <button className="btn" disabled={phase !== null || watching(version.lastUpdate)} onClick={() => void look()}>
           {phase === 'checking' ? 'Checking…' : 'Check for updates'}
         </button>
         {check && check.behind > 0 && !blocked && (
