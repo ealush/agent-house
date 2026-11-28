@@ -107,16 +107,23 @@ Add to Home Screen installs it as an app with notifications.
 ### Updating
 
 ```bash
+cd ~/code/ah && node bin/ah.js update     # or: Settings → System → Version, on the web or in the app
+```
+
+ah moves its checkout to GitHub's main, installs and builds it, and restarts into it. If the
+new server doesn't answer within three minutes (a migration that fails, a crash at startup),
+ah undoes the update: it moves the checkout back to the commit that ran, builds that, puts the
+database back if the update migrated it, and starts again. `ah update` and the Version section
+then say what happened and why; the watchdog's own log is
+`~/.local/state/ah/update-watchdog.log`. `ah update --check` only looks.
+
+By hand, for an ah from before `ah update` or one that isn't running (nothing then undoes an
+update that doesn't start):
+
+```bash
 cd ~/code/ah && git pull && pnpm build   # build links any new dependencies first
 systemctl --user restart ah              # or restart `pnpm start`
 ```
-
-Or update from Settings → System → Version, on the web or in the app: ah moves to GitHub's
-main, builds it and restarts into it. If the new server doesn't answer within three minutes
-(a migration that fails, a crash at startup), ah undoes the update: it moves the checkout back
-to the commit that ran, builds that, puts the database back if the update migrated it, and
-starts again. The Version section then says what happened and why; the watchdog's own log is
-`~/.local/state/ah/update-watchdog.log`.
 
 ah applies new database migrations itself when it starts. It first copies the database to
 `~/.local/state/ah/backups/migrate/` (the two newest copies are kept), and if a migration
