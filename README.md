@@ -111,6 +111,10 @@ cd ~/code/ah && git pull && pnpm build   # build links any new dependencies firs
 systemctl --user restart ah              # or restart `pnpm start`
 ```
 
+ah applies new database migrations itself when it starts. It first copies the database to
+`~/.local/state/ah/backups/migrate/` (the two newest copies are kept), and if a migration
+fails it puts the copy back and refuses to start, so the next fix can still migrate.
+
 Restarting ah never ends your sessions: their tmux belongs to `ah-tmux.service`. A page newer
 than the running server shows a "restart ah" banner. Coming from before the move to `apps/`:
 [updating across it](docs/releases/2026-11-21-monorepo.md).
