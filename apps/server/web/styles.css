@@ -7052,19 +7052,26 @@ ul.queue-items {
   font-weight: 600;
 }
 
-.screen-miss summary {
+.screen-miss summary,
+.update-why summary {
   cursor: pointer;
   font-size: 13px;
   color: var(--muted);
 }
 
-.screen-miss pre {
+.screen-miss pre,
+.update-why pre {
   max-height: 240px;
   overflow: auto;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--sunken);
   font-size: 12px;
+}
+
+/* An update's reason and ah's log wrap: long lines from Prisma or journalctl. */
+.update-why pre {
+  white-space: pre-wrap;
 }
 
 /* ---------- command palette as a tree (palette.ts) */
