@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { reviewApi } from './reviewApi.ts';
+import type { ReviewState } from './api.ts';
+import { reviewApi, reviewHash } from './reviewApi.ts';
 
 // A link to a pull request on GitHub, in a message or a box, is a chip that opens its review
 // here (POST /api/review/pulls/open), the stack it's in or a new one from its chain. Only for
@@ -65,12 +66,23 @@ export function reviewable(names: Set<string> | null, p: PullRef | null): p is P
   return !!p && !!names?.has(p.repo.toLowerCase());
 }
 
+/** Where a review opens, and what the live state knows of the layers in review (`ReviewContext`). */
+type Review = { state: ReviewState | null; open: (stack: string, pr?: number | null) => void };
+
 /**
- * Opens a pull request's review: `open` goes there (App's openReview). `from` is the session the
- * link was in. GitHub saying it isn't there (or ah failing) leaves the link to say so.
+ * Opens a pull request's review. A layer in review now opens at once, from the live state. Else
+ * Review opens now and the layer once the host has found or started its review (a second or two),
+ * unless you've gone elsewhere since. `from` is the session the link was in.
  */
-export async function openPullReview(p: PullRef, open: (stack: string, pr?: number | null) => void, from?: string): Promise<void> {
+export async function openPullReview(p: PullRef, review: Review, from?: string): Promise<void> {
+  const known = review.state?.branches.find((b) => b.repo.toLowerCase() === p.repo.toLowerCase() && b.pr === p.number);
+  if (known) return review.open(known.stackId, known.pr);
+  const toast = (detail: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail }));
+  review.open('');
+  // Review's own page, the hash it takes (App's openReview may set it after this returns).
+  const waiting = `#${reviewHash()}`;
+  toast(`Opening ${pullLabel(p)}…`);
   const out = await reviewApi().openPull(p.repo, p.number, from);
-  if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: `Started review of #${p.number}` }));
-  open(out.stack.id, out.pr);
+  if (out.created) toast(`Started review of ${pullLabel(p)}`);
+  if (location.hash === waiting) review.open(out.stack.id, out.pr);
 }

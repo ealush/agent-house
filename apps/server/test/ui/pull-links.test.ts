@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { devices } from 'playwright-core';
-import { until } from '../helpers.ts';
+import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -40,9 +40,13 @@ for (const [name, options] of [
     assert.equal(await other.getAttribute('class'), null);
     assert.equal(await other.getAttribute('target'), '_blank');
     if (shots) await answer.screenshot({ path: join(shots, `${name}-answer.png`) });
+    // In review already: the live state says where, so it opens without asking the host.
+    const asked: string[] = [];
+    page.on('request', (r) => r.url().includes('/api/review/pulls/open') && asked.push(r.url()));
     await chip.click();
     await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
     await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+    assert.deepEqual(asked, []);
     if (shots) await page.screenshot({ path: join(shots, `${name}-review.png`) });
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -64,3 +68,27 @@ for (const [name, options] of [
     await ctx.close();
   });
 }
+
+// Last: it takes the stack out of review.
+test('a pull request not in review opens Review at once, then its layer once the host has started its review', { skip, timeout: 120_000 }, async () => {
+  const gone = await http(host.ah, 'DELETE', `/api/review/stacks/${host.stackId}`);
+  assert.equal(gone.status, 200, gone.body);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
+  await chip.waitFor({ timeout: 20_000 });
+  // The host's answer held back a moment: Review is already open while it's on its way.
+  let answer!: () => void;
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route('**/api/review/pulls/open', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await chip.click();
+  await until(async () => (await page.evaluate(() => location.hash)) === '#review', 5_000, 'Review, at once');
+  answer();
+  await until(async () => /^#review\/[\w-]+\/2$/.test(await page.evaluate(() => location.hash)), 20_000, 'its new review');
+  const made = (await page.evaluate(() => location.hash)).split('/')[1];
+  assert.notEqual(made, host.stackId);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
