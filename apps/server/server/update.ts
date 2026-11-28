@@ -11,11 +11,20 @@
 // ahead of GitHub is the owner's to sort out, and is refused with why. A build that fails puts
 // the checkout back where it was and builds that again, so the host keeps running what it ran.
 //
+// A build that passes can still fail to run: a migration that fails, a crash at startup. So
+// the restart into it is handed to a watchdog (server/updateWatchdog.ts) that this server
+// starts from its own, working code: when the new server doesn't answer, the watchdog moves
+// the checkout back, builds it, puts the database back if the update migrated it, and starts
+// ah again. The update's record (update.json in the state directory) says how it ended.
+//
 // App releases are tagged `ios/v<version>` (scripts/tag-app-release.sh) on the commit the App
 // Store build came from: that commit pins the app and the server it was tested with.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DomainError } from './errors.ts';
+import { alive, ended, markRecord, readRecord, writeRecord, type UpdatePhase, type UpdatePlan } from './updateWatchdog.ts';
 
 const exec = promisify(execFile);
 
@@ -164,7 +173,14 @@ export async function checkUpdate(repo: string, requires: Requires, api: number)
  * there: nothing moves (`updated: false`). The caller restarts ah after an update.
  * A failed build is undone: the checkout goes back to `from` and that is built again.
  */
-export async function applyUpdate(repo: string, requires: Requires, api: number, build: (repo: string) => Promise<void>): Promise<UpdateResult> {
+export async function applyUpdate(
+  repo: string,
+  requires: Requires,
+  api: number,
+  build: (repo: string) => Promise<void>,
+  /** Runs before the checkout moves (copying the database); throwing refuses the update. */
+  before: (from: string, to: string) => Promise<void> = async () => {},
+): Promise<UpdateResult> {
   // Refused before GitHub is asked anything, when the checkout couldn't move anyway.
   const early = localBlock(await hostVersion(repo));
   if (early) throw new UpdateError(409, early.message, early.code);
@@ -176,6 +192,7 @@ export async function applyUpdate(repo: string, requires: Requires, api: number,
   const from = check.current.commit;
   const to = check.target.commit;
   if (check.behind === 0) return { updated: false, from, to };
+  await before(from, to);
   await git(repo, ['merge', '--ff-only', '--quiet', to], 60_000);
   try {
     await build(repo);
@@ -193,4 +210,88 @@ const BUILD_OPTS = { timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 };
 /** The workspace's own build: dependencies as locked (node-pty, Prisma), then the page (root package.json `build`). */
 export async function buildWorkspace(repo: string): Promise<void> {
   await exec('pnpm', ['build'], { ...BUILD_OPTS, cwd: repo });
+}
+
+/** Does moving from `from` to `to` change the migrations under `dir` (relative to the repository)? */
+export async function migratesBetween(repo: string, from: string, to: string, dir: string): Promise<boolean> {
+  return (await git(repo, ['diff', '--name-only', from, to, '--', dir])) !== '';
+}
+
+/** The update's record, in the state directory. */
+export const updateRecordFile = (stateDir: string) => join(stateDir, 'update.json');
+
+/** The watchdog as this server loaded it at startup: the copy an update runs, never the update's own. */
+const WATCHDOG = readFileSync(new URL('./updateWatchdog.ts', import.meta.url), 'utf8');
+
+/**
+ * How the last update went, as clients read it (GET /api/system/version `lastUpdate`).
+ * `restarting` and `failed` while its watchdog still watches; `interrupted` when that
+ * watchdog stopped before it said (the machine restarted under it).
+ */
+export type LastUpdate = {
+  phase: UpdatePhase | 'interrupted';
+  from: string;
+  to: string;
+  startedAt: number;
+  at: number;
+  reason: string | null;
+  log: string | null;
+};
+
+export function lastUpdate(stateDir: string): LastUpdate | null {
+  const rec = readRecord(updateRecordFile(stateDir));
+  if (!rec) return null;
+  return {
+    phase: ended(rec.phase) || alive(rec.watchdog) ? rec.phase : 'interrupted',
+    from: rec.from,
+    to: rec.to,
+    startedAt: rec.startedAt,
+    at: rec.at,
+    reason: rec.reason ?? null,
+    log: rec.log ?? null,
+  };
+}
+
+/** Is an update's watchdog still deciding? Then another update waits. */
+export function updateInProgress(stateDir: string): boolean {
+  const last = lastUpdate(stateDir);
+  return !!last && (last.phase === 'restarting' || last.phase === 'failed');
+}
+
+/**
+ * The server starting after an update couldn't (its migrations failed): tell the watchdog,
+ * which undoes the update at once instead of at its deadline. Nothing when no update waits.
+ */
+export function updateFailedAtStartup(stateDir: string, reason: string): void {
+  const file = updateRecordFile(stateDir);
+  try {
+    if (readRecord(file)?.phase === 'restarting') markRecord(file, { phase: 'failed', reason: reason.trim().slice(0, 4000) });
+  } catch {
+    // The record is the watchdog's hint; the deadline still applies without it.
+  }
+}
+
+/**
+ * Write the update's record and start its watchdog, which restarts ah into the update and
+ * watches it come up (server/updateWatchdog.ts). Detached: the restart stops this process.
+ */
+export function handOver(stateDir: string, plan: UpdatePlan): void {
+  const file = updateRecordFile(stateDir);
+  const now = Date.now();
+  writeRecord(file, { phase: 'restarting', from: plan.from, to: plan.to, startedAt: now, at: now, plan });
+  const script = join(stateDir, 'update-watchdog.mts');
+  writeFileSync(script, WATCHDOG, { mode: 0o600 });
+  const log = openSync(join(stateDir, 'update-watchdog.log'), 'a', 0o600);
+  try {
+    const child = spawn(process.execPath, [script, file], { detached: true, stdio: ['ignore', log, log] });
+    child.on('error', (err) => {
+      // Unwatched, as before there was a watchdog: still restart into what was built.
+      console.error(`update: the watchdog didn't start (${err.message}); restarting unwatched`);
+      spawn(plan.restart[0], plan.restart.slice(1), { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    });
+    if (child.pid) markRecord(file, { watchdog: child.pid });
+    child.unref();
+  } finally {
+    closeSync(log);
+  }
 }

@@ -111,6 +111,13 @@ cd ~/code/ah && git pull && pnpm build   # build links any new dependencies firs
 systemctl --user restart ah              # or restart `pnpm start`
 ```
 
+Or update from Settings → System → Version, on the web or in the app: ah moves to GitHub's
+main, builds it and restarts into it. If the new server doesn't answer within three minutes
+(a migration that fails, a crash at startup), ah undoes the update: it moves the checkout back
+to the commit that ran, builds that, puts the database back if the update migrated it, and
+starts again. The Version section then says what happened and why; the watchdog's own log is
+`~/.local/state/ah/update-watchdog.log`.
+
 ah applies new database migrations itself when it starts. It first copies the database to
 `~/.local/state/ah/backups/migrate/` (the two newest copies are kept), and if a migration
 fails it puts the copy back and refuses to start, so the next fix can still migrate.

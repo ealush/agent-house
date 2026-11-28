@@ -34,7 +34,8 @@ import * as t from './tmux.ts';
 import { createWorktree, changes } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
-import { ensureClient, ensureMigrated, getDb } from './db.ts';
+import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
+import { updateFailedAtStartup } from './update.ts';
 import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
@@ -101,6 +102,7 @@ const HOST = String(flag('host') ?? process.env.AH_HOST ?? config.host);
 const DIST = process.env.AH_DIST ? resolve(process.env.AH_DIST) : fileURLToPath(new URL('../dist', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UPLOAD_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ah', 'uploads');
+const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 
 // Invariant 1. No flag turns this off: exposure belongs to Tailscale, not to ah.
 if (!LOOPBACK_BIND.has(HOST)) {
@@ -553,7 +555,7 @@ core.afterTick.add(() => checkouts.tick());
 const migrations = new MigrationService(getDb(), {
   host: hostName,
   home: () => homedir(),
-  stateDir: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah'),
+  stateDir: STATE_DIR,
   uploadsDir: UPLOAD_DIR,
   limits: () => config.uploads,
   peer: (name) => peers.get(name),
@@ -724,7 +726,8 @@ const { auth: authTable, routes } = apiRoutes({
       .map((w) => ({ uid: w.uid, title: w.title, agent: w.agent, status: w.status }));
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
-  uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST,
+  uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
+  listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
 });
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
@@ -1079,7 +1082,12 @@ async function serveStatus(port: number): Promise<string | null> {
 await Promise.all([gate.watch(), t.cleanupViewers(), t.bringServerBack()]);
 // SQLite is the durable state now: deploy schema, import any pre-Prisma JSON
 // once (idempotent), then seed the in-memory mirrors before the first tick.
-await ensureMigrated();
+// A failure here, after an update, is also said to the update's watchdog, which undoes it
+// at once (server/update.ts).
+await ensureMigrated().catch((err) => {
+  updateFailedAtStartup(STATE_DIR, (err as Error).message);
+  throw err;
+});
 // An update that added tables needs the database client regenerated, which only a
 // fresh process loads: exit non-zero so the service manager starts ah again.
 if ((await ensureClient().catch((err) => (console.error((err as Error).message), 'current'))) === 'regenerated') {
@@ -1098,6 +1106,7 @@ try {
   await core.registry.load();
 } catch (err) {
   console.error(`Can't read ah's session registry: ${(err as Error).message}`);
+  updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
 await core.loadPrompts();

@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyUpdate, checkUpdate, hostVersion, missingFeatures, parseRequires, UpdateError } from '../server/update.ts';
+import { applyUpdate, checkUpdate, hostVersion, lastUpdate, missingFeatures, parseRequires, updateFailedAtStartup, updateInProgress, updateRecordFile, UpdateError } from '../server/update.ts';
+import { readRecord, writeRecord, type UpdatePlan, type UpdateRecord } from '../server/updateWatchdog.ts';
 
 const API = 28;
 
@@ -170,4 +171,42 @@ test('requires is feature names to whole versions; missing features are listed b
   }
   assert.deepEqual(missingFeatures({ notes: 2, spaces: 1, jobs: 1 }, { features: { notes: 1, jobs: 2 } }), ['notes 2', 'spaces 1']);
   assert.deepEqual(missingFeatures({ notes: 1 }, {}), ['notes 1']);
+});
+
+/** An update's record as handOver writes it, watched by `watchdog` (a pid). */
+function recordIn(phase: UpdateRecord['phase'], watchdog?: number): string {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-update-record-'));
+  const plan = { from: 'a'.repeat(40), to: 'b'.repeat(40) } as UpdatePlan;
+  writeRecord(updateRecordFile(dir), { phase, from: plan.from, to: plan.to, startedAt: 1, at: 1, watchdog, plan });
+  return dir;
+}
+
+test('a server that fails at startup says so only to an update still restarting', () => {
+  const restarting = recordIn('restarting', process.pid);
+  updateFailedAtStartup(restarting, 'prisma migrate deploy failed: P3018');
+  assert.equal(readRecord(updateRecordFile(restarting))!.phase, 'failed');
+  assert.equal(readRecord(updateRecordFile(restarting))!.reason, 'prisma migrate deploy failed: P3018');
+  // One that already ended (the rolled-back server failing too) keeps its word.
+  const done = recordIn('rolled_back');
+  updateFailedAtStartup(done, 'later');
+  assert.equal(readRecord(updateRecordFile(done))!.phase, 'rolled_back');
+  // No update at all: nothing is written.
+  const none = mkdtempSync(join(tmpdir(), 'ah-update-record-'));
+  updateFailedAtStartup(none, 'x');
+  assert.equal(lastUpdate(none), null);
+});
+
+test('the last update reads as in progress only while its watchdog runs', () => {
+  const watching = recordIn('restarting', process.pid);
+  assert.equal(lastUpdate(watching)!.phase, 'restarting');
+  assert.equal(updateInProgress(watching), true);
+  // A watchdog that's gone before saying how it went (the machine restarted): interrupted, and
+  // the next update may go.
+  const gone = recordIn('restarting', 2 ** 22 + 12345);
+  assert.equal(lastUpdate(gone)!.phase, 'interrupted');
+  assert.equal(updateInProgress(gone), false);
+  const ended = recordIn('updated');
+  assert.equal(lastUpdate(ended)!.phase, 'updated');
+  assert.equal(updateInProgress(ended), false);
+  assert.deepEqual(Object.keys(lastUpdate(ended)!).sort(), ['at', 'from', 'log', 'phase', 'reason', 'startedAt', 'to'], 'the plan (paths, commands) stays on the host');
 });
