@@ -1,10 +1,11 @@
 import '../test/scratch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureMigrated, getDb, upToDate } from './db.ts';
+import { ensureMigrated, getDb, MIGRATE_BACKUPS_KEPT, migrateBackupDir, upToDate } from './db.ts';
 import { importLegacyJson } from './migrate.ts';
 import { Registry } from './registry.ts';
 import { PromptStore } from './prompts.ts';
@@ -107,4 +108,73 @@ test('a restart skips the Prisma CLI only while every committed migration is app
   await cp(migrations, edited, { recursive: true });
   await writeFile(join(edited, '20261005215647_init', 'migration.sql'), '-- changed');
   assert.equal(await upToDate(path, edited), false);
+});
+
+/** The checkout's schema and migrations copied to a scratch folder, plus `extra` migrations. */
+async function schemaWith(extra: Record<string, string>): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-schema-'));
+  await cp(join(import.meta.dirname, '..', 'prisma'), dir, { recursive: true });
+  for (const [name, sql] of Object.entries(extra)) {
+    await mkdir(join(dir, 'migrations', name));
+    await writeFile(join(dir, 'migrations', name, 'migration.sql'), sql);
+  }
+  return join(dir, 'schema.prisma');
+}
+
+function read(path: string, sql: string): unknown[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db.prepare(sql).all().map((row) => ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
+
+test('a migration that fails leaves the database as it was before, so the next deploy can still run', async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-fail-')), 'ah.db');
+  await ensureMigrated(path);
+  const live = new DatabaseSync(path);
+  live.prepare("INSERT INTO Setting (key, value) VALUES ('kept', 'yes')").run();
+  live.close();
+
+  // Half of it would apply (the table) before the statement that fails.
+  const broken = await schemaWith({ '29990101000000_broken': 'CREATE TABLE "Half" ("id" INTEGER);\nINSERT INTO "Nowhere" VALUES (1);' });
+  await assert.rejects(ensureMigrated(path, broken), /prisma migrate deploy failed/);
+
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }], 'the state is still there');
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half'"), [], 'nothing of the failed migration is');
+  assert.deepEqual(read(path, "SELECT migration_name FROM _prisma_migrations WHERE migration_name LIKE '2999%'"), [], 'nor is it recorded as failed (P3009 would refuse every deploy after)');
+  const copies = await readdir(migrateBackupDir(path));
+  assert.equal(copies.length, 1, 'the copy taken before is kept');
+  assert.equal((await stat(join(migrateBackupDir(path), copies[0]))).mode & 0o777, 0o600, 'owner-only, like the database');
+
+  // The fixed migration (the next update) applies.
+  const fixed = await schemaWith({ '29990101000000_broken': 'CREATE TABLE "Half" ("id" INTEGER);' });
+  await ensureMigrated(path, fixed);
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half'"), [{ name: 'Half' }]);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+});
+
+test('a new database whose first deploy fails is left empty, and only databases with state are copied', async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-new-')), 'ah.db');
+  const broken = await schemaWith({ '29990101000000_broken': 'INSERT INTO "Nowhere" VALUES (1);' });
+  await assert.rejects(ensureMigrated(path, broken));
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master"), [], 'no tables left behind');
+  await assert.rejects(readdir(migrateBackupDir(path)), 'nothing to copy');
+  await ensureMigrated(path);
+  assert.equal(await upToDate(path, join(import.meta.dirname, '..', 'prisma', 'migrations')), true);
+});
+
+test('only the newest copies taken before migrating are kept', async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-keep-')), 'ah.db');
+  await ensureMigrated(path);
+  const dir = migrateBackupDir(path);
+  await mkdir(dir, { recursive: true });
+  for (const stamp of ['20200101T000000Z', '20200102T000000Z', '20200103T000000Z']) await writeFile(join(dir, `ah-${stamp}.db`), '');
+  await ensureMigrated(path, await schemaWith({ '29990101000000_next': 'CREATE TABLE "Next" ("id" INTEGER);' }));
+  const kept = (await readdir(dir)).sort();
+  assert.equal(kept.length, MIGRATE_BACKUPS_KEPT);
+  assert.equal(kept[0], 'ah-20200103T000000Z.db');
+  assert.match(kept[1], /^ah-\d{8}T\d{6}Z\.db$/, 'the one just taken');
+  await rm(dir, { recursive: true });
 });

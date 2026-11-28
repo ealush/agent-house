@@ -2,7 +2,7 @@
 // The file (and its directory) are created owner-only before first use.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -14,6 +14,9 @@ const require = createRequire(import.meta.url);
 export function defaultDbPath(): string {
   return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'ah.db');
 }
+
+/** The schema ah runs, beside its committed migrations. */
+const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'prisma', 'schema.prisma');
 
 const clients = new Map<string, PrismaClient>();
 
@@ -102,34 +105,120 @@ function generatedSchema(): string | null {
  * reloaded in place; systemd's Restart=on-failure brings ah back).
  */
 export async function ensureClient(): Promise<'current' | 'regenerated'> {
-  const schema = join(dirname(fileURLToPath(import.meta.url)), '..', 'prisma', 'schema.prisma');
   const generated = generatedSchema();
-  if (generated === null || modelShape(generated) === modelShape(readFileSync(schema, 'utf8'))) return 'current';
+  if (generated === null || modelShape(generated) === modelShape(readFileSync(SCHEMA, 'utf8'))) return 'current';
   const cli = join(dirname(require.resolve('prisma/package.json')), 'build', 'index.js');
   await new Promise<void>((resolve, reject) => {
-    execFile(process.execPath, [cli, 'generate', '--schema', schema], { env: { ...process.env, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 }, (err, stdout, stderr) =>
+    execFile(process.execPath, [cli, 'generate', '--schema', SCHEMA], { env: { ...process.env, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 }, (err, stdout, stderr) =>
       err ? reject(new Error(`prisma generate failed: ${stderr || stdout || err.message}`)) : resolve(),
     );
   });
   return 'regenerated';
 }
 
-/** Apply committed migrations; refuses to start the server without a database. */
-export async function ensureMigrated(path = defaultDbPath()): Promise<void> {
+/** How many copies taken before migrating are kept, newest first. */
+export const MIGRATE_BACKUPS_KEPT = 2;
+
+/** Where the copies taken before migrating go: beside the database, in backups/migrate. */
+export function migrateBackupDir(path: string): string {
+  return join(dirname(path), 'backups', 'migrate');
+}
+
+/**
+ * Copy the database at `path` to `dest` (`VACUUM INTO`): a consistent snapshot even while
+ * another connection writes (a running server, its WAL), compacted, owner-only like the original.
+ */
+export async function copyDb(path: string, dest: string): Promise<void> {
+  const { DatabaseSync } = await import('node:sqlite');
+  mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+  rmSync(dest, { force: true });
+  closeSync(openSync(dest, 'wx', 0o600)); // VACUUM INTO fills an empty file, keeping its mode
+  const source = new DatabaseSync(path, { readOnly: true });
+  try {
+    source.prepare('VACUUM INTO ?').run(dest);
+  } finally {
+    source.close();
+  }
+}
+
+/**
+ * Put the copy at `saved` in place of the database at `path`, which nothing may have open
+ * (a server starting, or stopped). What SQLite left beside the file goes too: it would
+ * replay a stale journal into the copy.
+ */
+export function restoreDb(saved: string, path: string): void {
+  for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
+  copyFileSync(saved, `${path}.restoring`);
+  renameSync(`${path}.restoring`, path);
+}
+
+/** Has the database at `path` been migrated before (so it holds state worth a copy)? */
+async function hasMigrations(path: string): Promise<boolean> {
+  try {
+    if (statSync(path).size === 0) return false;
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'").get();
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Keep the newest `keep` copies in `dir`; their names sort by when they were taken. */
+function prune(dir: string, keep: number) {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.db')).sort().reverse();
+  for (const f of files.slice(keep)) rmSync(join(dir, f), { force: true });
+}
+
+/**
+ * Apply committed migrations; refuses to start the server without a database.
+ *
+ * A migration that fails must not leave the database half-applied, or marked failed in
+ * Prisma's bookkeeping (which `migrate deploy` then refuses forever, P3009): every update
+ * after it would fail too. So a database that holds state is copied first (backups/migrate,
+ * the newest two kept), and put back when deploy fails; a new one is emptied again. The
+ * error still stops the server: the code wants a schema it can't have.
+ */
+export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): Promise<void> {
   prepareFile(path);
-  const schema = join(dirname(fileURLToPath(import.meta.url)), '..', 'prisma', 'schema.prisma');
   if (await upToDate(path, join(dirname(schema), 'migrations'))) return;
+  let saved: string | null = null;
+  if (await hasMigrations(path)) {
+    const dir = migrateBackupDir(path);
+    saved = join(dir, `ah-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}.db`);
+    await copyDb(path, saved);
+    prune(dir, MIGRATE_BACKUPS_KEPT);
+  }
   const prismaPkg = require.resolve('prisma/package.json');
   const cli = join(dirname(prismaPkg), 'build', 'index.js');
-  await new Promise<void>((resolve, reject) => {
-    const child = execFile(
-      process.execPath,
-      [cli, 'migrate', 'deploy', '--schema', schema],
-      // CHECKPOINT_DISABLE: no update check against Prisma's servers on every boot.
-      { env: { ...process.env, DATABASE_URL: `file:${path}`, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 },
-      (err, stdout, stderr) => (err ? reject(new Error(`prisma migrate deploy failed: ${stderr || stdout || err.message}`)) : resolve()),
-    );
-    child.stdout?.on('data', () => {});
-    child.stderr?.on('data', () => {});
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = execFile(
+        process.execPath,
+        [cli, 'migrate', 'deploy', '--schema', schema],
+        // CHECKPOINT_DISABLE: no update check against Prisma's servers on every boot.
+        { env: { ...process.env, DATABASE_URL: `file:${path}`, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 },
+        (err, stdout, stderr) => (err ? reject(new Error(`prisma migrate deploy failed: ${stderr || stdout || err.message}`)) : resolve()),
+      );
+      child.stdout?.on('data', () => {});
+      child.stderr?.on('data', () => {});
+    });
+  } catch (err) {
+    try {
+      if (saved) {
+        restoreDb(saved, path);
+        console.error(`ah: migrating failed; the database is back as it was before (${saved}).`);
+      } else {
+        for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
+        truncateSync(path, 0);
+      }
+    } catch (again) {
+      console.error(`ah: migrating failed, and putting the database back failed too: ${(again as Error).message}. The copy taken before is ${saved}.`);
+    }
+    throw err;
+  }
 }
