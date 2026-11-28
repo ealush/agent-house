@@ -114,9 +114,12 @@ struct APIClient: Sendable {
         }
     }
 
-    func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], json: (any Encodable)? = nil, as type: T.Type = T.self) async throws -> T {
+    /// `timeout`: how long this one waits for the host's answer, where it takes longer than most.
+    func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], json: (any Encodable)? = nil, timeout: TimeInterval? = nil, as type: T.Type = T.self) async throws -> T {
         let body = try json.map { try JSONEncoder().encode(AnyEncodable($0)) }
-        let data = try await send(await request(method, path, query: query, body: body))
+        var req = await request(method, path, query: query, body: body)
+        if let timeout { req.timeoutInterval = timeout }
+        let data = try await send(req)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {

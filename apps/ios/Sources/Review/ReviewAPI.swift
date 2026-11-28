@@ -20,7 +20,8 @@ struct ReviewAPI: Sendable {
     /// A pull request's review from a link to it (`features.reviewLinks`): the stack it's in, else one started from its chain.
     /// `from`: the session (on this host) the link was in.
     func openPull(repo: String, pr: Int, from: String? = nil) async throws -> SessionReviewOpenResult {
-        try await api.call("POST", "/api/review/pulls/open", json: OpenPullBody(repo: repo, pr: pr, from: from))
+        // Starting one reads the PR from GitHub: seconds, and on an older host half a minute.
+        try await api.call("POST", "/api/review/pulls/open", json: OpenPullBody(repo: repo, pr: pr, from: from), timeout: 120)
     }
     func settings() async throws -> ReviewSettings { try await api.call("GET", "/api/review/settings") }
     func setSummaryModel(_ id: String?) async throws -> ReviewSettings { try await api.call("PUT", "/api/review/settings", json: SummaryID(summaryId: id)) }

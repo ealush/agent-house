@@ -239,6 +239,8 @@ final class SceneModel {
         case spacePortal(InboxProject, SpacePortalTab)
         /// The context a Space's agents are given, from its menu.
         case spaceContext(InboxProject)
+        /// A review being started from a pull request's link (`openPull`).
+        case creatingReview(PullRef)
 
         var id: String {
             switch self {
@@ -269,6 +271,7 @@ final class SceneModel {
             case .noteDelete(let k): return "note-delete:\(k)"
             case .subagents(let k): return "subagents:\(k)"
             case .commits(let k): return "commits:\(k)"
+            case .creatingReview(let p): return "creating-review:\(p.repo)#\(p.number)"
             case .newSpace: return "new-space"
             case .spaceSettings(let p): return "space:\(p.host)/\(p.name)"
             case .startChief(let p): return "start-chief:\(p.host)/\(p.name)"
@@ -1016,20 +1019,41 @@ final class SceneModel {
             openReview(ReviewRoute(stack: known.stackId, pr: known.pr))
             return
         }
-        // Else Review opens now, and the layer once the host has found or started its review.
-        let waiting = ReviewRoute()
-        openReview(waiting)
-        toast("Opening \(pull.label)…")
+        // Else the host finds or starts its review, which takes GitHub a few seconds: a sheet
+        // says so (`CreatingReviewSheet`), and opens the layer when it's ready. Back to the
+        // session meanwhile, a toast says when it is, with the way there.
+        creatingReview = CreatingReview(pull: pull)
+        sheet = .creatingReview(pull)
         do {
             let res = try await ReviewAPI(api: hub.api).openPull(repo: pull.repo, pr: pull.number, from: uid)
-            if res.created { toast("Started review of \(pull.label)") }
-            // Only where it left you: somewhere else since, it doesn't take you away.
-            guard route == .review(waiting), reviewPath.isEmpty else { return }
-            openReview(ReviewRoute(stack: res.stack.id, pr: res.pr))
+            let made = ReviewRoute(stack: res.stack.id, pr: res.pr)
+            guard creatingReview?.pull == pull else { return }
+            creatingReview = nil
+            if sheet == .creatingReview(pull) {
+                sheet = nil
+                openReview(made)
+            } else {
+                toast("Review of \(pull.label) is ready", symbol: "checkmark.circle", duration: 12, undoTitle: "Open") { [weak self] in self?.openReview(made) }
+            }
         } catch {
-            toast("Couldn’t open its review: \(APIError.wrap(error).message)")
+            let message = APIError.wrap(error).message
+            guard creatingReview?.pull == pull else { return }
+            if sheet == .creatingReview(pull) {
+                creatingReview?.failure = message
+            } else {
+                creatingReview = nil
+                toast("Couldn’t create the review of \(pull.label): \(message)", error: true)
+            }
         }
     }
+
+    /// A review being started from a pull request's link (`openPull`), while its sheet or a
+    /// toast still has something to say about it.
+    struct CreatingReview: Equatable {
+        let pull: PullRef
+        var failure: String?
+    }
+    var creatingReview: CreatingReview?
 
     private static func reviewPath(to target: ReviewRoute) -> [ReviewRoute] {
         guard let stack = target.stack else { return [] }

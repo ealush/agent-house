@@ -43,6 +43,7 @@ struct SceneSheet: View {
         case .startChief(let project): StartChiefSheet(scene: scene, project: project)
         case .spacePortal(let project, let tab): SpacePortalSheet(scene: scene, project: project, tab: tab)
         case .spaceContext(let project): SpaceContextSheetHost(scene: scene, project: project)
+        case .creatingReview(let pull): CreatingReviewSheet(scene: scene, pull: pull)
         }
     }
 
@@ -1328,5 +1329,63 @@ struct SessionMenuSheet: View {
     private var items: [Command] {
         let ids: [CommandID] = ["rename", "pin", "toggle-view", "pick-model", "pick-effort", "switch-branch", "fork", "continue-in", "conversation-lineage", "session-usage", "send-to", "scrollback", "copy-attach", "copy-last", "panel-terminal", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "terminate"]
         return ids.compactMap { id in scene.isAvailable(id) ? CommandCatalog.byID[id] : nil }
+    }
+}
+
+// MARK: Creating a review
+
+/// A review being started from a pull request's link (`SceneModel.openPull`): what's happening,
+/// and the way back to the session while GitHub answers. The layer opens when it's ready.
+struct CreatingReviewSheet: View {
+    let scene: SceneModel
+    let pull: PullRef
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let failure = scene.creatingReview?.pull == pull ? scene.creatingReview?.failure : nil
+        VStack(spacing: 12) {
+            if failure == nil {
+                ProgressView().controlSize(.large).tint(theme.accent)
+            } else {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(theme.muted)
+            }
+            Text(failure == nil ? "Creating Review" : "Couldn’t Create the Review")
+                .font(.ah(.title3)).bold()
+                .foregroundStyle(theme.text)
+            // As its chip reads in the conversation it came from.
+            Text(pull.label)
+                .font(.ah(.body).weight(.medium))
+                .foregroundStyle(theme.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(theme.accent.opacity(MentionChip.fill), in: RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MentionChip.radius, style: .continuous).strokeBorder(theme.accent.opacity(MentionChip.border), lineWidth: 1))
+            Text(failure ?? "Getting it from GitHub. This can take a few seconds; you’ll be told when it’s ready.")
+                .font(.ah(.subheadline))
+                .foregroundStyle(theme.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if failure != nil, let url = URL(string: "https://github.com/\(pull.repo)/pull/\(pull.number)") {
+                Button("Open on GitHub") { scene.sheet = nil; scene.creatingReview = nil; openURL(url) }
+                    .buttonStyle(.bordered)
+            }
+            Button {
+                if failure != nil { scene.creatingReview = nil }
+                scene.sheet = nil
+            } label: {
+                Text(failure == nil ? "Back to Session" : "Close").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 32)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.background)
+        .tint(theme.accent)
     }
 }
