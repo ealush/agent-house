@@ -24,6 +24,9 @@ final class VoiceCapture: DictationCapture {
     /// This capture turned the audio session on (and only it turns it off again): a cancelled
     /// one that resumes late can't turn off the next one's.
     private var active = false
+    /// Captures holding the audio session now, in every window: Read Aloud waits for them.
+    private static var holding = 0
+    static var isListening: Bool { holding > 0 }
     /// This capture keeps the screen on (`awake`).
     private var keepsAwake = false
     /// Captures listening now: the screen stays on while any is, as nobody touches it while
@@ -42,13 +45,18 @@ final class VoiceCapture: DictationCapture {
         case .allowed: break
         }
         guard !cancelled else { throw CancellationError() }
+        // A message being read aloud would be heard as what you say.
+        MessageReader.shared.stop(handingOver: true)
         let session = AVAudioSession.sharedInstance()
         do {
             // Other audio ducks while you speak, and comes back after.
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true)
             active = true
+            Self.holding += 1
         } catch {
+            // Nobody else gives it back: a message being read handed it over before this failed.
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw CaptureError.failed("Couldn’t use the microphone: \(error.localizedDescription)")
         }
 
@@ -239,6 +247,7 @@ final class VoiceCapture: DictationCapture {
     private func deactivate() {
         guard active else { return }
         active = false
+        Self.holding -= 1
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 

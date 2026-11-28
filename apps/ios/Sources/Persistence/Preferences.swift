@@ -129,6 +129,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     /// Dictation puts each part into the box as soon as it's heard, and shows the phone's
     /// words for what you're saying now (Settings → Voice); off, the words go in when you're done.
     var wordsAsYouSpeak = true
+    /// How this device reads an agent's message aloud (Settings → Voice).
+    var readAloud = ReadAloud()
     var notifications = Notifications()
     /// Agents chosen recently in New session, newest first.
     var recentAgents: [String] = []
@@ -178,9 +180,30 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         var effortsByModel: [String: String] { efforts ?? effort.map { [model ?? "default": $0] } ?? [:] }
     }
 
+    struct ReadAloud: Codable, Equatable, Sendable {
+        var speed: Speed = .normal
+        /// The voice chosen for each language (its code: `en`, `he`), by the voice's
+        /// identifier; a language not here is read by the best voice installed for it.
+        var voices: [String: String] = [:]
+
+        enum Speed: String, Codable, Sendable, CaseIterable {
+            case slower, normal, faster, fastest
+        }
+
+        init() {}
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            speed = (try? c.decode(Speed.self, forKey: .speed)) ?? .normal
+            voices = (try? c.decode([String: String].self, forKey: .voices)) ?? [:]
+        }
+
+        private enum CodingKeys: String, CodingKey { case speed, voices }
+    }
+
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, pictureLook }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -207,6 +230,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         sessionSort = (try? c.decode(SessionSort.self, forKey: .sessionSort)) ?? .project
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true
+        readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()
         pictureLook = (try? c.decode(PictureLook.self, forKey: .pictureLook)) ?? .stack
     }
 

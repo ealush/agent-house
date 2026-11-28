@@ -208,7 +208,8 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             }
             syncOverlayWindow()
         }
-        if !scene.toasts.isEmpty { placeToasts() }
+        // The pill of a message being read aloud stays up across screens: placed again as they change.
+        if !scene.toasts.isEmpty || MessageReader.shared.reading != nil { placeToasts() }
         if case .main = next { scene.reconcileIfReady() }
         advertise(scene.handoff)
     }

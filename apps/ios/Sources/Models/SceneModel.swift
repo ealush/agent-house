@@ -2211,7 +2211,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .notifications: return "Needs you and finished, on this device"
         case .agents: return "The agents New session offers"
         case .subscriptions: return "Model providers for side chat and review"
-        case .voice: return "Dictation: who hears you, and how it’s tidied"
+        case .voice: return "Dictation, and messages read aloud"
         case .environment: return "Variables every session starts with"
         case .spaces: return "The Spaces folder, and removed Spaces to restore"
         case .search: return "The full-text index"

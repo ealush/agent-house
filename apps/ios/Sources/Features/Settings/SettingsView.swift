@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -1213,6 +1214,7 @@ private struct VoiceSection: View {
                 ProgressView()
             }
             onDevice
+            ReadAloudSection(app: scene.app)
         }
         .task { await checkDevice() }
         // Again once the host's state is in (a link can open the page before it is).
@@ -1389,6 +1391,67 @@ private struct VoiceSection: View {
     /// A list that also has the value set now, in its order, then that value.
     static func including(_ listed: [String], _ current: String) -> [String] {
         listed.contains(current) || current.isEmpty ? listed : listed + [current]
+    }
+}
+
+/// How this device reads an agent's message aloud (`MessageReader`): its speed, and a voice
+/// for each language it's set to.
+private struct ReadAloudSection: View {
+    let app: AppModel
+
+    private var preferences: DevicePreferences.ReadAloud { app.preferences.readAloud }
+
+    /// The languages this device is set to, then any a voice was chosen for since.
+    private var languages: [String] {
+        var seen: [String] = []
+        for code in Locale.preferredLanguages.compactMap({ Locale(identifier: $0).language.languageCode?.identifier }) + preferences.voices.keys.sorted() where !seen.contains(code) {
+            seen.append(code)
+        }
+        return seen
+    }
+
+    var body: some View {
+        Section {
+            Picker("Speed", selection: Binding(get: { preferences.speed }, set: { app.preferences.readAloud.speed = $0 })) {
+                ForEach(DevicePreferences.ReadAloud.Speed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            ForEach(languages, id: \.self) { code in
+                let voices = MessageReader.voices(for: code)
+                if !voices.isEmpty {
+                    Picker("\(Locale.current.localizedString(forLanguageCode: code) ?? code) Voice", selection: Binding(
+                        get: { preferences.voices[code].flatMap { id in voices.contains { $0.identifier == id } ? id : nil } },
+                        set: { app.preferences.readAloud.voices[code] = $0 }
+                    )) {
+                        Text("Best Installed").tag(String?.none)
+                        ForEach(voices, id: \.identifier) { voice in Text(Self.name(of: voice, among: voices)).tag(Optional(voice.identifier)) }
+                    }
+                }
+            }
+            Button("Hear a Sample", systemImage: "speaker.wave.2") {
+                MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences)
+            }
+        } header: {
+            Text("Read Aloud")
+        } footer: {
+            Text("Tap or long-press an agent’s message, then Read Aloud. It’s read by this device’s own voices; nothing leaves it. For a better voice, search the Settings app for Voices and download a Premium or Enhanced one.")
+        }
+    }
+
+    static let sample = "This is how an agent’s message sounds when it’s read aloud."
+
+    /// A voice by its name, with its quality when it's a downloaded one and its region when
+    /// another voice of the same name speaks elsewhere.
+    static func name(of voice: AVSpeechSynthesisVoice, among voices: [AVSpeechSynthesisVoice]) -> String {
+        var name = voice.name
+        if voices.contains(where: { $0.name == voice.name && $0.identifier != voice.identifier }),
+           let region = Locale(identifier: voice.language).region.flatMap({ Locale.current.localizedString(forRegionCode: $0.identifier) }) {
+            name += " (\(region))"
+        }
+        switch voice.quality {
+        case .premium: return name + " · Premium"
+        case .enhanced: return name + " · Enhanced"
+        default: return name
+        }
     }
 }
 
