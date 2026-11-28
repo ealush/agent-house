@@ -187,8 +187,10 @@ without pushing, ready to merge), which badge and notify. → A-37 (fixed)
 
 A link to a pull request on GitHub, in an agent's answer or in the message box,
 is a chip when its repository is one the host works in (`reviewLinks`): a bare
-address reads as `repo#n`. A tap opens its review, the stack it's a layer of or
-one started from its chain, at that layer; the layer's *Open on GitHub* is the
+address reads as `repo#n`. A tap opens its review at that layer: at once when
+it's a layer in review (the live state knows it); else a *Creating review*
+dialog says GitHub is being asked (a few seconds) and opens it when it's
+ready, or, after *Back to session*, a notice says it's ready, with *Open*; the layer's *Open on GitHub* is the
 way on to GitHub (on the web a modifier-click opens it directly, in the app the
 chip's long press has it). In the box the chip is the address itself, which
 goes to the agent as written. Links to other repositories stay links to GitHub.

@@ -67,6 +67,7 @@ import { TabBar } from './TabBar.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, settingsNodes, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewApi.ts';
+import { CreatingReview } from './CreatingReview.tsx';
 import { ReviewContext } from './reviewContext.ts';
 import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
@@ -1673,6 +1674,7 @@ export function App({ onLock }: { onLock: () => void }) {
         />
       )}
 
+      <CreatingReview />
       {toast && (
         <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} role="status">
           {toast}

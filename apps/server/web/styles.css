@@ -11396,7 +11396,7 @@ button.note-went {
 }
 .space-prio.p0,
 .space-prio.p1 {
-  color: var(--danger, var(--accent));
+  color: var(--danger);
   border-color: currentColor;
 }
 .space-task-info {
@@ -11660,3 +11660,93 @@ button.note-went {
 .scm-pull.fail { color: var(--danger); }
 .scm-pull.merged { color: var(--done); }
 .row .when .scm-mark { margin-right: 6px; vertical-align: middle; }
+
+/* A review being started from a pull request's link (web/CreatingReview.tsx): what it's doing,
+   the PR, and the way back; gone back, a notice under the top edge when it's ready. */
+.dialog.creating-review {
+  width: min(360px, calc(100vw - 32px));
+}
+
+.dialog.creating-review[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 24px 20px;
+  text-align: center;
+}
+
+.creating-review .hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.creating-review .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* The pull request, as its chip reads in the conversation it came from. */
+.creating-pull {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  font-weight: 500;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.creating-notice {
+  position: fixed;
+  left: 50%;
+  top: calc(14px + var(--safe-top));
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--elev-2);
+  font-size: 13px;
+  animation: toast-in var(--dur-2) var(--ease);
+}
+
+.creating-notice.ready svg:first-child {
+  color: var(--accent);
+}
+
+.creating-notice.failed svg:first-child {
+  color: var(--danger);
+}

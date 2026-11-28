@@ -69,26 +69,65 @@ for (const [name, options] of [
   });
 }
 
-// Last: it takes the stack out of review.
-test('a pull request not in review opens Review at once, then its layer once the host has started its review', { skip, timeout: 120_000 }, async () => {
-  const gone = await http(host.ah, 'DELETE', `/api/review/stacks/${host.stackId}`);
-  assert.equal(gone.status, 200, gone.body);
-  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
-  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
-  await chip.waitFor({ timeout: 20_000 });
-  // The host's answer held back a moment: Review is already open while it's on its way.
-  let answer!: () => void;
-  const held = new Promise<void>((r) => (answer = r));
+// Last: these take the stack out of review.
+async function outOfReview() {
+  const stacks = (await http(host.ah, 'GET', '/api/review/stacks')).json() as { id: string }[];
+  for (const s of stacks) assert.equal((await http(host.ah, 'DELETE', `/api/review/stacks/${s.id}`)).status, 200);
+}
+
+/** The host's answer to starting a review, held back until `release`. */
+async function holdAnswer(page: import('playwright-core').Page) {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
   await page.route('**/api/review/pulls/open', async (route) => {
     await held;
     await route.continue();
   });
+  return release;
+}
+
+test('a pull request not in review says its review is being created, then opens it', { skip, timeout: 120_000 }, async () => {
+  await outOfReview();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
+  await chip.waitFor({ timeout: 20_000 });
+  const release = await holdAnswer(page);
   await chip.click();
-  await until(async () => (await page.evaluate(() => location.hash)) === '#review', 5_000, 'Review, at once');
-  answer();
+  const dialog = page.locator('dialog.creating-review');
+  await dialog.getByText('Creating review').waitFor({ timeout: 5_000 });
+  await dialog.getByText('proj#2').waitFor();
+  // Still the session behind it: it isn't Review yet.
+  assert.equal(await page.evaluate(() => location.hash), `#${host.agentUid}`);
+  if (shots) {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(shots, 'creating.png') });
+  }
+  release();
   await until(async () => /^#review\/[\w-]+\/2$/.test(await page.evaluate(() => location.hash)), 20_000, 'its new review');
-  const made = (await page.evaluate(() => location.hash)).split('/')[1];
-  assert.notEqual(made, host.stackId);
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('back to the session while it is created: a notice says when it is ready, and opens it', { skip, timeout: 120_000 }, async () => {
+  await outOfReview();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
+  await chip.waitFor({ timeout: 20_000 });
+  const release = await holdAnswer(page);
+  await chip.click();
+  await page.getByRole('button', { name: 'Back to session' }).click();
+  assert.equal(await page.locator('dialog.creating-review').count(), 0);
+  release();
+  const notice = page.locator('.creating-notice');
+  await notice.getByText('Review of proj#2 is ready').waitFor({ timeout: 20_000 });
+  assert.equal(await page.evaluate(() => location.hash), `#${host.agentUid}`);
+  if (shots) {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(shots, 'ready.png') });
+  }
+  await notice.getByRole('button', { name: 'Open' }).click();
+  await until(async () => /^#review\/[\w-]+\/2$/.test(await page.evaluate(() => location.hash)), 10_000, 'its review');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
