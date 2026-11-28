@@ -1011,10 +1011,21 @@ final class SceneModel {
     /// chain (`reviewLinks`). `from`: the hub's session the link was in.
     func openPull(_ pull: PullRef, from uid: String?) async {
         guard let hub else { return }
+        // A layer in review now: the live state says which stack, so it opens at once.
+        if let known = hub.review?.branches.first(where: { $0.repo.lowercased() == pull.repo.lowercased() && $0.pr == pull.number }) {
+            openReview(ReviewRoute(stack: known.stackId, pr: known.pr))
+            return
+        }
+        // Else Review opens now, and the layer once the host has found or started its review.
+        let waiting = ReviewRoute()
+        openReview(waiting)
+        toast("Opening \(pull.label)…")
         do {
             let res = try await ReviewAPI(api: hub.api).openPull(repo: pull.repo, pr: pull.number, from: uid)
+            if res.created { toast("Started review of \(pull.label)") }
+            // Only where it left you: somewhere else since, it doesn't take you away.
+            guard route == .review(waiting), reviewPath.isEmpty else { return }
             openReview(ReviewRoute(stack: res.stack.id, pr: res.pr))
-            if res.created { toast("Started review of #\(pull.number)") }
         } catch {
             toast("Couldn’t open its review: \(APIError.wrap(error).message)")
         }

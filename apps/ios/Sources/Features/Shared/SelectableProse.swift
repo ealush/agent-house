@@ -186,9 +186,17 @@ final class ProseTextView: UITextView {
             let bearing = MentionChip.bearing(font.pointSize)
             let lines = chipLines(range)
             if lines.isEmpty { measured = false }
+            // Where its letters end: its last letter's start and its own width. A chip that ends its
+            // paragraph has a line rect running on to the line's end (a list item's link stretched
+            // across the whole line), and so does the caret after it when another paragraph follows.
+            let lastAt = NSMaxRange(range) - 1
+            let ink = position(from: beginningOfDocument, offset: lastAt).map { start in
+                caretRect(for: start).minX + NSAttributedString(string: (text.string as NSString).substring(with: NSRange(location: lastAt, length: 1)), attributes: [.font: text.attribute(.font, at: lastAt, effectiveRange: nil) ?? font]).size().width
+            }
             for (i, line) in lines.enumerated() {
                 let left = i == 0 ? line.minX + bearing : line.minX
-                let right = i == lines.count - 1 ? line.maxX - bearing : line.maxX
+                var right = i == lines.count - 1 ? line.maxX - bearing : line.maxX
+                if i == lines.count - 1, let ink, ink > left { right = min(right, ink - bearing) }
                 let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: left, right: right, font: font), tint: tint)
                 insertSubview(chip, at: 0)
                 chips.append(chip)

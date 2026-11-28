@@ -503,7 +503,7 @@ function recording() {
 function pullLink() {
   clock = Math.max(clock, Date.now());
   user('/pull', 1);
-  say('The invalidation fix is up as PR #102 (https://github.com/orbit/orbit-api/pull/102). Its tests pass, and it sits on the cache PR. The upstream issue is https://github.com/nodejs/node/pull/51234.', 2);
+  say('The invalidation fix is up as PR #102 (https://github.com/orbit/orbit-api/pull/102). Its tests pass, and it sits on the cache PR. The upstream issue is https://github.com/nodejs/node/pull/51234.\n\n- Cache: https://github.com/orbit/orbit-api/pull/101\n- Invalidation: https://github.com/orbit/orbit-api/pull/102', 2);
   box();
   next();
 }
