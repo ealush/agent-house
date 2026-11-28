@@ -225,6 +225,7 @@ struct ComposerView: View {
     private var box: some View {
         ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: textCap, recall: true,
                     expand: { scene.sheet = .draft(session.key) },
+                    sendDictated: send,
                     willDictate: {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     }) {
@@ -269,6 +270,25 @@ struct ComposerView: View {
     /// Dictation is starting or listening: ✓ beside the microphone ends it, not Send.
     private var dictating: Bool { session.dictation.isDictating }
 
+    /// Send (Queue, Run): a tap, or words said into an empty box once they're in. A short
+    /// message flies up into the conversation as it goes, while the agent is free to take it.
+    private func send() {
+        let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortText = !trimmed.isEmpty && trimmed.count <= 240 && trimmed.filter({ $0 == "\n" }).count <= 3
+        if !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText {
+            room.launchFlight?(trimmed, fieldGlobalFrame)
+        }
+        // Felt as the finger lifts, as the bubble shows: the host's answer can be seconds away
+        // (an upload first), and the tap came with it.
+        if composer.submit(working: session.working) {
+            Haptics.tap()
+        } else {
+            blockedSendShake += 1
+            Haptics.failure()
+            session.notify(composer.isUploading ? "Waiting for the upload to finish" : "Nothing to send yet", tone: .error)
+        }
+    }
+
     @ViewBuilder
     private var sendButton: some View {
         if dictating {
@@ -298,15 +318,7 @@ struct ComposerView: View {
             // ⌘Return) sends now instead.
             let queues = !session.isShell
             Button {
-                // Felt as the finger lifts, as the bubble shows: the host's answer can be
-                // seconds away (an upload first), and the tap came with it.
-                if composer.submit(working: session.working) {
-                    Haptics.tap()
-                } else {
-                    blockedSendShake += 1
-                    Haptics.failure()
-                    session.notify(composer.isUploading ? "Waiting for the upload to finish" : "Nothing to send yet", tone: .error)
-                }
+                send()
             } label: {
                 // Send's pink, its height and its place, with the word for what it does.
                 Text(queues ? "Queue" : "Run")
@@ -335,19 +347,7 @@ struct ComposerView: View {
         } else if !composer.isEmpty {
             // Folded away while there's nothing to send: it comes up with the first letter.
             Button {
-                let draft = composer.text
-                let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                let shortText = !trimmed.isEmpty && trimmed.count <= 240 && trimmed.filter({ $0 == "\n" }).count <= 3
-                if !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText {
-                    room.launchFlight?(trimmed, fieldGlobalFrame)
-                }
-                if composer.submit(working: session.working) {
-                    Haptics.tap()
-                } else {
-                    blockedSendShake += 1
-                    Haptics.failure()
-                    session.notify(composer.isUploading ? "Waiting for the upload to finish" : "Nothing to send yet", tone: .error)
-                }
+                send()
             } label: {
                 // ah's Send: the accent-filled circle, the one pink control.
                 Image(systemName: "arrow.up")
@@ -553,7 +553,7 @@ struct DictationMic: View {
             Haptics.tap()
             Task {
                 if dictation.isListening {
-                    await dictation.finish(into: composer)
+                    await dictation.finish(into: composer, send: true)
                 } else if dictation.phase == .starting {
                     // Released before capture finished starting: cancel cleanly so no mic is stranded.
                     await dictation.cancel(in: composer)
@@ -1441,21 +1441,12 @@ struct ComposerTextField: UIViewRepresentable {
             }
             // What was said is still being written down: Send waits for it, and so does Return.
             if parent.role.dictation?.isWriting == true { return }
-            switch parent.role {
-            case .session(let session):
-                // An empty box steers the next queued message, like its Steer button.
-                if composer.isEmpty {
-                    _ = session.queue.steerFirst()
-                    return
-                }
-                composer.submit(working: session.working)
-            case .newSession(let draft, let start):
-                // Left to the box, the press went on to the sidebar's list, which opened its
-                // first session instead.
-                if draft.canStart { start() }
-            case .message(let message):
-                if !composer.isEmpty, !message.busy { message.send() }
+            // An empty box steers the next queued message, like its Steer button.
+            if let session = parent.role.session, composer.isEmpty {
+                _ = session.queue.steerFirst()
+                return
             }
+            parent.role.send(composer)
         }
 
         /// Keys the composer answers itself, after the app's commands had their chance.

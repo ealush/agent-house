@@ -149,6 +149,13 @@ final class DictationModel {
         heard.filter { ($0.start ?? .infinity) >= placedThrough - 0.1 }.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private(set) var last: Inserted?
+    /// Moves on each time words said into an empty box are in it, with ✓ (or the microphone let
+    /// go) what ended it: the box sends them, as Send would.
+    private(set) var sends = 0
+    /// The box held nothing as this dictation started (no text, file or chip).
+    private var startedEmpty = false
+    /// You ended it, into a box that was empty: once the words are in, they go.
+    private var sendsWhenWritten = false
     /// The host's Voice settings; nil when it doesn't do voice or before they're read.
     private(set) var settings: VoiceSettings?
     /// This dictation puts each batch in the box as it's heard (Words as You Speak).
@@ -238,7 +245,7 @@ final class DictationModel {
     func toggle(into composer: ComposerModel, preview: Bool = false) async {
         switch phase {
         case .idle, .failed, .denied: await start(into: composer, preview: preview)
-        case .listening: await finish(into: composer)
+        case .listening: await finish(into: composer, send: true)
         case .starting, .writing: break
         }
     }
@@ -259,6 +266,8 @@ final class DictationModel {
         placedThrough = 0
         placed = ""
         editedLive = false
+        startedEmpty = composer.isEmpty
+        sendsWhenWritten = false
         // The words may need this device after all (the settings changed): read them while
         // listening, and decide when the recording ends.
         reading = Task { await refresh() }
@@ -323,10 +332,12 @@ final class DictationModel {
         }
     }
 
-    /// Stops listening and puts the words in the box.
-    func finish(into composer: ComposerModel) async {
+    /// Stops listening and puts the words in the box. `send`: you ended it (✓, or the
+    /// microphone let go), so words said into an empty box go once they're in.
+    func finish(into composer: ComposerModel, send: Bool = false) async {
         guard isListening, let capture else { return }
         limit?.cancel()
+        sendsWhenWritten = send && startedEmpty
         phase = .writing
         let result: CaptureResult
         do {
@@ -355,6 +366,7 @@ final class DictationModel {
     /// Stops listening and keeps nothing: what went into the box as you spoke comes out again.
     func cancel(in composer: ComposerModel? = nil) async {
         attempt += 1
+        sendsWhenWritten = false
         limit?.cancel()
         reading?.cancel()
         hearing?.cancel()
@@ -614,6 +626,14 @@ final class DictationModel {
         last = Inserted(text: text, raw: raw, heardBy: byDevice ? thisDevice : speech, cleanedBy: cleanedBy)
         finished(result)
         if let note { composer.notify(note) }
+        sendIfAsked()
+    }
+
+    /// The words are in: a box that was empty when you started sends them, now (`sends`).
+    private func sendIfAsked() {
+        guard sendsWhenWritten else { return }
+        sendsWhenWritten = false
+        sends += 1
     }
 
     private func dropBatches() {
@@ -627,6 +647,7 @@ final class DictationModel {
 
     func dismiss() {
         guard !isBusy else { return }
+        sendsWhenWritten = false
         discardKept()
         phase = .idle
     }
@@ -643,6 +664,7 @@ final class DictationModel {
             insert(words.text, into: composer, as: .last)
             last = Inserted(text: words.text, raw: words.raw, heardBy: words.heardBy, cleanedBy: words.cleanedBy)
             if let note = words.note { composer.notify(note) }
+            sendIfAsked()
         } catch {
             // Its session is gone: no Try Again to keep the recording for.
             if closed { finished(result); return }

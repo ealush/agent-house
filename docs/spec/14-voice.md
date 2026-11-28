@@ -140,7 +140,11 @@ recording may take four minutes to arrive.
   each batch in the box as soon as it's heard. Everything happens in the box: while
   you speak its bottom row is ✕, the waveform across the box and ✓, which stays put
   as the words go in above it at the caret; while they're written down and tidied,
-  a ring turns around Send, which waits for them. Only a failure shows a card over
+  a ring turns around Send, which waits for them. Begun in an empty box (no text,
+  file or chip) and ended with ✓ (or by letting go of a held microphone), what was
+  said is sent once it's written down, as Send would send it; with anything in the
+  box already, or ended any other way (a call taking the microphone, the time
+  limit, leaving the session), the words go in and wait for Send. Only a failure shows a card over
   the conversation. What goes in is the cleanup's words; if the cleanup fails, the
   words as the speech subscription heard them; if that fails too, the device's own
   hearing. A toast says when it fell back. There's no undo for a cleanup.
