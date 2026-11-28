@@ -193,7 +193,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [preview, setPreview] = useState<string | null>(null);
   function openChip(m: Chip) {
     if (m.pull) {
-      if (review) void openPullReview(m.pull, review.open, w && w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review"));
+      if (review) void openPullReview(m.pull, review, w && w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review"));
       return;
     }
     if (!m.file) return setPreview(resolveMention(w!.cwd, m.path));

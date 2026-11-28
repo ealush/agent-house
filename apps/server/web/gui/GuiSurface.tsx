@@ -331,13 +331,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A pull request's link opens its review, on the host this page is on (it reviews for its peers too).
   const review = useContext(ReviewContext);
   const reviewRepos = useReviewRepos(!!review);
-  const pullsOpen = review?.open;
   const pulls = useMemo(
     () =>
-      reviewRepos?.size && pullsOpen
-        ? { repos: reviewRepos, open: (p: { repo: string; number: number }) => void openPullReview(p, pullsOpen, w.host === review?.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
+      reviewRepos?.size && review
+        ? { repos: reviewRepos, open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
         : undefined,
-    [reviewRepos, pullsOpen, w.host, w.uid, review?.host],
+    [reviewRepos, review, w.host, w.uid],
   );
   const actions = useMemo<GuiActions>(
     () => ({
