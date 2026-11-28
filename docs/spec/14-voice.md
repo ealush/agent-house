@@ -156,7 +156,8 @@ route for it. **Read Aloud** is in the message's actions: a tap on it, a long pr
 on its steps or pictures, and Message in the menu of words selected in it. While
 it reads, that item is **Stop Reading**, and a **Reading Aloud** pill floats where
 toasts do, over whatever screen you've gone to, with **Stop**. Starting another message stops the first; dictation, a video,
-a call or another app's audio stops it too. Other audio ducks while it speaks (a
+a call or another app's audio stops it too. While dictation listens (in any window)
+it doesn't start, and says so. Other audio ducks while it speaks (a
 podcast pauses).
 
 What's said is the message's words, not its marks (`Spoken`): each heading,

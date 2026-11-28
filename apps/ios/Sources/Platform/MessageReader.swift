@@ -30,14 +30,27 @@ final class MessageReader {
         }
     }
 
-    /// Reads a message's passages (`Spoken`) from the start, or stops it if it's the one being read.
-    func toggle(_ passages: [String], id: String, preferences: DevicePreferences.ReadAloud) {
-        if reading == id { stop() } else { read(passages, id: id, preferences: preferences) }
+    /// Reads a message's passages (`Spoken`) from the start, or stops it if it's the one being
+    /// read. False when it can't start: dictation is listening.
+    @discardableResult
+    func toggle(_ passages: [String], id: String, preferences: DevicePreferences.ReadAloud) -> Bool {
+        if reading == id {
+            stop()
+            return true
+        }
+        return read(passages, id: id, preferences: preferences)
     }
 
-    func read(_ passages: [String], id: String, preferences: DevicePreferences.ReadAloud) {
+    /// False, and nothing changed, while dictation listens in any window: the session is its,
+    /// and a playback one would take its microphone away.
+    @discardableResult
+    func read(_ passages: [String], id: String, preferences: DevicePreferences.ReadAloud) -> Bool {
+        guard !VoiceCapture.isListening else { return false }
         synthesizer.stopSpeaking(at: .immediate)
-        guard !passages.isEmpty else { return stop() }
+        guard !passages.isEmpty else {
+            stop()
+            return true
+        }
         let session = AVAudioSession.sharedInstance()
         // Heard with the ringer switch off, as a message you asked to hear is; a podcast
         // pauses and music ducks under it.
@@ -54,6 +67,7 @@ final class MessageReader {
             last = u
         }
         reading = id
+        return true
     }
 
     /// `handingOver`: something else (dictation, a video) is taking the audio session, and
@@ -99,7 +113,8 @@ final class MessageReader {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
         if let (found, likely) = recognizer.languageHypotheses(withMaximum: 1).first, likely > 0.8, text.count >= 24 || fallback == nil {
-            return found.rawValue
+            // A base code (`zh`, not `zh-Hans`), as voices and Settings know languages.
+            return Locale(identifier: found.rawValue).language.languageCode?.identifier ?? found.rawValue
         }
         return fallback ?? Locale.current.language.languageCode?.identifier ?? "en"
     }

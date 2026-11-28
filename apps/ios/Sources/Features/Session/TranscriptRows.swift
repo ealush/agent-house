@@ -1027,7 +1027,10 @@ enum ReadAloud {
     static func id(of block: FeedBlock, in session: SessionModel) -> String { "\(session.key)/\(block.id)" }
 
     static func toggle(_ block: FeedBlock, in session: SessionModel, scene: SceneModel) {
-        MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud)
+        guard MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud) else {
+            scene.toast("Can’t read aloud while you’re dictating", error: true)
+            return
+        }
         Haptics.tap()
     }
 
