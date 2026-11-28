@@ -6,10 +6,11 @@
 // kept unless the stubbed restart says the new server failed, as a failed migration does.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 let ah: Ah;
@@ -84,6 +85,17 @@ after(async () => {
   await cleanup(ah);
   rmSync(base, { recursive: true, force: true });
 });
+
+const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
+
+/** `ah …` as the host's owner runs it: its local token, its port. */
+function ahCli(...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((resolve) =>
+    execFile(process.execPath, [CLI, ...args], { env: { ...ah.env, AH_PORT: String(ah.port) }, timeout: 60_000 }, (e, out, err) =>
+      resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out, err }),
+    ),
+  );
+}
 
 const built = () => (existsSync(builds) ? readFileSync(builds, 'utf8').trim().split('\n') : []);
 const stateDir = () => join(ah.dir, 'state', 'ah');
@@ -225,6 +237,40 @@ test('an update whose server fails at startup is rolled back: the commit that ra
   } finally {
     unlinkSync(failStart);
   }
+});
+
+test('ah update --check says how far GitHub is ahead, and moves nothing', async () => {
+  const running = git(host, 'rev-parse', 'HEAD');
+  const r = await ahCli('update', '--check');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^${running.slice(0, 8)} on main: `));
+  assert.match(r.out, /GitHub's main is 1 commit ahead: [0-9a-f]{8} third/);
+  assert.equal(git(host, 'rev-parse', 'HEAD'), running);
+});
+
+test('ah update that doesn’t start fails with why, and the host runs what it ran', async () => {
+  const running = git(host, 'rev-parse', 'HEAD');
+  writeFileSync(failStart, '1');
+  try {
+    const r = await ahCli('update');
+    assert.equal(r.code, 1);
+    assert.match(r.out, /Updating [0-9a-f]{8} → [0-9a-f]{8} \(1 commit\): installing and building…\nBuilt\. Restarting into it, and waiting for the new server to start…/);
+    assert.match(r.err, /didn't start, so ah went back to [0-9a-f]{8}, which runs again\.\nWhy: the new server: prisma migrate deploy failed: P3018/);
+    assert.match(r.err, /the end of the log/);
+    assert.equal(git(host, 'rev-parse', 'HEAD'), running);
+  } finally {
+    unlinkSync(failStart);
+  }
+});
+
+test('ah update that starts says so', async () => {
+  const target = git(dev, 'rev-parse', 'HEAD');
+  const r = await ahCli('update');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`Updated to ${target.slice(0, 8)}; it's running\\.`));
+  assert.equal(git(host, 'rev-parse', 'HEAD'), target);
+  const again = await ahCli('update');
+  assert.match(again.out, /Up to date with GitHub\./);
 });
 
 test('the update is audited', async () => {

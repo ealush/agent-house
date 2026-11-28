@@ -42,6 +42,8 @@ export const HELP = `usage: ah <command>
   open [id|name]                              open this tmux window (or that session) in ah's window
   setup tailscale [--off]                     expose ah on your tailnet via \`tailscale serve\` (once)
   setup desktop [--off]                       add ah to the app launcher, in its own window (Omarchy web app)
+  update [--check] [--json]                   update this host from GitHub's main: build, restart, and go back
+                                              to what ran if the new server doesn't start (Settings → System → Version)
   list [--status S] [--agent A] [--space P] [--waiting|--busy|--idle] [--exclude-self] [--json]
                                               live sessions
   show <target> [--json]                      detailed session state, mode, queue, reply & pending prompt (also: inspect, status)
@@ -1304,6 +1306,39 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (json) return console.log(JSON.stringify(job, null, 2));
       console.log(`${job.id}  ${job.name}  ${job.state}${job.nextRunAt ? `  next ${new Date(job.nextRunAt * 1000).toLocaleString()}` : ''}`);
       return;
+    }
+    case 'update': {
+      const json = flag(args, '--json');
+      const short = (sha) => sha.slice(0, 8);
+      const check = await call('POST', '/api/system/update', { check: true });
+      const blocked = check.blocked?.message ?? (check.missing.length ? `GitHub's main doesn't serve this host's API (${check.missing.join(', ')}).` : null);
+      if (args.includes('--check') || blocked || !check.behind) {
+        if (json) return console.log(JSON.stringify(check, null, 2));
+        console.log(`${short(check.current.commit)} on ${check.current.branch ?? 'a detached commit'}: ${check.current.subject}`);
+        if (blocked) fail(blocked);
+        return console.log(check.behind ? `GitHub's main is ${check.behind} commit${check.behind === 1 ? '' : 's'} ahead: ${short(check.target.commit)} ${check.target.subject}` : 'Up to date with GitHub.');
+      }
+      if (!json) console.log(`Updating ${short(check.current.commit)} → ${short(check.target.commit)} (${check.behind} commit${check.behind === 1 ? '' : 's'}): installing and building…`);
+      const r = await call('POST', '/api/system/update', {});
+      if (!r.restarting) return console.log(json ? JSON.stringify(r, null, 2) : 'Already up to date; nothing restarted.');
+      if (!json) console.log('Built. Restarting into it, and waiting for the new server to start…');
+      // The server restarts under us (its local token with it): read the version until the
+      // update's watchdog says how it went (server/updateWatchdog.ts), or give up after 10 minutes.
+      const end = Date.now() + 10 * 60_000;
+      let last = null;
+      while (Date.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        try {
+          const res = await fetch(BASE + apiPath('/api/system/version'), { headers: { authorization: `Bearer ${localToken()}` } });
+          last = res.ok ? (await res.json()).lastUpdate : last;
+        } catch {} // restarting: not answering yet
+        if (last && last.to === r.to && !['restarting', 'failed'].includes(last.phase)) break;
+      }
+      if (json) return console.log(JSON.stringify(last, null, 2));
+      if (last?.phase === 'updated') return console.log(`Updated to ${short(r.to)}; it's running.`);
+      if (last?.phase === 'rolled_back') fail(`the update to ${short(r.to)} didn't start, so ah went back to ${short(r.from)}, which runs again.\nWhy: ${last.reason ?? 'unknown'}${last.log ? `\n\n${last.log}` : ''}`);
+      if (last?.phase === 'rollback_failed') fail(`the update to ${short(r.to)} didn't start, and going back to ${short(r.from)} didn't finish either: ${last.reason ?? 'unknown'}\nSee \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
+      fail(`no word on the update after 10 minutes${last ? ` (it says ${last.phase})` : ''}: see \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
     }
     case 'migrations': {
       const json = flag(args, '--json');

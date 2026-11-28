@@ -26,6 +26,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `open [id\|name]` | open this tmux window, or that session, in ah's desktop window | — |
 | `setup tailscale [--off]` | `tailscale serve` for ah, once | — |
 | `setup desktop [--off]` | add ah to the app launcher | Settings → System → Desktop app |
+| `update [--check] [--json]` | update this host from GitHub's main: build, restart, and go back to what ran when the new server doesn't start; `--check` only looks | Settings → System → Version |
 | `list [--status S] [--agent A] [--space P] [--role R] [--managed-by TARGET] [--tag T] [--waiting\|--busy\|--idle] [--exclude-self] [--json]` | live sessions (with optional status/agent/space/supervision filters) | sidebar, Inbox |
 | `show <target> [--json]` (also `inspect`, `status`) | full session state, supervision metadata, busy duration, permission mode + harness capabilities, queue, last reply and pending prompt | Session header, Inbox card |
 | `whoami [--json]` | the current session's uid and state (when run inside an `ah` session) | — |
