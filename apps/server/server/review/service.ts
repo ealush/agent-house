@@ -759,7 +759,9 @@ export class ReviewService {
     const clones = (await this.repos()).filter((r) => r.repo.toLowerCase() === want).map((r) => r.root);
     const root = own && clones.includes(own) ? own : (clones.find((r) => stacks.some((s) => s.repoRoot === r)) ?? clones[0] ?? null);
     if (!root) throw new ReviewError(404, `${repo} is not a repository on this host`);
-    const open = (await this.recentPrs(root)).filter((p) => p.state === 'OPEN' && !p.crossRepo);
+    // The open PRs alone: every PR the repository ever had takes gh ten seconds and more.
+    const listed = await this.gh(() => listPrs(root, 'open', 200));
+    const open = listed.filter((p) => !p.crossRepo);
     let bottom = open.find((p) => p.number === pr);
     for (const seen = new Set<number>(); bottom && !seen.has(bottom.number); ) {
       seen.add(bottom.number);
@@ -767,11 +769,11 @@ export class ReviewService {
     }
     let stack: StackView;
     try {
-      stack = await this.create(root, { pr: bottom?.number ?? pr });
+      stack = await this.create(root, { pr: bottom?.number ?? pr }, undefined, undefined, { open: listed });
     } catch (err) {
       // The PRs under it are in another review: this one's chain on its own.
       if (!bottom || bottom.number === pr || !(err instanceof ReviewError) || err.status !== 409) throw err;
-      stack = await this.create(root, { pr });
+      stack = await this.create(root, { pr }, undefined, undefined, { open: listed });
     }
     return { stack, pr, created: true };
   }
@@ -843,12 +845,13 @@ export class ReviewService {
    * from PRs you pick, reviewed and merged in the order you give, or from a
    * stack on GitHub, whose PRs join and keep GitHub's order.
    */
-  async create(root: string, input: { pr: number } | { prs: number[] } | { native: number }, title?: string, from?: string): Promise<StackView> {
+  /** `open`: the repository's open PRs, when the caller has just listed them. */
+  async create(root: string, input: { pr: number } | { prs: number[] } | { native: number }, title?: string, from?: string, { open }: { open?: GhPr[] } = {}): Promise<StackView> {
     const main = await this.mainOf(root);
     if (!main) throw new ReviewError(400, 'not a git repository');
     const { repo, trunk } = await this.repoOf(main);
     if (!repo) throw new ReviewError(400, 'not a GitHub repository (or gh is not signed in)');
-    let prs = (await this.gh(() => listPrs(main, 'open', 200))).filter((p) => !p.crossRepo);
+    let prs = (open ?? (await this.gh(() => listPrs(main, 'open', 200)))).filter((p) => !p.crossRepo);
     let order: number[];
     let base: string;
     let source: 'tree' | 'manual' | 'native';
@@ -869,8 +872,9 @@ export class ReviewService {
         source = 'tree';
       } else {
         // Already merged or closed: still a review, so a commit opens here rather than on GitHub.
-        const found = (await this.gh(() => listPrs(main, 'all', 200))).find((p) => p.number === input.pr && !p.crossRepo);
-        if (!found) throw new ReviewError(404, `#${input.pr} is not a pull request in ${repo}`);
+        // That one PR alone (half a second), never every PR the repository ever had (ten and more).
+        const found = await viewPr(main, input.pr);
+        if (!found || found.crossRepo) throw new ReviewError(404, `#${input.pr} is not a pull request in ${repo}`);
         prs = [found];
         order = [found.number];
         base = found.baseRefName || trunk;

@@ -1172,6 +1172,21 @@ test('review: a link to a pull request opens the review it is in, else one from 
   });
 });
 
+test("review: a merged pull request's link starts its review from that PR alone, never every PR the repository had", async () => {
+  const t = await setup();
+  await t.setState((s) => {
+    s.prs.find((p) => p.number === 9)!.state = 'MERGED';
+  });
+  await withGh(t.w, async () => {
+    const opened = await t.svc.openPull('me/proj', 9);
+    assert.deepEqual([opened.created, opened.pr, opened.stack.layers.map((l) => l.pr)], [true, 9, [9]]);
+    // Listing every PR, closed ones too, takes gh ten seconds and more on a real repository.
+    const log = await readFile(`${t.w.stateFile}.log`, 'utf8');
+    assert.doesNotMatch(log, /pr list --state all/);
+    assert.match(log, /pr view 9/);
+  });
+});
+
 test('review: a link to a pull request whose base is in another review starts one of its own', async () => {
   const t = await setup();
   await withGh(t.w, async () => {
