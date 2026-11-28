@@ -256,9 +256,15 @@ struct ComposerBox<Action: View>: View {
                 }
                 action()
             }
+            // As dictation moves on (it starts, ✓ or ✕ ends it, its words come in), the box takes
+            // its new height in one step, and so does its corner: eased (Send coming back, ✓
+            // going), it slid from where it sat in the old box, under the new one's foot, and back.
+            .transaction(value: dictation?.phase) { $0.animation = nil }
+            // Sent, the box is back to a line in one step: so is the corner (a long message's
+            // Send fading out under the box, the microphone sliding back up to it).
+            .transaction(value: composer.justSent) { $0.animation = nil }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sendSize = $0 }
             .animation(.snappy(duration: 0.22), value: composer.isEmpty)
-            .animation(.snappy(duration: 0.22), value: dictation?.isWriting)
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: sendSize.height))
         }

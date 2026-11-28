@@ -229,6 +229,11 @@ struct ComposerView: View {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     }) {
             ZStack { sendButton }
+                // The box's corner's rule (`ComposerBox`), here too, under these easings: as
+                // dictation moves on, or a message goes, the box changes height in one step,
+                // and an eased Stop, Send or Queue slid from where it sat in the old box.
+                .transaction(value: session.dictation.phase) { $0.animation = nil }
+                .transaction(value: composer.justSent) { $0.animation = nil }
                 .animation(.snappy(duration: 0.22), value: composer.showsStop(working: session.working))
                 .animation(.snappy(duration: 0.22), value: session.isShell || (session.working && composer.canSend))
         }

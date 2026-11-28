@@ -28,8 +28,9 @@ struct ChiefComposer: View {
                     .transition(.opacity)
             }
             ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: 160, recall: true) {
+                // As in its session's box: Send takes its place in one step as dictation moves
+                // on, or it slid from where it sat in the box before the words came in.
                 ZStack { sendButton }
-                    .animation(.snappy(duration: 0.22), value: session.dictation.isWriting)
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: composer.suggestions.isEmpty)
