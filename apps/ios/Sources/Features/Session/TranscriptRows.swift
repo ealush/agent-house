@@ -213,6 +213,12 @@ extension BlockRow {
     /// The agent's message, on a long press of its steps, pictures and widgets.
     @ViewBuilder fileprivate var agentMenu: some View {
         Button("Copy", systemImage: "doc.on.doc") { scene.copy(block.text, say: "the message") }
+        if Spoken.hasWords(block) {
+            let reading = MessageReader.shared.reading == ReadAloud.id(of: block, in: session)
+            Button(reading ? "Stop Reading" : "Read Aloud", systemImage: reading ? "stop.fill" : "speaker.wave.2") {
+                ReadAloud.toggle(block, in: session, scene: scene)
+            }
+        }
         LinkButtons(place: messagePlace, scene: scene)
         if session.isLive && block.hasText {
             Button("Quote in Reply", systemImage: "text.quote") {
@@ -276,6 +282,7 @@ extension BlockRow {
                     Haptics.tap()
                 }, at: 0)
             }
+            if Spoken.hasWords(block) { messageItems.insert(ReadAloud.action(block, in: session, scene: scene), at: messageItems.count - 2) }
             items.append(UIMenu(title: "Message", image: UIImage(systemName: "text.bubble"), children: messageItems))
             return items
         }
@@ -1013,6 +1020,25 @@ extension EnvironmentValues {
     @Entry var openSubagent: (@MainActor @Sendable (String) -> Void)? = nil
 }
 
+/// Read Aloud on an agent's message: its words spoken by this device (`MessageReader`), or
+/// stopped if they're the ones being read.
+@MainActor
+enum ReadAloud {
+    static func id(of block: FeedBlock, in session: SessionModel) -> String { "\(session.key)/\(block.id)" }
+
+    static func toggle(_ block: FeedBlock, in session: SessionModel, scene: SceneModel) {
+        MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud)
+        Haptics.tap()
+    }
+
+    static func action(_ block: FeedBlock, in session: SessionModel, scene: SceneModel) -> UIAction {
+        let reading = MessageReader.shared.reading == id(of: block, in: session)
+        return UIAction(title: reading ? "Stop Reading" : "Read Aloud", image: UIImage(systemName: reading ? "stop.fill" : "speaker.wave.2")) { _ in
+            toggle(block, in: session, scene: scene)
+        }
+    }
+}
+
 /// What a brief tap on a message offers, in UIKit's edit menu where the finger was
 /// (`TranscriptController`): all of it copied, quoted in your reply, a link to it. The same
 /// actions as a long press, without the press.
@@ -1027,6 +1053,7 @@ enum MessageActions {
                 scene.copy(block.text, say: "the message")
             })
         }
+        if Spoken.hasWords(block) { items.append(ReadAloud.action(block, in: session, scene: scene)) }
         if session.isLive, block.hasText {
             if block.isAgent {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in

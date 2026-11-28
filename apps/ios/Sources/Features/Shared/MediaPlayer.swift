@@ -51,7 +51,8 @@ private struct MediaPlayerPresenter: UIViewControllerRepresentable {
             }
             return nil
         }
-        // Heard with the ringer switch off, as a video you chose to play is.
+        // Heard with the ringer switch off, as a video you chose to play is, and over nothing.
+        MessageReader.shared.stop(handingOver: true)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         top.present(shown, animated: true) { player.play() }
         let binding = $stream

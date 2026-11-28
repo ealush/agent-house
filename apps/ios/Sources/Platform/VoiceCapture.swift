@@ -42,6 +42,8 @@ final class VoiceCapture: DictationCapture {
         case .allowed: break
         }
         guard !cancelled else { throw CancellationError() }
+        // A message being read aloud would be heard as what you say.
+        MessageReader.shared.stop(handingOver: true)
         let session = AVAudioSession.sharedInstance()
         do {
             // Other audio ducks while you speak, and comes back after.

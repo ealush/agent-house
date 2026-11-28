@@ -858,6 +858,10 @@ struct ToastStack: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if MessageReader.shared.reading != nil {
+                ReadingPill(targets: targets)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
             ForEach(scene.toasts) { toast in
                 ToastCard(toast: toast, scene: scene, targets: targets)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -866,9 +870,49 @@ struct ToastStack: View {
         .padding(.bottom, 24)
         // As the nudges arrive (they bounced in while these slid in half a second's spring).
         .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: scene.toasts.map(\.id))
+        .animation(reduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2), value: MessageReader.shared.reading)
         .onChange(of: scene.toasts.last?.id) { _, _ in
             if let last = scene.toasts.last { UIAccessibility.post(notification: .announcement, argument: last.text) }
         }
+    }
+}
+
+/// A message being read aloud (`MessageReader`), wherever you've gone since: Stop ends it.
+private struct ReadingPill: View {
+    let targets: OverlayTargets
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.wave.2.fill")
+                .foregroundStyle(theme.accent)
+                .accessibilityHidden(true)
+            Text("Reading Aloud")
+                .foregroundStyle(theme.text)
+            Button {
+                Haptics.tap()
+                MessageReader.shared.stop()
+            } label: {
+                Text("Stop")
+                    .font(.ah(.footnote).weight(.semibold))
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(theme.accent.opacity(0.14), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.ahPress)
+            .accessibilityIdentifier("reading-stop")
+        }
+        .font(.ah(.footnote).weight(.medium))
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.line, lineWidth: 0.75))
+        .shadow(color: theme.shadow, radius: 12, y: 5)
+        .overlayTarget("reading-aloud", in: targets)
+        .accessibilityElement(children: .contain)
     }
 }
 
