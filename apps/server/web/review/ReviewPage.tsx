@@ -223,6 +223,8 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
               const sess = s.origin ?? s.owner ?? null;
               const checks = s.checks;
               const isRemoving = removing.has(s.id);
+              const allReviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview' || x.status === 'fixing');
+              const stackReady = !!s.readyToMerge && allReviewed;
               return (
                 <li key={s.id} className={`stack-card-wrap${isRemoving ? ' removing' : ''}`}>
                   <button className="stack-card" disabled={isRemoving} onClick={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)}>
@@ -232,7 +234,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                         {s.repo} · {s.source === 'manual' ? 'picked by hand' : s.source === 'native' ? `GitHub stack #${s.ghStack} into ${s.trunk}` : `into ${s.trunk}`} · {s.merged} of {s.layers} merged
                       </span>
                       <span className="stack-glance">
-                        {s.readyToMerge && <span className="glance-pill ok">Ready for {s.trunk}</span>}
+                        {stackReady && <span className="glance-pill ok">Ready for {s.trunk}</span>}
                         {checks && (checks.fail > 0 ? <span className="glance-pill bad">{checks.fail} check{checks.fail === 1 ? '' : 's'} failing</span> : checks.pending > 0 ? <span className="glance-pill run">{checks.pending} running</span> : checks.pass > 0 ? <span className="glance-pill ok">Checks pass</span> : null)}
                         {(s.blockingFindings ?? 0) > 0 ? (
                           <span className="glance-pill bad">{s.blockingFindings} blocking</span>
@@ -277,7 +279,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                       {s.merged < s.layers && (
                         <button
                           type="button"
-                          className={`btn small stack-merge-btn ${s.readyToMerge ? 'primary' : 'ghost'}`}
+                          className={`btn small stack-merge-btn ${stackReady ? 'primary' : 'ghost'}`}
                           disabled={isRemoving || fetching !== null}
                           onClick={() => void startMerge(s)}
                           aria-label={`Merge ${s.title}`}
@@ -579,8 +581,18 @@ function MergeTable({ stack, onOpen, onMerge, onReady }: { stack: Stack; onOpen:
                 {l.role || i + 1}
               </span>
               <span className="mt-title" role="cell">
-                <span className="mono faint">#{l.pr}</span>
-                <span className="t">{l.title}</span>
+                <span className="t" title={l.title}>{l.title}</span>
+                <span className="mt-meta">
+                  <span className="mono faint">#{l.pr}</span>
+                  {(l.open > 0 || sent > 0) && (
+                    <span className="mt-meta-f">{l.open ? `${l.open} open` : `${sent} sent`}</span>
+                  )}
+                  {(l.checks.fail > 0 || l.checks.pending > 0 || l.checks.pass > 0) && (
+                    <span className={`mt-meta-c ${l.checks.fail ? 'bad' : l.checks.pending ? 'run' : 'ok'}`}>
+                      {l.checks.fail ? `${l.checks.fail} failing` : l.checks.pending ? `${l.checks.pending} running` : `${l.checks.pass} pass`}
+                    </span>
+                  )}
+                </span>
               </span>
               <span role="cell">
                 <span className={`tone-pill ${tone}`}>

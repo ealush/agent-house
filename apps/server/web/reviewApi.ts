@@ -278,6 +278,11 @@ export const STATUS_PILL: Record<LayerStatus, string> = {
 
 export const layerName = (l: { role: string; pr: number }) => (l.role ? `${l.role}` : `#${l.pr}`);
 
+/** A PR's role tag from the end of its title ("(H0)", "(F3)"), matching server/review/stack.ts. */
+export function titleRole(title: string): string {
+  return title.match(/\(([A-Z]{1,3}\d{1,3}[a-z]?)\)\s*$/)?.[1] ?? '';
+}
+
 /** A layer's place in the shared status vocabulary: needs you, an agent working, reviewed, merged, waiting its turn. */
 export type Tone = 'todo' | 'needs' | 'busy' | 'ready' | 'merged' | 'off';
 export function toneOf(status: LayerStatus): Tone {

@@ -5,7 +5,7 @@
 // whole chain is one click, and ah warns when a PR would come before its base.
 // A stack on GitHub is its own group: reviewing it follows GitHub's stack.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { reviewApi, reviewHash, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
+import { reviewApi, reviewHash, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
 import { showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
@@ -28,7 +28,8 @@ function lastRoot(): string {
   }
 }
 
-type Group = { key: string; label: string; chain: boolean; native?: number; rows: { pr: Candidate; depth: number }[] };
+type GroupRow = { pr: Candidate; depth: number; step?: number; parentPr?: number };
+type Group = { key: string; label: string; chain: boolean; native?: number; rows: GroupRow[] };
 
 /** Stacks on GitHub first, then chains (a PR with others built on it), then single PRs by the branch they target. */
 function groups(c: Candidates, all: Map<number, Candidate>): Group[] {
@@ -38,11 +39,15 @@ function groups(c: Candidates, all: Map<number, Candidate>): Group[] {
     label: `GitHub stack #${n.number}`,
     chain: true,
     native: n.number,
-    rows: n.prs.filter((x) => all.has(x)).map((x, i) => ({ pr: all.get(x)!, depth: i })),
+    rows: n.prs
+      .filter((x) => all.has(x))
+      .map((x, i, arr) => ({ pr: all.get(x)!, depth: 0, step: i + 1, parentPr: i > 0 ? arr[i - 1] : undefined })),
   }));
-  const flat = (t: CandidateTree, depth: number, out: { pr: Candidate; depth: number }[]) => {
-    if (!onGitHub.has(t.pr.number)) out.push({ pr: t.pr, depth });
-    for (const ch of t.children) flat(ch, depth + 1, out);
+  // Only indent when a chain actually branches (a parent with 2+ children), so linear chains never staircase off-screen.
+  const flat = (t: CandidateTree, branchDepth: number, out: GroupRow[], parentPr?: number) => {
+    if (!onGitHub.has(t.pr.number)) out.push({ pr: t.pr, depth: branchDepth, step: out.length + 1, parentPr });
+    const nextDepth = t.children.length > 1 ? Math.min(branchDepth + 1, 3) : branchDepth;
+    for (const ch of t.children) flat(ch, nextDepth, out, t.pr.number);
     return out;
   };
   const chains: Group[] = c.trees
@@ -69,19 +74,28 @@ function byBases(order: number[], all: Map<number, Candidate>): number[] {
   return out;
 }
 
-function Row({ pr, depth, on, onToggle, pos }: { pr: Candidate; depth: number; on: boolean; onToggle: () => void; pos: number }) {
+function Row({ pr, depth, step, parentPr, on, onToggle, pos }: { pr: Candidate; depth: number; step?: number; parentPr?: number; on: boolean; onToggle: () => void; pos: number }) {
+  const role = titleRole(pr.title);
   return (
     <li>
-      <label className={`pick-row ${on ? 'on' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
+      <label className={`pick-row ${on ? 'on' : ''} ${depth > 0 ? 'branched' : ''}`} style={{ '--depth': Math.min(depth, 3) } as React.CSSProperties}>
         <span className="pick">
           <input type="checkbox" checked={on} onChange={onToggle} aria-label={`#${pr.number} ${pr.title}`} />
           <span className="box" aria-hidden />
         </span>
-        <span className="mono pr-n">#{pr.number}</span>
+        {step !== undefined && (
+          <span className="pick-step mono" aria-hidden>
+            {depth > 0 ? '↳' : step}
+          </span>
+        )}
+        <span className="pick-id">
+          {role && <span className="role-chip">{role}</span>}
+          <span className="mono pr-n">#{pr.number}</span>
+        </span>
         <span className="pick-text">
-          <span className="t">{pr.title}</span>
+          <span className="t" title={pr.title}>{pr.title}</span>
           <span className="sub mono">
-            {pr.headRefName} → {pr.baseRefName}
+            {parentPr ? `on #${parentPr} · ` : ''}{pr.headRefName} → {pr.baseRefName}
           </span>
         </span>
         <span className="pick-meta">
@@ -361,7 +375,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
               </div>
               <ul className="pick-rows">
                 {g.rows.map((r) => (
-                  <Row key={r.pr.number} pr={r.pr} depth={g.chain ? r.depth : 0} on={order.includes(r.pr.number)} pos={order.indexOf(r.pr.number) + 1} onToggle={() => toggle(r.pr.number)} />
+                  <Row key={r.pr.number} pr={r.pr} depth={g.chain ? r.depth : 0} step={g.chain ? r.step : undefined} parentPr={g.chain ? r.parentPr : undefined} on={order.includes(r.pr.number)} pos={order.indexOf(r.pr.number) + 1} onToggle={() => toggle(r.pr.number)} />
                 ))}
               </ul>
             </div>
