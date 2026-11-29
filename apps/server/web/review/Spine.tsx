@@ -88,10 +88,15 @@ export function Spine({ stack, pr, onPick }: { stack: Stack; pr: number | null; 
 
 function Chip({ l, on, onPick }: { l: Layer; on: boolean; onPick: () => void }) {
   const ref = useIntoView<HTMLButtonElement>(on);
+  const tone = toneOf(l.status);
   return (
     <li>
-      <button ref={ref} className={`spine-chip ${toneOf(l.status)} ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={`${l.role || `#${l.pr}`}: ${l.title} · ${layerLine(l)}`} title={`${l.title} · ${layerLine(l)}`} onClick={onPick}>
-        {l.role || l.pr}
+      <button ref={ref} className={`spine-chip ${tone} ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={`${l.role ? `${l.role} #${l.pr}` : `#${l.pr}`}: ${l.title} · ${layerLine(l)}`} title={`${l.role ? `${l.role} ` : ''}#${l.pr} · ${l.title} · ${layerLine(l)}`} onClick={onPick}>
+        <span className="chip-top">
+          <Dot tone={tone} size="sm" />
+          <span className="chip-name">{l.role || `#${l.pr}`}</span>
+        </span>
+        {l.role && <span className="chip-pr">#{l.pr}</span>}
       </button>
     </li>
   );

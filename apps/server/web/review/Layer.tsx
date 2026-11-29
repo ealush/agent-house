@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
@@ -21,6 +21,14 @@ type PhoneTab = 'diff' | 'findings';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const when = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
+
+const CHECK_ORDER = { bad: 0, run: 1, ok: 2, muted: 3 };
+function checkTone(conclusion: string | null) {
+  const c = (conclusion ?? '').toLowerCase();
+  if (['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(c)) return 'bad';
+  if (['skipped', 'neutral'].includes(c)) return 'muted';
+  return c === 'success' ? 'ok' : 'run';
+}
 
 /** A choice kept in this browser (a fold, a tab), read once. */
 export function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
@@ -275,6 +283,14 @@ export function LayerView({
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const busy = busyLabel !== null;
   const [diffLoading, setDiffLoading] = useState(false);
+  // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
+  const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
+  const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
+  const [checksLoading, setChecksLoading] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const layerBoxRef = useRef<HTMLDivElement>(null);
+  const fileJumpRef = useRef(-1);
+  const findingJumpRef = useRef(-1);
   // How much changed since your review, counted from the since-review patch once it's loaded.
   const [since, setSince] = useState<{ pr: number; lines: number; files: number } | null>(null);
   const label = layer.role || `#${layer.pr}`;
@@ -288,7 +304,59 @@ export function LayerView({
     setCard(firstCard());
     setSelected(new Set());
     setTab('findings');
+    setChecksOpen(layer.checks.fail > 0);
+    fileJumpRef.current = -1;
+    findingJumpRef.current = -1;
   }, [layer.pr]);
+
+  // Fetch detailed check runs & failure logs when the checks tray is open.
+  const checksKey = `${layer.pr}:${rev?.headSha ?? layer.headSha}`;
+  useEffect(() => {
+    if (!checksOpen || checksDetail?.key === checksKey) return;
+    let live = true;
+    setChecksLoading(true);
+    api.checks(stack.id, layer.pr).then(
+      (data) => live && (setChecksDetail({ key: checksKey, data }), setChecksLoading(false)),
+      (e) => live && (setChecksDetail({ key: checksKey, error: e instanceof Error ? e.message : String(e) }), setChecksLoading(false)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [checksOpen, checksKey, stack.id, layer.pr]);
+
+  // ] / [ jump between files in the diff; f / F jump between findings on this layer.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+      const root = layerBoxRef.current;
+      if (!root) return;
+      if (e.key === ']' || e.key === '[') {
+        const blocks = Array.from(root.querySelectorAll<HTMLElement>('.diff-block'));
+        if (!blocks.length) return;
+        e.preventDefault();
+        const delta = e.key === ']' ? 1 : -1;
+        const nextIdx = (fileJumpRef.current + delta + blocks.length) % blocks.length;
+        fileJumpRef.current = nextIdx;
+        blocks[nextIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        blocks[nextIdx].querySelector<HTMLElement>('.diff-file')?.focus({ preventScroll: true });
+      } else if (e.key === 'f' || e.key === 'F') {
+        const items = Array.from(root.querySelectorAll<HTMLElement>('.finding-inline, .finding-card'));
+        if (!items.length) {
+          if (findingsOpen !== 'open') setFindingsOpen('open');
+          return;
+        }
+        e.preventDefault();
+        const delta = e.key === 'f' ? 1 : -1;
+        const nextIdx = (findingJumpRef.current + delta + items.length) % items.length;
+        findingJumpRef.current = nextIdx;
+        items[nextIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [findingsOpen]);
 
   useEffect(() => {
     if (layer.status === 'rereview' && layer.reviewed) setMode('since');
@@ -478,9 +546,9 @@ export function LayerView({
       setImporting(false);
     }
   };
-  const addFinding = async (f: { path: string; line: number; title: string; body: string; severity: string }) => {
+  const addFinding = async (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: string }) => {
     try {
-      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.line });
+      await api.addFinding(stack.id, { ownerPr: layer.pr, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd });
       toast('Comment queued');
       onFindings();
       onStack();
@@ -489,16 +557,17 @@ export function LayerView({
       throw e;
     }
   };
-  const sendLine = async (f: { path: string; line: number; title: string; body: string; severity: string }) => {
+  const sendLine = async (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: string }) => {
     if (!linkedSession) {
       await addFinding(f);
-      setSending({ ids: [], extra: `${f.path}:${f.line} — ${f.title}${f.body ? `\n${f.body}` : ''}` });
+      const span = f.lineEnd > f.lineStart ? `${f.lineStart}-${f.lineEnd}` : `${f.lineStart}`;
+      setSending({ ids: [], extra: `${f.path}:${span} — ${f.title}${f.body ? `\n${f.body}` : ''}` });
       return;
     }
     try {
       const out = await api.dispatch(stack.id, layer.pr, {
         findingIds: [],
-        comment: { title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.line },
+        comment: { title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd },
       });
       const who = out.dispatch.targetTitle || sessionDisplay || 'session';
       toast(out.outcome === 'queued' ? `Queued for ${who}` : `Sent to ${who}`);
@@ -676,11 +745,17 @@ export function LayerView({
         </button>
       )}
       {layer.checks.fail > 0 ? (
-        <span className="glance-pill bad">{layer.checks.fail} check{layer.checks.fail === 1 ? '' : 's'} failing</span>
+        <button type="button" className={`glance-pill bad clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect failing CI checks and logs">
+          {layer.checks.fail} check{layer.checks.fail === 1 ? '' : 's'} failing
+        </button>
       ) : layer.checks.pending > 0 ? (
-        <span className="glance-pill run">{layer.checks.pending} check{layer.checks.pending === 1 ? '' : 's'} running</span>
+        <button type="button" className={`glance-pill run clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect running CI checks">
+          {layer.checks.pending} check{layer.checks.pending === 1 ? '' : 's'} running
+        </button>
       ) : layer.checks.pass > 0 ? (
-        <span className="glance-pill ok">{layer.checks.pass} check{layer.checks.pass === 1 ? '' : 's'} pass</span>
+        <button type="button" className={`glance-pill ok clickable ${checksOpen ? 'on' : ''}`} aria-expanded={checksOpen} onClick={() => setChecksOpen((v) => !v)} title="Inspect CI checks">
+          {layer.checks.pass} check{layer.checks.pass === 1 ? '' : 's'} pass
+        </button>
       ) : (
         <span className="glance-pill">No CI checks</span>
       )}
@@ -708,6 +783,89 @@ export function LayerView({
         </>
       )}
     </div>
+  );
+
+  const rerunFailedJobs = async () => {
+    if (rerunning) return;
+    setRerunning(true);
+    try {
+      const out = await api.rerunChecks(stack.id, layer.pr);
+      toast(`Rerunning ${out.rerun.length} failed workflow${out.rerun.length === 1 ? '' : 's'}`);
+      setChecksDetail(null);
+      onStack();
+    } catch (e) {
+      showError(e, "Couldn't rerun failed jobs");
+    } finally {
+      setRerunning(false);
+    }
+  };
+
+  const checksData = checksDetail && checksDetail.key === checksKey && 'data' in checksDetail ? checksDetail.data : null;
+  const checksErr = checksDetail && checksDetail.key === checksKey && 'error' in checksDetail ? checksDetail.error : null;
+  const hasRerunnable = !!checksData?.runs.some((r) => r.runId !== null && ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
+  const checksTray = checksOpen && (
+    <section className="checks-tray" aria-label="CI checks">
+      <div className="checks-tray-head">
+        <span className="card-label">CI checks</span>
+        <span className="spacer" />
+        {hasRerunnable && (
+          <button type="button" className="btn small" disabled={rerunning} onClick={() => void rerunFailedJobs()}>
+            <Icon name="reload" size={13} /> {rerunning ? 'Rerunning…' : 'Rerun failed jobs'}
+          </button>
+        )}
+        <button type="button" className="icon-btn" aria-label="Hide CI checks" onClick={() => setChecksOpen(false)}>
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      {checksData?.passedAbove && (
+        <p className="checks-above">
+          <Icon name="check" size={14} />
+          <span>
+            Layer above (<b>{checksData.passedAbove.role || `#${checksData.passedAbove.pr}`}</b>), which contains this one, passed CI.
+          </span>
+        </p>
+      )}
+      {checksLoading && !checksData && <p className="hint">Reading check runs from GitHub…</p>}
+      {checksErr && <p className="hint">Couldn't read check runs: {checksErr}</p>}
+      {checksData && (
+        <ul className="checks-runs">
+          {checksData.runs.toSorted((a, b) => CHECK_ORDER[checkTone(a.conclusion)] - CHECK_ORDER[checkTone(b.conclusion)]).map((r) => {
+            const tone = checkTone(r.conclusion);
+            const failed = tone === 'bad';
+            return (
+              <li key={r.id} className={`check-run ${tone}`}>
+                <div className="check-run-line">
+                  <span className={`check-dot ${tone}`} aria-hidden />
+                  <span className="check-name">{r.name}</span>
+                  {r.flaky && <span className="glance-pill warn">Known flake</span>}
+                  <span className="hint">{r.conclusion ?? r.status}</span>
+                  {r.url && (
+                    <a className="crumb-link" href={r.url} target="_blank" rel="noreferrer" title="Open job on GitHub">
+                      <Icon name="external" size={12} />
+                    </a>
+                  )}
+                </div>
+                {r.failedTests && r.failedTests.length > 0 && (
+                  <ul className="check-failed-tests">
+                    {r.failedTests.map((t) => (
+                      <li key={t} className="mono">
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {r.excerpt && (
+                  <details className="check-log" open={failed && !checksData.passedAbove}>
+                    <summary className="hint">Failure log</summary>
+                    <pre className="mono">{r.excerpt}</pre>
+                  </details>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 
   const banner = (
@@ -977,9 +1135,10 @@ export function LayerView({
 
   if (narrow)
     return (
-      <div className="layer phone">
+      <div ref={layerBoxRef} className="layer phone">
         {head}
         {verdictBar}
+        {checksTray}
         <Seg<PhoneTab>
           label="Layer"
           value={tab}
@@ -1025,11 +1184,12 @@ export function LayerView({
     );
 
   return (
-    <div className="layer">
+    <div ref={layerBoxRef} className="layer">
       {head}
       {verdictBar}
       {banner}
       <div className="layer-main">
+        {checksTray}
         {diffPane}
         {layer.state === 'open' && <Gates layer={layer} />}
       </div>

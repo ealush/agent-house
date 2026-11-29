@@ -5,7 +5,7 @@
 // whole chain is one click, and ah warns when a PR would come before its base.
 // A stack on GitHub is its own group: reviewing it follows GitHub's stack.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { reviewApi, reviewHash, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
+import { parsePullLink, reviewApi, reviewHash, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
 import { showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
@@ -28,7 +28,8 @@ function lastRoot(): string {
   }
 }
 
-type Group = { key: string; label: string; chain: boolean; native?: number; rows: { pr: Candidate; depth: number }[] };
+type GroupRow = { pr: Candidate; depth: number; step?: number; parentPr?: number };
+type Group = { key: string; label: string; chain: boolean; native?: number; rows: GroupRow[] };
 
 /** Stacks on GitHub first, then chains (a PR with others built on it), then single PRs by the branch they target. */
 function groups(c: Candidates, all: Map<number, Candidate>): Group[] {
@@ -38,11 +39,15 @@ function groups(c: Candidates, all: Map<number, Candidate>): Group[] {
     label: `GitHub stack #${n.number}`,
     chain: true,
     native: n.number,
-    rows: n.prs.filter((x) => all.has(x)).map((x, i) => ({ pr: all.get(x)!, depth: i })),
+    rows: n.prs
+      .filter((x) => all.has(x))
+      .map((x, i, arr) => ({ pr: all.get(x)!, depth: 0, step: i + 1, parentPr: i > 0 ? arr[i - 1] : undefined })),
   }));
-  const flat = (t: CandidateTree, depth: number, out: { pr: Candidate; depth: number }[]) => {
-    if (!onGitHub.has(t.pr.number)) out.push({ pr: t.pr, depth });
-    for (const ch of t.children) flat(ch, depth + 1, out);
+  // Only indent when a chain actually branches (a parent with 2+ children), so linear chains never staircase off-screen.
+  const flat = (t: CandidateTree, branchDepth: number, out: GroupRow[], parentPr?: number) => {
+    if (!onGitHub.has(t.pr.number)) out.push({ pr: t.pr, depth: branchDepth, step: out.length + 1, parentPr });
+    const nextDepth = t.children.length > 1 ? Math.min(branchDepth + 1, 3) : branchDepth;
+    for (const ch of t.children) flat(ch, nextDepth, out, t.pr.number);
     return out;
   };
   const chains: Group[] = c.trees
@@ -69,19 +74,28 @@ function byBases(order: number[], all: Map<number, Candidate>): number[] {
   return out;
 }
 
-function Row({ pr, depth, on, onToggle, pos }: { pr: Candidate; depth: number; on: boolean; onToggle: () => void; pos: number }) {
+function Row({ pr, depth, step, parentPr, on, onToggle, pos }: { pr: Candidate; depth: number; step?: number; parentPr?: number; on: boolean; onToggle: () => void; pos: number }) {
+  const role = titleRole(pr.title);
   return (
     <li>
-      <label className={`pick-row ${on ? 'on' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
+      <label className={`pick-row ${on ? 'on' : ''} ${depth > 0 ? 'branched' : ''}`} style={{ '--depth': Math.min(depth, 3) } as React.CSSProperties}>
         <span className="pick">
           <input type="checkbox" checked={on} onChange={onToggle} aria-label={`#${pr.number} ${pr.title}`} />
           <span className="box" aria-hidden />
         </span>
-        <span className="mono pr-n">#{pr.number}</span>
+        {step !== undefined && (
+          <span className="pick-step mono" aria-hidden>
+            {depth > 0 ? '↳' : step}
+          </span>
+        )}
+        <span className="pick-id">
+          {role && <span className="role-chip">{role}</span>}
+          <span className="mono pr-n">#{pr.number}</span>
+        </span>
         <span className="pick-text">
-          <span className="t">{pr.title}</span>
+          <span className="t" title={pr.title}>{pr.title}</span>
           <span className="sub mono">
-            {pr.headRefName} → {pr.baseRefName}
+            {parentPr ? `on #${parentPr} · ` : ''}{pr.headRefName} → {pr.baseRefName}
           </span>
         </span>
         <span className="pick-meta">
@@ -180,6 +194,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
   const [title, setTitle] = useState('');
   const [titled, setTitled] = useState(false);
   const [filter, setFilter] = useState('');
+  const [customPath, setCustomPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -188,9 +203,31 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
     if (stack) return;
     api.repos().then((r) => {
       setRepos(r);
-      setRoot((cur) => cur || (r.some((x) => x.root === lastRoot()) ? lastRoot() : (r[0]?.root ?? '')));
+      setRoot((cur) => cur || lastRoot() || (r[0]?.root ?? ''));
     }, (e) => setError(e.message));
   }, [stack?.id]);
+
+  const openFromInput = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = customPath.trim();
+    if (!raw || busy) return;
+    const pull = parsePullLink(raw);
+    if (pull) {
+      setBusy(true);
+      try {
+        const res = await api.openPull(pull.repo, pull.pr);
+        onDone(res.stack);
+      } catch (err) {
+        showError(err, `Couldn't open ${pull.repo}#${pull.pr}`);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    rememberRoot(raw);
+    setRoot(raw);
+    setCustomPath('');
+  };
   useEffect(() => {
     if (!root) return;
     setCands(null);
@@ -338,7 +375,24 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
       </header>
       <div className="pick-body">
         <section className="pick-list" aria-label="Open pull requests">
-          {repos?.length === 0 && <p className="panel-msg">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in.</p>}
+          {!stack && (
+            <form className="quick-open-bar compact" onSubmit={openFromInput}>
+              <Icon name="pull" size={15} />
+              <input
+                value={customPath}
+                onChange={(e) => setCustomPath(e.target.value)}
+                placeholder="Open a GitHub PR link or another local repo path (e.g. ~/code/my-repo)…"
+                aria-label="Open a PR link or repository path"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              <button type="submit" className="btn small" disabled={!customPath.trim() || busy}>
+                {parsePullLink(customPath) ? 'Open PR' : 'Load repo'}
+              </button>
+            </form>
+          )}
+          {repos?.length === 0 && !root && <p className="panel-msg">No GitHub repositories found automatically yet. Enter a local repository path or paste a GitHub PR link above.</p>}
           {error && <p className="panel-msg">{error}</p>}
           {!cands && !error && root && <p className="panel-msg">Asking GitHub…</p>}
           {cands && all.size === 0 && <p className="panel-msg">No open pull requests in {cands.repo}.</p>}
@@ -361,7 +415,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
               </div>
               <ul className="pick-rows">
                 {g.rows.map((r) => (
-                  <Row key={r.pr.number} pr={r.pr} depth={g.chain ? r.depth : 0} on={order.includes(r.pr.number)} pos={order.indexOf(r.pr.number) + 1} onToggle={() => toggle(r.pr.number)} />
+                  <Row key={r.pr.number} pr={r.pr} depth={g.chain ? r.depth : 0} step={g.chain ? r.step : undefined} parentPr={g.chain ? r.parentPr : undefined} on={order.includes(r.pr.number)} pos={order.indexOf(r.pr.number) + 1} onToggle={() => toggle(r.pr.number)} />
                 ))}
               </ul>
             </div>

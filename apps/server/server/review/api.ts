@@ -173,6 +173,14 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     return send(res, 200, await svc.layerDiff(m[1], Number(m[2]), mode === 'since' || mode === 'cumulative' ? mode : 'this'));
   }
 
+  if ((m = route('GET', `/stacks/${ID}/layers/${PR}/checks`))) return send(res, 200, await svc.layerChecks(m[1], Number(m[2])));
+
+  if ((m = route('POST', `/stacks/${ID}/layers/${PR}/checks/rerun`))) {
+    const out = await svc.rerunChecks(m[1], Number(m[2]));
+    audit(req, 'review.checks.rerun', { stack: m[1], pr: Number(m[2]), rerun: out.rerun });
+    return send(res, 200, out);
+  }
+
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/busy`))) return send(res, 200, svc.busy(m[1], Number(m[2])));
 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/summary`))) {

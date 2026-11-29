@@ -25,6 +25,41 @@ after(async () => {
 const finding = async (o: Record<string, unknown>) => (await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 2, severity: 'should', ...o } })).json() as { id: number };
 const findings = async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`)).json() as { id: number; title: string; body: string; state: string }[];
 
+test('desktop: CI checks put failures first and mute skipped and neutral runs', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  await page.route('**/layers/2/checks', (route) => route.fulfill({
+    json: {
+      head: 'a'.repeat(40),
+      passedAbove: null,
+      runs: ['skipped', 'success', 'neutral', 'in_progress', 'failure', 'queued', 'timed_out'].map((state, id) => ({
+        id, name: state, status: ['in_progress', 'queued'].includes(state) ? state : 'completed',
+        conclusion: ['in_progress', 'queued'].includes(state) ? null : state, url: null, runId: null,
+      })),
+    },
+  }));
+  await page.getByRole('button', { name: '1 check pass', exact: true }).click();
+  const tray = page.getByRole('region', { name: 'CI checks', exact: true });
+  await tray.locator('.check-run').first().waitFor();
+  assert.deepEqual(await tray.locator('.check-name').allTextContents(), ['failure', 'timed_out', 'in_progress', 'queued', 'success', 'skipped', 'neutral']);
+  assert.equal(await tray.locator('.check-dot.bad').count(), 2);
+  assert.equal(await tray.locator('.check-dot.run').count(), 2);
+  assert.equal(await tray.locator('.check-dot.ok').count(), 1);
+  assert.equal(await tray.locator('.check-dot.muted').count(), 2);
+  for (const dot of await tray.locator('.check-dot.muted').all()) {
+    assert.equal(await dot.evaluate((el) => getComputedStyle(el).backgroundColor), await dot.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--muted)';
+      el.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    }));
+  }
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-ci-checks.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: the layer’s title is whole beside the actions, with the role its PR title gives it', { skip, timeout: 120_000 }, async () => {
   // A laptop's width with the reviewer open: where the title used to be squeezed to a few letters.
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);

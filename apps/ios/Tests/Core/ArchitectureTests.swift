@@ -169,3 +169,78 @@ private final class ApprovingHost: HTTPTransport, @unchecked Sendable {
     await #expect(throws: APIError.self) { _ = try await review.approve("s1", pr: 102, approved: false) }
     #expect(host.bodies.last?["head"] == nil, "a withdrawal names none")
 }
+
+@Test func generatedAndTextFilesAreNeverFlaggedAsUntestedInArchitecture() {
+    let generatedPatch = """
+    diff --git a/llms-full.txt b/llms-full.txt
+    --- a/llms-full.txt
+    +++ b/llms-full.txt
+    @@ -1,1 +1,2 @@
+     # Vest docs
+    +Added schema relationships guide
+    diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+    --- a/pnpm-lock.yaml
+    +++ b/pnpm-lock.yaml
+    @@ -1,1 +1,2 @@
+     lockfileVersion: '9.0'
+    +importers: {}
+    diff --git a/scripts/bundle-size.baseline.json b/scripts/bundle-size.baseline.json
+    --- a/scripts/bundle-size.baseline.json
+    +++ b/scripts/bundle-size.baseline.json
+    @@ -1,1 +1,2 @@
+     {}
+    +"gzip": 20672
+    diff --git a/src/schema.generated.ts b/src/schema.generated.ts
+    --- a/src/schema.generated.ts
+    +++ b/src/schema.generated.ts
+    @@ -1,1 +1,2 @@
+    +export const GENERATED = true;
+    """
+    let arch = ArchitectureOverview.read(FileDiff.files(in: generatedPatch), head: "abc")
+    #expect(arch.claims(.untested).isEmpty, "generated, lock, baseline and txt files are never flagged as untested")
+    #expect(arch.claims(.interfaceAdded).isEmpty, "generated files do not pollute interface claims")
+    #expect(ArchitectureOverview.role("llms-full.txt") == .docs)
+    #expect(ArchitectureOverview.isGenerated("llms-full.txt"))
+    #expect(ArchitectureOverview.isGenerated("Package.resolved"))
+    #expect(ArchitectureOverview.isGenerated("scripts/bundle-size.baseline.json"))
+}
+
+@Test func stackSummaryOffersMergeOnListOnlyWhenAllOpenLayersAreReviewed() {
+    let mixed = StackSummary(
+        id: "s1", title: "Stack", repo: "ealush/vest", trunk: "latest", state: "open",
+        source: "manual", ghStack: nil, layers: 11, merged: 0, needsYou: 0, next: 1351, syncedAt: 0,
+        spine: [
+            .init(pr: 1351, role: "H0", status: .approved),
+            .init(pr: 1353, role: "F1", status: .unreviewed),
+        ],
+        readyToMerge: true
+    )
+    #expect(!mixed.offersMergeOnList, "never offers prominent Merge while unreviewed layers remain")
+
+    let allReviewed = StackSummary(
+        id: "s2", title: "Stack", repo: "ealush/vest", trunk: "latest", state: "open",
+        source: "manual", ghStack: nil, layers: 2, merged: 0, needsYou: 0, next: 1351, syncedAt: 0,
+        spine: [
+            .init(pr: 1351, role: "H0", status: .approved),
+            .init(pr: 1353, role: "F1", status: .approved),
+        ],
+        readyToMerge: true
+    )
+    #expect(allReviewed.offersMergeOnList, "offers Merge once every open layer is reviewed and next is ready")
+}
+
+@Test func pullLinkParserReadsGitHubURLsAndShorthand() {
+    let url = ReviewPullLink.parse("https://github.com/ealush/agent-house/pull/255/files")
+    #expect(url?.repo == "ealush/agent-house" && url?.pr == 255)
+    let short = ReviewPullLink.parse("ealush/vest#1351")
+    #expect(short?.repo == "ealush/vest" && short?.pr == 1351)
+    #expect(ReviewPullLink.parse("not-a-link") == nil)
+}
+
+@Test func layerChecksDetailDecodesRunsFlakesAndPassedAbove() throws {
+    let json = #"{"head":"abc1234","runs":[{"id":1,"name":"server","status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/9/job/1","runId":9,"failedTests":["test A"],"excerpt":"AssertionError","flaky":true}],"passedAbove":{"pr":2,"role":"F2"}}"#
+    let decoded = try JSONDecoder().decode(LayerChecksDetail.self, from: Data(json.utf8))
+    #expect(decoded.head == "abc1234")
+    #expect(decoded.runs.count == 1 && decoded.runs[0].isFailure && decoded.runs[0].flaky == true)
+    #expect(decoded.passedAbove?.name == "F2")
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Candidates, type Finding, type Layer, type OwnerSuggestion, type Stack, type StackSummary } from '../reviewApi.ts';
+import { parsePullLink, parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Candidates, type Finding, type Layer, type OwnerSuggestion, type Stack, type StackSummary } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
@@ -128,6 +128,30 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
   /** The stack whose merge dialog is up, read in full (its layers' gates) when its card's Merge was clicked. */
   const [merging, setMerging] = useState<Stack | null>(null);
   const [fetching, setFetching] = useState<string | null>(null);
+  const [quickInput, setQuickInput] = useState('');
+  const [openingQuick, setOpeningQuick] = useState(false);
+  const openQuick = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = quickInput.trim();
+    if (!raw || openingQuick) return;
+    const pull = parsePullLink(raw);
+    if (pull) {
+      setOpeningQuick(true);
+      try {
+        const res = await api.openPull(pull.repo, pull.pr);
+        setQuickInput('');
+        onOpen(res.stack.id, res.pr);
+      } catch (err) {
+        showError(err, `Couldn't open ${pull.repo}#${pull.pr}`);
+      } finally {
+        setOpeningQuick(false);
+      }
+      return;
+    }
+    rememberRoot(raw);
+    setQuickInput('');
+    onPick();
+  };
   const reviewKey = JSON.stringify(state.review?.alerts ?? []);
   useEffect(() => {
     api.stacks().then(setStacks, () => setStacks([]));
@@ -200,17 +224,29 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
             )}
           </p>
         </div>
-        {/* A stack starts from a project's pull requests: with none to start from, no button that leads nowhere. */}
-        {!nothing && (
-          <button className="btn light new-stack" onClick={onPick}>
-            <Icon name="plus" size={16} /> New stack
-          </button>
-        )}
+        <button className="btn light new-stack" onClick={onPick}>
+          <Icon name="plus" size={16} /> New stack
+        </button>
       </header>
+      <form className="quick-open-bar" onSubmit={openQuick}>
+        <Icon name="pull" size={15} />
+        <input
+          value={quickInput}
+          onChange={(e) => setQuickInput(e.target.value)}
+          placeholder="Paste a GitHub PR link (owner/repo#123 or URL) or local repository path…"
+          aria-label="Open a pull request link or local repository"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <button type="submit" className="btn small" disabled={!quickInput.trim() || openingQuick}>
+          {openingQuick ? 'Opening…' : parsePullLink(quickInput) ? 'Open PR' : 'Browse repo'}
+        </button>
+      </form>
       {nothing && (
         <div className="empty-state">
           <p className="empty-title">Nothing to review yet.</p>
-          <p className="hint">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in, and its pull requests show here.</p>
+          <p className="hint">Paste a GitHub PR link or local repository path above, or start a session in a GitHub repository with gh signed in.</p>
         </div>
       )}
       {open.length > 0 && (
@@ -223,6 +259,8 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
               const sess = s.origin ?? s.owner ?? null;
               const checks = s.checks;
               const isRemoving = removing.has(s.id);
+              const allReviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview' || x.status === 'fixing');
+              const stackReady = !!s.readyToMerge && allReviewed;
               return (
                 <li key={s.id} className={`stack-card-wrap${isRemoving ? ' removing' : ''}`}>
                   <button className="stack-card" disabled={isRemoving} onClick={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)}>
@@ -232,7 +270,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                         {s.repo} · {s.source === 'manual' ? 'picked by hand' : s.source === 'native' ? `GitHub stack #${s.ghStack} into ${s.trunk}` : `into ${s.trunk}`} · {s.merged} of {s.layers} merged
                       </span>
                       <span className="stack-glance">
-                        {s.readyToMerge && <span className="glance-pill ok">Ready for {s.trunk}</span>}
+                        {stackReady && <span className="glance-pill ok">Ready for {s.trunk}</span>}
                         {checks && (checks.fail > 0 ? <span className="glance-pill bad">{checks.fail} check{checks.fail === 1 ? '' : 's'} failing</span> : checks.pending > 0 ? <span className="glance-pill run">{checks.pending} running</span> : checks.pass > 0 ? <span className="glance-pill ok">Checks pass</span> : null)}
                         {(s.blockingFindings ?? 0) > 0 ? (
                           <span className="glance-pill bad">{s.blockingFindings} blocking</span>
@@ -277,7 +315,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                       {s.merged < s.layers && (
                         <button
                           type="button"
-                          className={`btn small stack-merge-btn ${s.readyToMerge ? 'primary' : 'ghost'}`}
+                          className={`btn small stack-merge-btn ${stackReady ? 'primary' : 'ghost'}`}
                           disabled={isRemoving || fetching !== null}
                           onClick={() => void startMerge(s)}
                           aria-label={`Merge ${s.title}`}
@@ -308,8 +346,8 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
       )}
       {!nothing && <section className="list-section">
         <div className="section-head">
-          <h2 className={`section-label ${open.length ? '' : 'first'}`}>Start from a Space</h2>
-          <span className="hint">Open pull requests in your sessions' Spaces</span>
+          <h2 className={`section-label ${open.length ? '' : 'first'}`}>Start from a repository</h2>
+          <span className="hint">Open pull requests in your repositories and Spaces</span>
         </div>
         {repos === null && <p className="hint">Looking at your Spaces…</p>}
         {repos?.length === 0 && <p className="hint">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in.</p>}
@@ -579,8 +617,18 @@ function MergeTable({ stack, onOpen, onMerge, onReady }: { stack: Stack; onOpen:
                 {l.role || i + 1}
               </span>
               <span className="mt-title" role="cell">
-                <span className="mono faint">#{l.pr}</span>
-                <span className="t">{l.title}</span>
+                <span className="t" title={l.title}>{l.title}</span>
+                <span className="mt-meta">
+                  <span className="mono faint">#{l.pr}</span>
+                  {(l.open > 0 || sent > 0) && (
+                    <span className="mt-meta-f">{l.open ? `${l.open} open` : `${sent} sent`}</span>
+                  )}
+                  {(l.checks.fail > 0 || l.checks.pending > 0 || l.checks.pass > 0) && (
+                    <span className={`mt-meta-c ${l.checks.fail ? 'bad' : l.checks.pending ? 'run' : 'ok'}`}>
+                      {l.checks.fail ? `${l.checks.fail} failing` : l.checks.pending ? `${l.checks.pending} running` : `${l.checks.pass} pass`}
+                    </span>
+                  )}
+                </span>
               </span>
               <span role="cell">
                 <span className={`tone-pill ${tone}`}>

@@ -8,7 +8,7 @@ import { ensureMigrated, getDb } from './db.ts';
 import { SideChatStore } from './sidechat.ts';
 import { ReviewService, readTextFile, replyMark, threadTitle, type SessionLite } from './review/service.ts';
 import { commitRefsIn } from './review/git.ts';
-import { imageSource } from './review/gh.ts';
+import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { runReviewTool } from './review/reviewer.ts';
 import { pr, withGh, world } from '../test/reviewWorld.ts';
 
@@ -1357,5 +1357,173 @@ test('review: what you send goes on the PR as a review, findings on their lines,
     assert.equal(t.sent.length, before + 1, 'sent all the same');
     assert.equal(refused.github?.posted, false);
     assert.match(refused.github?.error ?? '', /not accessible/);
+  });
+});
+
+test('review: a lone live agent in the repo (even on a detached HEAD) is inferred as owner and origin', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    // Detach HEAD at PR #1's commit: branch is null, so branch-name matching alone misses it.
+    execFileSync('git', ['-C', t.w.local, 'fetch', '-q', 'origin']);
+    execFileSync('git', ['-C', t.w.local, 'checkout', '-q', '--detach', 'origin/base']);
+    t.sessions[0].branch = null;
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v.owner?.uid, 'u-agent', 'detached-HEAD session at layer commit owns the stack');
+    assert.equal(v.origin?.uid, 'u-agent', 'and is recorded as origin');
+    const sugg = await t.svc.ownerSuggestions(v.id);
+    assert.equal(sugg[0]?.reason, 'branch', 'detached HEAD at a layer SHA matches as branch');
+
+    // Also when detached at another commit (not a layer SHA) as the sole live agent in the repo.
+    await t.svc.remove(v.id);
+    execFileSync('git', ['-C', t.w.local, 'checkout', '-q', '--detach', 'origin/main']);
+    const v2 = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v2.owner?.uid, 'u-agent', 'sole live agent in the repo owns the stack');
+    assert.equal(v2.origin?.uid, 'u-agent');
+  });
+});
+
+test('review: two dispatches to the same busy session — the first settles as soon as its layer pushes', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const f1 = await t.svc.addFinding(v.id, { ownerPr: 1, title: 'Fix layer 1', severity: 'blocking' });
+    const f2 = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Fix layer 2', severity: 'blocking' });
+    await t.svc.dispatch(v.id, 1, { findingIds: [f1.id], text: 'Fix 1.' });
+    await t.svc.dispatch(v.id, 2, { findingIds: [f2.id], text: 'Fix 2.' });
+    // Session is busy working through both dispatches.
+    t.sessions[0].status = 'busy';
+    await (t.svc as unknown as { watch(): Promise<void> }).watch();
+    let cur = await t.svc.view(v.id, { autoSync: false });
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.dispatch?.state, 'working');
+    assert.equal(cur.layers.find((l) => l.pr === 2)?.dispatch?.state, 'working');
+
+    // Agent pushes PR #1 while staying busy on PR #2.
+    t.w.g('checkout', '-q', 'base');
+    const sha = await t.w.commit('a.ts', 'export const a = 2;\n', 'fix layer 1');
+    t.w.publish('base', 1);
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.headRefOid = sha;
+    });
+    await t.svc.sync(v.id, true);
+    cur = await t.svc.view(v.id, { autoSync: false });
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.dispatch?.state, 'done', 'first dispatch settles on push even while session stays busy');
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.status, 'rereview');
+    assert.equal(cur.layers.find((l) => l.pr === 2)?.dispatch?.state, 'working', 'second dispatch stays working');
+  });
+});
+
+test('review: stack_map and reviewer labels honor PR title role tags', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.title = 'feat(core): base layer (H0)';
+    });
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const env = await (t.svc as unknown as { env(s: unknown): Promise<Parameters<typeof runReviewTool>[0]> }).env(await t.db.reviewStack.findUnique({ where: { id: v.id } }));
+    const map = await runReviewTool(env, 'stack_map', {});
+    assert.match(map, /1\. H0 #1 "feat\(core\): base layer \(H0\)"/);
+  });
+});
+
+test('review: repos() discovers configured project roots with zero sessions running', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const bareSvc = new ReviewService(t.db, t.chat, {
+      sessions: async () => [],
+      send: async () => ({ outcome: 'sent' }),
+      alert: () => {},
+      changed: () => {},
+      readPlan: async () => '',
+      launch: async () => { throw new Error('unused'); },
+      transcript: async () => null,
+      roots: async () => [t.w.local],
+    });
+    const repos = await bareSvc.repos();
+    assert.equal(repos.length, 1);
+    assert.equal(repos[0].repo, 'me/proj');
+    assert.equal(repos[0].root, t.w.local);
+  });
+});
+
+test('review: failedRunLog prefers job logs, falls back to the run, and tolerates unavailable logs', async () => {
+  const w = await world();
+  await writeFile(w.stateFile, JSON.stringify({ jobLogs: { 101: 'job failure' }, runLogs: { 9001: 'workflow failure' } }));
+  await withGh(w, async () => {
+    assert.equal(await failedRunLog(w.local, 9001, 101), 'job failure');
+    assert.equal(await failedRunLog(w.local, null, 101), 'job failure', 'a job does not need a workflow URL');
+    assert.equal(await failedRunLog(w.local, 9001, 999), 'workflow failure');
+    assert.equal(await failedRunLog(w.local, 9001), 'workflow failure');
+    assert.equal(await failedRunLog(w.local, 9999, 999), '');
+    assert.equal(await failedRunLog(w.local, null, 999), '');
+    const log = await readFile(`${w.stateFile}.log`, 'utf8');
+    assert.equal(await failedRunLog(w.local, -1, 0), '');
+    assert.equal(await readFile(`${w.stateFile}.log`, 'utf8'), log, 'invalid IDs never reach gh');
+    assert.match(log, /run view --job 101 --log-failed/);
+    assert.match(log, /run view --job 999 --log-failed\nrun view 9001 --log-failed/);
+  });
+});
+
+test('review: parseFailedLog skips the node:test summary heading', () => {
+  const parsed = parseFailedLog('✖ failing tests:\n✖ first test (12ms)\n✖ second test (1.5s)\n✖ first test (12ms)\n');
+  assert.deepEqual(parsed.tests, ['first test', 'second test']);
+});
+
+test('review: layerChecks reports per-job failing tests, flake hints, passedAbove, and reruns failed jobs', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const sha1 = (await t.svc.view(v.id, { autoSync: false })).layers.find((l) => l.pr === 1)!.current!.headSha;
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.statusCheckRollup = [{ __typename: 'CheckRun', name: 'server', status: 'COMPLETED', conclusion: 'FAILURE' }];
+      st.prs.find((p) => p.number === 4)!.statusCheckRollup = [];
+      st.prs.find((p) => p.number === 2)!.title = 'feat: layer two (F2)';
+      st.prs.find((p) => p.number === 2)!.statusCheckRollup = [{ __typename: 'CheckRun', name: 'server', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+      (st as Record<string, unknown>).checkRuns = {
+        [sha1]: [
+          { id: 101, name: 'server', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/101' },
+          { id: 102, name: 'contract', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/102' },
+          { id: 103, name: 'build', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/9001/job/103' },
+          { id: 104, name: 'external', status: 'completed', conclusion: 'failure', html_url: 'https://ci.example.com/check/104' },
+        ],
+      };
+      (st as Record<string, unknown>).jobLogs = {
+        101: 'server\tRun tests\t2026-11-29T10:00:00Z ✖ failing tests:\nserver\tRun tests\t2026-11-29T10:00:00Z ✖ activities survive a host restart (52ms)\nserver\tRun tests\t2026-11-29T10:00:01Z AssertionError: expected 1 to equal 2\n',
+        102: 'contract\tRun tests\t2026-11-29T10:00:00Z ✖ contract fields stay additive (12ms)\n',
+        104: 'FAIL external check\n',
+      };
+      (st as Record<string, unknown>).runLogs = {
+        9001: '✖ activities survive a host restart (52ms)\n✖ contract fields stay additive (12ms)\n',
+      };
+    });
+    await t.svc.sync(v.id, true);
+
+    const detail = await t.svc.layerChecks(v.id, 1);
+    assert.equal(detail.head, sha1);
+    assert.equal(detail.runs.length, 4);
+    const failed = detail.runs.find((r) => r.name === 'server')!;
+    assert.equal(failed.runId, 9001);
+    assert.deepEqual(failed.failedTests, ['activities survive a host restart']);
+    assert.equal(failed.flaky, true, 'recognizes known flaky test');
+    assert.match(failed.excerpt ?? '', /AssertionError/);
+    assert.doesNotMatch(failed.excerpt ?? '', /contract fields/);
+    const contract = detail.runs.find((r) => r.name === 'contract')!;
+    assert.deepEqual(contract.failedTests, ['contract fields stay additive']);
+    assert.equal(contract.flaky, false, 'another job in the same run does not inherit the flake hint');
+    assert.doesNotMatch(contract.excerpt ?? '', /activities survive|AssertionError/);
+    assert.equal(detail.runs.find((r) => r.name === 'build')!.failedTests, undefined);
+    assert.deepEqual(detail.runs.find((r) => r.name === 'external')!.failedTests, ['external check']);
+    const log = await readFile(`${t.w.stateFile}.log`, 'utf8');
+    assert.match(log, /run view --job 101 --log-failed/);
+    assert.match(log, /run view --job 102 --log-failed/);
+    assert.doesNotMatch(log, /run view 9001|run view --job 103/);
+    assert.deepEqual(detail.passedAbove, { pr: 2, role: 'F2' }, 'reports that layer above passed CI');
+
+    const rerun = await t.svc.rerunChecks(v.id, 1);
+    assert.deepEqual(rerun, { rerun: [9001] });
+    const raw = JSON.parse(await readFile(t.w.stateFile, 'utf8'));
+    assert.deepEqual(raw.reruns, [9001]);
   });
 });

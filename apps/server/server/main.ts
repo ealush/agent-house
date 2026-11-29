@@ -8,8 +8,8 @@
 //   4. Default deny: every route needs a signed-in device or machine token, except the
 //      short PUBLIC list below (sign-in itself).
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { readFile, mkdir, stat } from 'node:fs/promises';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
@@ -200,6 +200,24 @@ const review = new ReviewService(getDb(), sidechat, {
     if (!prompts || !page) return null;
     const text = (p: Part) => (p.type === 'text' || p.type === 'reasoning' ? p.text : p.type === 'tool_call' ? `${p.call.name} ${JSON.stringify(p.call.args).slice(0, 400)}` : p.type === 'tool_result' ? p.result.text.slice(0, 800) : '');
     return { prompts, entries: page.entries.map((e) => ({ role: e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
+  },
+  roots: async () => {
+    const dirs = new Set<string>();
+    const listed = await spaces.list().catch(() => ({ spaces: [] }));
+    for (const sp of listed.spaces) {
+      for (const p of sp.projects ?? []) dirs.add(expandHome(p));
+    }
+    for (const root of config.projectRoots) {
+      const base = expandHome(root);
+      if (existsSync(join(base, '.git'))) dirs.add(base);
+      const entries = await readdir(base, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith('.')) continue;
+        const p = join(base, e.name);
+        if (existsSync(join(p, '.git'))) dirs.add(p);
+      }
+    }
+    return [...dirs];
   },
 });
 

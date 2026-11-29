@@ -2,6 +2,8 @@
 import { request } from './api.ts';
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
+export type LayerCheckRun = { id: number; name: string; status: string; conclusion: string | null; url: string | null; runId: number | null; failedTests?: string[]; excerpt?: string; flaky?: boolean };
+export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
 export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | 'not'; evidence: string }[]; unrequested: { title: string; path: string | null; line: number | null }[]; summary: string };
 export type RevView = { id: number; baseSha: string; headSha: string; patchId: string; files: number; additions: number; deletions: number; summary: string | null; verdict: Verdict | null };
 export type LayerStatus = 'unreviewed' | 'changes' | 'fixing' | 'rereview' | 'approved' | 'merged' | 'closed' | 'skipped';
@@ -184,6 +186,8 @@ export function reviewApi(base = '') {
     imageUrl: (id: string, src: string) => `${base}/api/review${s(id)}/image?src=${enc(src)}`,
     setLayer: (id: string, pr: number, patch: { role?: string; skipped?: boolean; ownerUid?: string | null }) => r<Stack>('PATCH', l(id, pr), patch),
     diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative') => r<DiffOut>('GET', `${l(id, pr)}/diff?mode=${mode}`),
+    checks: (id: string, pr: number) => r<LayerChecksDetail>('GET', `${l(id, pr)}/checks`),
+    rerunChecks: (id: string, pr: number) => r<{ rerun: number[] }>('POST', `${l(id, pr)}/checks/rerun`),
     busy: (id: string, pr: number) => r<{ summarizing: boolean; rechecking: boolean }>('GET', `${l(id, pr)}/busy`),
     summarize: (id: string, pr: number, force = false) => r<{ started: boolean; reason?: string }>('POST', `${l(id, pr)}/summary`, { force }),
     approve: (id: string, pr: number, approved = true) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved }),
@@ -277,6 +281,21 @@ export const STATUS_PILL: Record<LayerStatus, string> = {
 };
 
 export const layerName = (l: { role: string; pr: number }) => (l.role ? `${l.role}` : `#${l.pr}`);
+
+/** A PR's role tag from the end of its title ("(H0)", "(F3)"), matching server/review/stack.ts. */
+export function titleRole(title: string): string {
+  return title.match(/\(([A-Z]{1,3}\d{1,3}[a-z]?)\)\s*$/)?.[1] ?? '';
+}
+
+/** Parse a GitHub PR URL or `owner/repo#123` shorthand. */
+export function parsePullLink(input: string): { repo: string; pr: number } | null {
+  const s = input.trim();
+  const url = s.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i);
+  if (url) return { repo: url[1], pr: Number(url[2]) };
+  const ref = s.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/);
+  if (ref) return { repo: ref[1], pr: Number(ref[2]) };
+  return null;
+}
 
 /** A layer's place in the shared status vocabulary: needs you, an agent working, reviewed, merged, waiting its turn. */
 export type Tone = 'todo' | 'needs' | 'busy' | 'ready' | 'merged' | 'off';
