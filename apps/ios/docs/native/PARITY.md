@@ -10,6 +10,21 @@ Statuses: `unstarted`, `implemented` (code exists; its stated evidence is all th
 
 Evidence shorthand used below: **UT** = `swift test` (Linux, Swift 6.2); **IT** = `scripts/integration.sh` (Linux, disposable `ah` on branches `native/1-device-auth` + `native/2-apns`); **UI** = SwiftUI/UIKit source that compiles in Xcode 27.1 but hasn't been seen running.
 
+## Review context, round 3 (29 November 2026)
+
+Implemented, awaiting compilation and simulator proof: `reviewContext` gates the PR context
+card, visible Markdown description, linked issues and in-stack references, dependency position,
+Conversation (threads, reviews, people before folded bots), History (newest day first, stack
+mentions folded), and About this stack (author/date, totals, weighted status strip, purpose).
+The optional decoder skips unknown event kinds. Context requests have independent errors,
+per-layer caching, cancellation and late-answer guards. `LayerContextTests.swift` covers these
+boundaries and dependency forks/cycles; it has not yet been executed in this session.
+Static workspace checks and Swift syntax parsing pass. The feature-gate and backend-coverage
+checks pass in a temporary checkout on `review3/owner-guess` (with this iOS change applied).
+The cached Swift 6.4.2 toolchain can resolve local dependencies, but both build engines stall
+after a sandbox socket denial; core tests have not executed. Shared Git metadata writes and
+SSH to the Mac remain blocked; no Apple build or simulator screenshots are claimed.
+
 ## Built component inventory
 
 | Built | ID | Component | Implementation | Verification |

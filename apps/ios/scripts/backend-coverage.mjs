@@ -56,7 +56,6 @@ const PENDING = {
   'POST /api/migrations': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/retry': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/cancel': 'Move a session to another host.',
-  'GET /api/review/stacks/([\\w-]{4,40})/layers/(\\d{1,7})/context': 'A layer\'s context in Review: author, dates, linked issues, conversation and history (the app\'s layer header, next in this stack).',
 };
 
 // ---------- routes

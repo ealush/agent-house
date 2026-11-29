@@ -50,6 +50,8 @@ struct ReviewAPI: Sendable {
     func owners(_ id: String) async throws -> [OwnerSuggestion] { try await api.call("GET", "\(s(id))/owners") }
     func plan(_ id: String) async throws -> PlanText { try await api.call("GET", "\(s(id))/plan") }
     func description(_ id: String, pr: Int) async throws -> PRDescription { try await api.call("GET", "\(l(id, pr))/description") }
+    /// A layer beyond its diff (`reviewContext`): author, purpose, conversation and history.
+    func context(_ id: String, pr: Int) async throws -> LayerContext { try await api.call("GET", "\(l(id, pr))/context") }
     /// A GitHub image through ah (read with the host's gh login), authenticated.
     func image(_ id: String, src: String) async throws -> Data {
         try await api.send(await api.request("GET", "\(s(id))/image", query: [URLQueryItem(name: "src", value: src)]))
