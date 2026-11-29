@@ -688,6 +688,7 @@ struct StackCockpitView: View {
     @State private var managing = false
     /// Asking before every draft goes ready for review on GitHub.
     @State private var confirmReady = false
+    private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostReadiesAll: Bool { scene.hub?.state(host: nil)?.supports("reviewReady") == true }
     @State private var showingReviewer = false
     @State private var reviewerDispatch: StackDispatchRequest?
@@ -863,6 +864,19 @@ struct StackCockpitView: View {
                 }
             }
             .ahRow(scene.narrow)
+            if hostContext, let root = stack.layers.first {
+                Section {
+                    ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text, openLayer: openContextLayer)
+                        .id("about:\(stack.id)")
+                        .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                        .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
+                            async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
+                            if stack.planPath != nil { await model.loadPlan() }
+                            await context
+                        }
+                }
+                .ahRow(scene.narrow)
+            }
             // The lists' overline, as every page's sections have it (the system's grey header
             // made this one page read as Settings).
             Section {
@@ -927,6 +941,13 @@ struct StackCockpitView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if scene.narrow { stackBar(stack) }
         }
+    }
+
+    private func openContextLayer(_ layer: Layer) {
+        guard let stack = model.stack else { return }
+        Haptics.selection()
+        if scene.narrow { scene.reviewPath.append(ReviewRoute(stack: stack.id, pr: layer.pr)) }
+        else { Task { await model.select(layer.pr) } }
     }
 
     /// On a phone, the stack's next step under the thumb: the layer to review next, and the
@@ -1106,6 +1127,9 @@ struct LayerView: View {
     @State private var showingReviewer = false
     @State private var showingChecks = false
     @State private var resolving: Finding?
+    private enum ContextSection: String, CaseIterable { case changes = "Changes", conversation = "Conversation", history = "History" }
+    @State private var contextSection: ContextSection = .changes
+    private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
@@ -1123,14 +1147,42 @@ struct LayerView: View {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         header(layer).padding(.bottom, 14)
                         verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 24)
-                        understand(layer).padding(.bottom, 28)
-                        architecture(layer, proxy).padding(.bottom, 28)
-                        inspectHead(layer, proxy).padding(.bottom, 12)
-                        diffFiles(layer, proxy)
-                        challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
-                        verify(layer, confidence).padding(.top, 28)
+                        if hostContext {
+                            Picker("Layer sections", selection: $contextSection) {
+                                ForEach(ContextSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.segmented).padding(.bottom, 16).id("layer-sections")
+                            .accessibilityIdentifier("review-context-tabs")
+                        }
+                        if !hostContext || contextSection == .changes {
+                            if hostContext {
+                                ReviewContextCard(stack: stack, layer: layer, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, conversation: { contextSection = .conversation }, retry: { readContext(stack, layer, force: true) })
+                                    .id("context:\(layer.pr)").padding(.bottom, 28)
+                            }
+                            understand(layer).padding(.bottom, 28)
+                            architecture(layer, proxy).padding(.bottom, 28)
+                            inspectHead(layer, proxy).padding(.bottom, 12)
+                            diffFiles(layer, proxy)
+                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
+                            verify(layer, confidence).padding(.top, 28)
+                        } else if contextSection == .conversation {
+                            ReviewConversationView(entry: model.context.entry(stack: stack.id, pr: layer.pr), retry: { readContext(stack, layer, force: true) })
+                                .id("conversation:\(layer.pr)")
+                        } else {
+                            ReviewHistoryView(stack: stack, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, retry: { readContext(stack, layer, force: true) })
+                                .id("history:\(layer.pr)")
+                        }
                     }
                     .padding()
+                }
+                .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .refreshable {
+                    await model.refresh()
+                    await model.context.load(stack: stack.id, pr: layer.pr, head: model.layer?.headSha ?? layer.headSha, supported: hostContext, force: true)
+                }
+                .onChange(of: contextSection) { _, _ in
+                    selectedLines = nil
+                    withAnimation(.snappy) { proxy.scrollTo("layer-sections", anchor: .top) }
                 }
                 // Another layer opens at its top, not wherever the last one was read to.
                 .id(layer.pr)
@@ -1153,6 +1205,10 @@ struct LayerView: View {
             .onChange(of: layer.pr) {
                 selectedLines = nil
                 folded = []
+                contextSection = .changes
+            }
+            .task(id: "\(stack.id):\(layer.pr):\(layer.headSha):\(hostContext)") {
+                await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext)
             }
             // The page's heading has the title; the bar keeps the layer's number.
             .navigationTitle(layer.name)
@@ -1193,6 +1249,10 @@ struct LayerView: View {
                 ChecksDetailSheet(scene: scene, model: model, stackId: stack.id, layer: layer)
             }
         }
+    }
+
+    private func readContext(_ stack: ReviewStack, _ layer: Layer, force: Bool = false) {
+        Task { await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext, force: force) }
     }
 
     private func header(_ layer: Layer) -> some View {
@@ -1289,6 +1349,7 @@ struct LayerView: View {
                     if layer.blocking > 0 || layer.open > 0 || proposed > 0 {
                         Button {
                             Haptics.selection()
+                            contextSection = .changes
                             // The page is lazy: past a long diff the first scroll lands on an
                             // estimate while sections materialize; stepping settles right on Findings.
                             withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
@@ -1422,7 +1483,7 @@ struct LayerView: View {
             } else {
                 Button("Brief Me on This Layer", systemImage: "text.bubble") { Task { await model.brief() } }.buttonStyle(.bordered)
             }
-            if let description = model.description, !description.body.isEmpty {
+            if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
                     MarkdownView(description.body, compact: true)
                         .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))

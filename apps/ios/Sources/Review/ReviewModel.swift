@@ -189,6 +189,7 @@ struct StackMergePlan: Equatable, Sendable {
 @Observable
 final class ReviewModel {
     let review: ReviewAPI
+    let context: LayerContextStore
     private(set) var stacks: [StackSummary] = []
     private(set) var repos: [ReviewRepo] = []
     private(set) var stack: ReviewStack?
@@ -234,6 +235,7 @@ final class ReviewModel {
 
     init(api: APIClient) {
         review = ReviewAPI(api: api)
+        context = LayerContextStore(review: review)
     }
 
     var layer: Layer? { stack?.layers.first { $0.pr == selectedPR } }

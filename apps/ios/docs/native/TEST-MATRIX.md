@@ -313,3 +313,28 @@ The owner asked for attached images, media and files to show in the GUI as thumb
 6. Accessibility pass (VoiceOver, Dynamic Type, Reduce Motion) and performance on large transcripts.
 
 Use disposable hosts, tmux sockets and fake agents; never production agents or real secrets as fixtures.
+
+
+## Review context, round 3 — 29 November 2026
+
+- `mise run ios:static`: passed (443 native workspace files at that run). Named skip:
+  `audited commit be111749eea8 is not in this clone (shallow?): audited hashes not compared`.
+- Cached Swift 6.4.2 `-frontend -parse` on the changed Review views, `LayerContext.swift`
+  and `LayerContextTests.swift`: passed. This is syntax validation, not typechecking.
+- `node packages/protocol/check-app.mjs` and `node apps/ios/scripts/backend-coverage.mjs`
+  passed in `/tmp/ah-r3-ios-validation`, on `review3/owner-guess` with the iOS edits applied:
+  26 feature gates; 286 routes, 9 existing pending routes, 0 uncovered. The context route's
+  temporary pending entry was removed there.
+- `mise run ios:test:core`: initially could not start (`swift` absent from PATH). Retried
+  with the cached Swift 6.4.2 toolchain, local dependency caches, then the native build
+  engine. Both attempts stalled after `Could not create wakeup socket pair for CFSocket`;
+  stopped them. No core-test pass is claimed. GRDB uses system SQLite on Linux; the unused
+  custom-SQLite submodule was excluded from dependency setup to avoid a network fetch.
+- `mise run protocol:check`: failed in the shared worktree on missing server dependencies.
+  An equivalent Node suite on the temporary correct-base checkout, using the installed
+  server dependency tree, reported errors/routes/API-version tests passing, then did not
+  finish in this restricted environment and was stopped. The full protocol check remains
+  pending.
+- Mac `verify.sh`, iPhone/iPad H0/F6/overview screenshots and `mise run check`: pending.
+  SSH cannot create a socket in this session; shared Git worktree metadata is read-only.
+  No iOS build, simulator proof, commit, push or merge is claimed.
