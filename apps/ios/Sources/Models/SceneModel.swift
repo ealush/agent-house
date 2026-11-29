@@ -785,6 +785,18 @@ final class SceneModel {
     /// A session's model only if this window already has it (nothing opened for asking).
     func sessionIfOpen(_ key: String) -> SessionModel? { sessions[key] }
 
+    /// Review's model for this scene's hub, made once and kept. A page made its own when it
+    /// appeared, but a Review tab first built under a closing sheet (a pull request's link,
+    /// `openPull`) didn't appear: no model, so nothing the path pushed could draw, a blank page
+    /// until you left and came back.
+    @ObservationIgnored private var reviewModel: (hub: ObjectIdentifier, model: ReviewModel)?
+    func review(for hub: HubStore) -> ReviewModel {
+        if let kept = reviewModel, kept.hub == ObjectIdentifier(hub) { return kept.model }
+        let model = ReviewModel(api: hub.api)
+        reviewModel = (ObjectIdentifier(hub), model)
+        return model
+    }
+
     /// The window's name in Stage Manager, the app switcher and the Mac's Window menu: the
     /// session in front, else the page.
     var windowTitle: String {

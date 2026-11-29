@@ -236,7 +236,6 @@ extension SceneSnapshot.Route {
 struct PageView: View {
     @Bindable var scene: SceneModel
     let route: SceneSnapshot.Route
-    @State private var review: ReviewModel?
     @State private var search: SearchModel?
     @Environment(\.theme) private var theme
 
@@ -256,27 +255,24 @@ struct PageView: View {
                 // The Inbox's search keeps its query and results while the page comes and goes.
                 if let search { InboxView(scene: scene, hub: hub, search: search) } else { Color.clear.onAppear { search = SearchModel(api: hub.api) } }
             case .review(let target):
-                if let review {
-                    if target.stack != nil {
-                        StackCockpitView(scene: scene, model: review, route: target)
-                    } else {
-                        // A phone's Review tab keeps the list as its root; the scene's path pushes
-                        // the stack and its layers. Declared here, it stands while they're up.
-                        ReviewHomeView(scene: scene, model: review)
-                            .navigationDestination(for: ReviewRoute.self) { target in
-                                Group {
-                                    if target.pr == nil {
-                                        StackCockpitView(scene: scene, model: review, route: target)
-                                    } else {
-                                        LayerPage(scene: scene, model: review, route: target)
-                                    }
-                                }
-                                .scrollContentBackground(.hidden)
-                                .background(theme.background.ignoresSafeArea())
-                            }
-                    }
+                let review = scene.review(for: hub)
+                if target.stack != nil {
+                    StackCockpitView(scene: scene, model: review, route: target)
                 } else {
-                    Color.clear.onAppear { review = ReviewModel(api: hub.api) }
+                    // A phone's Review tab keeps the list as its root; the scene's path pushes
+                    // the stack and its layers. Declared here, it stands while they're up.
+                    ReviewHomeView(scene: scene, model: review)
+                        .navigationDestination(for: ReviewRoute.self) { target in
+                            Group {
+                                if target.pr == nil {
+                                    StackCockpitView(scene: scene, model: review, route: target)
+                                } else {
+                                    LayerPage(scene: scene, model: review, route: target)
+                                }
+                            }
+                            .scrollContentBackground(.hidden)
+                            .background(theme.background.ignoresSafeArea())
+                        }
                 }
             }
         } else {
