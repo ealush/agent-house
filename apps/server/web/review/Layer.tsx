@@ -766,9 +766,9 @@ export function LayerView({
       {layer.blocking > 0 ? (
         <span className="glance-pill bad">{layer.blocking} blocking</span>
       ) : layer.open > 0 ? (
-        <span className="glance-pill warn">{layer.open} comment{layer.open === 1 ? '' : 's'}</span>
+        <span className="glance-pill warn">{layer.open} open finding{layer.open === 1 ? '' : 's'}</span>
       ) : (
-        <span className="glance-pill">0 open comments</span>
+        <span className="glance-pill">No open findings</span>
       )}
       {layer.state === 'open' &&
         (gatesOk ? (
