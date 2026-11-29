@@ -516,8 +516,11 @@ export function LayerView({
 
   // The one button that moves the layer forward (⌘↵).
   const agent = sessionDisplay || (stack.owner?.agent ? look(stack.owner.agent).name : 'session');
+  // On a button: the agent's name, short; its session's title (which can be a sentence) is the tooltip.
+  const agentAgent = linkedSession?.agent ?? stack.owner?.agent ?? null;
+  const agentShort = agentAgent ? look(agentAgent).name : agent;
   // The flow's next step sits in the header; sending the findings you picked sits under them.
-  const send = chosen.length && layer.state === 'open' ? { text: `Send ${chosen.length} to ${agent}`, act: () => setSending({ ids: chosen, extra: '' }) } : null;
+  const send = chosen.length && layer.state === 'open' ? { text: `Send ${chosen.length} to ${agentShort}`, act: () => setSending({ ids: chosen, extra: '' }) } : null;
   let main: { text: string; act: () => void } | null = null;
   if (layer.state === 'open') {
     if (sentWithVerdict) main = { text: 'Accept fixes', act: accept };
@@ -578,7 +581,7 @@ export function LayerView({
       title={`Send feedback directly to ${agent}`}
     >
       <Icon name="send" size={14} />
-      {openIds.size ? `Send ${openIds.size} to ${agent}` : `Feedback to ${agent}`}
+      {openIds.size ? `Send ${openIds.size} to ${agentShort}` : `Feedback to ${agentShort}`}
     </button>
   );
 
@@ -598,6 +601,18 @@ export function LayerView({
     </div>
   );
 
+  // Its own row on a desktop, under the actions, so they never squeeze it out.
+  const title = (
+    <div className="layer-title">
+      {layer.role && <span className="role-chip">{layer.role}</span>}
+      <h2 title={layer.title}>{layer.title}</h2>
+      {narrow && (
+        <a className="pr-link" href={layer.url} target="_blank" rel="noreferrer">
+          Open on GitHub
+        </a>
+      )}
+    </div>
+  );
   const head = (
     <header className="layer-head">
       <button className="icon-btn round" onClick={onBack} aria-label="Stack overview">
@@ -612,22 +627,14 @@ export function LayerView({
           ) : (
             <>
               <span className="ellipsis">{stack.title}</span>
-              {at >= 0 && <span className="faint">{` / ${at + 1} of ${order.length}`}</span>}
+              {at >= 0 && <span className="faint">{` / ${at + 1} of ${order.length} · `}</span>}
+              <a className="crumb-link mono" href={layer.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+                #{layer.pr} <Icon name="external" size={12} />
+              </a>
             </>
           )}
         </p>
-        <div className="layer-title">
-          {layer.role && <span className="role-chip">{layer.role}</span>}
-          <h2>{layer.title}</h2>
-          <a className="pr-link" href={layer.url} target="_blank" rel="noreferrer">
-            Open on GitHub
-          </a>
-          {!narrow && (
-            <a className="pr-link mono" href={layer.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-              #{layer.pr}
-            </a>
-          )}
-        </div>
+        {narrow && title}
       </div>
       {!narrow && (
         <>
@@ -652,11 +659,13 @@ export function LayerView({
             ))}
         </>
       )}
+      {!narrow && title}
     </header>
   );
 
   // At-a-glance verdict strip above the diff: linked session, CI checks, findings, merge readiness.
-  const firstBlocker = layer.gates.find((g) => !g.ok && g.key !== 'reviewed');
+  // The checks and findings have their own chips; this one says what else holds it.
+  const firstBlocker = layer.gates.find((g) => !g.ok && g.key !== 'reviewed' && g.key !== 'checks' && g.key !== 'findings');
   const verdictBar = (
     <div className="layer-verdict-bar" aria-label="Review status at a glance">
       {linkedSession && (
