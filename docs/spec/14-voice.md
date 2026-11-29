@@ -42,7 +42,7 @@ size and which subscriptions served it.
 {
   "speech": { "subscriptionId": "…", "name": "Groq", "model": "whisper-large-v3-turbo" },
   "cleanup": { "subscriptionId": "…", "name": "Claude", "model": "claude-haiku-5-5" },
-  "reading": { "subscriptionId": "…", "name": "Groq", "model": "canopylabs/orpheus-v1-english", "voice": "diana", "maxChars": 200, "languages": ["en"] },
+  "reading": { "subscriptionId": "…", "name": "Groq", "model": "canopylabs/orpheus-v1-english", "voice": "diana", "maxChars": 193, "languages": ["en"], "narration": "warm", "narrations": ["warm", "friendly", "calm", "professionally"] },
   "style": "clean",
   "language": "auto",
   "vocabulary": ["SwiftUI", "GRDB", "tmux"],
@@ -56,6 +56,12 @@ size and which subscriptions served it.
   (VOX-5): its model, its voice, `maxChars`, the most one `speak` may hold (200 for
   Groq's Orpheus, 4096 for OpenAI's speech models and any model not known here), and
   `languages`, the ones its model speaks (`["en"]` for Orpheus; empty for any).
+- `reading.narration` (feature `voice` 3): how its voice reads, a direction sent before
+  each piece (Orpheus's English model: `[warm] The tests pass.`), or `null` for none.
+  Where the model takes one it's `warm` until another is chosen: read plain, an agent's
+  messages sounded robotic to its first listener. `narrations` are the ones offered for the model (empty: it takes
+  none, as Orpheus's Arabic model and OpenAI's here). `maxChars` leaves room for the
+  direction: 193 with `warm`.
 - `style` is the default for each dictation: `verbatim` (the words as said),
   `clean` (fillers, false starts and repeats out, punctuation fixed) or
   `structured` (clean, and a long message in paragraphs and lists).
@@ -68,8 +74,9 @@ size and which subscriptions served it.
 
 `PUT` takes any of `speech`, `cleanup` (each `{ subscriptionId, model }` or
 `null`; speech must name its model, cleanup may leave it empty for the
-subscription's own), `reading` (`{ subscriptionId, model, voice }` or `null`: a
-model known here takes only its own voices), `style`, `language`, `vocabulary`, and answers with the
+subscription's own), `reading` (`{ subscriptionId, model, voice, narration? }` or `null`: a
+model known here takes only its own voices; `narration` is a word or two, `a-z`, 24
+characters at most, or `null` for none, and left out keeps the one it had), `style`, `language`, `vocabulary`, and answers with the
 settings as `GET` does. A subscription id that doesn't exist is `404 subscription_not_found`;
 anything malformed is `400`.
 
@@ -88,11 +95,11 @@ sent it) of one piece of a message read aloud, by the reading subscription's
 `{baseUrl}/audio/speech`. `text` holds `maxChars` at most (`400 voice_too_long`); a client
 cuts a message into pieces at sentences and asks for the next while one plays. Orpheus
 reads words in brackets as directions ("[cheerful]"), so a message's own brackets go as
-parentheses. Errors: `voice_no_reading` (400), `voice_rate_limited` (429, the provider's
+parentheses, and the narration goes first as the one direction. Errors: `voice_no_reading` (400), `voice_rate_limited` (429, the provider's
 own limit; `error` carries its words), `voice_busy` (429, four pieces are already being
 read), `voice_provider` (502, including a model whose terms the provider's account hasn't
-accepted), `voice_timeout` (504). The activity log says how long each piece was, never
-what it said.
+accepted), `voice_timeout` (504). The activity log says how long each piece was and how long its provider took
+(`chars`, `ms`), never what it said.
 
 ## VOX-3 Dictate and refine
 

@@ -31,7 +31,8 @@ const MAX_WORDS = 60;
 const SETTING = 'voice.settings';
 
 type Pick = { id: string; model: string };
-type ReadingPick = Pick & { voice: string };
+/** `narration`: how the voice reads, a model's direction ("warm"); null: none; absent: the model's default. */
+type ReadingPick = Pick & { voice: string; narration?: string | null };
 type Stored = { speech: Pick | null; cleanup: Pick | null; reading: ReadingPick | null; style: VoiceStyle; language: string; vocabulary: string[] };
 const EMPTY: Stored = { speech: null, cleanup: null, reading: null, style: 'clean', language: 'auto', vocabulary: [] };
 
@@ -40,9 +41,20 @@ export type VoiceSettings = {
   cleanup: { subscriptionId: string; name: string; model: string } | null;
   /**
    * Who reads messages aloud for devices that ask the host to; `maxChars`: the most one piece may
-   * hold; `languages`: the ones its model speaks (ISO 639-1), empty for any.
+   * hold; `languages`: the ones its model speaks (ISO 639-1), empty for any; `narration`: how its
+   * voice reads (a direction sent before each piece, null for none); `narrations`: the ones
+   * offered for its model, empty when it takes none.
    */
-  reading: { subscriptionId: string; name: string; model: string; voice: string; maxChars: number; languages: string[] } | null;
+  reading: {
+    subscriptionId: string;
+    name: string;
+    model: string;
+    voice: string;
+    maxChars: number;
+    languages: string[];
+    narration: string | null;
+    narrations: string[];
+  } | null;
   style: VoiceStyle;
   language: string;
   vocabulary: string[];
@@ -115,12 +127,34 @@ export function readingLanguages(model: string): string[] {
 }
 
 /**
- * What a reading model is sent. Orpheus reads [words in brackets] as how to speak ("[cheerful]"),
- * not as words: a message's own brackets become parentheses, so a "[1]" is read, not obeyed.
+ * How a reading model may be told to read: Orpheus's English model takes a direction in brackets
+ * before the words ("[warm] The tests pass."); Groq's docs name these and say it follows "many
+ * natural descriptors" (checked 2026-11-29). Its Arabic model, and OpenAI's, take none here.
  */
-export function readingInput(model: string, text: string): string {
+export function readingNarrations(model: string): string[] {
+  return /orpheus/i.test(model) && !/arabic/i.test(model) ? ['warm', 'friendly', 'calm', 'professionally'] : [];
+}
+
+/** How a model reads when none was chosen: warmly, where it takes a direction (plain, it sounds read off a list). */
+export function readingNarration(model: string, stored: string | null | undefined): string | null {
+  if (!readingNarrations(model).length) return null;
+  return stored === undefined ? 'warm' : stored;
+}
+
+/** The most a piece of the message may hold, the direction sent before it counted. */
+export function readingRoom(model: string, narration: string | null): number {
+  return readingLimit(model) - (narration ? narration.length + 3 : 0);
+}
+
+/**
+ * What a reading model is sent. Orpheus reads [words in brackets] as how to speak ("[cheerful]"),
+ * not as words: a message's own brackets become parentheses, so a "[1]" is read, not obeyed, and
+ * the narration goes first as the one direction.
+ */
+export function readingInput(model: string, text: string, narration: string | null = null): string {
   const t = text.replace(/\s+/g, ' ').trim();
-  return /orpheus/i.test(model) ? t.replace(/\[/g, '(').replace(/\]/g, ')') : t;
+  if (!/orpheus/i.test(model)) return t;
+  return t ? `${narration ? `[${narration}] ` : ''}${t.replace(/\[/g, '(').replace(/\]/g, ')')}` : '';
 }
 
 /** The style or the default; anything else is a 400. */
@@ -245,6 +279,8 @@ export function audioName(v: string | null): { name: string; type: string } {
 
 /** A voice's name as providers spell them (`diana`, `en-US-Ava`): no spaces, nothing to escape. */
 const VOICE = /^[\w.-]{1,40}$/;
+/** A direction: a word or two ("warm", "gravelly whisper"). */
+const NARRATION = /^[a-z][a-z -]{0,23}$/;
 
 function providerError(err: unknown): never {
   if (err instanceof HttpError) throw err;
@@ -280,7 +316,9 @@ export class VoiceService {
     const reader = (p: unknown): ReadingPick | null => {
       const o = pick(p);
       const voice = (p as { voice?: unknown } | null)?.voice;
-      return o && o.model && typeof voice === 'string' && VOICE.test(voice) ? { ...o, voice } : null;
+      const narration = (p as { narration?: unknown } | null)?.narration;
+      if (!o || !o.model || typeof voice !== 'string' || !VOICE.test(voice)) return null;
+      return typeof narration === 'string' && NARRATION.test(narration) ? { ...o, voice, narration } : narration === null ? { ...o, voice, narration: null } : { ...o, voice };
     };
     const safe = <T>(read: () => T, fallback: T): T => {
       try {
@@ -312,13 +350,25 @@ export class VoiceService {
     return {
       speech: speech ? { subscriptionId: speech.sub.id, name: speech.sub.name, model: speech.model } : null,
       cleanup: cleanup ? { subscriptionId: cleanup.sub.id, name: cleanup.sub.name, model: cleanup.model } : null,
-      reading: reading && s.reading
-        ? { subscriptionId: reading.sub.id, name: reading.sub.name, model: reading.model, voice: s.reading.voice, maxChars: readingLimit(reading.model), languages: readingLanguages(reading.model) }
-        : null,
+      reading: reading && s.reading ? this.reading(reading.sub, reading.model, s.reading) : null,
       style: s.style,
       language: s.language,
       vocabulary: s.vocabulary,
       maxBytes: MAX_AUDIO_BYTES,
+    };
+  }
+
+  private reading(sub: Subscription, model: string, pick: ReadingPick): NonNullable<VoiceSettings['reading']> {
+    const narration = readingNarration(model, pick.narration);
+    return {
+      subscriptionId: sub.id,
+      name: sub.name,
+      model,
+      voice: pick.voice,
+      maxChars: readingRoom(model, narration),
+      languages: readingLanguages(model),
+      narration,
+      narrations: readingNarrations(model),
     };
   }
 
@@ -338,7 +388,8 @@ export class VoiceService {
       if (!sub) throw new HttpError(404, 'subscription not found', 'subscription_not_found');
       return { id: sub.id, model: model.trim() };
     };
-    // Reading names its model and a voice, one the model has when it's a model known here.
+    // Reading names its model and a voice, one the model has when it's a model known here, and
+    // may say how it reads: a direction, null for none, absent for the one it had (or the model's default).
     const reader = async (v: unknown): Promise<ReadingPick | null> => {
       if (v === null) return null;
       const voice = ((v ?? {}) as { voice?: unknown }).voice;
@@ -348,7 +399,11 @@ export class VoiceService {
       const known = readingVoices(o.model.trim());
       if (known.length && !known.includes(voice)) throw new HttpError(400, `${o.model.trim()} has no voice ${voice}`);
       const p = await pick(v, 'reading');
-      return p && { ...p, voice };
+      if (!p) return null;
+      const narration = (v as { narration?: unknown }).narration;
+      if (narration === undefined) return s.reading && 'narration' in s.reading ? { ...p, voice, narration: s.reading.narration } : { ...p, voice };
+      if (narration !== null && (typeof narration !== 'string' || !NARRATION.test(narration.trim().toLowerCase()))) throw new HttpError(400, 'invalid reading narration');
+      return { ...p, voice, narration: narration === null ? null : narration.trim().toLowerCase() };
     };
     const next: Stored = {
       speech: 'speech' in body ? await pick(body.speech, 'speech') : s.speech,
@@ -385,9 +440,11 @@ export class VoiceService {
     if (!reading || !s.reading) throw new HttpError(400, 'no reading subscription — pick one under Settings → Voice', 'voice_no_reading');
     const voice = wanted === undefined || wanted === null || wanted === '' ? s.reading.voice : wanted;
     if (typeof voice !== 'string' || !VOICE.test(voice)) throw new HttpError(400, 'invalid voice');
-    const input = readingInput(reading.model, text);
+    const narration = readingNarration(reading.model, s.reading.narration);
+    const room = readingRoom(reading.model, narration);
+    const input = readingInput(reading.model, text, narration);
     if (!input) throw new HttpError(400, 'text required');
-    if (input.length > readingLimit(reading.model)) throw new HttpError(400, `${reading.model} reads ${readingLimit(reading.model)} characters at a time`, 'voice_too_long');
+    if (input.length > readingLimit(reading.model)) throw new HttpError(400, `${reading.model} reads ${room} characters at a time`, 'voice_too_long');
     let res: Response;
     try {
       res = await fetch(`${reading.sub.baseUrl}/audio/speech`, {

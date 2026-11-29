@@ -6,7 +6,7 @@ import { getDb } from './db.ts';
 import { join } from 'node:path';
 import { SideChatStore } from './sidechat.ts';
 import { ensureMigrated } from './db.ts';
-import { VoiceService, audioName, cleanupPrompt, edited, heard, readingInput, readingLanguages, readingLimit, readingModels, readingVoices, speechModels, speechPrompt } from './voice.ts';
+import { VoiceService, audioName, cleanupPrompt, edited, heard, readingInput, readingLanguages, readingLimit, readingNarration, readingNarrations, readingModels, readingVoices, speechModels, speechPrompt } from './voice.ts';
 
 const file = () => join(tmpdir(), `ah-voice-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
 
@@ -315,7 +315,16 @@ const wav = (status = 200) => new Response(WAV, { status, headers: { 'content-ty
 test('reading: a subscription, a model and a voice it has; a removed subscription reads nothing', async () => {
   const { voice, chats, groq } = await bed();
   const set = await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'diana' } });
-  assert.deepEqual(set.reading, { subscriptionId: groq.id, name: 'Groq', model: 'canopylabs/orpheus-v1-english', voice: 'diana', maxChars: 200, languages: ['en'] });
+  assert.deepEqual(set.reading, {
+    subscriptionId: groq.id,
+    name: 'Groq',
+    model: 'canopylabs/orpheus-v1-english',
+    voice: 'diana',
+    maxChars: 193,
+    languages: ['en'],
+    narration: 'warm',
+    narrations: ['warm', 'friendly', 'calm', 'professionally'],
+  });
   assert.equal(set.speech, null, 'reading is its own job');
   await assert.rejects(voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'alloy' } }), (e: any) => e.status === 400 && /has no voice alloy/.test(e.message));
   await assert.rejects(voice.update({ reading: { subscriptionId: groq.id, model: ' ', voice: 'diana' } }), (e: any) => e.status === 400 && /reading model required/.test(e.message));
@@ -340,14 +349,45 @@ test('speak: the text goes to the subscription’s /audio/speech as JSON, the au
       assert.deepEqual(out, { audio: WAV, type: 'audio/wav' });
       assert.equal(seen[0].url, 'https://api.groq.test/openai/v1/audio/speech');
       assert.equal((seen[0].init.headers as Record<string, string>).authorization, 'Bearer gsk-speech');
-      assert.deepEqual(JSON.parse(String(seen[0].init.body)), { model: 'canopylabs/orpheus-v1-english', input: 'The tests (1) pass on the Mac.', voice: 'diana', response_format: 'wav' });
+      assert.deepEqual(JSON.parse(String(seen[0].init.body)), { model: 'canopylabs/orpheus-v1-english', input: '[warm] The tests (1) pass on the Mac.', voice: 'diana', response_format: 'wav' });
       await voice.speak('Again.', 'troy');
       assert.equal(JSON.parse(String(seen[1].init.body)).voice, 'troy', 'a voice asked for is used');
     },
   );
-  await assert.rejects(voice.speak('x'.repeat(201)), (e: any) => e.status === 400 && e.code === 'voice_too_long');
+  await withFetch(
+    () => wav(),
+    async () => {
+      await voice.speak('x'.repeat(193));
+    },
+  );
+  await assert.rejects(voice.speak('x'.repeat(194)), (e: any) => e.status === 400 && e.code === 'voice_too_long' && /193 characters/.test(e.message), 'the direction counts');
   await assert.rejects(voice.speak('   '), (e: any) => e.status === 400);
   await assert.rejects(voice.speak('Hi.', 'a b'), (e: any) => e.status === 400);
+});
+
+test('narration: warm where the model takes a direction, kept across voices, none on request, none for a model that takes none', async () => {
+  const { voice, groq } = await bed();
+  const orpheus = { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'diana' };
+  assert.equal((await voice.update({ reading: { ...orpheus, narration: ' Calm ' } })).reading?.narration, 'calm');
+  assert.equal((await voice.update({ reading: { ...orpheus, voice: 'troy' } })).reading?.narration, 'calm', 'a change that doesn’t name it keeps it');
+  const plain = (await voice.update({ reading: { ...orpheus, narration: null } })).reading;
+  assert.equal(plain?.narration, null);
+  assert.equal(plain?.maxChars, 200, 'no direction, the whole 200');
+  assert.equal((await voice.update({ style: 'verbatim' })).reading?.narration, null);
+  await withFetch(
+    () => wav(),
+    async (seen) => {
+      await voice.speak('Hello.');
+      assert.equal(JSON.parse(String(seen[0].init.body)).input, 'Hello.');
+    },
+  );
+  await assert.rejects(voice.update({ reading: { ...orpheus, narration: '[warm]' } }), (e: any) => e.status === 400 && /narration/.test(e.message));
+  await assert.rejects(voice.update({ reading: { ...orpheus, narration: 'x'.repeat(30) } }), (e: any) => e.status === 400);
+  const arabic = (await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-arabic-saudi', voice: 'noura', narration: 'warm' } })).reading;
+  assert.deepEqual([arabic?.narration, arabic?.narrations, arabic?.maxChars], [null, [], 200], 'its Arabic model takes no direction');
+  assert.deepEqual(readingNarrations('gpt-4o-mini-tts'), []);
+  assert.equal(readingNarration('canopylabs/orpheus-v1-english', undefined), 'warm');
+  assert.equal(readingNarration('canopylabs/orpheus-v1-english', null), null);
 });
 
 test('speak: a provider’s limit is a 429 with a code, its refusal its own words, no audio a failure', async () => {

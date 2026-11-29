@@ -38,8 +38,10 @@ export function voiceRoutes({ audit, voice }: VoiceRouteDeps): Route[] {
       if (speaking >= MAX_SPEAKING) throw new HttpError(429, 'too much being read aloud at once', 'voice_busy');
       speaking++;
       try {
+        const started = Date.now();
         const out = await voice.speak(text, body.voice);
-        audit(req, 'voice.speak', { chars: text.length });
+        // How long its provider took, so a slow start can be told from a slow device.
+        audit(req, 'voice.speak', { chars: text.length, ms: Date.now() - started });
         res.writeHead(200, { 'content-type': out.type, 'content-length': out.audio.length, 'cache-control': 'no-store' });
         res.end(out.audio);
       } finally {
