@@ -412,6 +412,71 @@ test('review: a stack has one conversation that follows you between layers, with
   });
 });
 
+test('review: a layer\'s context reads who, when and why from GitHub, its conversation, and one history with Review\'s own record', async () => {
+  const t = await setup();
+  const bot = { __typename: 'Bot', login: 'coderabbitai' };
+  await t.setState((s) => {
+    const p2 = s.prs.find((p) => p.number === 2)!;
+    p2.body = 'Plans the fields; builds on #1. See #9, not `#99` in code.\n\n```\n#98\n```\nCloses https://github.com/me/proj/issues/12';
+    (s as Record<string, unknown>).context = {
+      2: {
+        createdAt: '2026-10-03T09:48:06Z',
+        updatedAt: '2026-11-29T10:00:00Z',
+        author: { __typename: 'User', login: 'me', avatarUrl: 'https://avatars/me' },
+        labels: { nodes: [{ name: 'feature', color: '2EA44F' }] },
+        closingIssuesReferences: { nodes: [{ number: 12, title: 'The planner misses fields', state: 'OPEN', url: 'https://github.com/me/proj/issues/12' }] },
+        latestReviews: { nodes: [{ author: { login: 'pat' }, state: 'APPROVED', submittedAt: '2026-11-02T00:00:00Z' }] },
+        comments: { totalCount: 1 },
+        reviewDecision: 'APPROVED',
+        earlier: 5,
+        timeline: [
+          { __typename: 'IssueComment', author: bot, body: 'Walkthrough', createdAt: '2026-10-03T10:00:00Z', url: 'https://gh/c1' },
+          { __typename: 'HeadRefForcePushedEvent', actor: { login: 'me' }, createdAt: '2026-10-05T00:00:00Z', beforeCommit: { oid: 'aaaaaaaaaa' }, afterCommit: { oid: 'bbbbbbbbbb' } },
+          { __typename: 'PullRequestReview', author: { __typename: 'User', login: 'pat' }, state: 'APPROVED', body: 'Looks right', submittedAt: '2026-11-02T00:00:00Z', url: 'https://gh/r1' },
+          { __typename: 'CrossReferencedEvent', actor: { login: 'me' }, createdAt: '2026-10-04T00:00:00Z', source: { __typename: 'PullRequest', number: 3, title: 'PR 3', url: 'https://github.com/me/proj/pull/3', state: 'OPEN' } },
+          { __typename: 'SubscribedEvent', createdAt: '2026-10-04T00:00:00Z' },
+        ],
+      },
+    };
+    (s as Record<string, unknown>).issues = { 9: { __typename: 'PullRequest', number: 9, title: 'Other work', url: 'https://github.com/me/proj/pull/9', state: 'OPEN' } };
+    s.threads = [{ id: 'PRRT_1', isResolved: false, isOutdated: false, path: 'c.ts', line: 1, startLine: null, comments: { nodes: [{ author: bot, body: 'Return 2?', url: 'https://gh/t1', createdAt: '2026-10-03T10:05:00Z' }] } }];
+  });
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id);
+    await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    const c = await t.svc.context(v.id, 2);
+    const g = c.github!;
+    assert.equal(g.author.login, 'me');
+    assert.equal(g.createdAt, '2026-10-03T09:48:06Z');
+    assert.deepEqual(g.labels, [{ name: 'feature', color: '2EA44F' }]);
+    assert.deepEqual(
+      g.refs.map((r) => [r.number, r.kind, r.closes, r.title]),
+      [[12, 'issue', true, 'The planner misses fields'], [9, 'pr', false, 'Other work']],
+      'what it closes, then what it names that GitHub knows; never what code says',
+    );
+    assert.equal(g.decision, 'APPROVED');
+    assert.deepEqual(g.threads, { total: 1, open: 1 });
+    assert.equal(g.discussions[0].comments[0].bot, true);
+    assert.equal(g.earlier, 5);
+    assert.equal((g as Record<string, unknown>).events, undefined, 'the history is told once, below');
+    const gh = c.events.filter((e) => e.source === 'github');
+    assert.deepEqual(
+      gh.map((e) => [e.kind, e.who, e.bot]),
+      [['comment', 'coderabbitai', true], ['mention', 'me', false], ['force-push', 'me', false], ['review', 'pat', false]],
+      'oldest first; events it does not know are left out',
+    );
+    assert.equal(gh[1].ref!.number, 3);
+    assert.match(gh[2].text, /aaaaaaa → bbbbbbb/);
+    const mine = c.events.filter((e) => e.source === 'review');
+    assert.ok(mine.some((e) => e.kind === 'revision' && /Review read it at/.test(e.text)), 'Review\'s first read of it');
+    assert.ok(mine.some((e) => e.kind === 'finding' && /“Return 2” on c\.ts:1/.test(e.text)));
+    const calls = (await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length;
+    await t.svc.context(v.id, 2);
+    assert.equal((await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length, calls, 'a second look within the minute reads no GitHub');
+  });
+});
+
 test('review: GitHub threads become findings once; resolving replies and resolves', async () => {
   const t = await setup();
   await t.setState((s) => {

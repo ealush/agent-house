@@ -133,6 +133,10 @@ else if (a[0] === 'api' && a.includes('Accept: application/vnd.github.raw')) {
 else if (a[0] === 'api' && a[1] === 'graphql') {
   const q = a.find((x) => x.startsWith('query=')) || '';
   if (q.includes('isInMergeQueue')) out({ data: { repository: { pullRequest: { isInMergeQueue: (st.queued || []).includes(Number(a.find((x) => x.startsWith('n=')).slice(2))) } } } });
+  // A PR's context: st.context[n] holds its fields and timeline nodes; its threads are st.threads.
+  else if (q.includes('timelineItems')) { const n = Number(a.find((x) => x.startsWith('n=')).slice(2)); const c = (st.context || {})[n]; if (!c) out({ data: { repository: { pullRequest: null } } }); out({ data: { repository: { pullRequest: { number: n, title: pr(n).title, url: pr(n).url, body: pr(n).body, isDraft: pr(n).isDraft, state: pr(n).state, labels: { nodes: [] }, closingIssuesReferences: { nodes: [] }, latestReviews: { nodes: [] }, commits: { totalCount: 1 }, comments: { totalCount: 0 }, ...c, reviewThreads: { totalCount: (st.threads || []).length, nodes: st.threads || [] }, timelineItems: { totalCount: (c.timeline || []).length + (c.earlier || 0), nodes: c.timeline || [] } } } } }); }
+  // What a description names: aliased issueOrPullRequest reads, answered from st.issues.
+  else if (q.includes('issueOrPullRequest')) { const r = {}; for (const m of q.matchAll(/n(\\d+):issueOrPullRequest/g)) r['n' + m[1]] = (st.issues || {})[m[1]] || null; out({ data: { repository: r } }); }
   else if (q.includes('reviewThreads')) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: st.threads || [] } } } } });
   else { fs.appendFileSync(file + '.log', 'MUTATION ' + q + '\\n'); out({ data: {} }); }
 }
