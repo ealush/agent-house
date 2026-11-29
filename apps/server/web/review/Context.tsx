@@ -1,7 +1,7 @@
 // A layer beyond its diff, so deciding on it never needs GitHub: who opened it, when and why,
 // where it sits in the stack, what was said on it, and what happened to it.
-import { useState } from 'react';
-import { toneOf, type ContextEvent, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
+import { useEffect, useState } from 'react';
+import { toneOf, type ContextEvent, type ReviewApi, type Layer, type LayerContext, type PrRef, type ReviewThread, type Stack } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { dayYear, stamp } from '../dates.ts';
 import { age } from '../agents.ts';
@@ -112,10 +112,10 @@ function RefChip({ r, stack, short, onNavigate }: { r: PrRef; stack: Stack; shor
 }
 
 /** The description, read in place: its first screen, and the rest a tap away. */
-function Description({ body, image }: { body: string; image: ImageUrl }) {
+export function Description({ body, image, empty = 'No description on GitHub.' }: { body: string; image: ImageUrl; empty?: string }) {
   const [all, setAll] = useState(false);
   const long = body.length > 900 || body.split('\n').length > 18;
-  if (!body.trim()) return <p className="hint">No description on GitHub.</p>;
+  if (!body.trim()) return <p className="hint">{empty}</p>;
   return (
     <div className="ctx-desc-wrap">
       <div className={`ctx-desc ${long && !all ? 'clamped' : ''}`}>
@@ -421,5 +421,85 @@ export function History({ ctx, stack, onNavigate }: { ctx: LayerContext | null; 
         </section>
       ))}
     </div>
+  );
+}
+
+const lines = (l: Layer) => (l.current ? l.current.additions + l.current.deletions : 0);
+
+/**
+ * The top of a stack: what it's for (the plan, or its first PR's description), who started it and
+ * when, how big it is, and a strip of its layers in merge order, each as wide as its change and
+ * the colour of where it stands.
+ */
+export function StackAbout({ api, stack, plan, image, onOpen, onPlan }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onOpen: (pr: number) => void; onPlan: () => void }) {
+  const root = stack.layers[0];
+  const [started, setStarted] = useState<{ pr: number; who: string; at: string } | null>(null);
+  useEffect(() => {
+    if (!root || started?.pr === root.pr) return;
+    let live = true;
+    api.context(stack.id, root.pr).then(
+      (c) => live && c.github && setStarted({ pr: root.pr, who: c.github.author.login, at: c.github.createdAt }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [stack.id, root?.pr]);
+  const files = stack.layers.reduce((n, l) => n + (l.current?.files ?? 0), 0);
+  const add = stack.layers.reduce((n, l) => n + (l.current?.additions ?? 0), 0);
+  const del = stack.layers.reduce((n, l) => n + (l.current?.deletions ?? 0), 0);
+  const merged = stack.layers.filter((l) => l.status === 'merged').length;
+  const reviewed = stack.layers.filter((l) => l.status === 'approved' || l.status === 'merged').length;
+  const purpose = (plan ?? '').replace(/^\(No plan file; this is the root PR's description\.\)\n/, '');
+  const biggest = Math.max(1, ...stack.layers.map(lines));
+  return (
+    <section className="stack-about" aria-label="About this stack">
+      <p className="ctx-meta">
+        {started && (
+          <>
+            <span className="avatar" aria-hidden>
+              {commenter(started.who).slice(0, 1).toUpperCase()}
+            </span>
+            <span>
+              <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayYear(ms(started.at))} /> <span className="faint">({span(started.at)})</span>
+            </span>
+            <span className="faint">·</span>
+          </>
+        )}
+        <span>
+          {stack.layers.length} layer{stack.layers.length === 1 ? '' : 's'} into <span className="mono">{stack.trunk}</span>
+        </span>
+        <span className="faint">·</span>
+        <span>
+          {files} files <span className="add-n">+{add.toLocaleString()}</span> <span className="del-n">−{del.toLocaleString()}</span>
+        </span>
+        <span className="faint">·</span>
+        <span>
+          {reviewed} of {stack.layers.length} reviewed, {merged} merged
+        </span>
+      </p>
+      <ol className="stack-strip" aria-label="The layers in merge order, each as wide as its change">
+        {stack.layers.map((l) => (
+          <li key={l.pr} style={{ flexGrow: 3 + Math.round(Math.sqrt(lines(l) / biggest) * 9) }}>
+            <button className={`strip-seg ${toneOf(l.status)}`} onClick={() => onOpen(l.pr)} title={`${l.role || `#${l.pr}`} · ${l.title} · ${layerLine(l)}${l.current ? ` · +${l.current.additions} −${l.current.deletions}` : ''}`}>
+              <span className="mono">{l.role || `#${l.pr}`}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {purpose.trim() && (
+        <div className="stack-purpose">
+          <p className="card-label">
+            What it's for <span className="purpose-src">· {stack.planPath ? `from ${stack.planPath.split('/').pop()}` : `from ${root.role || `#${root.pr}`}'s description`}</span>
+          </p>
+          <Description body={purpose} image={image} />
+          {stack.planPath && (
+            <button className="btn ghost small" onClick={onPlan}>
+              Open the plan
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

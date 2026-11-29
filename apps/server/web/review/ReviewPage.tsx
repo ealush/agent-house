@@ -12,6 +12,7 @@ import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
 import { Compose, rememberRoot } from './Compose.tsx';
 import { Dot, Spine, SpineBar, SpineColumn, layerLine } from './Spine.tsx';
+import { StackAbout } from './Context.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
 import { ReviewerSheet } from './ReviewerSheet.tsx';
 import { planStackMerge, type Method } from './stackMerge.ts';
@@ -611,15 +612,25 @@ function MergeTable({ stack, onOpen, onMerge, onReady }: { stack: Stack; onOpen:
         {stack.layers.map((l, i) => {
           const tone = toneOf(l.status);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
+          // A layer that doesn't sit on the row above it: the stack branches here.
+          const under = stack.layers.find((x) => x.headRef === l.baseRef);
+          const fork = i > 0 && !!under && under.pr !== stack.layers[i - 1].pr;
           return (
             <button key={l.pr} className={`mt-row ${tone}`} role="row" onClick={() => onOpen(l.pr)}>
               <span className="mono role" role="cell">
+                {fork && <span className="fork-mark" title={`Branches off ${under!.role || `#${under!.pr}`}`}>↳</span>}
                 {l.role || i + 1}
               </span>
               <span className="mt-title" role="cell">
                 <span className="t" title={l.title}>{l.title}</span>
                 <span className="mt-meta">
                   <span className="mono faint">#{l.pr}</span>
+                  {l.current && (
+                    <span className="mt-size mono">
+                      {l.current.files}f <span className="add-n">+{l.current.additions}</span> <span className="del-n">−{l.current.deletions}</span>
+                    </span>
+                  )}
+                  {fork && <span className="mt-fork">on {under!.role || `#${under!.pr}`}, not {stack.layers[i - 1].role || `#${stack.layers[i - 1].pr}`}</span>}
                   {(l.open > 0 || sent > 0) && (
                     <span className="mt-meta-f">{l.open ? `${l.open} open` : `${sent} sent`}</span>
                   )}
@@ -678,6 +689,7 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onPick
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
+      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onOpen={(pr) => onOpen(pr)} onPlan={() => setReading(true)} />
       <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
       {narrow ? (
         <Spine stack={stack} pr={null} onPick={onOpen} />
