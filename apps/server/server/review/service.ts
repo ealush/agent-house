@@ -926,7 +926,10 @@ export class ReviewService {
     if (from && !maker) throw new ReviewError(404, 'session not found');
     const sugg = await this.ownerSuggestions(id);
     const onBranch = sugg.filter((s) => s.reason === 'branch');
-    const liveInRepo = sugg.filter((s) => s.live);
+    // A session already fixing another open review is busy with that one: a PR that isn't on its
+    // branch doesn't fall to it just because it's the only agent in the repository.
+    const owning = new Set((await this.db.reviewStack.findMany({ where: { state: 'open', NOT: { id } }, select: { ownerUid: true } })).flatMap((x) => x.ownerUid ?? []));
+    const liveInRepo = sugg.filter((s) => s.live && !owning.has(s.uid));
     const only = onBranch.length === 1 ? onBranch[0] : onBranch.length === 0 && liveInRepo.length === 1 ? liveInRepo[0] : null;
     const who = maker ?? only;
     if (who) await this.db.reviewStack.update({ where: { id }, data: { ownerUid: who.uid, ownerKey: who.key, originUid: who.uid, originKey: who.key } });

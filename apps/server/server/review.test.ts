@@ -1453,6 +1453,11 @@ test('review: a lone live agent in the repo (even on a detached HEAD) is inferre
     const v2 = await t.svc.create(t.w.local, { pr: 1 });
     assert.equal(v2.owner?.uid, 'u-agent', 'sole live agent in the repo owns the stack');
     assert.equal(v2.origin?.uid, 'u-agent');
+
+    // A PR off its branch, opened while it owns that review: it's busy there, so nobody is guessed.
+    const other = await t.svc.create(t.w.local, { pr: 9 });
+    assert.equal(other.owner, null, 'the agent fixing another review is not guessed for an unrelated PR');
+    assert.equal(other.origin, null);
   });
 });
 
