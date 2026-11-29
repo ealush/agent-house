@@ -15,7 +15,8 @@ let host: ReviewHost;
 
 before(async () => {
   if (skip) return;
-  host = await reviewHost((p) => (p.number === 2 ? { ...p, title: LONG } : p));
+  // Someone else's PRs (gh is robin, they're me's): a PR no session made gets its review on GitHub.
+  host = await reviewHost((p) => (p.number === 2 ? { ...p, title: LONG } : p), { viewer: 'robin' });
 });
 
 after(async () => {
@@ -211,6 +212,28 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
   await strip.locator('.strip-seg').nth(2).click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a PR no session here made gets its review on GitHub: changes requested, and the layer waits on its author', { skip, timeout: 120_000 }, async () => {
+  // Nobody here made it or fixes it: the review goes to its author.
+  await http(host.ah, 'PATCH', `/api/review/stacks/${host.stackId}`, { body: { ownerUid: null, originUid: null } });
+  const f = await finding({ ownerPr: 3, title: 'Name the trunk in the guide', body: 'It says main twice.' });
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  await page.getByRole('button', { name: /Request changes \(\d+\)/ }).click();
+  const dialog = page.locator('dialog.gh-review');
+  await dialog.getByRole('heading', { name: /Review .* on GitHub/ }).waitFor();
+  assert.equal(await dialog.getByRole('radio', { name: /Request changes/ }).isChecked(), true, 'open findings start it on Request changes');
+  assert.equal(await dialog.getByRole('checkbox').first().isChecked(), true);
+  await dialog.getByRole('textbox', { name: 'What to say on GitHub' }).fill('One fix before it lands.');
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-review-on-github.png') });
+  await dialog.locator('button[type="submit"]').click();
+  await until(async () => host.reviews().some((r: { event?: string; body?: string }) => r.event === 'REQUEST_CHANGES' && /One fix before it lands/.test(r.body ?? '')), 20_000, 'posted to GitHub');
+  // The layer waits on its author now, and says so.
+  await page.getByText(/Changes requested on GitHub.*back here when its author pushes/).waitFor({ timeout: 20_000 });
+  assert.equal((await findings()).find((x) => x.id === f.id)?.state, 'sent');
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-waiting-on-author.png') });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

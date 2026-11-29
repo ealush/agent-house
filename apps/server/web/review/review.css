@@ -4919,3 +4919,74 @@ button.findings-label {
 .mt-fork {
   color: var(--accent);
 }
+
+/* ---------- Review on GitHub: a verdict straight to the PR's author ---------- */
+.verdicts {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.verdict {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.verdict input {
+  grid-row: span 2;
+  margin-top: 3px;
+}
+
+.verdict.on {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+
+.verdict.off {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.verdict-name {
+  font-weight: 600;
+}
+
+.gh-findings {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.gh-finding {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.gh-finding .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.gh-finding .sev {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gh-finding .sev.blocking {
+  color: var(--danger);
+}
