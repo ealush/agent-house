@@ -1219,7 +1219,8 @@ private struct VoiceSection: View {
         }
         .task { await checkDevice() }
         // Again once the host's state is in (a link can open the page before it is).
-        .task(id: hostDoesVoice) { await model.load(hostDoesVoice: hostDoesVoice, hostReadsAloud: hostReadsAloud) }
+        // Again when the host updates under an open page (voice 1 to 2 shows Read By).
+        .task(id: [hostDoesVoice, hostReadsAloud]) { await model.load(hostDoesVoice: hostDoesVoice, hostReadsAloud: hostReadsAloud) }
         .sheet(item: Binding(get: { adding.map { SubscriptionsSection.IdentifiedDraft(draft: $0) } }, set: { adding = $0?.draft })) { item in
             SubscriptionEditor(model: providers, draft: item.draft) {
                 adding = nil
@@ -1437,7 +1438,8 @@ private struct ReadAloudSection: View {
                             .autocorrectionDisabled()
                             .submitLabel(.done)
                             .onSubmit { Task { await voice.setReadingVoice(typedVoice) } }
-                            .onAppear { typedVoice = reading.voice }
+                            // What's saved, as it changes (another subscription starts on its own).
+                            .task(id: reading.voice) { typedVoice = reading.voice }
                     } else {
                         Picker("Voice", selection: Binding(get: { reading.voice }, set: { v in Task { await voice.setReadingVoice(v) } })) {
                             ForEach(VoiceSection.including(voices, reading.voice), id: \.self) { Text($0.capitalized).tag($0) }

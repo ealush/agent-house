@@ -125,6 +125,11 @@ import Testing
     #expect(pieces.flatMap { $0.split(separator: " ").map(String.init) }.allSatisfy(words.contains), "no word cut in half")
     // Only a word longer than the limit is cut.
     #expect(Spoken.pieces(String(repeating: "x", count: 25), max: 10) == ["xxxxxxxxxx", "xxxxxxxxxx", "xxxxx"])
+    // The host counts UTF-16 units: an emoji is two, and is never split.
+    let rockets = Spoken.pieces("Shipped 🚀🚀🚀 today, all green ✅ and merged 🎉🎉.", max: 20)
+    #expect(rockets.allSatisfy { $0.utf16.count <= 20 }, "\(rockets)")
+    #expect(rockets.joined(separator: " ") == "Shipped 🚀🚀🚀 today, all green ✅ and merged 🎉🎉.")
+    #expect(Spoken.pieces(String(repeating: "🚀", count: 7), max: 5) == ["🚀🚀", "🚀🚀", "🚀🚀", "🚀"])
 }
 
 @Test func passagesGoTogetherAsSentencesForAReaderThatTakesAFewAtATime() {
