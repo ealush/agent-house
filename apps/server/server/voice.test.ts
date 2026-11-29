@@ -6,7 +6,7 @@ import { getDb } from './db.ts';
 import { join } from 'node:path';
 import { SideChatStore } from './sidechat.ts';
 import { ensureMigrated } from './db.ts';
-import { VoiceService, audioName, cleanupPrompt, edited, heard, speechModels, speechPrompt } from './voice.ts';
+import { VoiceService, audioName, cleanupPrompt, edited, heard, readingInput, readingLanguages, readingLimit, readingModels, readingVoices, speechModels, speechPrompt } from './voice.ts';
 
 const file = () => join(tmpdir(), `ah-voice-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
 
@@ -43,7 +43,7 @@ const AUDIO = Buffer.from('fake m4a bytes');
 
 test('settings start empty, take subscriptions and words, and forget a removed subscription', async () => {
   const { voice, chats, groq, claude } = await bed();
-  assert.deepEqual(await voice.settings(), { speech: null, cleanup: null, style: 'clean', language: 'auto', vocabulary: [], maxBytes: 25 * 1024 * 1024 });
+  assert.deepEqual(await voice.settings(), { speech: null, cleanup: null, reading: null, style: 'clean', language: 'auto', vocabulary: [], maxBytes: 25 * 1024 * 1024 });
 
   const set = await voice.update({
     speech: { subscriptionId: groq.id, model: 'whisper-large-v3-turbo' },
@@ -297,8 +297,8 @@ test('review: settings stored by hand are read as they would have been accepted'
   const path = file();
   await ensureMigrated(path);
   const voice = new VoiceService(new SideChatStore(path), path);
-  await getDb(path).setting.upsert({ where: { key: 'voice.settings' }, create: { key: 'voice.settings', value: '{"style":{},"language":7,"vocabulary":["a\\nb"],"speech":{"id":5}}' }, update: {} });
-  assert.deepEqual(await voice.settings(), { speech: null, cleanup: null, style: 'clean', language: 'auto', vocabulary: [], maxBytes: 25 * 1024 * 1024 });
+  await getDb(path).setting.upsert({ where: { key: 'voice.settings' }, create: { key: 'voice.settings', value: '{"style":{},"language":7,"vocabulary":["a\\nb"],"speech":{"id":5},"reading":{"id":"x","model":"m","voice":"two words"}}' }, update: {} });
+  assert.deepEqual(await voice.settings(), { speech: null, cleanup: null, reading: null, style: 'clean', language: 'auto', vocabulary: [], maxBytes: 25 * 1024 * 1024 });
 });
 
 test('review: the speech prompt keeps whole words to spell', () => {
@@ -308,3 +308,87 @@ test('review: the speech prompt keeps whole words to spell', () => {
   assert.ok(p.split(', ').every((w) => /^Term\d\d$/.test(w)), 'no word cut in half');
 });
 
+
+const WAV = Buffer.from('RIFF....WAVEfmt fake');
+const wav = (status = 200) => new Response(WAV, { status, headers: { 'content-type': 'audio/wav' } });
+
+test('reading: a subscription, a model and a voice it has; a removed subscription reads nothing', async () => {
+  const { voice, chats, groq } = await bed();
+  const set = await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'diana' } });
+  assert.deepEqual(set.reading, { subscriptionId: groq.id, name: 'Groq', model: 'canopylabs/orpheus-v1-english', voice: 'diana', maxChars: 200, languages: ['en'] });
+  assert.equal(set.speech, null, 'reading is its own job');
+  await assert.rejects(voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'alloy' } }), (e: any) => e.status === 400 && /has no voice alloy/.test(e.message));
+  await assert.rejects(voice.update({ reading: { subscriptionId: groq.id, model: ' ', voice: 'diana' } }), (e: any) => e.status === 400 && /reading model required/.test(e.message));
+  await assert.rejects(voice.update({ reading: { subscriptionId: groq.id, model: 'x', voice: 'two words' } }), (e: any) => e.status === 400 && /invalid reading voice/.test(e.message));
+  await assert.rejects(voice.update({ reading: { subscriptionId: 'nope', model: 'x', voice: 'v' } }), (e: any) => e.code === 'subscription_not_found');
+  assert.equal((await voice.update({ reading: { subscriptionId: groq.id, model: 'some-new-tts', voice: 'anyone' } })).reading?.maxChars, 4096, 'a model not known here takes any voice');
+  assert.equal((await voice.update({ style: 'verbatim' })).reading?.voice, 'anyone', 'only the fields given change');
+  assert.equal((await voice.update({ reading: null })).reading, null);
+  await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'troy' } });
+  await chats.remove(groq.id);
+  assert.equal((await voice.settings()).reading, null);
+  await assert.rejects(voice.speak('Hello.'), (e: any) => e.status === 400 && e.code === 'voice_no_reading');
+});
+
+test('speak: the text goes to the subscription’s /audio/speech as JSON, the audio comes back as it was sent', async () => {
+  const { voice, groq } = await bed();
+  await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'diana' } });
+  await withFetch(
+    () => wav(),
+    async (seen) => {
+      const out = await voice.speak('  The tests [1] pass\n on   the Mac. ');
+      assert.deepEqual(out, { audio: WAV, type: 'audio/wav' });
+      assert.equal(seen[0].url, 'https://api.groq.test/openai/v1/audio/speech');
+      assert.equal((seen[0].init.headers as Record<string, string>).authorization, 'Bearer gsk-speech');
+      assert.deepEqual(JSON.parse(String(seen[0].init.body)), { model: 'canopylabs/orpheus-v1-english', input: 'The tests (1) pass on the Mac.', voice: 'diana', response_format: 'wav' });
+      await voice.speak('Again.', 'troy');
+      assert.equal(JSON.parse(String(seen[1].init.body)).voice, 'troy', 'a voice asked for is used');
+    },
+  );
+  await assert.rejects(voice.speak('x'.repeat(201)), (e: any) => e.status === 400 && e.code === 'voice_too_long');
+  await assert.rejects(voice.speak('   '), (e: any) => e.status === 400);
+  await assert.rejects(voice.speak('Hi.', 'a b'), (e: any) => e.status === 400);
+});
+
+test('speak: a provider’s limit is a 429 with a code, its refusal its own words, no audio a failure', async () => {
+  const { voice, groq } = await bed();
+  await voice.update({ reading: { subscriptionId: groq.id, model: 'canopylabs/orpheus-v1-english', voice: 'diana' } });
+  await withFetch(
+    () => json({ error: { message: 'Rate limit reached for model `canopylabs/orpheus-v1-english`. Please try again in 6s.' } }, 429),
+    async () => {
+      await assert.rejects(voice.speak('Hello.'), (e: any) => e.status === 429 && e.code === 'voice_rate_limited' && /try again in 6s/.test(e.message));
+    },
+  );
+  await withFetch(
+    () => json({ error: { message: 'The model `canopylabs/orpheus-v1-english` requires terms acceptance.', code: 'model_terms_required' } }, 400),
+    async () => {
+      await assert.rejects(voice.speak('Hello.'), (e: any) => e.status === 502 && e.code === 'voice_provider' && /400 The model .* requires terms acceptance/.test(e.message));
+    },
+  );
+  await withFetch(
+    () => json({ ok: true }),
+    async () => {
+      await assert.rejects(voice.speak('Hello.'), (e: any) => e.status === 502 && /no audio/.test(e.message));
+    },
+  );
+});
+
+test('reading models and voices: text-to-speech ids only, voices best first, Orpheus’s brackets read as words', async () => {
+  const { voice, groq } = await bed();
+  await withFetch(
+    () => json({ data: [{ id: 'whisper-large-v3' }, { id: 'canopylabs/orpheus-v1-english' }, { id: 'canopylabs/orpheus-arabic-saudi' }, { id: 'gpt-4o-mini-tts' }, { id: 'gpt-4o-mini-transcribe' }, { id: 'gpt-realtime-mini' }, { id: 'llama-x' }] }),
+    async () => {
+      assert.deepEqual(await voice.models(groq.id, 'reading'), ['canopylabs/orpheus-v1-english', 'canopylabs/orpheus-arabic-saudi', 'gpt-4o-mini-tts']);
+    },
+  );
+  assert.deepEqual(readingModels([{ id: 'models/tts-1' }, { id: 'tts-1' }, null]), ['tts-1']);
+  assert.equal(readingVoices('canopylabs/orpheus-v1-english')[0], 'diana');
+  assert.equal(readingVoices('canopylabs/orpheus-arabic-saudi')[0], 'noura');
+  assert.equal(readingVoices('gpt-4o-mini-tts')[0], 'marin');
+  assert.ok(!readingVoices('tts-1').includes('marin'), 'tts-1 has the older voices only');
+  assert.deepEqual(readingVoices('someone-elses-tts'), []);
+  assert.equal(readingLimit('gpt-4o-mini-tts'), 4096);
+  assert.deepEqual(readingLanguages('gpt-4o-mini-tts'), [], 'any');
+  assert.deepEqual(readingLanguages('canopylabs/orpheus-arabic-saudi'), ['ar']);
+  assert.equal(readingInput('gpt-4o-mini-tts', 'See [1].'), 'See [1].', 'only Orpheus reads brackets as directions');
+});

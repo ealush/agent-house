@@ -1,8 +1,9 @@
 // Voice dictation (docs/spec/14-voice.md): speech and cleanup through your
-// subscriptions; the text only fills a composer. Neither audio nor text is logged.
+// subscriptions; the text only fills a composer. Reading aloud the other way, a
+// piece at a time. Neither audio nor text is logged.
 import { HttpError, readBody, readJson, send, str } from '../http.ts';
-import { AUDIO_UPLOAD_MS, MAX_AUDIO_BYTES, MAX_DICTATING } from '../voice.ts';
-import type { VoiceService } from '../voice.ts';
+import { AUDIO_UPLOAD_MS, MAX_AUDIO_BYTES, MAX_DICTATING, MAX_SPEAKING } from '../voice.ts';
+import { readingVoices, type VoiceService } from '../voice.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 export type VoiceRouteDeps = {
@@ -13,6 +14,8 @@ export type VoiceRouteDeps = {
 export function voiceRoutes({ audit, voice }: VoiceRouteDeps): Route[] {
   /** Dictations being read or heard now (each holds its recording in memory). */
   let dictating = 0;
+  /** Pieces being read aloud now. */
+  let speaking = 0;
   return [
     route('GET', /^\/api\/voice$/, async ({ res }) => send(res, 200, await voice.settings())),
     route('PUT', /^\/api\/voice$/, async ({ req, res }) => {
@@ -21,8 +24,27 @@ export function voiceRoutes({ audit, voice }: VoiceRouteDeps): Route[] {
       return send(res, 200, out);
     }),
     route('POST', /^\/api\/voice\/models$/, async ({ req, res }) => {
-      const models = await voice.models(str((await readJson(req)).subscriptionId, 'subscriptionId', 40));
-      return send(res, 200, { models });
+      const body = await readJson(req);
+      const kind = body.kind ?? 'speech';
+      if (kind !== 'speech' && kind !== 'reading') throw new HttpError(400, 'invalid kind');
+      const models = await voice.models(str(body.subscriptionId, 'subscriptionId', 40), kind);
+      if (kind === 'speech') return send(res, 200, { models });
+      // Each model's voices, best first; none listed: any name the provider knows.
+      return send(res, 200, { models, voices: Object.fromEntries(models.map((m) => [m, readingVoices(m)])) });
+    }),
+    route('POST', /^\/api\/voice\/speak$/, async ({ req, res }) => {
+      const body = await readJson(req);
+      const text = str(body.text ?? '', 'text', 4096);
+      if (speaking >= MAX_SPEAKING) throw new HttpError(429, 'too much being read aloud at once', 'voice_busy');
+      speaking++;
+      try {
+        const out = await voice.speak(text, body.voice);
+        audit(req, 'voice.speak', { chars: text.length });
+        res.writeHead(200, { 'content-type': out.type, 'content-length': out.audio.length, 'cache-control': 'no-store' });
+        res.end(out.audio);
+      } finally {
+        speaking--;
+      }
     }),
     route('POST', /^\/api\/voice\/dictate$/, async ({ req, res, url }) => {
       const declared = Number(req.headers['content-length']);

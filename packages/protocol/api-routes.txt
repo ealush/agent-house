@@ -116,6 +116,7 @@ GET    ^\/api\/chats\/([\w:.-]{1,80})$
 GET    ^\/api\/voice$
 PUT    ^\/api\/voice$
 POST   ^\/api\/voice\/models$
+POST   ^\/api\/voice\/speak$
 POST   ^\/api\/voice\/dictate$
 POST   ^\/api\/voice\/refine$
 GET    ^\/api\/search\/status$
