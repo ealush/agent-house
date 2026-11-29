@@ -103,6 +103,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   }
 
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/description`))) return send(res, 200, await svc.description(m[1], Number(m[2])));
+  if ((m = route('GET', `/stacks/${ID}/layers/${PR}/context`))) return send(res, 200, await svc.context(m[1], Number(m[2])));
 
   if ((m = route('PATCH', `/stacks/${ID}`))) {
     const body = await readJson(req);

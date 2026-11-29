@@ -23,6 +23,7 @@ import {
   markReady,
   parseFailedLog,
   postReview,
+  prContext,
   mergePr,
   mergeStatus,
   repoInfo,
@@ -39,6 +40,8 @@ import {
   type MergeMethod,
   type MergeRequest,
   type NativeStack,
+  type PrContext,
+  type PrEvent,
   type ReviewThread,
 } from './gh.ts';
 import { branchHead, branchRef, commitRefsIn, commitsOn, diff, diffStat, fetchStack, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
@@ -108,6 +111,11 @@ export type ReviewDeps = {
   /** Configured project / Space git roots to offer even when no agent session runs in them yet. */
   roots?: () => Promise<string[]>;
 };
+
+/** One line of a layer's history: GitHub's timeline and Review's own record, together. */
+export type ContextEvent = Omit<PrEvent, 'kind'> & { source: 'github' | 'review'; kind: PrEvent['kind'] | 'revision' | 'finding' | 'dispatch' | 'decision' };
+/** What a layer is beyond its diff (service.context): GitHub's side is null when gh couldn't read it. */
+export type LayerContext = { pr: number; url: string; github: Omit<PrContext, 'events'> | null; events: ContextEvent[] };
 
 export type LayerCheckRun = CheckRun & { failedTests?: string[]; excerpt?: string; flaky?: boolean };
 export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
@@ -359,6 +367,8 @@ export class ReviewService {
   private syncs = new Map<string, Promise<void>>();
   private jobs = new Set<string>();
   private bodies = new Map<string, string>();
+  /** GitHub's context of a layer per head, for a minute: a page opening and the app's refresh share one read. */
+  private contexts = new Map<string, { at: number; ctx: PrContext }>();
   private methods = new Map<string, MergeMethod[]>();
   private repoCache = new Map<string, { at: number; repo: string | null; trunk: string }>();
   private rootOf = new Map<string, string | null>();
@@ -2336,6 +2346,50 @@ export class ReviewService {
     const root = await this.db.reviewLayer.findFirst({ where: { stackId: s.id }, orderBy: { position: 'asc' } });
     const body = root ? (this.bodies.get(`${s.id}:${root.pr}`) ?? (await viewPr(s.repoRoot, root.pr))?.body ?? '') : '';
     return body.trim() ? `(No plan file; this is the root PR's description.)\n${body}` : null;
+  }
+
+  /**
+   * Everything about a layer that isn't its diff: who opened it and when, what it closes or names,
+   * its labels and reviews, and one history of what happened to it, on GitHub and in Review,
+   * oldest first. GitHub's half is read fresh, at most once a minute per head.
+   */
+  async context(id: string, pr: number): Promise<LayerContext> {
+    const s = await this.stack(id);
+    const l = await this.layer(id, pr);
+    const key = `${id}:${pr}:${l.headSha}`;
+    const hit = this.contexts.get(key);
+    const github = hit && now() - hit.at < 60 ? hit.ctx : await prContext(s.repoRoot, s.repo, pr);
+    if (github) {
+      this.contexts.set(key, { at: now(), ctx: github });
+      this.bodies.set(`${id}:${pr}`, github.body);
+    }
+    const iso = (t: number) => new Date(t * 1000).toISOString();
+    const [revs, found, sent, decided] = await Promise.all([
+      this.db.reviewRevision.findMany({ where: { stackId: id, pr }, orderBy: { id: 'asc' } }),
+      this.db.reviewFinding.findMany({ where: { stackId: id, ownerPr: pr }, orderBy: { id: 'asc' } }),
+      this.db.reviewDispatch.findMany({ where: { stackId: id, pr }, orderBy: { id: 'asc' } }),
+      this.db.reviewDecision.findMany({ where: { stackId: id, fromPr: pr }, orderBy: { id: 'asc' } }),
+    ]);
+    const review: ContextEvent[] = [];
+    revs.forEach((r, i) => {
+      if (!r.createdAt) return;
+      const size = `${r.files} file${r.files === 1 ? '' : 's'}, +${r.additions} −${r.deletions}`;
+      const reviewed = r.id === l.reviewedRevId ? ' · the revision you reviewed' : '';
+      review.push({ source: 'review', at: iso(r.createdAt), kind: 'revision', who: null, bot: false, text: i === 0 ? `Review read it at ${r.headSha.slice(0, 7)}: ${size}${reviewed}` : `Review saw a new revision ${r.headSha.slice(0, 7)}: ${size}${reviewed}`, body: '', url: null, state: r.headSha.slice(0, 7), ref: null });
+    });
+    for (const f of found) {
+      if (!f.createdAt) continue;
+      const who = f.source === 'you' ? 'You' : f.source === 'reviewer' ? 'The reviewer' : f.source;
+      review.push({ source: 'review', at: iso(f.createdAt), kind: 'finding', who, bot: false, text: `${f.source === 'reviewer' ? 'proposed' : 'raised'} “${f.title}”${f.path ? ` on ${f.path}${f.lineStart ? `:${f.lineStart}` : ''}` : ''}`, body: '', url: f.ghUrl, state: f.state, ref: null });
+    }
+    for (const d of sent) {
+      if (d.sentAt) review.push({ source: 'review', at: iso(d.sentAt), kind: 'dispatch', who: 'You', bot: false, text: d.kind === 'merge' ? 'asked the agent to merge it' : d.kind === 'restack' ? 'asked the agent to restack it' : 'sent fixes to the agent', body: d.text, url: null, state: d.state, ref: null });
+      if (d.doneAt) review.push({ source: 'review', at: iso(d.doneAt), kind: 'dispatch', who: 'The agent', bot: false, text: d.state === 'done' ? 'pushed its fix' : d.state === 'no-push' ? 'finished without pushing' : `finished (${d.state})`, body: '', url: null, state: d.state, ref: null });
+    }
+    for (const x of decided) if (x.at) review.push({ source: 'review', at: iso(x.at), kind: 'decision', who: 'You', bot: false, text: 'decided', body: x.text, url: null, state: null, ref: null });
+    const events = [...(github?.events ?? []).map((e): ContextEvent => ({ ...e, source: 'github' })), ...review].sort((a, b) => a.at.localeCompare(b.at));
+    const about = github ? (({ events: _events, ...rest }) => rest)(github) : null;
+    return { pr, url: l.url, github: about, events };
   }
 
   /** A layer's pull request description, as GitHub has it now (the list keeps the last synced copy). */

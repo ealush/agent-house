@@ -37,6 +37,8 @@ export const FEATURES: Record<string, number> = {
   reviewPost: 1,
   /** GET /api/review/stacks/:id/layers/:pr/checks (check runs, failing tests/log excerpt, flaky detection, passed-above note) and POST …/checks/rerun (rerun failed workflow jobs). */
   reviewChecks: 1,
+  /** GET /api/review/stacks/:id/layers/:pr/context: a layer beyond its diff, its author and dates, what it closes or names, labels, reviews, review threads, and one history of GitHub's timeline and Review's own record (`{ pr, url, github, events }`). */
+  reviewContext: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */

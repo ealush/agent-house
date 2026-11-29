@@ -38,6 +38,7 @@ GET /api/capabilities.features.portable: number
 GET /api/capabilities.features.recovery: number
 GET /api/capabilities.features.resumeInPlace: number
 GET /api/capabilities.features.reviewChecks: number
+GET /api/capabilities.features.reviewContext: number
 GET /api/capabilities.features.reviewLinks: number
 GET /api/capabilities.features.reviewPost: number
 GET /api/capabilities.features.reviewPulls: number
@@ -115,6 +116,7 @@ GET /api/hello.features.portable: number
 GET /api/hello.features.recovery: number
 GET /api/hello.features.resumeInPlace: number
 GET /api/hello.features.reviewChecks: number
+GET /api/hello.features.reviewContext: number
 GET /api/hello.features.reviewLinks: number
 GET /api/hello.features.reviewPost: number
 GET /api/hello.features.reviewPulls: number
@@ -214,6 +216,7 @@ GET /api/state.features.portable: number
 GET /api/state.features.recovery: number
 GET /api/state.features.resumeInPlace: number
 GET /api/state.features.reviewChecks: number
+GET /api/state.features.reviewContext: number
 GET /api/state.features.reviewLinks: number
 GET /api/state.features.reviewPost: number
 GET /api/state.features.reviewPulls: number
@@ -517,6 +520,7 @@ SSE /api/events state.features.portable: number
 SSE /api/events state.features.recovery: number
 SSE /api/events state.features.resumeInPlace: number
 SSE /api/events state.features.reviewChecks: number
+SSE /api/events state.features.reviewContext: number
 SSE /api/events state.features.reviewLinks: number
 SSE /api/events state.features.reviewPost: number
 SSE /api/events state.features.reviewPulls: number

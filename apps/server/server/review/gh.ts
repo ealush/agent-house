@@ -427,7 +427,7 @@ export function parseFailedLog(raw: string): { tests: string[]; excerpt: string;
   return { tests, excerpt, flaky };
 }
 
-export type ThreadComment = { author: string; body: string; url: string; at: string };
+export type ThreadComment = { author: string; body: string; url: string; at: string; bot?: boolean };
 export type ReviewThread = { id: string; resolved: boolean; outdated: boolean; path: string | null; line: number | null; startLine: number | null; comments: ThreadComment[] };
 
 const THREADS = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100){nodes{id isResolved isOutdated path line startLine comments(first:30){nodes{author{login} body url createdAt}}}}}}}`;
@@ -442,18 +442,207 @@ export async function reviewThreads(root: string, repo: string, n: number): Prom
   } catch {
     return [];
   }
-  const nodes = v.data?.repository?.pullRequest?.reviewThreads?.nodes ?? [];
-  return nodes.flatMap((t) => {
-    if (!t || typeof t !== 'object') return [];
-    const x = t as { id?: string; isResolved?: boolean; isOutdated?: boolean; path?: string; line?: number; startLine?: number; comments?: { nodes?: unknown[] } };
-    if (!x.id) return [];
-    const comments = (x.comments?.nodes ?? []).flatMap((c) => {
-      if (!c || typeof c !== 'object') return [];
-      const y = c as { author?: { login?: string }; body?: string; url?: string; createdAt?: string };
-      return [{ author: y.author?.login ?? 'ghost', body: y.body ?? '', url: y.url ?? '', at: y.createdAt ?? '' }];
-    });
-    return [{ id: x.id, resolved: !!x.isResolved, outdated: !!x.isOutdated, path: x.path ?? null, line: x.line ?? null, startLine: x.startLine ?? null, comments }];
+  return (v.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []).flatMap((t) => toThread(t) ?? []);
+}
+
+function toThread(t: unknown): ReviewThread | null {
+  if (!t || typeof t !== 'object') return null;
+  const x = t as { id?: string; isResolved?: boolean; isOutdated?: boolean; path?: string; line?: number; startLine?: number; comments?: { nodes?: unknown[] } };
+  if (!x.id) return null;
+  const comments = (x.comments?.nodes ?? []).flatMap((c) => {
+    if (!c || typeof c !== 'object') return [];
+    const y = c as { author?: { login?: string; __typename?: string }; body?: string; url?: string; createdAt?: string };
+    return [{ author: y.author?.login ?? 'ghost', body: y.body ?? '', url: y.url ?? '', at: y.createdAt ?? '', ...(y.author?.__typename === 'Bot' ? { bot: true } : {}) }];
   });
+  return { id: x.id, resolved: !!x.isResolved, outdated: !!x.isOutdated, path: x.path ?? null, line: x.line ?? null, startLine: x.startLine ?? null, comments };
+}
+
+/** An issue or pull request a PR points at: one it closes, or one its description names. */
+export type PrRef = { number: number; title: string; url: string; state: string; kind: 'issue' | 'pr'; closes: boolean };
+/** One thing that happened on a PR, as GitHub's timeline has it, oldest first. */
+export type PrEvent = {
+  at: string;
+  kind: 'comment' | 'review' | 'commit' | 'force-push' | 'ready' | 'draft' | 'base' | 'merged' | 'closed' | 'reopened' | 'renamed' | 'mention';
+  who: string | null;
+  bot: boolean;
+  text: string;
+  body: string;
+  url: string | null;
+  state: string | null;
+  ref: PrRef | null;
+};
+/** What GitHub knows about a PR beyond its diff: who, when, why, and what was said. */
+export type PrContext = {
+  title: string;
+  url: string;
+  body: string;
+  draft: boolean;
+  state: string;
+  author: { login: string; avatar: string | null; bot: boolean };
+  createdAt: string;
+  updatedAt: string;
+  labels: { name: string; color: string }[];
+  refs: PrRef[];
+  decision: string | null;
+  reviews: { who: string; state: string; at: string }[];
+  commits: number;
+  comments: number;
+  threads: { total: number; open: number };
+  /** The review threads on its lines, people's and bots', oldest first. */
+  discussions: ReviewThread[];
+  events: PrEvent[];
+  /** Events GitHub had beyond the last 100 it gave. */
+  earlier: number;
+};
+
+const CONTEXT = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
+number title url body isDraft state createdAt updatedAt reviewDecision
+author{__typename login avatarUrl(size:64)}
+labels(first:20){nodes{name color}}
+closingIssuesReferences(first:10){nodes{number title state url}}
+latestReviews(first:20){nodes{author{login} state submittedAt}}
+commits{totalCount} comments{totalCount}
+reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine comments(first:20){nodes{author{__typename login} body url createdAt}}}}
+timelineItems(last:100,itemTypes:[ISSUE_COMMENT,PULL_REQUEST_REVIEW,PULL_REQUEST_COMMIT,HEAD_REF_FORCE_PUSHED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,BASE_REF_CHANGED_EVENT,MERGED_EVENT,CLOSED_EVENT,REOPENED_EVENT,CROSS_REFERENCED_EVENT,RENAMED_TITLE_EVENT]){totalCount nodes{__typename
+... on IssueComment{author{__typename login} body createdAt url}
+... on PullRequestReview{author{__typename login} state body submittedAt url}
+... on PullRequestCommit{commit{oid messageHeadline committedDate author{name user{login}}}}
+... on HeadRefForcePushedEvent{actor{login} createdAt beforeCommit{oid} afterCommit{oid}}
+... on ReadyForReviewEvent{actor{login} createdAt}
+... on ConvertToDraftEvent{actor{login} createdAt}
+... on BaseRefChangedEvent{actor{login} createdAt previousRefName currentRefName}
+... on MergedEvent{actor{login} createdAt}
+... on ClosedEvent{actor{login} createdAt}
+... on ReopenedEvent{actor{login} createdAt}
+... on RenamedTitleEvent{actor{login} createdAt previousTitle currentTitle}
+... on CrossReferencedEvent{actor{login} createdAt source{__typename ... on PullRequest{number title url state} ... on Issue{number title url state}}}
+}}}}}`;
+
+/** Issues and PRs a description names in this repository (#12, or a link to one), in the order it names them. */
+export function namedRefs(body: string, repo: string, self: number): number[] {
+  const out: number[] = [];
+  const esc = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:https://github\\.com/${esc}/(?:issues|pull)/(\\d+))|(?:(?<![\\w/&])(?:${esc})?#(\\d+)\\b)`, 'gi');
+  // Code doesn't name issues: skip fenced blocks and inline code.
+  const prose = body.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  for (const m of prose.matchAll(re)) {
+    const n = Number(m[1] ?? m[2]);
+    if (n && n !== self && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const login = (v: unknown) => (v && typeof v === 'object' ? str((v as { login?: unknown }).login) : '') || null;
+const isBot = (v: unknown) => !!v && typeof v === 'object' && (v as { __typename?: unknown }).__typename === 'Bot';
+const short = (sha: unknown) => str(sha).slice(0, 7);
+
+function toRef(v: unknown, closes: boolean): PrRef | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as { __typename?: unknown; number?: unknown; title?: unknown; url?: unknown; state?: unknown };
+  if (typeof x.number !== 'number') return null;
+  const kind = x.__typename === 'PullRequest' || /\/pull\/\d+$/.test(str(x.url)) ? 'pr' : 'issue';
+  return { number: x.number, title: str(x.title), url: str(x.url), state: str(x.state), kind, closes };
+}
+
+function toEvent(v: unknown): PrEvent | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as Record<string, unknown>;
+  const base = { who: login(x.actor) ?? login(x.author), bot: isBot(x.author), body: '', url: null, state: null, ref: null };
+  switch (x.__typename) {
+    case 'IssueComment':
+      return { ...base, at: str(x.createdAt), kind: 'comment', text: 'commented', body: str(x.body), url: str(x.url) || null };
+    case 'PullRequestReview': {
+      const state = str(x.state);
+      const text = state === 'APPROVED' ? 'approved' : state === 'CHANGES_REQUESTED' ? 'requested changes' : state === 'DISMISSED' ? 'review dismissed' : 'reviewed';
+      return { ...base, at: str(x.submittedAt), kind: 'review', text, body: str(x.body), url: str(x.url) || null, state };
+    }
+    case 'PullRequestCommit': {
+      const c = (x.commit ?? {}) as { oid?: unknown; messageHeadline?: unknown; committedDate?: unknown; author?: { name?: unknown; user?: unknown } };
+      return { ...base, who: login(c.author?.user) ?? (str(c.author?.name) || null), at: str(c.committedDate), kind: 'commit', text: `committed “${str(c.messageHeadline)}”`, state: short(c.oid) };
+    }
+    case 'HeadRefForcePushedEvent':
+      return { ...base, at: str(x.createdAt), kind: 'force-push', text: `force-pushed ${short((x.beforeCommit as { oid?: unknown })?.oid)} → ${short((x.afterCommit as { oid?: unknown })?.oid)}` };
+    case 'ReadyForReviewEvent':
+      return { ...base, at: str(x.createdAt), kind: 'ready', text: 'marked it ready for review' };
+    case 'ConvertToDraftEvent':
+      return { ...base, at: str(x.createdAt), kind: 'draft', text: 'turned it back into a draft' };
+    case 'BaseRefChangedEvent':
+      return { ...base, at: str(x.createdAt), kind: 'base', text: `changed the base from ${str(x.previousRefName)} to ${str(x.currentRefName)}` };
+    case 'MergedEvent':
+      return { ...base, at: str(x.createdAt), kind: 'merged', text: 'merged it' };
+    case 'ClosedEvent':
+      return { ...base, at: str(x.createdAt), kind: 'closed', text: 'closed it' };
+    case 'ReopenedEvent':
+      return { ...base, at: str(x.createdAt), kind: 'reopened', text: 'reopened it' };
+    case 'RenamedTitleEvent':
+      return { ...base, at: str(x.createdAt), kind: 'renamed', text: `renamed it from “${str(x.previousTitle)}”` };
+    case 'CrossReferencedEvent': {
+      const ref = toRef(x.source, false);
+      return ref ? { ...base, at: str(x.createdAt), kind: 'mention', text: `mentioned it in #${ref.number}`, ref, url: ref.url } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** A PR's context from GitHub in two reads: the PR with its timeline, then what its description names. null when gh can't say. */
+export async function prContext(root: string, repo: string, n: number): Promise<PrContext | null> {
+  const [owner, name] = repo.split('/');
+  if (!owner || !name) return null;
+  let p: Record<string, unknown> | undefined;
+  try {
+    const v = await ghJson<{ data?: { repository?: { pullRequest?: Record<string, unknown> } } }>(root, ['api', 'graphql', '-f', `query=${CONTEXT}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `n=${n}`]);
+    p = v.data?.repository?.pullRequest;
+  } catch {
+    return null;
+  }
+  if (!p) return null;
+  const nodes = (k: string) => ((p[k] as { nodes?: unknown[] } | undefined)?.nodes ?? []).filter(Boolean);
+  const total = (k: string) => Number((p[k] as { totalCount?: unknown } | undefined)?.totalCount ?? 0);
+  const body = str(p.body);
+  const refs = nodes('closingIssuesReferences').flatMap((r) => toRef({ ...(r as object), __typename: 'Issue' }, true) ?? []);
+  // What the description names besides what it closes: one aliased read for their titles.
+  const named = namedRefs(body, repo, n).filter((x) => !refs.some((r) => r.number === x)).slice(0, 12);
+  if (named.length) {
+    const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${named.map((x) => `n${x}:issueOrPullRequest(number:${x}){__typename ... on Issue{number title url state} ... on PullRequest{number title url state}}`).join(' ')}}}`;
+    try {
+      const v = await ghJson<{ data?: { repository?: Record<string, unknown> } }>(root, ['api', 'graphql', '-f', `query=${q}`, '-F', `owner=${owner}`, '-F', `name=${name}`]);
+      for (const x of named) {
+        const r = toRef(v.data?.repository?.[`n${x}`], false);
+        if (r) refs.push(r);
+      }
+    } catch {
+      // Titles are a nicety: the description still reads without them.
+    }
+  }
+  const author = p.author as { login?: unknown; avatarUrl?: unknown } | undefined;
+  const discussions = nodes('reviewThreads').flatMap((t) => toThread(t) ?? []);
+  const timeline = nodes('timelineItems');
+  const events = timeline
+    .flatMap((e) => toEvent(e) ?? [])
+    .filter((e) => e.at)
+    .sort((a, b) => a.at.localeCompare(b.at));
+  return {
+    title: str(p.title),
+    url: str(p.url),
+    body,
+    draft: p.isDraft === true,
+    state: str(p.state),
+    author: { login: str(author?.login) || 'ghost', avatar: str(author?.avatarUrl) || null, bot: isBot(p.author) },
+    createdAt: str(p.createdAt),
+    updatedAt: str(p.updatedAt),
+    labels: nodes('labels').map((l) => ({ name: str((l as { name?: unknown }).name), color: str((l as { color?: unknown }).color) })),
+    refs,
+    decision: str(p.reviewDecision) || null,
+    reviews: nodes('latestReviews').map((r) => ({ who: login((r as { author?: unknown }).author) ?? 'ghost', state: str((r as { state?: unknown }).state), at: str((r as { submittedAt?: unknown }).submittedAt) })),
+    commits: total('commits'),
+    comments: total('comments'),
+    threads: { total: total('reviewThreads'), open: discussions.filter((t) => !t.resolved).length },
+    discussions,
+    events,
+    earlier: Math.max(0, total('timelineItems') - timeline.length),
+  };
 }
 
 export type ReviewComment = { path: string; line: number; startLine: number | null; body: string };
