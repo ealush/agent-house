@@ -90,6 +90,21 @@ enum ComposerRole {
         }
     }
 
+    /// What Send does here, with something in the box: Return, and words said into an empty
+    /// box once they're in (where the box has no Send of its own to do it, `sendDictated`).
+    func send(_ composer: ComposerModel) {
+        switch self {
+        case .session(let session):
+            composer.submit(working: session.working)
+        case .newSession(let draft, let start):
+            // Left to the box, Return went on to the sidebar's list, which opened its first
+            // session instead.
+            if draft.canStart { start() }
+        case .message(let message):
+            if !composer.isEmpty, !message.busy { message.send() }
+        }
+    }
+
     func notify(_ text: String, in scene: SceneModel) {
         if let session { session.notify(text) } else { scene.toast(text) }
     }
@@ -128,6 +143,9 @@ struct ComposerBox<Action: View>: View {
     var recall = false
     /// Opens the message in a larger editor once it's outgrown the box.
     var expand: (() -> Void)? = nil
+    /// What Send does once words said into an empty box are in (a session's, which flies them
+    /// up into the conversation); nil, the role's (`ComposerRole.send`).
+    var sendDictated: (() -> Void)? = nil
     /// Just before dictation starts listening (a session's box folds its settings away).
     var willDictate: () -> Void = {}
     /// Changed for each ask for the keyboard, where the box is asked directly (New session's).
@@ -296,6 +314,10 @@ struct ComposerBox<Action: View>: View {
                 Haptics.selection()
                 AccessibilityNotification.Announcement("Dictation added to the message").post()
             }
+        }
+        // Said into an empty box and ended with ✓: once the words are in, they go.
+        .onChange(of: dictation?.sends) { _, _ in
+            if let sendDictated { sendDictated() } else { role.send(composer) }
         }
         // Left while listening, what was said goes into the box; a start still waiting stops.
         .onDisappear {

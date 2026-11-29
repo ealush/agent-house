@@ -669,3 +669,78 @@ private func query(_ q: String?) -> [String: String] {
     #expect(model.phase == .failed("signed out", retry: true), "the note isn't gone: its Try Again is still there")
     #expect(FileManager.default.fileExists(atPath: capture.file.path), "and so is the recording")
 }
+
+@MainActor
+@Test func saidIntoAnEmptyBoxAndEndedWithDoneItGoesOnceTheWordsAreIn() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    host.settings["cleanup"] = claude
+    let (model, composer, _) = bed(host)
+    await model.refresh()
+    await model.toggle(into: composer)
+    #expect(model.sends == 0, "not while you speak")
+    await model.toggle(into: composer)
+    #expect(composer.text == "Fix the build.", "the words are in first")
+    #expect(model.sends == 1, "then the box sends them")
+    #expect(!host.paths().contains { $0.hasSuffix("/send") }, "the box sends, not dictation")
+
+    // Words as you speak, a long one: once tidied in place, it goes too.
+    host.batchTexts = ["okay so first", "and the last"]
+    host.refined = (200, ["text": "First, and the last.", "cleanedBy": "Claude"])
+    let (long, box, capture) = bed(host)
+    capture.heard = "okay so first and the last"
+    capture.batches = 1
+    await long.refresh()
+    await long.toggle(into: box)
+    await until { box.text == "okay so first" }
+    #expect(long.sends == 0, "in the box as you speak, but not sent")
+    await long.toggle(into: box)
+    #expect(box.text == "First, and the last.")
+    #expect(long.sends == 1)
+}
+
+@MainActor
+@Test func anythingAlreadyInTheBoxKeepsDictatedWordsForSend() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    let (model, composer, _) = bed(host, draft: "Then")
+    await model.refresh()
+    await model.toggle(into: composer)
+    await model.toggle(into: composer)
+    #expect(composer.text == "Then Fix the build.")
+    #expect(model.sends == 0, "words above: they wait for Send")
+
+    let (after, box, _) = bed(host, draft: "  ")
+    box.caret = 0
+    await after.refresh()
+    await after.toggle(into: box)
+    await after.toggle(into: box)
+    #expect(after.sends == 1, "only spaces is empty")
+}
+
+@MainActor
+@Test func dictationYouDidntEndYourselfNeverSends() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    let (model, composer, capture) = bed(host)
+    await model.refresh()
+    // A call took the microphone, the time ran out, the screen was left: the words go in, and wait.
+    await model.toggle(into: composer)
+    await model.finish(into: composer)
+    #expect(composer.text == "Fix the build.")
+    #expect(model.sends == 0)
+
+    // ✕: nothing goes in, nothing goes.
+    composer.text = ""
+    await model.toggle(into: composer)
+    await model.cancel(in: composer)
+    #expect(model.sends == 0)
+
+    // Nothing heard, by the host or this device: nothing to send.
+    capture.fromFile = ""
+    host.dictation = (200, ["raw": "", "text": "", "style": "clean", "speech": "Groq", "cleanedBy": NSNull()])
+    await model.toggle(into: composer)
+    await model.toggle(into: composer)
+    #expect(composer.text.isEmpty)
+    #expect(model.sends == 0)
+}
