@@ -744,12 +744,12 @@ struct SessionRowView: View {
                     titleLine(onAccent: onAccent)
                     if wordsUnder {
                         HStack(alignment: .center, spacing: 6) {
-                            Text(AskParts.keepingPaths(detail)).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(1)
+                            detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(1)
                             Spacer(minLength: 4)
                             status(onAccent: onAccent, compact: false).fixedSize()
                         }
                     } else {
-                        Text(AskParts.keepingPaths(detail)).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(stacked ? 2 : 1)
+                        detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(stacked ? 2 : 1)
                     }
                     if stacked { status(onAccent: onAccent, compact: false) }
                 }
@@ -777,7 +777,7 @@ struct SessionRowView: View {
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // Two lines, as a chat list shows a conversation's last message.
-                        Text(detail.isEmpty ? " " : AskParts.keepingPaths(detail)).font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
+                        detailText(onAccent, empty: " ").font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
                         Spacer(minLength: 6)
                         if row.dto.queued > 0 {
                             Text("\(row.dto.queued) queued").font(.ah(.caption2)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint).contentTransition(.numericText(value: Double(row.dto.queued)))
@@ -849,14 +849,32 @@ struct SessionRowView: View {
 
     /// Where it is (host, Space/project) and the last thing said in it (`SessionSnippet`).
     private var detail: String {
-        // The Space it's in and its project (the project alone inside that Space's list, or
-        // for one in no Space).
+        (place + [snippet].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Where it is: its host when there are several, the Space it's in and its project (the
+    /// project alone inside that Space's list, or for one in no Space).
+    private var place: [String] {
         let spaceLabel: String = {
             let project = row.dto.project
             guard let s = row.spaceName, s != shownSpace else { return project }
             return s == project || project.isEmpty ? s : "\(s) · \(project)"
         }()
-        return [multiHost ? row.host : nil, spaceLabel, SessionSnippet.line(row.dto, open: isOpen)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return [multiHost ? row.host : nil, spaceLabel].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
+    private var snippet: String? { SessionSnippet.line(row.dto, open: isOpen) }
+
+    /// `detail` as drawn, paths kept whole: a draft's label in the accent, as a chat list marks
+    /// one (not on the accent's own fill, where it would vanish).
+    private func detailText(_ onAccent: Bool, empty: String = "") -> Text {
+        if detail.isEmpty { return Text(empty) }
+        let label = SessionSnippet.draftLabel
+        guard !onAccent, SessionSnippet.showsDraft(row.dto, open: isOpen), let snippet, snippet.hasPrefix(label) else {
+            return Text(AskParts.keepingPaths(detail))
+        }
+        let lead = place.isEmpty ? "" : place.joined(separator: " · ") + " · "
+        return Text(AskParts.keepingPaths(lead)) + Text(label).foregroundStyle(theme.accent) + Text(AskParts.keepingPaths(String(snippet.dropFirst(label.count))))
     }
 }
 

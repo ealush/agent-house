@@ -13,6 +13,16 @@ enum SessionSnippet {
         said(dto, open: open).map(ending)
     }
 
+    /// What a draft's line begins with; a row draws it in the accent.
+    static let draftLabel = "Draft:"
+
+    /// The line is the session's draft (`line` begins with `draftLabel`).
+    static func showsDraft(_ dto: SessionDTO, open: Bool = false) -> Bool {
+        guard !open, dto.draft?.text.isEmpty == false else { return false }
+        // What it asks still leads: it's waiting on you, whatever you'd started to say.
+        return !(dto.status == .waiting && !AskParts.line(dto.ask).isEmpty)
+    }
+
     /// A line that stops on a colon ("Two findings worth fixing first:") goes on in the
     /// message, below: in a list it trails off, as a cut line does, instead of pointing at
     /// nothing.
@@ -26,8 +36,7 @@ enum SessionSnippet {
             let ask = AskParts.line(dto.ask)
             if !ask.isEmpty { return ask }
         }
-        // What it asks still leads: it's waiting on you, whatever you'd started to say.
-        if !open, let draft = dto.draft?.text, !draft.isEmpty { return "Draft: \(draft)" }
+        if showsDraft(dto, open: open), let draft = dto.draft?.text { return "\(draftLabel) \(draft)" }
         if dto.status != .busy, let limit = dto.limit, !limit.isEmpty { return limit }
         if let reply = dto.reply, !reply.text.isEmpty { return reply.isYours ? "You: \(reply.text)" : reply.text }
         // A host without last messages, or an agent without a transcript: what it's doing,
