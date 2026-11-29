@@ -136,7 +136,10 @@ The message is written in a composer: files picked, pasted or dropped upload
 to the host and go with it (the agent gets their paths, GitHub never does),
 and the mic dictates into it where the browser can. The message uses `gh stack` when the host has it. Whatever you write, it goes to the agent
 framed by the layer it's about: its PR, branch and the commit you reviewed,
-the findings with it, and how to push (words of your own are put inside that
+the findings with it, and how to push (if it changes code: some fixes are a PR's
+description or a reply, with nothing to push or restack; and while a fix on a layer under it
+is still with the agent, the layers above are restacked on what that leaves, not pinned to
+heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
 What you send can go on the PR too (*Also post on GitHub*, under the message,

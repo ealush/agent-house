@@ -1585,15 +1585,26 @@ export class ReviewService {
     // A GitHub stack is restacked with gh stack, when this host has it; anything else above, by hand.
     // A new session's worktree can't check out branches another checkout has, so it goes by hand too.
     const tool = !fresh && l.ghStack !== null && (await this.ghStackHere(s.repoRoot));
+    // A fix still with an agent on a layer under this one restacks these first: their heads now are about to go.
+    const below = layers.filter((x) => x.position < l.position && descendants(nodes, x.pr, layers.map((y) => y.pr)).includes(pr)).map((x) => x.pr);
+    const moving = below.length ? await this.db.reviewDispatch.findFirst({ where: { stackId: id, pr: { in: below }, state: { in: ACTIVE_DISPATCH } }, orderBy: { id: 'desc' } }) : null;
+    const under = moving ? layers.find((x) => x.pr === moving.pr) : undefined;
+    // Not every fix is a commit: a PR's description, a reply. Then nothing moves.
+    const noCommit = `If it needs no commit (the PR's description, a reply), do that and say what you did: nothing to push or restack.`;
     const stacked = tool ? above.filter((x) => x.ghStack === l.ghStack) : [];
     const rest = above.filter((x) => !stacked.includes(x));
     if (tool) {
       lines.push(
         '',
-        `Commit on ${l.headRef}, then push with gh stack: gh stack rebase --upstack, then gh stack push${stacked.length ? `, which restacks ${stacked.map((x) => label(x)).join(', ')} on it` : ''}. It's GitHub stack #${l.ghStack}; if this checkout doesn't track it, run gh stack checkout ${l.pr} first.`,
+        `If it changes code, commit on ${l.headRef}, then push with gh stack: gh stack rebase --upstack, then gh stack push${stacked.length ? `, which restacks ${stacked.map((x) => label(x)).join(', ')} on it` : ''}. It's GitHub stack #${l.ghStack}; if this checkout doesn't track it, run gh stack checkout ${l.pr} first.`,
+        noCommit,
       );
-    } else lines.push('', `Commit and push ${l.headRef}.`);
-    if (rest.length) {
+    } else lines.push('', `If it changes code, commit and push ${l.headRef}.`, noCommit);
+    if (rest.length && under) {
+      lines.push(
+        `${label(under)}'s fix is still with you, and its restack moves these: finish it first, then restack the layers above this one on what it left, in this order, each with --force-with-lease against what you pushed then: ${rest.map((x) => `${x.headRef} (${label(x)}) on ${x.baseRef}`).join('; ')}.`,
+      );
+    } else if (rest.length) {
       lines.push(
         `Then restack the layers above it${stacked.length ? ' that are outside the GitHub stack' : ''}, in this order, pushing each with --force-with-lease against the head shown: ${rest.map((x) => `${x.headRef} (${label(x)}, ${x.headSha.slice(0, 8)}) on ${x.baseRef}`).join('; ')}.`,
       );

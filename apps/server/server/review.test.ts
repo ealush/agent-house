@@ -112,6 +112,18 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
     assert.match(text, /\[blocking\] Return 2\. c\.ts:1/);
     assert.match(text, /restack the layers above it.*docs \(#3, [0-9a-f]{8}\) on feat/);
     assert.match(text, /\(ah review [\w-]+\/2\)/);
+    // Not every fix is a commit, and the message says what to do then.
+    assert.match(text, /\nIf it changes code, commit and push feat\.\nIf it needs no commit \(the PR's description, a reply\), do that and say what you did: nothing to push or restack\.\n/);
+    // While a fix on a layer under it is still with the agent, the heads above are about to move: none are pinned.
+    const under = await t.db.reviewDispatch.create({ data: { stackId: v.id, pr: 1, targetUid: 'u-agent', targetKey: 'k', kind: 'fix', text: '', fromHead: '', state: 'working', sentAt: 0 } });
+    const moving = await t.svc.dispatchText(v.id, 2, [f.id]);
+    assert.match(moving, /#1's fix is still with you, and its restack moves these: finish it first, then restack the layers above this one on what it left, in this order, each with --force-with-lease against what you pushed then: docs \(#3\) on feat\./);
+    assert.doesNotMatch(moving, /docs \(#3, [0-9a-f]{8}\)/);
+    await t.db.reviewDispatch.delete({ where: { id: under.id } });
+    // A fix on a layer beside it, not under it (#4 is on #1 too), moves nothing here.
+    const beside = await t.db.reviewDispatch.create({ data: { stackId: v.id, pr: 4, targetUid: 'u-agent', targetKey: 'k', kind: 'fix', text: '', fromHead: '', state: 'working', sentAt: 0 } });
+    assert.match(await t.svc.dispatchText(v.id, 2, [f.id]), /docs \(#3, [0-9a-f]{8}\) on feat/);
+    await t.db.reviewDispatch.delete({ where: { id: beside.id } });
     // A send that fails leaves nothing behind: no dispatch, the finding still open.
     t.failSend.on = true;
     await assert.rejects(t.svc.dispatch(v.id, 2, { findingIds: [f.id], text }), /went away/);
@@ -1220,7 +1232,7 @@ test('review: inline comment dispatches directly to originating session, deleteF
     const own = t.sent.at(-1)!.text;
     assert.match(own, /^Review of #4 "PR 4" \(branch fix\) at [0-9a-f]{8}\./);
     assert.match(own, /\nRename the helper to isEmpty\.\n/);
-    assert.match(own, /Commit and push fix\./);
+    assert.match(own, /If it changes code, commit and push fix\./);
     assert.match(own, /\(ah review [\w-]+\/4\)$/);
     // A draft from the host already says so, and goes as it is.
     const drafted = await t.svc.dispatchText(v.id, 4, [], 'As drafted.');
