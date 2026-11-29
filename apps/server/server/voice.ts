@@ -3,6 +3,9 @@
 // /audio/transcriptions endpoint: Groq, OpenAI), and a chat subscription may tidy
 // it into what the speaker meant to type. Keys stay on the host; the text only
 // fills a composer. Audio is held in memory for the one request, never written.
+// The other way round, a reading subscription (an OpenAI-style /audio/speech
+// endpoint: Groq's Orpheus) reads an agent's message aloud for a device, a short
+// piece at a time.
 import type { PrismaClient } from '@prisma/client';
 import { defaultDbPath, getDb } from './db.ts';
 import { HttpError } from './http.ts';
@@ -17,18 +20,29 @@ export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 export const AUDIO_UPLOAD_MS = 240_000;
 /** Dictations held in memory at once; more wait their turn as 429s (each holds its audio). */
 export const MAX_DICTATING = 4;
+/** Pieces being read aloud at once (a device asks for the next while one plays). */
+export const MAX_SPEAKING = 4;
 const SPEECH_MS = 90_000;
+const READING_MS = 30_000;
+/** What a provider may send back for one piece: a minute of 48 kHz WAV is under 6 MB. */
+const MAX_READING_BYTES = 16 * 1024 * 1024;
 const CLEANUP_MS = 45_000;
 const MAX_WORDS = 60;
 const SETTING = 'voice.settings';
 
 type Pick = { id: string; model: string };
-type Stored = { speech: Pick | null; cleanup: Pick | null; style: VoiceStyle; language: string; vocabulary: string[] };
-const EMPTY: Stored = { speech: null, cleanup: null, style: 'clean', language: 'auto', vocabulary: [] };
+type ReadingPick = Pick & { voice: string };
+type Stored = { speech: Pick | null; cleanup: Pick | null; reading: ReadingPick | null; style: VoiceStyle; language: string; vocabulary: string[] };
+const EMPTY: Stored = { speech: null, cleanup: null, reading: null, style: 'clean', language: 'auto', vocabulary: [] };
 
 export type VoiceSettings = {
   speech: { subscriptionId: string; name: string; model: string } | null;
   cleanup: { subscriptionId: string; name: string; model: string } | null;
+  /**
+   * Who reads messages aloud for devices that ask the host to; `maxChars`: the most one piece may
+   * hold; `languages`: the ones its model speaks (ISO 639-1), empty for any.
+   */
+  reading: { subscriptionId: string; name: string; model: string; voice: string; maxChars: number; languages: string[] } | null;
   style: VoiceStyle;
   language: string;
   vocabulary: string[];
@@ -57,6 +71,56 @@ export function speechModels(rows: unknown[]): string[] {
       return typeof id.id === 'string' ? id.id.replace(/^models\//, '') : '';
     })
     .filter((id) => id && id.length <= 80 && SPEECH.test(id) && !NOT.test(id) && !seen.has(id) && seen.add(id));
+}
+
+/** Ids that look like text-to-speech models, in the endpoint's own order. */
+export function readingModels(rows: unknown[]): string[] {
+  const READING = /tts|text-to-speech|orpheus|playai/i;
+  const NOT = /transcri|whisper|realtime|embed|\bstt\b/i;
+  const seen = new Set<string>();
+  return rows
+    .map((r) => {
+      const id = (r ?? {}) as { id?: unknown };
+      return typeof id.id === 'string' ? id.id.replace(/^models\//, '') : '';
+    })
+    .filter((id) => id && id.length <= 80 && READING.test(id) && !NOT.test(id) && !seen.has(id) && seen.add(id));
+}
+
+const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'];
+
+/**
+ * The voices a reading model has, best first, from its provider's docs (none of them lists
+ * voices by API): Groq's Orpheus (console.groq.com/docs/text-to-speech/orpheus, checked
+ * 2026-11-29), OpenAI's speech models (developers.openai.com, the same day). Empty: not
+ * known here, and any voice name is taken.
+ */
+export function readingVoices(model: string): string[] {
+  if (/orpheus-arabic/i.test(model)) return ['noura', 'abdullah', 'fahad', 'sultan', 'lulwa', 'aisha'];
+  if (/orpheus/i.test(model)) return ['diana', 'hannah', 'autumn', 'troy', 'austin', 'daniel'];
+  if (/gpt-4o-mini-tts/i.test(model)) return ['marin', 'cedar', 'ballad', 'verse', ...OPENAI_VOICES];
+  if (/^tts-1/i.test(model)) return OPENAI_VOICES;
+  return [];
+}
+
+/** The most one request may hold: Orpheus takes 200 characters, OpenAI's models 4096. */
+export function readingLimit(model: string): number {
+  return /orpheus|playai/i.test(model) ? 200 : 4096;
+}
+
+/** The languages a reading model speaks; empty: any (OpenAI's read many, best in English). */
+export function readingLanguages(model: string): string[] {
+  if (/orpheus-arabic/i.test(model)) return ['ar'];
+  if (/orpheus|playai/i.test(model)) return ['en'];
+  return [];
+}
+
+/**
+ * What a reading model is sent. Orpheus reads [words in brackets] as how to speak ("[cheerful]"),
+ * not as words: a message's own brackets become parentheses, so a "[1]" is read, not obeyed.
+ */
+export function readingInput(model: string, text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return /orpheus/i.test(model) ? t.replace(/\[/g, '(').replace(/\]/g, ')') : t;
 }
 
 /** The style or the default; anything else is a 400. */
@@ -179,6 +243,9 @@ export function audioName(v: string | null): { name: string; type: string } {
   return { name: `speech.${ext}`, type: AUDIO_TYPES[ext] };
 }
 
+/** A voice's name as providers spell them (`diana`, `en-US-Ava`): no spaces, nothing to escape. */
+const VOICE = /^[\w.-]{1,40}$/;
+
 function providerError(err: unknown): never {
   if (err instanceof HttpError) throw err;
   if (err instanceof SideChatError) throw new HttpError(err.status, err.message, err.status === 504 ? 'voice_timeout' : err.status >= 500 ? 'voice_provider' : undefined);
@@ -210,6 +277,11 @@ export class VoiceService {
       const o = p as { id?: unknown; model?: unknown } | null;
       return o && typeof o.id === 'string' && o.id.length <= 40 && typeof o.model === 'string' && o.model.length <= 80 ? { id: o.id, model: o.model } : null;
     };
+    const reader = (p: unknown): ReadingPick | null => {
+      const o = pick(p);
+      const voice = (p as { voice?: unknown } | null)?.voice;
+      return o && o.model && typeof voice === 'string' && VOICE.test(voice) ? { ...o, voice } : null;
+    };
     const safe = <T>(read: () => T, fallback: T): T => {
       try {
         return read();
@@ -220,6 +292,7 @@ export class VoiceService {
     return {
       speech: pick(v.speech),
       cleanup: pick(v.cleanup),
+      reading: reader(v.reading),
       style: safe(() => style(v.style, EMPTY.style), EMPTY.style),
       language: safe(() => language(v.language), EMPTY.language),
       vocabulary: safe(() => vocabulary(v.vocabulary), []),
@@ -235,10 +308,13 @@ export class VoiceService {
 
   async settings(): Promise<VoiceSettings> {
     const s = await this.stored();
-    const [speech, cleanup] = await Promise.all([this.resolve(s.speech), this.resolve(s.cleanup)]);
+    const [speech, cleanup, reading] = await Promise.all([this.resolve(s.speech), this.resolve(s.cleanup), this.resolve(s.reading)]);
     return {
       speech: speech ? { subscriptionId: speech.sub.id, name: speech.sub.name, model: speech.model } : null,
       cleanup: cleanup ? { subscriptionId: cleanup.sub.id, name: cleanup.sub.name, model: cleanup.model } : null,
+      reading: reading && s.reading
+        ? { subscriptionId: reading.sub.id, name: reading.sub.name, model: reading.model, voice: s.reading.voice, maxChars: readingLimit(reading.model), languages: readingLanguages(reading.model) }
+        : null,
       style: s.style,
       language: s.language,
       vocabulary: s.vocabulary,
@@ -251,7 +327,7 @@ export class VoiceService {
     const s = await this.stored();
     // Cleanup may leave its model to the subscription's own; speech must name one (the
     // subscription's own model is a chat model).
-    const pick = async (v: unknown, field: 'speech' | 'cleanup'): Promise<Pick | null> => {
+    const pick = async (v: unknown, field: 'speech' | 'cleanup' | 'reading'): Promise<Pick | null> => {
       if (v === null) return null;
       const o = (v ?? {}) as { subscriptionId?: unknown; model?: unknown };
       if (typeof v !== 'object' || typeof o.subscriptionId !== 'string' || o.subscriptionId.length > 40) throw new HttpError(400, `invalid ${field}`);
@@ -262,9 +338,22 @@ export class VoiceService {
       if (!sub) throw new HttpError(404, 'subscription not found', 'subscription_not_found');
       return { id: sub.id, model: model.trim() };
     };
+    // Reading names its model and a voice, one the model has when it's a model known here.
+    const reader = async (v: unknown): Promise<ReadingPick | null> => {
+      if (v === null) return null;
+      const voice = ((v ?? {}) as { voice?: unknown }).voice;
+      if (typeof voice !== 'string' || !VOICE.test(voice)) throw new HttpError(400, 'invalid reading voice');
+      const o = (v ?? {}) as { model?: unknown };
+      if (typeof o.model !== 'string' || !o.model.trim()) throw new HttpError(400, 'reading model required');
+      const known = readingVoices(o.model.trim());
+      if (known.length && !known.includes(voice)) throw new HttpError(400, `${o.model.trim()} has no voice ${voice}`);
+      const p = await pick(v, 'reading');
+      return p && { ...p, voice };
+    };
     const next: Stored = {
       speech: 'speech' in body ? await pick(body.speech, 'speech') : s.speech,
       cleanup: 'cleanup' in body ? await pick(body.cleanup, 'cleanup') : s.cleanup,
+      reading: 'reading' in body ? await reader(body.reading) : s.reading,
       style: 'style' in body ? style(body.style, s.style) : s.style,
       language: 'language' in body ? language(body.language) : s.language,
       vocabulary: 'vocabulary' in body ? vocabulary(body.vocabulary) : s.vocabulary,
@@ -274,15 +363,60 @@ export class VoiceService {
     return this.settings();
   }
 
-  /** The speech models a subscription's endpoint lists. */
-  async models(subscriptionId: string): Promise<string[]> {
+  /** The speech models a subscription's endpoint lists, or with `reading` its text-to-speech ones. */
+  async models(subscriptionId: string, kind: 'speech' | 'reading' = 'speech'): Promise<string[]> {
     const sub = await this.db.subscription.findUnique({ where: { id: subscriptionId } });
     if (!sub) throw new HttpError(404, 'subscription not found', 'subscription_not_found');
     try {
-      return await this.chats.models({ baseUrl: sub.baseUrl, id: sub.id }, speechModels);
+      return await this.chats.models({ baseUrl: sub.baseUrl, id: sub.id }, kind === 'reading' ? readingModels : speechModels);
     } catch (err) {
       providerError(err);
     }
+  }
+
+  /**
+   * One piece of a message read aloud by the reading subscription, as the provider's audio
+   * (WAV: every provider here makes it, and it's the fastest to come back). The device cuts a
+   * message into pieces of `maxChars` at most and asks for the next while one plays.
+   */
+  async speak(text: string, wanted?: unknown): Promise<{ audio: Buffer; type: string }> {
+    const s = await this.stored();
+    const reading = await this.resolve(s.reading);
+    if (!reading || !s.reading) throw new HttpError(400, 'no reading subscription — pick one under Settings → Voice', 'voice_no_reading');
+    const voice = wanted === undefined || wanted === null || wanted === '' ? s.reading.voice : wanted;
+    if (typeof voice !== 'string' || !VOICE.test(voice)) throw new HttpError(400, 'invalid voice');
+    const input = readingInput(reading.model, text);
+    if (!input) throw new HttpError(400, 'text required');
+    if (input.length > readingLimit(reading.model)) throw new HttpError(400, `${reading.model} reads ${readingLimit(reading.model)} characters at a time`, 'voice_too_long');
+    let res: Response;
+    try {
+      res = await fetch(`${reading.sub.baseUrl}/audio/speech`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${reading.sub.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: reading.model, input, voice, response_format: 'wav' }),
+        signal: AbortSignal.timeout(READING_MS),
+      });
+    } catch (err) {
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
+      throw new HttpError(timedOut ? 504 : 502, timedOut ? 'reading provider timed out' : 'reading provider unreachable', timedOut ? 'voice_timeout' : 'voice_provider');
+    }
+    let body: Buffer;
+    try {
+      body = Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      throw new HttpError(timedOut ? 504 : 502, timedOut ? 'reading provider timed out' : 'reading provider cut off', timedOut ? 'voice_timeout' : 'voice_provider');
+    }
+    if (!res.ok) {
+      const said = providerMessage(body.toString('utf8')).slice(0, 300) || res.statusText;
+      // Its limit, not ours: the device waits and asks again, or reads the rest itself.
+      if (res.status === 429) throw new HttpError(429, `reading provider: ${said}`, 'voice_rate_limited');
+      throw new HttpError(502, `reading provider: ${res.status} ${said}`.trim(), 'voice_provider');
+    }
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (!type.startsWith('audio/') || !body.length) throw new HttpError(502, 'reading provider returned no audio', 'voice_provider');
+    if (body.length > MAX_READING_BYTES) throw new HttpError(502, 'reading provider returned too much audio', 'voice_provider');
+    return { audio: body, type };
   }
 
   private async transcribe(speech: { sub: Subscription; model: string }, audio: Buffer, file: { name: string; type: string }, lang: string, words: string[], context: string) {

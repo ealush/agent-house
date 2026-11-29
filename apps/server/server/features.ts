@@ -46,8 +46,11 @@ export const FEATURES: Record<string, number> = {
   interruptions: 2,
   /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. */
   resumeInPlace: 1,
-  /** /api/voice: dictation through a speech subscription, cleanup by a chat one, the Voice settings (server/voice.ts, docs/spec/14-voice.md). */
-  voice: 1,
+  /**
+   * /api/voice: dictation through a speech subscription, cleanup by a chat one, the Voice settings (server/voice.ts, docs/spec/14-voice.md).
+   * 2: reading aloud through a reading subscription: settings' `reading`, POST /api/voice/speak, POST /api/voice/models' `kind: 'reading'`.
+   */
+  voice: 2,
   /** /api/notes: scratchpads, Markdown notes kept as sessions of their own, synced by revision, saved as files, handed to agents (server/notes, docs/spec/15-scratchpads.md). */
   /** 2: a note's `sessions`, the ones it started or was handed to; POST /api/notes/:id/sessions records one started from it. */
   notes: 2,

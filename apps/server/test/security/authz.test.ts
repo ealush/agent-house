@@ -45,6 +45,7 @@ const PROTECTED: Array<[string, string, unknown?]> = [
   ['POST', '/api/voice/models', { subscriptionId: 'x' }],
   ['POST', '/api/voice/dictate?name=speech.m4a', {}],
   ['POST', '/api/voice/refine', { text: 'x' }],
+  ['POST', '/api/voice/speak', { text: 'x' }],
   ['GET', '/api/recovery'],
   ['GET', '/api/interruptions'],
   ['POST', '/api/interruptions/restore', { all: true }],

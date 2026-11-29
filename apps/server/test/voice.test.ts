@@ -8,6 +8,8 @@ import { startAh, cleanup, http } from './helpers.ts';
 
 const SPOKEN = 'okay so um make the composer stop jumping';
 const SECRET = 'gsk-voice-test-91c';
+const READ = 'The tests pass on the Mac, and the pill goes by itself.';
+const WAV = Buffer.from('RIFF$\u0000\u0000\u0000WAVEfmt pretend audio');
 
 async function body(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -22,7 +24,11 @@ async function provider() {
     const b = await body(req);
     seen.push({ path: req.url ?? '', auth: req.headers.authorization, type: req.headers['content-type'], body: b });
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'whisper-large-v3-turbo' }, { id: 'llama-chat' }] }));
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'whisper-large-v3-turbo' }, { id: 'llama-chat' }, { id: 'canopylabs/orpheus-v1-english' }] }));
+    if (req.url === '/v1/audio/speech') {
+      res.setHeader('content-type', 'audio/wav');
+      return res.end(WAV);
+    }
     if (req.url === '/v1/audio/transcriptions') return res.end(JSON.stringify({ text: SPOKEN, language: 'english', duration: 2.5, segments: [{ text: SPOKEN, no_speech_prob: 0.02, avg_logprob: -0.1 }] }));
     if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({ choices: [{ message: { content: 'Make the composer stop jumping.' } }] }));
     res.statusCode = 404;
@@ -37,7 +43,7 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
   const ah = await startAh({ auth: { mode: 'off' } });
   try {
     const hello = (await http(ah, 'GET', '/api/hello')).json();
-    assert.equal(hello.features.voice, 1, 'the host says it can do voice');
+    assert.equal(hello.features.voice, 2, 'the host says it can do voice, and read aloud');
 
     // Nothing set: the host can't transcribe, and says so with a code a client branches on.
     const empty = await http(ah, 'GET', '/api/voice');
@@ -59,6 +65,25 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
     assert.deepEqual(put.json().speech, { subscriptionId: id, name: 'Groq', model: 'whisper-large-v3-turbo' });
     assert.ok(!put.body.includes(SECRET));
     assert.equal((await http(ah, 'PUT', '/api/voice', { body: { speech: { subscriptionId: 'gone', model: 'x' } } })).json().code, 'subscription_not_found');
+
+    // Reading aloud: its own pick, then a piece of a message in, its audio out as sent.
+    assert.equal((await http(ah, 'POST', '/api/voice/speak', { body: { text: READ } })).json().code, 'voice_no_reading');
+    const readers = await http(ah, 'POST', '/api/voice/models', { body: { subscriptionId: id, kind: 'reading' } });
+    assert.deepEqual(readers.json(), { models: ['canopylabs/orpheus-v1-english'], voices: { 'canopylabs/orpheus-v1-english': ['diana', 'hannah', 'autumn', 'troy', 'austin', 'daniel'] } });
+    assert.equal((await http(ah, 'POST', '/api/voice/models', { body: { subscriptionId: id, kind: 'images' } })).status, 400);
+    const reader = await http(ah, 'PUT', '/api/voice', { body: { reading: { subscriptionId: id, model: 'canopylabs/orpheus-v1-english', voice: 'hannah' } } });
+    assert.deepEqual(reader.json().reading, { subscriptionId: id, name: 'Groq', model: 'canopylabs/orpheus-v1-english', voice: 'hannah', maxChars: 200, languages: ['en'] });
+    const spoken = await http(ah, 'POST', '/api/voice/speak', { body: { text: READ } });
+    assert.equal(spoken.status, 200, spoken.body);
+    assert.equal(spoken.headers['content-type'], 'audio/wav');
+    assert.equal(spoken.headers['cache-control'], 'no-store');
+    assert.equal(spoken.body, WAV.toString());
+    const asked = p.seen.find((s) => s.path === '/v1/audio/speech')!;
+    assert.equal(asked.auth, `Bearer ${SECRET}`);
+    assert.deepEqual(JSON.parse(asked.body.toString()), { model: 'canopylabs/orpheus-v1-english', input: READ, voice: 'hannah', response_format: 'wav' });
+    const long = await http(ah, 'POST', '/api/voice/speak', { body: { text: 'x'.repeat(201) } });
+    assert.equal(long.status, 400);
+    assert.equal(long.json().code, 'voice_too_long');
 
     const audio = Buffer.from('pretend this is AAC in an MP4 box');
     const said = await http(ah, 'POST', '/api/voice/dictate?name=speech.m4a&style=clean', { raw: audio, headers: { 'content-type': 'audio/mp4' } });
@@ -95,8 +120,9 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
       .map((f) => readFileSync(join(state, f), 'utf8'))
       .join('\n');
     assert.match(logs, /"event":"voice.dictate"/);
+    assert.match(logs, /"event":"voice.speak"/);
     assert.match(p.seen.at(-1)!.body.toString(), /<phone>/, 'the phone\'s hearing went to the cleanup');
-    for (const words of ['composer stop jumping', 'make it stop', 'so far so good', SECRET]) assert.ok(!logs.includes(words), `"${words}" stays out of the logs`);
+    for (const words of ['composer stop jumping', 'make it stop', 'so far so good', 'pill goes by itself', SECRET]) assert.ok(!logs.includes(words), `"${words}" stays out of the logs`);
   } finally {
     p.close();
     await cleanup(ah);

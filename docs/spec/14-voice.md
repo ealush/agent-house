@@ -42,6 +42,7 @@ size and which subscriptions served it.
 {
   "speech": { "subscriptionId": "…", "name": "Groq", "model": "whisper-large-v3-turbo" },
   "cleanup": { "subscriptionId": "…", "name": "Claude", "model": "claude-haiku-5-5" },
+  "reading": { "subscriptionId": "…", "name": "Groq", "model": "canopylabs/orpheus-v1-english", "voice": "diana", "maxChars": 200, "languages": ["en"] },
   "style": "clean",
   "language": "auto",
   "vocabulary": ["SwiftUI", "GRDB", "tmux"],
@@ -49,8 +50,12 @@ size and which subscriptions served it.
 }
 ```
 
-- `speech` and `cleanup` are `null` when unset, or when the subscription they
+- `speech`, `cleanup` and `reading` are `null` when unset, or when the subscription they
   named was removed. `name` is the subscription's, read each time.
+- `reading` (feature `voice` 2) reads messages aloud for a device that asks the host to
+  (VOX-5): its model, its voice, `maxChars`, the most one `speak` may hold (200 for
+  Groq's Orpheus, 4096 for OpenAI's speech models and any model not known here), and
+  `languages`, the ones its model speaks (`["en"]` for Orpheus; empty for any).
 - `style` is the default for each dictation: `verbatim` (the words as said),
   `clean` (fillers, false starts and repeats out, punctuation fixed) or
   `structured` (clean, and a long message in paragraphs and lists).
@@ -63,14 +68,31 @@ size and which subscriptions served it.
 
 `PUT` takes any of `speech`, `cleanup` (each `{ subscriptionId, model }` or
 `null`; speech must name its model, cleanup may leave it empty for the
-subscription's own), `style`, `language`, `vocabulary`, and answers with the
+subscription's own), `reading` (`{ subscriptionId, model, voice }` or `null`: a
+model known here takes only its own voices), `style`, `language`, `vocabulary`, and answers with the
 settings as `GET` does. A subscription id that doesn't exist is `404 subscription_not_found`;
 anything malformed is `400`.
 
 `POST /api/voice/models { "subscriptionId" }` → `{ "models": [...] }` lists the
 speech models the endpoint offers (`GET {baseUrl}/models`, ids that look like
 speech-to-text: `whisper`, `transcribe`, …). Chat models for `cleanup` come from
-`POST /api/subscriptions/models` as for any subscription.
+`POST /api/subscriptions/models` as for any subscription. With `"kind": "reading"` it
+lists the text-to-speech ones (`tts`, `orpheus`, …) and each one's voices, best first:
+`{ "models": [...], "voices": { "<model>": [...] } }`. No provider lists voices by API, so
+they're the providers' documented ones (Orpheus: diana, hannah, autumn, troy, austin,
+daniel; OpenAI's newer model adds marin and cedar first); an empty list means any name is
+taken.
+
+`POST /api/voice/speak { "text", "voice"? }` → the audio (`audio/wav`, as the provider
+sent it) of one piece of a message read aloud, by the reading subscription's
+`{baseUrl}/audio/speech`. `text` holds `maxChars` at most (`400 voice_too_long`); a client
+cuts a message into pieces at sentences and asks for the next while one plays. Orpheus
+reads words in brackets as directions ("[cheerful]"), so a message's own brackets go as
+parentheses. Errors: `voice_no_reading` (400), `voice_rate_limited` (429, the provider's
+own limit; `error` carries its words), `voice_busy` (429, four pieces are already being
+read), `voice_provider` (502, including a model whose terms the provider's account hasn't
+accepted), `voice_timeout` (504). The activity log says how long each piece was, never
+what it said.
 
 ## VOX-3 Dictate and refine
 

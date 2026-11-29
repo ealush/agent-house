@@ -1,7 +1,7 @@
 {
-  "id": "mb-eb52114d",
+  "id": "mb-27bdc8f0",
   "fromUid": null,
-  "toUid": "78847f48",
+  "toUid": "4a4e2667",
   "threadId": null,
   "kind": "report",
   "subject": "Ready",
@@ -9,5 +9,5 @@
   "meta": {},
   "readAt": null,
   "ackedAt": null,
-  "createdAt": 1795883080
+  "createdAt": 1795937104
 }
