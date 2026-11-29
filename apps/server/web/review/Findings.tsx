@@ -55,6 +55,8 @@ export function FindingRow({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  // Editing its words: the first line is the title, the rest the body, as when you add one.
+  const [editing, setEditing] = useState<string | null>(null);
   const owner = layers.find((l) => l.pr === f.ownerPr);
   const set = async (patch: Parameters<ReviewApi['updateFinding']>[2], label = 'Saving…') => {
     setBusy(label);
@@ -96,6 +98,13 @@ export function FindingRow({
       setBusy(null);
     }
   };
+  const saveEdit = async () => {
+    const { title, body } = splitNote(editing ?? '');
+    if (!title) return;
+    await set({ title, body }, 'Saving…');
+    setEditing(null);
+  };
+  const editable = f.state === 'open' || f.state === 'proposed';
   const st = standing(f, verdict);
   const settled = st?.tone === 'done' || f.state === 'wontfix' || f.state === 'dismissed';
   const history = f.stateBy && f.state !== 'open' && f.state !== 'proposed' ? `${st?.word ?? f.state} by ${BY[f.stateBy] ?? f.stateBy}${f.stateHead ? ` at ${f.stateHead}` : ''}${f.stateAt ? `, ${age(f.stateAt) === 'now' ? 'just now' : `${age(f.stateAt)} ago`}` : ''}` : null;
@@ -134,7 +143,42 @@ export function FindingRow({
           </button>
         )}
       </div>
-      {(open || f.state === 'proposed') && f.body && (
+      {editing !== null && (
+        <form
+          className="comment-box loose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveEdit();
+          }}
+        >
+          <textarea
+            autoFocus
+            aria-label="The finding: the first line is the title"
+            value={editing}
+            onChange={(e) => setEditing(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setEditing(null);
+              }
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void saveEdit();
+              }
+            }}
+          />
+          <div className="row-actions">
+            <span className="spacer" />
+            <button type="button" className="btn ghost small" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn primary small" disabled={!!busy || !editing.trim()}>
+              {busy === 'Saving…' ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
+      {editing === null && (open || f.state === 'proposed') && f.body && (
         <div className="finding-body">
           <GitHubThread body={f.body} image={(src) => api.imageUrl(stackId, src)} />
         </div>
@@ -167,11 +211,26 @@ export function FindingRow({
                     ))}
                 </select>
               )}
+              {editable && !f.ghThread && editing === null && (
+                <button className="btn ghost small" disabled={!!busy} onClick={() => setEditing(f.body ? `${f.title}\n${f.body}` : f.title)}>
+                  Edit
+                </button>
+              )}
               {!f.ghThread && (
                 <button className="btn ghost small danger-text" disabled={!!busy} onClick={remove}>
                   {busy === 'Removing…' ? 'Removing…' : 'Remove'}
                 </button>
               )}
+            </>
+          )}
+          {f.state === 'sent' && (
+            <>
+              <button className="btn ghost small" disabled={!!busy} onClick={() => set({ state: 'addressed' }, 'Marking…')} title="The agent dealt with it, with or without a push">
+                {busy === 'Marking…' ? 'Marking…' : 'Fixed'}
+              </button>
+              <button className="btn ghost small" disabled={!!busy} onClick={waive}>
+                {busy === 'Waiving…' ? 'Waiving…' : f.severity === 'blocking' ? 'Waive…' : "Won't fix"}
+              </button>
             </>
           )}
           {(f.state === 'addressed' || f.state === 'wontfix' || f.state === 'dismissed' || f.state === 'sent') && (
@@ -194,6 +253,11 @@ export function FindingRow({
           <button className="btn ghost small" disabled={!!busy} onClick={() => set({ state: 'dismissed' }, 'Dismissing…')}>
             {busy === 'Dismissing…' ? 'Dismissing…' : 'Dismiss'}
           </button>
+          {editing === null && (
+            <button className="btn ghost small" disabled={!!busy} onClick={() => setEditing(f.body ? `${f.title}\n${f.body}` : f.title)}>
+              Edit
+            </button>
+          )}
         </div>
       )}
     </li>

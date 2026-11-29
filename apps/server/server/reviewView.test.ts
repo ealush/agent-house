@@ -77,6 +77,18 @@ test('a layer’s role: yours or the plan’s, else the tag its title ends with'
   assert.equal(label(layer(9, 2)), '#9');
 });
 
+test('a fix that needed no push is over once you settle what it carried', () => {
+  const noPush = { id: 5, stackId: 'st1', pr: 1, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', fromRevId: null, fromHead: 'h1', queueId: null, state: 'no-push', sawWork: true, sentAt: 0, doneAt: 1 } satisfies ReviewDispatch;
+  const at = (state: string, d: ReviewDispatch = noPush) => buildStackView(stack(), rows({ layers: [layer(1, 0)], revs: [rev(10, 1)], findings: [finding(1, 1, { state, dispatchId: 5 })], dispatches: [d] }), ctx()).layers[0].dispatch?.state;
+  // Still with the agent: the agent finished and nothing came back, which needs you.
+  assert.equal(at('sent'), 'no-push');
+  // Marked fixed (a description edited, a reply given) or not to be fixed: nothing left to chase.
+  assert.equal(at('addressed'), 'settled');
+  assert.equal(at('wontfix'), 'settled');
+  // A merge asked of the agent isn't settled by findings.
+  assert.equal(at('addressed', { ...noPush, kind: 'merge' }), 'no-push');
+});
+
 test('a layer in a GitHub stack lands in the stack’s base, and needs the layers under it ready', () => {
   const natives = [{ number: 7, base: 'main', prs: [{ number: 1, open: true, merged: false }, { number: 2, open: true, merged: false }] }] as unknown as StackContext['natives'];
   const v = buildStackView(
