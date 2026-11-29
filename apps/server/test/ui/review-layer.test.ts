@@ -1,5 +1,5 @@
-// A layer read as a reviewer reads it: findings you can reword, and close where the agent
-// left them. Real page →
+// A layer read as a reviewer reads it: its title in full beside the actions, its role from
+// the PR title, and findings you can reword and close where the agent left them. Real page →
 // disposable host → a stand-in GitHub (test/ui/reviewHost.ts). No production state.
 import '../scratch.ts';
 import { after, before, test } from 'node:test';
@@ -10,11 +10,12 @@ import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_LAYER_SHOTS');
+const LONG = 'feat(vest): add opt-in suite.changed() so a field and its dependents revalidate together (F2)';
 let host: ReviewHost;
 
 before(async () => {
   if (skip) return;
-  host = await reviewHost();
+  host = await reviewHost((p) => (p.number === 2 ? { ...p, title: LONG } : p));
 });
 
 after(async () => {
@@ -23,6 +24,28 @@ after(async () => {
 
 const finding = async (o: Record<string, unknown>) => (await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 2, severity: 'should', ...o } })).json() as { id: number };
 const findings = async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`)).json() as { id: number; title: string; body: string; state: string }[];
+
+test('desktop: the layer’s title is whole beside the actions, with the role its PR title gives it', { skip, timeout: 120_000 }, async () => {
+  // A laptop's width with the reviewer open: where the title used to be squeezed to a few letters.
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  const title = page.locator('header.layer-head h2');
+  await title.waitFor({ timeout: 20_000 });
+  assert.equal(await title.innerText(), LONG);
+  assert.equal(await page.locator('header.layer-head .role-chip').innerText(), 'F2');
+  const box = (await title.boundingBox())!;
+  assert.ok(box.width > 500, `the title has room (${Math.round(box.width)}px)`);
+  // Nothing in the header sits on it.
+  for (const b of await page.locator('header.layer-head button, header.layer-head a').all()) {
+    const r = await b.boundingBox();
+    if (!r) continue;
+    const overlaps = r.x < box.x + box.width && box.x < r.x + r.width && r.y < box.y + box.height && box.y < r.y + r.height;
+    assert.ok(!overlaps, `${await b.innerText()} overlaps the title`);
+  }
+  // The send button names the agent, not its session's whole title.
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-layer-title.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 
 test('desktop: a finding with the agent closes from where it is, and any finding can be reworded', { skip, timeout: 120_000 }, async () => {
   const sent = await finding({ title: 'Refresh the description', body: 'The numbers are stale.' });

@@ -1380,11 +1380,45 @@
 .layer-head {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  row-gap: 6px;
   padding: 12px 18px;
   border-bottom: 1px solid var(--line);
+}
+
+/* On a desktop the title is a row of its own under the actions, two lines at most. */
+.layer:not(.phone) .layer-head > .layer-title {
+  flex: 1 0 100%;
+  order: 1;
+  align-items: flex-start;
+}
+
+.layer:not(.phone) .layer-head > .layer-title h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.layer:not(.phone) .layer-head > .layer-title .role-chip {
+  margin-top: 2px;
+}
+
+.crumb-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+:where(:root:not([data-touch])) .crumb-link:hover {
+  color: var(--text);
 }
 
 /* The layer shares its width with the reviewer: its header drops the extras, then goes to two rows. */

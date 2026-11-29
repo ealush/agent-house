@@ -51,8 +51,11 @@ fault. → A-31
 
 ## REV-4 · A layer — shipped
 
-Header: breadcrumb, previous / next, ···, *Message agent* and the one primary
-action (*Mark reviewed*, *Send*, *Accept fixes* or *Merge & next*). A band says
+Header: breadcrumb (with the PR's number, a link to GitHub), previous / next, ···,
+*Feedback to <agent>* and the one primary action (*Mark reviewed*, *Send*, *Accept fixes* or
+*Merge & next*); under them, on a row of its own, the layer's role and its whole title (two
+lines at most), so the actions never squeeze it out. The send button names the agent
+(*Claude Code*); its session's title, which can be a sentence, is the tooltip. A band says
 what's new. The diff reads **This PR**, **Since review** or **From
 <trunk>**, at a pinned revision. Two cards sit behind toggles on the diff bar, one at a
 time: the PR's **description**, read from GitHub when opened and shown as
