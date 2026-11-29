@@ -106,7 +106,10 @@ struct ReviewAPI: Sendable {
     func thread(_ id: String) async throws -> ReviewThread { try await api.call("GET", "\(s(id))/chat") }
     func pickSubscription(_ id: String, subscription: String) async throws { try await api.perform("PUT", "\(s(id))/chat/subscription", json: ["id": subscription]) }
     func ask(_ id: String, pr: Int?, text: String, subscriptionId: String?, context: [AskContext]) async throws -> AskReply {
-        try await api.call("POST", "\(s(id))/chat", json: AskBody(text: text, pr: pr, context: context, subscriptionId: subscriptionId))
+        // The reviewer reads the stack with tools before it answers: the host gives it up to three
+        // minutes (ReviewService.ask), and saves the turn only when it's done. Waiting less says
+        // "can't reach your host" while the answer is still on its way, and invites asking twice.
+        try await api.call("POST", "\(s(id))/chat", json: AskBody(text: text, pr: pr, context: context, subscriptionId: subscriptionId), timeout: 200)
     }
     func clearThread(_ id: String) async throws { try await api.perform("DELETE", "\(s(id))/chat") }
 }

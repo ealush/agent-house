@@ -64,7 +64,9 @@ subscription: what it does, how it fits, what to look at, tests). The merge gate
 findings sit above the diff and fold to one line; each has *Discuss*. On a
 phone: Overview and Diff tabs and a glass bar with a Reviewer button. Overview
 opens on what the layer changes (files, +/−, its branches) and its Description
-and Briefing cards, then its findings and gates.
+and Briefing cards, then its findings and gates. The findings chip at the top (*2 open*,
+*1 proposed*, *1 blocking*) takes you to them, past the whole diff. *Queue* that can't save
+says why in its own sheet, not on the page under it.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out

@@ -1076,7 +1076,7 @@ struct LayerView: View {
                     // its Viewed box pinned at the top.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         header(layer).padding(.bottom, 14)
-                        verdictStrip(layer, confidence, stack).padding(.bottom, 24)
+                        verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 24)
                         understand(layer).padding(.bottom, 28)
                         architecture(layer, proxy).padding(.bottom, 28)
                         inspectHead(layer, proxy).padding(.bottom, 12)
@@ -1185,7 +1185,7 @@ struct LayerView: View {
 
     /// At-a-glance decision card above the diff: linked session, CI checks, open/blocking
     /// findings, diff size, merge readiness, and one-tap Reviewer / Send shortcuts.
-    private func verdictStrip(_ layer: Layer, _ confidence: LayerConfidence, _ stack: ReviewStack) -> some View {
+    private func verdictStrip(_ layer: Layer, _ confidence: LayerConfidence, _ stack: ReviewStack, _ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let linked = model.linkedSession {
                 SessionLinkChip(prefix: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes" : "Session", owner: linked) {
@@ -1221,11 +1221,29 @@ struct LayerView: View {
                         verdictPill("No CI", symbol: "questionmark.circle", color: theme.muted)
                     }
 
-                    // Findings badge
-                    if layer.blocking > 0 {
-                        verdictPill("\(layer.blocking) blocking", symbol: "exclamationmark.triangle.fill", color: theme.danger)
-                    } else if layer.open > 0 {
-                        verdictPill("\(layer.open) open", symbol: "bubble.left.fill", color: theme.brand)
+                    // Findings badge: the findings sit under the whole diff, so it takes you there.
+                    let proposed = model.findings(for: layer.pr).filter { $0.state == .proposed }.count
+                    if layer.blocking > 0 || layer.open > 0 || proposed > 0 {
+                        Button {
+                            Haptics.selection()
+                            // The page is lazy: past a long diff the first scroll lands on an
+                            // estimate, short of rows not built yet; the second, once they are, lands.
+                            withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(400))
+                                withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                            }
+                        } label: {
+                            if layer.blocking > 0 {
+                                verdictPill("\(layer.blocking) blocking", symbol: "exclamationmark.triangle.fill", color: theme.danger)
+                            } else if layer.open > 0 {
+                                verdictPill("\(layer.open) open", symbol: "bubble.left.fill", color: theme.brand)
+                            } else {
+                                verdictPill("\(proposed) proposed", symbol: "sparkles", color: theme.brand)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the layer's findings")
                     }
 
                     // Diff size badge
@@ -2524,6 +2542,8 @@ private struct NewFindingSheet: View {
     @State private var body_ = ""
     @State private var severity: Finding.Severity = .should
     @State private var saving = false
+    /// Why the last Queue didn't save, here in the sheet: the page's banner is under it.
+    @State private var failed: String?
     @FocusState private var naming: Bool
     @FocusState private var detailing: Bool
     @Environment(\.theme) private var theme
@@ -2556,6 +2576,9 @@ private struct NewFindingSheet: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                 }
+                if let failed {
+                    Section { Banner(text: failed, tone: .error).formBanner() }
+                }
             }
             // A new finding starts with its name: the keyboard's up for it.
             .onAppear { naming = true }
@@ -2572,11 +2595,12 @@ private struct NewFindingSheet: View {
                         Task {
                             defer { saving = false }
                             await model.addFinding(title: title, body: body_, severity: severity, path: path, lines: numbers.isEmpty ? nil : numbers.min()!...numbers.max()!)
-                            if model.error == nil {
+                            if let error = model.error {
+                                failed = error
+                                Haptics.failure()
+                            } else {
                                 Haptics.success()
                                 dismiss()
-                            } else {
-                                Haptics.failure()
                             }
                         }
                     }.keyboardShortcut(.return, modifiers: .command)
