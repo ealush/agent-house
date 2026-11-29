@@ -130,6 +130,8 @@ else if (a[0] === 'api' && a.includes('Accept: application/vnd.github.raw')) {
   if (a[a.length - 1] !== 'repos/o/r/contents/docs/shot.png?ref=feat%2Fui') { console.error('gh: Not Found (HTTP 404)'); process.exit(1); }
   process.stdout.write(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
 }
+// Who gh is signed in as: st.viewer, else the PRs' own author (me).
+else if (a[0] === 'api' && a[1] === 'user') process.stdout.write((st.viewer || 'me') + '\\n');
 else if (a[0] === 'api' && a[1] === 'graphql') {
   const q = a.find((x) => x.startsWith('query=')) || '';
   if (q.includes('isInMergeQueue')) out({ data: { repository: { pullRequest: { isInMergeQueue: (st.queued || []).includes(Number(a.find((x) => x.startsWith('n=')).slice(2))) } } } });

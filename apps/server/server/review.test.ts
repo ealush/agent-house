@@ -477,6 +477,87 @@ test('review: a layer\'s context reads who, when and why from GitHub, its conver
   });
 });
 
+test('review: a PR no agent here is fixing gets its review on GitHub: changes requested wait on its author, an approval marks it reviewed, your own PR only takes comments', async () => {
+  const t = await setup();
+  // Someone else's PR: gh is signed in as robin, the PRs are me's.
+  await t.setState((s) => {
+    (s as Record<string, unknown>).viewer = 'robin';
+  });
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id);
+    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+
+    // Changes requested from the author: posted as REQUEST_CHANGES, the finding is theirs now, the layer waits on them.
+    const asked = await t.svc.reviewOnGitHub(v.id, 2, { event: 'REQUEST_CHANGES', body: 'Two things.', findingIds: [f.id] });
+    assert.equal(asked.github.posted, true);
+    const st = JSON.parse(await readFile(t.w.stateFile, 'utf8')) as { reviews: { n: number; event: string; body: string; comments: unknown[] }[] };
+    const posted = st.reviews.at(-1)!;
+    assert.deepEqual([posted.n, posted.event, posted.comments.length], [2, 'REQUEST_CHANGES', 1]);
+    assert.match(posted.body, /changes requested[\s\S]*Two things\./);
+    const waiting = asked.stack.layers.find((l) => l.pr === 2)!;
+    assert.equal(waiting.status, 'fixing', 'it waits on its author the way a fix waits on an agent');
+    assert.equal(waiting.dispatch?.kind, 'github');
+    assert.equal((await t.svc.findings(v.id, 2)).find((x) => x.id === f.id)!.state, 'sent');
+    assert.equal(t.sent.length, 0, 'no session was sent anything');
+    const story = (await t.svc.context(v.id, 2)).events.filter((e) => e.source === 'review' && e.kind === 'dispatch').map((e) => e.text);
+    assert.ok(story.includes('requested changes from its author on GitHub'));
+
+    // The author pushes: the request is answered, and the layer is up for a re-review.
+    t.w.g('checkout', '-q', 'feat');
+    await t.w.commit('c.ts', 'export const c = () => 2;\n', 'return 2');
+    const h = t.w.publish('feat', 2);
+    await t.setState((s) => {
+      s.prs.find((p) => p.number === 2)!.headRefOid = h;
+    });
+    await t.svc.sync(v.id, true);
+    const back = (await t.svc.view(v.id)).layers.find((l) => l.pr === 2)!;
+    assert.equal(back.dispatch?.state, 'done');
+    assert.equal(back.status, 'rereview');
+
+    // An approval, on someone else's PR: posted as APPROVE and reviewed here too.
+    const ok = await t.svc.reviewOnGitHub(v.id, 2, { event: 'APPROVE', body: '', findingIds: [] });
+    assert.equal(ok.github.posted, true);
+    assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.at(-1).event, 'APPROVE');
+    assert.equal(ok.stack.layers.find((l) => l.pr === 2)!.status, 'approved');
+  });
+});
+
+test("review: a pull request from someone's fork opens as a review of its own, read through GitHub's pull ref", async () => {
+  const t = await setup();
+  // GitHub keeps a fork PR's head as refs/pull/9/head in this repository.
+  t.w.g('branch', 'other', 'base');
+  t.w.publish('other', 9);
+  await t.setState((s) => {
+    Object.assign(s.prs.find((p) => p.number === 9)!, { isCrossRepository: true, author: { login: 'contributor' } });
+  });
+  await withGh(t.w, async () => {
+    const opened = await t.svc.openPull('me/proj', 9);
+    assert.deepEqual([opened.created, opened.stack.layers.map((l) => l.pr)], [true, [9]]);
+    await t.svc.sync(opened.stack.id, true);
+    const layer = (await t.svc.view(opened.stack.id)).layers.find((l) => l.pr === 9)!;
+    assert.ok(layer.current && layer.current.files >= 1, 'its changes, from the pull ref');
+    assert.equal(layer.author, 'contributor');
+  });
+});
+
+test('review: on your own PR GitHub takes only comments, so Approve and Request changes are refused before anything is posted', async () => {
+  const t = await setup();
+  await t.setState((s) => {
+    (s as Record<string, unknown>).viewer = 'me';
+  });
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { event: 'REQUEST_CHANGES', body: 'x', findingIds: [] }), /your own pull request/);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { event: 'APPROVE', body: '', findingIds: [] }), /your own pull request/);
+    assert.equal((JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews ?? []).length, 0, 'nothing posted');
+    assert.equal((await t.svc.context(v.id, 3)).viewer, 'me', 'the page knows, and offers a comment instead');
+    const said = await t.svc.reviewOnGitHub(v.id, 3, { event: 'COMMENT', body: 'Looks right.', findingIds: [] });
+    assert.equal(said.github.posted, true);
+  });
+});
+
 test('review: GitHub threads become findings once; resolving replies and resolves', async () => {
   const t = await setup();
   await t.setState((s) => {

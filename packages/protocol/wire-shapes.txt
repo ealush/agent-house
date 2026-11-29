@@ -43,6 +43,7 @@ GET /api/capabilities.features.reviewLinks: number
 GET /api/capabilities.features.reviewPost: number
 GET /api/capabilities.features.reviewPulls: number
 GET /api/capabilities.features.reviewReady: number
+GET /api/capabilities.features.reviewVerdict: number
 GET /api/capabilities.features.sendId: number
 GET /api/capabilities.features.serverUpdate: number
 GET /api/capabilities.features.sessionForward: number
@@ -121,6 +122,7 @@ GET /api/hello.features.reviewLinks: number
 GET /api/hello.features.reviewPost: number
 GET /api/hello.features.reviewPulls: number
 GET /api/hello.features.reviewReady: number
+GET /api/hello.features.reviewVerdict: number
 GET /api/hello.features.sendId: number
 GET /api/hello.features.serverUpdate: number
 GET /api/hello.features.sessionForward: number
@@ -221,6 +223,7 @@ GET /api/state.features.reviewLinks: number
 GET /api/state.features.reviewPost: number
 GET /api/state.features.reviewPulls: number
 GET /api/state.features.reviewReady: number
+GET /api/state.features.reviewVerdict: number
 GET /api/state.features.sendId: number
 GET /api/state.features.serverUpdate: number
 GET /api/state.features.sessionForward: number
@@ -525,6 +528,7 @@ SSE /api/events state.features.reviewLinks: number
 SSE /api/events state.features.reviewPost: number
 SSE /api/events state.features.reviewPulls: number
 SSE /api/events state.features.reviewReady: number
+SSE /api/events state.features.reviewVerdict: number
 SSE /api/events state.features.sendId: number
 SSE /api/events state.features.serverUpdate: number
 SSE /api/events state.features.sessionForward: number

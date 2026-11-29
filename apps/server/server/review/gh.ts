@@ -646,6 +646,15 @@ export async function prContext(root: string, repo: string, n: number): Promise<
 }
 
 export type ReviewComment = { path: string; line: number; startLine: number | null; body: string };
+
+const viewers = new Map<string, string | null>();
+/** Who gh is signed in as on this host, asked once: a review on your own PR can only comment. */
+export async function ghViewer(root: string): Promise<string | null> {
+  if (viewers.has(root)) return viewers.get(root)!;
+  const login = await gh(root, ['api', 'user', '--jq', '.login']).then((s) => s.trim() || null, () => null);
+  if (login) viewers.set(root, login);
+  return login;
+}
 /** A posted review: where it reads on GitHub. `refused` when GitHub wouldn't place its line comments (they're not in its diff). */
 export type PostedReview = { url: string | null } | { refused: string };
 
@@ -654,11 +663,14 @@ export type PostedReview = { url: string | null } | { refused: string };
  * review: GitHub refuses "request changes" on a PR of your own, which these mostly are.
  * Throws GhError when GitHub refuses the review itself.
  */
-export async function postReview(root: string, repo: string, n: number, review: { commitId: string; body: string; comments: ReviewComment[] }): Promise<PostedReview> {
+/** What a review says of the PR as a whole: GitHub refuses the last two on your own PR. */
+export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
+
+export async function postReview(root: string, repo: string, n: number, review: { commitId: string; body: string; comments: ReviewComment[]; event?: ReviewEvent }): Promise<PostedReview> {
   if (!/^[0-9a-f]{40}$/i.test(review.commitId)) throw new GhError('a review needs the full commit');
   const payload = {
     commit_id: review.commitId,
-    event: 'COMMENT',
+    event: review.event ?? 'COMMENT',
     body: review.body,
     comments: review.comments.map((c) => ({ path: c.path, line: c.line, side: 'RIGHT', ...(c.startLine && c.startLine < c.line ? { start_line: c.startLine, start_side: 'RIGHT' } : {}), body: c.body })),
   };

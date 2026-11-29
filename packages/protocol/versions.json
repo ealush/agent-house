@@ -26,6 +26,7 @@
     "reviewPost": 1,
     "reviewPulls": 1,
     "reviewReady": 1,
+    "reviewVerdict": 1,
     "sendId": 1,
     "serverUpdate": 2,
     "sessionForward": 1,
