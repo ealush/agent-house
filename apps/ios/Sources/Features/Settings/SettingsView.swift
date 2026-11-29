@@ -1427,6 +1427,8 @@ private struct ReadAloudSection: View {
                     Text(device.prefix(1).uppercased() + device.dropFirst()).tag(String?.none)
                     ForEach(voice.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
                 }
+                // One change at a time, so the last one picked is the one the host keeps.
+                .disabled(voice.changingReader)
                 if let reading = settings.reading {
                     Picker("Model", selection: Binding(get: { reading.model }, set: { m in Task { await voice.setReadingModel(m) } })) {
                         ForEach(VoiceSection.including(voice.readingModels.models, reading.model), id: \.self) { Text($0).tag($0) }

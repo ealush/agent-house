@@ -28,7 +28,10 @@ final class MessageReader {
     /// What's being said now, on the device or from the host, and the wait for its end.
     @ObservationIgnored private var utterance: AVSpeechUtterance?
     @ObservationIgnored private var player: AVAudioPlayer?
-    @ObservationIgnored private var said: CheckedContinuation<Void, Never>?
+    /// Resumed with whether it was said (host audio that couldn't play wasn't).
+    @ObservationIgnored private var said: CheckedContinuation<Bool, Never>?
+    /// The host's pieces being fetched for the message being read, cancelled with it.
+    @ObservationIgnored private var fetches: [Task<Data, any Error>] = []
     @ObservationIgnored private var interruption: (any NSObjectProtocol)?
     /// The audio session is active for reading, and is ours to give back.
     @ObservationIgnored private var holdsSession = false
@@ -36,7 +39,7 @@ final class MessageReader {
     private init() {
         synthesizer.delegate = delegate
         delegate.ended = { [weak self] utterance in self?.ended(utterance) }
-        playerDelegate.ended = { [weak self] player in self?.ended(player) }
+        playerDelegate.ended = { [weak self] player, played in self?.ended(player, played: played) }
         interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began else { return }
             MainActor.assumeIsolated { MessageReader.shared.stop() }
@@ -78,6 +81,7 @@ final class MessageReader {
             guard let self, !Task.isCancelled else { return }
             reading = nil
             run = nil
+            fetches = []
             release()
         }
         return true
@@ -98,6 +102,8 @@ final class MessageReader {
     private func halt() {
         run?.cancel()
         run = nil
+        for task in fetches { task.cancel() }
+        fetches = []
         player?.stop()
         player = nil
         utterance = nil
@@ -118,7 +124,15 @@ final class MessageReader {
         let language = Self.language(of: passages.joined(separator: "\n"))
         // Asked each time, so a change in Settings counts from the next message on.
         var reader: (api: APIClient, reading: VoiceSettings.Reading)?
-        if let host, let reading = try? await host.api.voiceSettings().reading { reader = (host.api, reading) }
+        if let host {
+            do {
+                if let reading = try await host.api.voiceSettings().reading { reader = (host.api, reading) }
+            } catch {
+                // A host that reads nothing is said nothing about; one that couldn't answer is.
+                guard !Task.isCancelled else { return }
+                if let message = APIError.shown(error) { fellBack(message) }
+            }
+        }
         guard !Task.isCancelled else { return }
         // Passages the host reads, one after another, go together: a few sentences a request,
         // not one request a heading (its provider may take only ten a minute).
@@ -146,7 +160,9 @@ final class MessageReader {
             if hostReads, piece.host, let reader {
                 // This piece and the next two the host reads, so each is in before it's due.
                 for j in pieces.indices[i...].filter({ pieces[$0].host }).prefix(3) where fetching[j] == nil {
-                    fetching[j] = Self.fetch(pieces[j].text, from: reader.api)
+                    let task = Self.fetch(pieces[j].text, from: reader.api)
+                    fetching[j] = task
+                    fetches.append(task)
                 }
                 do {
                     let audio = try await fetching[i]!.value
@@ -157,7 +173,9 @@ final class MessageReader {
                     guard !Task.isCancelled else { return }
                     // The rest is read here, without asking again piece by piece.
                     hostReads = false
-                    fellBack(APIError.wrap(error).message)
+                    for task in fetching.values { task.cancel() }
+                    fetching = [:]
+                    fellBack(error is Unplayable ? "its audio couldn’t be played" : APIError.wrap(error).message)
                 }
             }
             await say(piece.text, language: piece.language, preferences: preferences)
@@ -188,13 +206,16 @@ final class MessageReader {
         u.rate = Self.rate(preferences.speed)
         u.postUtteranceDelay = 0.15
         utterance = u
-        await withCheckedContinuation { c in
+        _ = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             said = c
             synthesizer.speak(u)
         }
     }
 
-    /// A piece of the host's audio played.
+    /// Host audio that wouldn't start, or stopped short.
+    private struct Unplayable: Error {}
+
+    /// A piece of the host's audio played; `Unplayable` when it wouldn't start or stopped short.
     private func play(_ audio: Data, speed: DevicePreferences.ReadAloud.Speed) async throws {
         guard !Task.isCancelled else { return }
         let p = try AVAudioPlayer(data: audio)
@@ -202,18 +223,19 @@ final class MessageReader {
         p.enableRate = true
         p.rate = Self.playbackRate(speed)
         player = p
-        await withCheckedContinuation { c in
+        let played = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             said = c
-            if !p.play() { finish() }
+            if !p.play() { finish(said: false) }
         }
         if player === p { player = nil }
+        if !played, !Task.isCancelled { throw Unplayable() }
     }
 
-    /// What's being said is over: the message goes on.
-    private func finish() {
+    /// What's being said is over: the message goes on (or, `said` false, is read here instead).
+    private func finish(said ok: Bool = true) {
         let c = said
         said = nil
-        c?.resume()
+        c?.resume(returning: ok)
     }
 
     private func ended(_ u: AVSpeechUtterance) {
@@ -225,10 +247,10 @@ final class MessageReader {
         if reading == nil, !synthesizer.isSpeaking { release() }
     }
 
-    private func ended(_ p: AVAudioPlayer) {
+    private func ended(_ p: AVAudioPlayer, played: Bool) {
         guard p === player else { return }
         player = nil
-        finish()
+        finish(said: played)
     }
 
     /// Other audio comes back.
@@ -308,14 +330,14 @@ final class MessageReader {
 
     /// The host's audio's callbacks (a piece played to its end, or one that couldn't be).
     private final class PlayerDelegate: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
-        @MainActor var ended: (AVAudioPlayer) -> Void = { _ in }
+        @MainActor var ended: (AVAudioPlayer, Bool) -> Void = { _, _ in }
 
-        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { end(player) }
-        func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) { end(player) }
+        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { end(player, flag) }
+        func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) { end(player, false) }
 
-        private func end(_ player: AVAudioPlayer) {
+        private func end(_ player: AVAudioPlayer, _ played: Bool) {
             let ended = Ended(player)
-            Task { @MainActor in self.ended(ended.value) }
+            Task { @MainActor in self.ended(ended.value, played) }
         }
     }
 

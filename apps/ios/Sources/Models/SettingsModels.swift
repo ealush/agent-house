@@ -156,6 +156,8 @@ final class VoiceSettingsModel {
     private(set) var readingModels = ReadingModels(models: [], voices: [:])
     /// The host can read aloud (`voice` 2).
     private(set) var hostReadsAloud = false
+    /// A Read By change is on its way to the host; another waits for it (the picker is off).
+    private(set) var changingReader = false
     private(set) var error: String?
     private(set) var loaded = false
 
@@ -218,20 +220,25 @@ final class VoiceSettingsModel {
         }
     }
 
-    private func save(_ change: VoiceChange, relist: Bool = false) async {
+    /// True when the host took it.
+    @discardableResult
+    private func save(_ change: VoiceChange, relist: Bool = false) async -> Bool {
+        var saved = false
         do {
             settings = try await api.saveVoice(change)
             error = nil
+            saved = true
         } catch {
             self.error = APIError.wrap(error).message
         }
         if relist { await listModels() }
+        return saved
     }
 
     /// The speech subscription, or nil for this device. A new one starts on the speech model
     /// its endpoint lists first among the fast ones.
     func hearWith(_ subscriptionId: String?) async {
-        guard let subscriptionId else { return await save(VoiceChange(speech: .some(nil)), relist: true) }
+        guard let subscriptionId else { await save(VoiceChange(speech: .some(nil)), relist: true); return }
         let listed: [String]
         do {
             listed = try await api.speechModels(subscriptionId: subscriptionId)
@@ -267,7 +274,10 @@ final class VoiceSettingsModel {
     /// The reading subscription, or nil for this device's own voices. A new one starts on the
     /// model its endpoint lists first among the known ones, in that model's best voice.
     func readWith(_ subscriptionId: String?) async {
-        guard let subscriptionId else { return await save(VoiceChange(reading: .some(nil)), relist: true) }
+        guard !changingReader else { return }
+        changingReader = true
+        defer { changingReader = false }
+        guard let subscriptionId else { await save(VoiceChange(reading: .some(nil)), relist: true); return }
         let listed: ReadingModels
         do {
             listed = try await api.readingModels(subscriptionId: subscriptionId)
@@ -280,8 +290,10 @@ final class VoiceSettingsModel {
             error = "\(name) lists no text-to-speech models. A Groq or OpenAI key can read aloud."
             return
         }
-        readingModels = listed
-        await save(VoiceChange(reading: .some(.init(subscriptionId: subscriptionId, model: model, voice: Self.voice(for: model, in: listed, keeping: nil)))))
+        // Its models only once it's the one reading: a refused change keeps the last one's.
+        if await save(VoiceChange(reading: .some(.init(subscriptionId: subscriptionId, model: model, voice: Self.voice(for: model, in: listed, keeping: nil))))) {
+            readingModels = listed
+        }
     }
 
     /// Another model; the voice stays when the new model has it too.

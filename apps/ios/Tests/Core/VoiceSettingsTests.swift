@@ -19,6 +19,8 @@ private final class SettingsHost: HTTPTransport, @unchecked Sendable {
     var speechModels: [String: [String]] = ["s1": [], "s2": ["whisper-large-v3", "whisper-large-v3-turbo"]]
     private var settings: [String: Any] = ["speech": NSNull(), "cleanup": NSNull(), "style": "clean", "language": "auto", "vocabulary": []]
     private(set) var puts: [[String: Any]] = []
+    /// The host refuses a Read By change (its subscription went away meanwhile).
+    var refusesReading = false
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
@@ -29,6 +31,8 @@ private final class SettingsHost: HTTPTransport, @unchecked Sendable {
         return lock.withLock {
             switch (request.httpMethod ?? "GET", url.path) {
             case ("GET", "/api/voice"): return answer(settings)
+            case ("PUT", "/api/voice") where refusesReading && body["reading"] != nil:
+                return answer(["error": "subscription not found", "code": "subscription_not_found"], 404)
             case ("PUT", "/api/voice"):
                 puts.append(body)
                 for (k, v) in body {
@@ -152,6 +156,15 @@ private func voicePage(_ host: SettingsHost) -> VoiceSettingsModel {
     await page.setReadingModel("canopylabs/orpheus-v1-english")
     #expect(page.settings?.reading?.voice == "diana", "a voice both have stays")
     #expect(page.settings?.reading?.speaks("en") == true && page.settings?.reading?.speaks("he") == false)
+
+    // A change the host refuses keeps what was reading, and its models.
+    host.refusesReading = true
+    await page.readWith("s2")
+    #expect(page.error == "subscription not found")
+    #expect(page.settings?.reading?.model == "canopylabs/orpheus-v1-english")
+    #expect(page.readingModels.models == ["canopylabs/orpheus-v1-english", "gpt-4o-mini-tts"])
+    #expect(!page.changingReader, "the picker is back once the change is over")
+    host.refusesReading = false
 
     await page.readWith(nil)
     #expect(page.settings?.reading == nil)
