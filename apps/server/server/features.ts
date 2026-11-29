@@ -49,8 +49,9 @@ export const FEATURES: Record<string, number> = {
   /**
    * /api/voice: dictation through a speech subscription, cleanup by a chat one, the Voice settings (server/voice.ts, docs/spec/14-voice.md).
    * 2: reading aloud through a reading subscription: settings' `reading`, POST /api/voice/speak, POST /api/voice/models' `kind: 'reading'`.
+   * 3: how the reading voice reads: settings' `reading.narration` (a direction, "warm" by default where the model takes one) and `reading.narrations`; `maxChars` leaves room for it.
    */
-  voice: 2,
+  voice: 3,
   /** /api/notes: scratchpads, Markdown notes kept as sessions of their own, synced by revision, saved as files, handed to agents (server/notes, docs/spec/15-scratchpads.md). */
   /** 2: a note's `sessions`, the ones it started or was handed to; POST /api/notes/:id/sessions records one started from it. */
   notes: 2,

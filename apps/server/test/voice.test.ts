@@ -43,7 +43,7 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
   const ah = await startAh({ auth: { mode: 'off' } });
   try {
     const hello = (await http(ah, 'GET', '/api/hello')).json();
-    assert.equal(hello.features.voice, 2, 'the host says it can do voice, and read aloud');
+    assert.equal(hello.features.voice, 3, 'the host says it can do voice, read aloud, and say how');
 
     // Nothing set: the host can't transcribe, and says so with a code a client branches on.
     const empty = await http(ah, 'GET', '/api/voice');
@@ -72,7 +72,12 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
     assert.deepEqual(readers.json(), { models: ['canopylabs/orpheus-v1-english'], voices: { 'canopylabs/orpheus-v1-english': ['diana', 'hannah', 'autumn', 'troy', 'austin', 'daniel'] } });
     assert.equal((await http(ah, 'POST', '/api/voice/models', { body: { subscriptionId: id, kind: 'images' } })).status, 400);
     const reader = await http(ah, 'PUT', '/api/voice', { body: { reading: { subscriptionId: id, model: 'canopylabs/orpheus-v1-english', voice: 'hannah' } } });
-    assert.deepEqual(reader.json().reading, { subscriptionId: id, name: 'Groq', model: 'canopylabs/orpheus-v1-english', voice: 'hannah', maxChars: 200, languages: ['en'] });
+    assert.deepEqual(reader.json().reading, { subscriptionId: id, name: 'Groq', model: 'canopylabs/orpheus-v1-english', voice: 'hannah',
+      maxChars: 193,
+      languages: ['en'],
+      narration: 'warm',
+      narrations: ['warm', 'friendly', 'calm', 'professionally'],
+    });
     const spoken = await http(ah, 'POST', '/api/voice/speak', { body: { text: READ } });
     assert.equal(spoken.status, 200, spoken.body);
     assert.equal(spoken.headers['content-type'], 'audio/wav');
@@ -80,8 +85,8 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
     assert.equal(spoken.body, WAV.toString());
     const asked = p.seen.find((s) => s.path === '/v1/audio/speech')!;
     assert.equal(asked.auth, `Bearer ${SECRET}`);
-    assert.deepEqual(JSON.parse(asked.body.toString()), { model: 'canopylabs/orpheus-v1-english', input: READ, voice: 'hannah', response_format: 'wav' });
-    const long = await http(ah, 'POST', '/api/voice/speak', { body: { text: 'x'.repeat(201) } });
+    assert.deepEqual(JSON.parse(asked.body.toString()), { model: 'canopylabs/orpheus-v1-english', input: `[warm] ${READ}`, voice: 'hannah', response_format: 'wav' });
+    const long = await http(ah, 'POST', '/api/voice/speak', { body: { text: 'x'.repeat(194) } });
     assert.equal(long.status, 400);
     assert.equal(long.json().code, 'voice_too_long');
 
@@ -120,7 +125,7 @@ test('voice: set up from subscriptions, dictate a recording, refine device text,
       .map((f) => readFileSync(join(state, f), 'utf8'))
       .join('\n');
     assert.match(logs, /"event":"voice.dictate"/);
-    assert.match(logs, /"event":"voice.speak"/);
+    assert.match(logs, /"event":"voice.speak","chars":\d+,"ms":\d+/);
     assert.match(p.seen.at(-1)!.body.toString(), /<phone>/, 'the phone\'s hearing went to the cleanup');
     for (const words of ['composer stop jumping', 'make it stop', 'so far so good', 'pill goes by itself', SECRET]) assert.ok(!logs.includes(words), `"${words}" stays out of the logs`);
   } finally {
