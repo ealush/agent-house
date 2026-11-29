@@ -36,7 +36,7 @@ enum AppProtocol {
         "supervision": 1,
         "unsent": 1,
         "usage": 1,
-        "voice": 1,
+        "voice": 2,
         // END requires
     ]
 

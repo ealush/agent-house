@@ -152,10 +152,22 @@ final class VoiceSettingsModel {
     private(set) var speechModels: [String] = []
     /// What the cleanup subscription's endpoint lists as chat models.
     private(set) var chatModels: [String] = []
+    /// What the reading subscription's endpoint lists as text-to-speech models, with their voices.
+    private(set) var readingModels = ReadingModels(models: [], voices: [:])
+    /// The host can read aloud (`voice` 2).
+    private(set) var hostReadsAloud = false
+    /// A Read By change is on its way to the host; another waits for it (the picker is off).
+    private(set) var changingReader = false
     private(set) var error: String?
     private(set) var loaded = false
 
     init(api: APIClient) { self.api = api }
+
+    /// The model a reading subscription starts with: Groq's English Orpheus, OpenAI's newest.
+    nonisolated static func preferredReadingModel(_ listed: [String]) -> String? {
+        for wanted in ["canopylabs/orpheus-v1-english", "gpt-4o-mini-tts", "tts-1-hd", "tts-1"] where listed.contains(wanted) { return wanted }
+        return listed.first
+    }
 
     /// The model a speech subscription starts with: the fastest Whisper where there is one.
     nonisolated static func preferredSpeechModel(_ listed: [String]) -> String? {
@@ -171,8 +183,9 @@ final class VoiceSettingsModel {
 
     /// Reads the settings once the host is known to do voice (`hostDoesVoice`: its state's
     /// `features`, nil until that's in).
-    func load(hostDoesVoice: Bool?) async {
+    func load(hostDoesVoice: Bool?, hostReadsAloud: Bool = false) async {
         self.hostDoesVoice = hostDoesVoice
+        self.hostReadsAloud = hostReadsAloud
         guard hostDoesVoice == true else {
             loaded = hostDoesVoice != nil
             return
@@ -200,22 +213,32 @@ final class VoiceSettingsModel {
         } else {
             chatModels = []
         }
+        if let reading = settings?.reading {
+            readingModels = (try? await api.readingModels(subscriptionId: reading.subscriptionId)) ?? ReadingModels(models: [], voices: [:])
+        } else {
+            readingModels = ReadingModels(models: [], voices: [:])
+        }
     }
 
-    private func save(_ change: VoiceChange, relist: Bool = false) async {
+    /// True when the host took it.
+    @discardableResult
+    private func save(_ change: VoiceChange, relist: Bool = false) async -> Bool {
+        var saved = false
         do {
             settings = try await api.saveVoice(change)
             error = nil
+            saved = true
         } catch {
             self.error = APIError.wrap(error).message
         }
         if relist { await listModels() }
+        return saved
     }
 
     /// The speech subscription, or nil for this device. A new one starts on the speech model
     /// its endpoint lists first among the fast ones.
     func hearWith(_ subscriptionId: String?) async {
-        guard let subscriptionId else { return await save(VoiceChange(speech: .some(nil)), relist: true) }
+        guard let subscriptionId else { await save(VoiceChange(speech: .some(nil)), relist: true); return }
         let listed: [String]
         do {
             listed = try await api.speechModels(subscriptionId: subscriptionId)
@@ -246,6 +269,51 @@ final class VoiceSettingsModel {
     func setCleanupModel(_ model: String) async {
         guard let cleanup = settings?.cleanup else { return }
         await save(VoiceChange(cleanup: .some(.init(subscriptionId: cleanup.subscriptionId, model: model))))
+    }
+
+    /// The reading subscription, or nil for this device's own voices. A new one starts on the
+    /// model its endpoint lists first among the known ones, in that model's best voice.
+    func readWith(_ subscriptionId: String?) async {
+        guard !changingReader else { return }
+        changingReader = true
+        defer { changingReader = false }
+        guard let subscriptionId else { await save(VoiceChange(reading: .some(nil)), relist: true); return }
+        let listed: ReadingModels
+        do {
+            listed = try await api.readingModels(subscriptionId: subscriptionId)
+        } catch {
+            self.error = "Couldn’t list its voices: \(APIError.wrap(error).message)"
+            return
+        }
+        guard let model = Self.preferredReadingModel(listed.models) else {
+            let name = subscriptions.first { $0.id == subscriptionId }?.name ?? "That provider"
+            error = "\(name) lists no text-to-speech models. A Groq or OpenAI key can read aloud."
+            return
+        }
+        // Its models only once it's the one reading: a refused change keeps the last one's.
+        if await save(VoiceChange(reading: .some(.init(subscriptionId: subscriptionId, model: model, voice: Self.voice(for: model, in: listed, keeping: nil))))) {
+            readingModels = listed
+        }
+    }
+
+    /// Another model; the voice stays when the new model has it too.
+    func setReadingModel(_ model: String) async {
+        guard let reading = settings?.reading, !model.isEmpty, model != reading.model else { return }
+        await save(VoiceChange(reading: .some(.init(subscriptionId: reading.subscriptionId, model: model, voice: Self.voice(for: model, in: readingModels, keeping: reading.voice)))))
+    }
+
+    func setReadingVoice(_ voice: String) async {
+        let voice = voice.trimmingCharacters(in: .whitespaces)
+        guard let reading = settings?.reading, !voice.isEmpty, voice != reading.voice else { return }
+        await save(VoiceChange(reading: .some(.init(subscriptionId: reading.subscriptionId, model: reading.model, voice: voice))))
+    }
+
+    /// The voice to read with on `model`: the one kept when it has it, else its best. A model
+    /// whose voices aren't known keeps any name, starting with OpenAI's first.
+    nonisolated static func voice(for model: String, in listed: ReadingModels, keeping kept: String?) -> String {
+        let voices = listed.voices[model] ?? []
+        if let kept, voices.isEmpty || voices.contains(kept) { return kept }
+        return voices.first ?? "alloy"
     }
 
     func setStyle(_ style: VoiceStyle) async { await save(VoiceChange(style: style)) }

@@ -19,6 +19,8 @@ private final class SettingsHost: HTTPTransport, @unchecked Sendable {
     var speechModels: [String: [String]] = ["s1": [], "s2": ["whisper-large-v3", "whisper-large-v3-turbo"]]
     private var settings: [String: Any] = ["speech": NSNull(), "cleanup": NSNull(), "style": "clean", "language": "auto", "vocabulary": []]
     private(set) var puts: [[String: Any]] = []
+    /// The host refuses a Read By change (its subscription went away meanwhile).
+    var refusesReading = false
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
@@ -29,6 +31,8 @@ private final class SettingsHost: HTTPTransport, @unchecked Sendable {
         return lock.withLock {
             switch (request.httpMethod ?? "GET", url.path) {
             case ("GET", "/api/voice"): return answer(settings)
+            case ("PUT", "/api/voice") where refusesReading && body["reading"] != nil:
+                return answer(["error": "subscription not found", "code": "subscription_not_found"], 404)
             case ("PUT", "/api/voice"):
                 puts.append(body)
                 for (k, v) in body {
@@ -36,12 +40,19 @@ private final class SettingsHost: HTTPTransport, @unchecked Sendable {
                         let sub = subscriptions.first { $0["id"] as? String == id }!
                         let model = (pick["model"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sub["model"] as! String
                         settings[k] = ["subscriptionId": id, "name": sub["name"]!, "model": model]
+                        if k == "reading" {
+                            settings[k] = ["subscriptionId": id, "name": sub["name"]!, "model": model, "voice": pick["voice"]!, "maxChars": model.contains("orpheus") ? 200 : 4096, "languages": model.contains("orpheus") ? ["en"] : []]
+                        }
                     } else {
                         settings[k] = v
                     }
                 }
                 return answer(settings)
             case ("GET", "/api/subscriptions"): return answer(subscriptions)
+            case ("POST", "/api/voice/models") where body["kind"] as? String == "reading":
+                return body["subscriptionId"] as? String == "s2"
+                    ? answer(["models": ["canopylabs/orpheus-v1-english", "gpt-4o-mini-tts"], "voices": ["canopylabs/orpheus-v1-english": ["diana", "hannah", "troy"], "gpt-4o-mini-tts": ["marin", "cedar", "diana"]]])
+                    : answer(["models": [], "voices": [:]])
             case ("POST", "/api/voice/models"): return answer(["models": speechModels[body["subscriptionId"] as? String ?? ""] ?? []])
             case ("POST", "/api/subscriptions/models"): return answer(["models": ["claude-haiku-5-5", "claude-sonnet-5-5"]])
             default: return answer(["error": "no"], 404)
@@ -121,4 +132,55 @@ private func voicePage(_ host: SettingsHost) -> VoiceSettingsModel {
     #expect(page.loaded)
     #expect(page.settings == nil)
     #expect(host.puts.isEmpty)
+}
+
+@MainActor
+@Test func aReadingSubscriptionStartsOnOrpheusInItsBestVoiceAndKeepsAVoiceTheNextModelHas() async {
+    let host = SettingsHost()
+    let page = voicePage(host)
+    await page.load(hostDoesVoice: true, hostReadsAloud: true)
+    #expect(page.hostReadsAloud)
+    #expect(page.settings?.reading == nil)
+
+    await page.readWith("s1")
+    #expect(page.error == "Claude lists no text-to-speech models. A Groq or OpenAI key can read aloud.")
+    #expect(page.settings?.reading == nil, "nothing saved for a provider that can't read")
+
+    await page.readWith("s2")
+    #expect(page.settings?.reading == .init(subscriptionId: "s2", name: "Groq", model: "canopylabs/orpheus-v1-english", voice: "diana", maxChars: 200, languages: ["en"]))
+    #expect(page.readingModels.models == ["canopylabs/orpheus-v1-english", "gpt-4o-mini-tts"])
+    await page.setReadingVoice("hannah")
+    await page.setReadingModel("gpt-4o-mini-tts")
+    #expect(page.settings?.reading?.voice == "marin", "hannah isn't one of its voices: its best instead")
+    await page.setReadingVoice("diana")
+    await page.setReadingModel("canopylabs/orpheus-v1-english")
+    #expect(page.settings?.reading?.voice == "diana", "a voice both have stays")
+    #expect(page.settings?.reading?.speaks("en") == true && page.settings?.reading?.speaks("he") == false)
+
+    // A change the host refuses keeps what was reading, and its models.
+    host.refusesReading = true
+    await page.readWith("s2")
+    #expect(page.error == "subscription not found")
+    #expect(page.settings?.reading?.model == "canopylabs/orpheus-v1-english")
+    #expect(page.readingModels.models == ["canopylabs/orpheus-v1-english", "gpt-4o-mini-tts"])
+    #expect(!page.changingReader, "the picker is back once the change is over")
+    host.refusesReading = false
+
+    await page.readWith(nil)
+    #expect(page.settings?.reading == nil)
+    #expect(host.puts.last?["reading"] is NSNull, "off is said, not left out")
+}
+
+@Test func readingSettingsDecodeFromAnOlderHostAndForAnyLanguage() throws {
+    let older = try JSONDecoder().decode(VoiceSettings.self, from: Data(#"{"speech":null,"cleanup":null,"style":"clean","language":"auto","vocabulary":[],"maxBytes":10}"#.utf8))
+    #expect(older.reading == nil)
+    let any = try JSONDecoder().decode(VoiceSettings.Reading.self, from: Data(#"{"subscriptionId":"s","name":"OpenAI","model":"gpt-4o-mini-tts","voice":"marin"}"#.utf8))
+    #expect(any.speaks("he") && any.maxChars == 200)
+    #expect(VoiceSettingsModel.voice(for: "someone-tts", in: ReadingModels(models: ["someone-tts"], voices: [:]), keeping: "nova") == "nova", "a model whose voices aren't known keeps any name")
+    #expect(VoiceSettingsModel.preferredReadingModel(["tts-1", "gpt-4o-mini-tts"]) == "gpt-4o-mini-tts")
+    #expect(VoiceSettings.Reading.retryAfter("reading provider: Rate limit reached for model `x`. Please try again in 6.5s. Need more?") == 6.5)
+    #expect(VoiceSettings.Reading.retryAfter("Please try again in 450ms.") == 0.45)
+    #expect(VoiceSettings.Reading.retryAfter("Please try again in 2m10s.") == nil, "minutes aren't waited out")
+    #expect(VoiceSettings.Reading.retryAfter("try again in 90s") == 20)
+    #expect(VoiceSettings.Reading.retryAfter("too much being read aloud at once") == nil)
 }

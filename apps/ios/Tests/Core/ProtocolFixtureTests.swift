@@ -47,7 +47,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     var older = try #require(state.features)
     older["spaces"] = 2
     older.removeValue(forKey: "voice")
-    #expect(AppProtocol.missing(from: older) == ["spaces 3", "voice 1"])
+    #expect(AppProtocol.missing(from: older) == ["spaces 3", "voice 2"])
     // A host from before feature versions lacks every one.
     #expect(AppProtocol.missing(from: nil).count == AppProtocol.requires.count)
 }

@@ -179,9 +179,10 @@ recording may take four minutes to arrive.
 
 ## VOX-5 Read aloud
 
-The native app reads an agent's message aloud with the device's own voices
-(`AVSpeechSynthesizer`): nothing goes to the host or a provider, and there's no
-route for it. **Read Aloud** is in the message's actions: a tap on it, a long press
+The native app reads an agent's message aloud, by the host's reading subscription
+when it has one (VOX-2's `reading`, `POST /api/voice/speak`) and otherwise with the
+device's own voices (`AVSpeechSynthesizer`), when nothing goes to the host or a
+provider. **Read Aloud** is in the message's actions: a tap on it, a long press
 on its steps or pictures, and Message in the menu of words selected in it. While
 it reads, that item is **Stop Reading**, and a **Reading Aloud** pill floats where
 toasts do, over whatever screen you've gone to, with **Stop**. Starting another message stops the first; dictation, a video,
@@ -199,8 +200,23 @@ words, a table's rows, a checklist's items as done, in progress or to do, a choi
 options); its steps and thinking aren't. Each passage is read in its own language where its words
 tell (a Hebrew paragraph in a Hebrew voice), else the message's.
 
-**Settings → Voice → Read Aloud** (this device): the speed (Slower, Normal, Faster,
-Fastest), and a voice for each language the device is set to, Best Installed by
+**By the host** (feature `voice` 2, a `reading` set): the app asks for the host's Voice
+settings as it starts each message, cuts each passage the reading's model speaks
+(`languages`) into pieces of `maxChars` at most (`Spoken.pieces`: whole sentences
+together while they fit, a longer one at its commas, then its spaces, never inside a
+word), and plays them in order, fetching the next two while one plays. Passages in
+other languages are read by the device's voice, where they are. A provider's limit
+(`voice_rate_limited`, 429) is waited out three times, as long as its message says
+("try again in 6s", 20 seconds at most); any other failure, or a limit that doesn't
+pass, hands the rest of the message to the device's voice, with a toast saying why.
+The speed plays the host's audio faster or slower at its own pitch (0.85×, 1×, 1.2×,
+1.4×).
+
+**Settings → Voice → Read Aloud**: **Read By** (the host's, for every device: this
+device, or a subscription), its **Model** and **Voice** (the model's voices; a model
+whose voices aren't known takes a typed name); then this device's own: the speed
+(Slower, Normal, Faster, Fastest), and a voice for each language the device is set
+to that the host's voice doesn't read, Best Installed by
 default (Premium over Enhanced over the default voice, the device's region first);
 Hear a Sample. Better voices are downloaded in the system's Settings (Accessibility → Spoken Content → Voices on iOS 27.0; the footer says to search Settings for Voices, which finds them whatever the page is called).
 
