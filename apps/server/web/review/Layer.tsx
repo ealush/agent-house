@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
@@ -14,10 +14,12 @@ import { ReviewDiff } from './Diff.tsx';
 import { FindingsList } from './Findings.tsx';
 import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
-import { GitHubText } from './GitHubText.tsx';
+import { ContextCard, Conversation, History } from './Context.tsx';
 
 type Mode = 'this' | 'since' | 'cumulative';
-type PhoneTab = 'diff' | 'findings';
+type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
+/** Under a layer's context on a desktop: what it changes, what was said on it, what happened to it. */
+type View = 'changes' | 'talk' | 'history';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const when = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -273,13 +275,14 @@ export function LayerView({
     api.settings().then((s) => setSummaryId(s.summaryId), () => {});
   }, []);
   const [importing, setImporting] = useState(false);
-  // Above the diff, one card at a time: the PR's description from GitHub, or the briefing. The
-  // briefing is for a first read; on a re-review, what changed comes first. A phone's Overview
-  // has no diff under it, so there a re-review opens on the description.
-  const firstCard = (): 'description' | 'briefing' | null => (layer.status === 'unreviewed' || layer.status === 'changes' ? 'briefing' : narrow ? 'description' : null);
+  // The briefing opens on a first read; on a re-review, what changed comes first. The description
+  // is always on show, in the context card.
+  const firstCard = (): 'briefing' | null => (layer.status === 'unreviewed' || layer.status === 'changes' ? 'briefing' : null);
   const [card, setCard] = useState(firstCard);
   const briefOpen = card === 'briefing';
-  const [desc, setDesc] = useState<{ pr: number; body: string } | { pr: number; error: string } | null>(null);
+  const [view, setView] = useState<View>('changes');
+  // Who opened it, when and why, and what happened to it: read when the layer opens, kept per head.
+  const [ctx, setCtx] = useState<{ key: string; data: LayerContext } | { key: string; error: string } | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const busy = busyLabel !== null;
   const [diffLoading, setDiffLoading] = useState(false);
@@ -302,6 +305,7 @@ export function LayerView({
   useEffect(() => {
     setMode(layer.status === 'rereview' && layer.reviewed ? 'since' : 'this');
     setCard(firstCard());
+    setView('changes');
     setSelected(new Set());
     setTab('findings');
     setChecksOpen(layer.checks.fail > 0);
@@ -762,9 +766,9 @@ export function LayerView({
       {layer.blocking > 0 ? (
         <span className="glance-pill bad">{layer.blocking} blocking</span>
       ) : layer.open > 0 ? (
-        <span className="glance-pill warn">{layer.open} comment{layer.open === 1 ? '' : 's'}</span>
+        <span className="glance-pill warn">{layer.open} open finding{layer.open === 1 ? '' : 's'}</span>
       ) : (
-        <span className="glance-pill">0 open comments</span>
+        <span className="glance-pill">No open findings</span>
       )}
       {layer.state === 'open' &&
         (gatesOk ? (
@@ -898,38 +902,40 @@ export function LayerView({
       setTimeout(poll, 2000);
     });
 
-  // The description is read when it's opened, fresh from GitHub.
+  const ctxKey = `${layer.pr}:${layer.headSha}`;
   useEffect(() => {
-    if (card !== 'description' || desc?.pr === layer.pr) return;
+    if (ctx?.key === ctxKey) return;
     let live = true;
-    const pr = layer.pr;
-    api.description(stack.id, pr).then(
-      (d) => live && setDesc({ pr, body: d.body }),
-      (e) => live && setDesc({ pr, error: e instanceof Error ? e.message : String(e) }),
+    api.context(stack.id, layer.pr).then(
+      (data) => live && setCtx({ key: ctxKey, data }),
+      (e) => live && setCtx({ key: ctxKey, error: e instanceof Error ? e.message : String(e) }),
     );
     return () => {
       live = false;
     };
-  }, [card, layer.pr, stack.id]);
-
-  const description = card === 'description' && (
-    <section className="briefing pr-description" aria-label="Description">
-      {desc?.pr !== layer.pr ? (
-        <p className="hint">Reading the description on GitHub…</p>
-      ) : 'error' in desc ? (
-        <p className="hint">Couldn't read it: {desc.error}</p>
-      ) : desc.body.trim() ? (
-        <GitHubText text={desc.body} image={(src) => api.imageUrl(stack.id, src)} />
-      ) : (
-        <p className="hint">This pull request has no description.</p>
-      )}
-      <div className="briefing-foot">
-        <a className="btn ghost small" href={layer.url} target="_blank" rel="noreferrer">
-          #{layer.pr} on GitHub <Icon name="external" size={13} />
-        </a>
-      </div>
-    </section>
+  }, [ctxKey, stack.id]);
+  const context = ctx?.key.startsWith(`${layer.pr}:`) && 'data' in ctx ? ctx.data : null;
+  const image = (src: string) => api.imageUrl(stack.id, src);
+  const viewsRef = useRef<HTMLDivElement>(null);
+  // From the comment count in the context card: the conversation, brought up to read.
+  const talk = () => {
+    if (narrow) return setTab('talk');
+    setView('talk');
+    requestAnimationFrame(() => viewsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const contextCard = (
+    <ContextCard
+      stack={stack}
+      layer={layer}
+      ctx={context}
+      error={ctx?.key === ctxKey && 'error' in ctx ? ctx.error : null}
+      image={image}
+      narrow={narrow}
+      onNavigate={onNavigate}
+      onTalk={talk}
+    />
   );
+  const said = context?.github ? context.github.comments + context.github.threads.total : 0;
 
   const summary = briefOpen && (
     <section className="briefing" aria-label="Briefing">
@@ -972,9 +978,6 @@ export function LayerView({
 
   const toggles = (
     <span className="card-toggles">
-      <button className={`btn ghost small brief-toggle ${card === 'description' ? 'on' : ''}`} aria-pressed={card === 'description'} title="The pull request's description, from GitHub" onClick={() => setCard(card === 'description' ? null : 'description')}>
-        <Icon name="queue" size={15} /> Description
-      </button>
       <button className={`btn ghost small brief-toggle ${briefOpen ? 'on' : ''}`} aria-pressed={briefOpen} title="What the layer does and where to look, written for this review" onClick={() => setCard(briefOpen ? null : 'briefing')}>
         <Icon name="sparkle" size={15} /> Briefing{summarizing && !rev?.summary ? '…' : ''}
       </button>
@@ -993,7 +996,6 @@ export function LayerView({
         </p>
       )}
       {toggles}
-      {description}
       {summary}
     </section>
   );
@@ -1077,7 +1079,6 @@ export function LayerView({
         {diff?.truncated && <span className="hint">First 400 KB</span>}
         {!narrow && toggles}
       </div>
-      {!narrow && description}
       {!narrow && summary}
       {diffError ? (
         <p className="panel-msg">{diffError}</p>
@@ -1146,12 +1147,15 @@ export function LayerView({
           options={[
             ['findings', <>Overview{count ? <span className="count"> {count}</span> : null}</>],
             ['diff', 'Diff'],
+            ['talk', <>Comments{said ? <span className="count"> {said}</span> : null}</>],
+            ['history', 'History'],
           ]}
         />
         <div className="layer-tab">
           {tab === 'findings' && (
             <>
               {banner}
+              {contextCard}
               {about}
               <h3 className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>
               {findingsPane}
@@ -1159,6 +1163,8 @@ export function LayerView({
             </>
           )}
           {tab === 'diff' && diffPane}
+          {tab === 'talk' && <Conversation ctx={context} image={image} />}
+          {tab === 'history' && <History ctx={context} stack={stack} onNavigate={onNavigate} />}
         </div>
         <footer className="merge-bar layer-bar">
           {nav(prev, 'prev', true)}
@@ -1190,7 +1196,24 @@ export function LayerView({
       {banner}
       <div className="layer-main">
         {checksTray}
-        {diffPane}
+        <div className="layer-scroll">
+        {contextCard}
+        <div className="layer-views" ref={viewsRef}>
+          <Seg<View>
+            label="Layer"
+            value={view}
+            onChange={setView}
+            options={[
+              ['changes', <>Changes{rev ? <span className="count"> {rev.files}</span> : null}</>],
+              ['talk', <>Conversation{said ? <span className="count"> {said}</span> : null}</>],
+              ['history', <>History{context ? <span className="count"> {context.events.length}</span> : null}</>],
+            ]}
+          />
+        </div>
+        {view === 'changes' && diffPane}
+        {view === 'talk' && <Conversation ctx={context} image={image} />}
+        {view === 'history' && <History ctx={context} stack={stack} onNavigate={onNavigate} />}
+        </div>
         {layer.state === 'open' && <Gates layer={layer} />}
       </div>
       {dialog}
