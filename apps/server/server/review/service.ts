@@ -49,7 +49,7 @@ import {
   type ReviewEnv,
   type Verdict,
 } from './reviewer.ts';
-import { defaultOrder, descendants, forest, planRoles, subtree, validOrder, type Tree } from './stack.ts';
+import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
 import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, verdictOf } from './view.ts';
 export { linkPlan } from './view.ts';
@@ -894,11 +894,13 @@ export class ReviewService {
       await this.db.reviewLayer.createMany({ data: order.map((n, i) => this.layerRow(id, prs.find((x) => x.number === n)!, i)) });
     });
     for (const p of prs) this.bodies.set(`${id}:${p.number}`, p.body);
-    // The session it's started from made it and owns it; else the one session working on these branches, if exactly one is.
+    // The session it's started from made it and owns it; else the one session working on these branches (or the sole live agent in the repo, e.g. on a detached HEAD).
     const maker = from ? (await this.deps.sessions()).find((x) => x.uid === from) : undefined;
     if (from && !maker) throw new ReviewError(404, 'session not found');
     const sugg = await this.ownerSuggestions(id);
-    const only = sugg.length && sugg[0].reason === 'branch' && sugg.filter((s) => s.reason === 'branch').length === 1 ? sugg[0] : null;
+    const onBranch = sugg.filter((s) => s.reason === 'branch');
+    const liveInRepo = sugg.filter((s) => s.live);
+    const only = onBranch.length === 1 ? onBranch[0] : onBranch.length === 0 && liveInRepo.length === 1 ? liveInRepo[0] : null;
     const who = maker ?? only;
     if (who) await this.db.reviewStack.update({ where: { id }, data: { ownerUid: who.uid, ownerKey: who.key, originUid: who.uid, originKey: who.key } });
     await this.refreshState();
@@ -1247,6 +1249,13 @@ export class ReviewService {
         }
       }
       layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
+      // Settle any active dispatch whose layer already pushed (or merged), even if its target session is still busy on a subsequent dispatch.
+      const activeDispatches = await this.db.reviewDispatch.findMany({ where: { stackId: id, state: { in: ACTIVE_DISPATCH } } });
+      for (const d of activeDispatches) {
+        const l = layers.find((x) => x.pr === d.pr);
+        const pushed = !!l && (d.kind === 'merge' ? l.state === 'merged' : !!l.headSha && l.headSha !== d.fromHead);
+        if (pushed) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { state: 'done', doneAt: now() } });
+      }
       const open = layers.filter((l) => l.state === 'open' || l.state === 'skipped');
       const mergedAt = layers.filter((l) => l.state === 'merged').map((l) => Math.floor(Date.parse(byNumber.get(l.pr)?.mergedAt ?? '') / 1000) || 0);
       const settling = now() - Math.max(this.settle.get(id) ?? 0, ...mergedAt) < SETTLE_S;
@@ -1519,18 +1528,25 @@ export class ReviewService {
 
   // ---------- owner and dispatch
 
-  /** Sessions that could own the stack, best first: on one of its branches, then in its repo. */
+  /** Sessions that could own the stack, best first: on one of its branches (or detached at a layer's head), then in its repo. */
   async ownerSuggestions(id: string): Promise<(SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[]> {
     const s = await this.stack(id);
     const made = (x: SessionLite) => !!((s.originKey && x.key === s.originKey) || (s.originUid && x.uid === s.originUid));
-    const heads = new Set((await this.db.reviewLayer.findMany({ where: { stackId: id }, select: { headRef: true } })).map((l) => l.headRef));
+    const layerRows = await this.db.reviewLayer.findMany({ where: { stackId: id }, select: { headRef: true, headSha: true } });
+    const heads = new Set(layerRows.map((l) => l.headRef));
+    const shas = new Set(layerRows.map((l) => l.headSha.toLowerCase()).filter(Boolean));
     const out: (SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[] = [];
     for (const sess of await this.deps.sessions()) {
       if (!sess.agent) continue;
       const root = sess.cwd ? await this.mainOf(sess.cwd) : null;
       // The session that made the stack counts even after it ended, or when it works elsewhere now.
       if (root !== s.repoRoot && !made(sess)) continue;
-      out.push({ ...sess, reason: sess.branch && heads.has(sess.branch) ? 'branch' : 'repo', origin: made(sess) });
+      let onBranch = !!(sess.branch && heads.has(sess.branch));
+      if (!onBranch && !sess.branch && sess.cwd && shas.size) {
+        const head = await resolve(sess.cwd, 'HEAD');
+        if (head && shas.has(head.toLowerCase())) onBranch = true;
+      }
+      out.push({ ...sess, reason: onBranch ? 'branch' : 'repo', origin: made(sess) });
     }
     // The maker first (its live run before an ended one), then sessions on the stack's branches, then the rest of the repo.
     return out
@@ -1765,23 +1781,33 @@ export class ReviewService {
   private async watch(): Promise<void> {
     if (this.merging.size) await this.watchMerges();
     const active = await this.db.reviewDispatch.findMany({ where: { state: { in: ACTIVE_DISPATCH } } });
-    const due = now() - this.lastPoll > (active.length ? 60 : 300);
+    const due = now() - this.lastPoll > (active.length ? 30 : 300);
     if (active.length) {
       const sessions = await this.deps.sessions();
-      const ended = new Set<string>();
+      const endedStacks = new Set<string>();
+      const endedIds = new Set<number>();
       const checkFast = new Set<string>();
+      const checkFastIds = new Set<number>();
       for (const d of active) {
         const sess = sessions.find((x) => x.key === d.targetKey && x.live) ?? sessions.find((x) => x.uid === d.targetUid);
         const working = !!sess?.live && (sess.status === 'busy' || sess.status === 'waiting');
         if (working && !d.sawWork) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { sawWork: true, state: 'working' } });
         // A turn that started and stopped, or a session that went away after working, is done.
-        if (d.sawWork && !working) ended.add(d.stackId);
+        if (d.sawWork && !working) {
+          endedStacks.add(d.stackId);
+          endedIds.add(d.id);
+        }
         // Fast turn completed between 5s watch ticks: check GitHub head/merge state once idle past a short grace window.
-        else if (!d.sawWork && !working && now() - d.sentAt > 30) checkFast.add(d.stackId);
+        else if (!d.sawWork && !working && now() - d.sentAt > 30) {
+          checkFast.add(d.stackId);
+          checkFastIds.add(d.id);
+        }
       }
-      for (const stackId of ended) {
+      for (const stackId of endedStacks) {
         await this.sync(stackId).catch(() => {});
-        for (const d of active.filter((x) => x.stackId === stackId && x.sawWork)) {
+        for (const d of active.filter((x) => x.stackId === stackId && endedIds.has(x.id))) {
+          const cur = await this.db.reviewDispatch.findUnique({ where: { id: d.id } });
+          if (!cur || !ACTIVE_DISPATCH.includes(cur.state)) continue;
           const l = await this.db.reviewLayer.findUnique({ where: { stackId_pr: { stackId, pr: d.pr } } });
           // A fix is done when the head moved; a merge when the layer landed.
           const pushed = !!l && (d.kind === 'merge' ? l.state === 'merged' : l.headSha !== d.fromHead);
@@ -1790,9 +1816,11 @@ export class ReviewService {
       }
       let fastChanged = false;
       for (const stackId of checkFast) {
-        if (ended.has(stackId)) continue;
+        if (endedStacks.has(stackId)) continue;
         if (due) await this.sync(stackId).catch(() => {});
-        for (const d of active.filter((x) => x.stackId === stackId && !x.sawWork)) {
+        for (const d of active.filter((x) => x.stackId === stackId && checkFastIds.has(x.id))) {
+          const cur = await this.db.reviewDispatch.findUnique({ where: { id: d.id } });
+          if (!cur || !ACTIVE_DISPATCH.includes(cur.state)) continue;
           const l = await this.db.reviewLayer.findUnique({ where: { stackId_pr: { stackId, pr: d.pr } } });
           const pushed = !!l && (d.kind === 'merge' ? l.state === 'merged' : l.headSha !== d.fromHead);
           if (pushed) {
@@ -1804,7 +1832,7 @@ export class ReviewService {
           }
         }
       }
-      if (ended.size || fastChanged) await this.refreshState();
+      if (endedStacks.size || fastChanged) await this.refreshState();
     }
     if (due) {
       this.lastPoll = now();
@@ -2153,7 +2181,7 @@ export class ReviewService {
       const rev = l.reviewedRevId ? byId.get(l.reviewedRevId) : undefined;
       return {
         pr: l.pr,
-        role: l.role,
+        role: l.role || titleRole(l.title),
         title: l.title,
         url: l.url,
         state: l.state,

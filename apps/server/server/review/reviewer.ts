@@ -4,6 +4,7 @@
 // resolve threads, or send anything to an agent. Every action is a button.
 import type { Checks, ReviewThread } from './gh.ts';
 import { commits, diff, mergeBase, showAt, sinceReview } from './git.ts';
+import { titleRole } from './stack.ts';
 import { parseObject, parseStructured, type Followup, type ToolDef } from '../sidechat.ts';
 
 const TOOL_LIMIT = 12_000;
@@ -147,7 +148,8 @@ function clip(text: string, max: number, note = 'truncated'): string {
 }
 
 function label(l: LayerCtx): string {
-  return `${l.role ? `${l.role} ` : ''}#${l.pr}`;
+  const role = l.role || titleRole(l.title);
+  return `${role ? `${role} ` : ''}#${l.pr}`;
 }
 
 export function stackMap(env: ReviewEnv, findings: FindingLite[]): string {

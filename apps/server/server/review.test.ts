@@ -1359,3 +1359,70 @@ test('review: what you send goes on the PR as a review, findings on their lines,
     assert.match(refused.github?.error ?? '', /not accessible/);
   });
 });
+
+test('review: a lone live agent in the repo (even on a detached HEAD) is inferred as owner and origin', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    // Detach HEAD at PR #1's commit: branch is null, so branch-name matching alone misses it.
+    execFileSync('git', ['-C', t.w.local, 'fetch', '-q', 'origin']);
+    execFileSync('git', ['-C', t.w.local, 'checkout', '-q', '--detach', 'origin/base']);
+    t.sessions[0].branch = null;
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v.owner?.uid, 'u-agent', 'detached-HEAD session at layer commit owns the stack');
+    assert.equal(v.origin?.uid, 'u-agent', 'and is recorded as origin');
+    const sugg = await t.svc.ownerSuggestions(v.id);
+    assert.equal(sugg[0]?.reason, 'branch', 'detached HEAD at a layer SHA matches as branch');
+
+    // Also when detached at another commit (not a layer SHA) as the sole live agent in the repo.
+    await t.svc.remove(v.id);
+    execFileSync('git', ['-C', t.w.local, 'checkout', '-q', '--detach', 'origin/main']);
+    const v2 = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v2.owner?.uid, 'u-agent', 'sole live agent in the repo owns the stack');
+    assert.equal(v2.origin?.uid, 'u-agent');
+  });
+});
+
+test('review: two dispatches to the same busy session — the first settles as soon as its layer pushes', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const f1 = await t.svc.addFinding(v.id, { ownerPr: 1, title: 'Fix layer 1', severity: 'blocking' });
+    const f2 = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Fix layer 2', severity: 'blocking' });
+    await t.svc.dispatch(v.id, 1, { findingIds: [f1.id], text: 'Fix 1.' });
+    await t.svc.dispatch(v.id, 2, { findingIds: [f2.id], text: 'Fix 2.' });
+    // Session is busy working through both dispatches.
+    t.sessions[0].status = 'busy';
+    await (t.svc as unknown as { watch(): Promise<void> }).watch();
+    let cur = await t.svc.view(v.id, { autoSync: false });
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.dispatch?.state, 'working');
+    assert.equal(cur.layers.find((l) => l.pr === 2)?.dispatch?.state, 'working');
+
+    // Agent pushes PR #1 while staying busy on PR #2.
+    t.w.g('checkout', '-q', 'base');
+    const sha = await t.w.commit('a.ts', 'export const a = 2;\n', 'fix layer 1');
+    t.w.publish('base', 1);
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.headRefOid = sha;
+    });
+    await t.svc.sync(v.id, true);
+    cur = await t.svc.view(v.id, { autoSync: false });
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.dispatch?.state, 'done', 'first dispatch settles on push even while session stays busy');
+    assert.equal(cur.layers.find((l) => l.pr === 1)?.status, 'rereview');
+    assert.equal(cur.layers.find((l) => l.pr === 2)?.dispatch?.state, 'working', 'second dispatch stays working');
+  });
+});
+
+test('review: stack_map and reviewer labels honor PR title role tags', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.title = 'feat(core): base layer (H0)';
+    });
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const env = await (t.svc as unknown as { env(s: unknown): Promise<Parameters<typeof runReviewTool>[0]> }).env(await t.db.reviewStack.findUnique({ where: { id: v.id } }));
+    const map = await runReviewTool(env, 'stack_map', {});
+    assert.match(map, /1\. H0 #1 "feat\(core\): base layer \(H0\)"/);
+  });
+});
