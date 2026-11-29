@@ -10,6 +10,7 @@ import XCTest
 ///   shot:<name>           screenshot (kept in the result bundle as <name>)
 ///   tree:<name>           the accessibility hierarchy, as text
 ///   tap:<label or id>     the first hittable element with that label or identifier
+///   scrollto:<label>      swipe up until that element (or `~text`) is hittable
 ///   tapat:<x>,<y>         a point, as fractions of the window
 ///   press:<label or id>   long press
 ///   pressat:<x>,<y>       long press at a point, as fractions of the window
@@ -74,6 +75,19 @@ final class TourUITests: XCTestCase {
                 add(tree)
             case "tap":
                 element(target, argument)?.tap()
+            case "scrollto":
+                // `scrollto:<name>` (or `~text`): swipe up until it's on screen and hittable, then
+                // stop, so a long page can be walked to a section without counting swipes.
+                let wanted = argument.hasPrefix("~")
+                    ? NSPredicate(format: "label CONTAINS %@", String(argument.dropFirst()))
+                    : NSPredicate(format: "identifier == %@ OR label == %@", argument, argument)
+                let query = app.descendants(matching: .any).matching(wanted)
+                var tries = 0
+                while !query.allElementsBoundByIndex.contains(where: { $0.exists && $0.isHittable }) && tries < 30 {
+                    app.swipeUp(velocity: .slow)
+                    tries += 1
+                }
+                if tries == 30 { XCTFail("Scrolled 30 times and found no \(argument)") }
             case "tapat":
                 let xy = argument.split(separator: ",").compactMap { Double($0) }
                 app.coordinate(withNormalizedOffset: CGVector(dx: xy[0], dy: xy[1])).tap()
