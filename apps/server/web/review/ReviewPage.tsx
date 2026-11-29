@@ -440,7 +440,9 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   const open = stack.layers.filter((l) => l.state === 'open');
   const agent = stack.owner?.agent ? look(stack.owner.agent).name : 'the agent';
   const who = (l: Layer) => (l.dispatch?.targetAgent ? look(l.dispatch.targetAgent).name : agent);
-  const a = byRank(alerts)[0];
+  // Review the stack through before merging any of it: a layer ready to merge waits while one above is unread.
+  const unread = open.some((l) => l.status === 'unreviewed');
+  const a = byRank(alerts).filter((x) => !(unread && x.kind === 'ready'))[0];
   const al = a && stack.layers.find((l) => l.pr === a.pr);
   if (a && al) {
     const v = al.current?.verdict;
@@ -468,12 +470,12 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
     return { tone: 'ready', eyebrow: 'Up next', title: 'The stack is ready to merge', body: `${open.length} layers into ${stack.trunk}, bottom up.`, pr: null, action: 'Merge the stack', merge: true };
   if (changes) return { tone: 'needs', eyebrow: 'Up next', title: `${name(changes)} has ${changes.open} finding${changes.open === 1 ? '' : 's'} to send`, body: changes.title, pr: changes.pr, action: `Open ${name(changes)}` };
   const first = open.find((l) => l.status !== 'skipped');
-  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', eyebrow: 'Up next', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   const todo = open.find((l) => l.status === 'unreviewed');
   if (todo) {
     const r = todo.current;
     return { tone: 'todo', eyebrow: 'Up next', title: `Review ${name(todo)}`, body: `${todo.title}${r ? ` · ${r.files} file${r.files === 1 ? '' : 's'}, +${r.additions} −${r.deletions}` : ''}`, pr: todo.pr, action: `Review ${name(todo)}` };
   }
+  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', eyebrow: 'Up next', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   const fixing = open.find((l) => l.status === 'fixing');
   if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
   if (fixing) return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };

@@ -299,8 +299,16 @@ extension StackSummary {
             let n = spine.filter { $0.status == status }.count
             return n > 0 ? "\(n) \(words)" : nil
         }
-        if let next, merged < layers { parts.append("next up #\(next)") }
+        if let up = nextUp, merged < layers { parts.append("next up \(up.role.isEmpty ? "#\(String(up.pr))" : up.role)") }
         return parts.joined(separator: " · ")
+    }
+
+    /// The layer to go to: one that came back or has findings to send, else the first you haven't
+    /// read (the stack is reviewed through before any of it merges), else the next to merge.
+    var nextUp: Spine? {
+        spine.first { $0.status == .rereview || $0.status == .changes }
+            ?? spine.first { $0.status == .unreviewed }
+            ?? next.flatMap { n in spine.first { $0.pr == n } }
     }
 }
 

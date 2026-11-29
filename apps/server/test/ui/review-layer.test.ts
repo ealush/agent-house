@@ -71,3 +71,18 @@ test('desktop: a finding with the agent closes from where it is, and any finding
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: Up next reviews the stack through before the bottom layer, ready, is up to merge', { skip, timeout: 120_000 }, async () => {
+  // #1 reviewed with its gates open: ready to merge, while #2 and #3 haven't been read.
+  await until(async () => !!(await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.find((l: { pr: number }) => l.pr === 1)?.current, 20_000, '#1 fetched');
+  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/1/approve`, { body: {} })).status, 200);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
+  const next = page.locator('section.up-next');
+  await next.waitFor({ timeout: 20_000 });
+  // #2 (F2, from its title) is next, to read or, after the test above, with a finding to send: not #1's merge.
+  await until(async () => /F2/.test(await next.innerText()), 20_000, 'Up next is F2');
+  assert.doesNotMatch(await next.innerText(), /ready to merge/);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-up-next.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

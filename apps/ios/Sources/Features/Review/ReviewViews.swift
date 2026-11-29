@@ -789,7 +789,10 @@ struct StackCockpitView: View {
                             Text("\(model.drafts.map(\.name).joined(separator: ", ")) \(count == 1 ? "comes" : "come") out of draft on GitHub.")
                         }
                     }
-                    if let next = stack.next, let layer = stack.layers.first(where: { $0.pr == next }) {
+                    // As StackSummary.nextUp: what came back or has findings to send, then the first
+                    // layer you haven't read (the stack is reviewed through before it merges), then the next to merge.
+                    let open = stack.layers.filter { $0.state == "open" }
+                    if let layer = open.first(where: { $0.status == .rereview || $0.status == .changes }) ?? open.first(where: { $0.status == .unreviewed }) ?? stack.next.flatMap({ next in stack.layers.first(where: { $0.pr == next }) }) {
                         // Where to start, as the way in to it.
                         Button {
                             Haptics.selection()
