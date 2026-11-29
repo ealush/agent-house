@@ -270,7 +270,12 @@ struct ComposerBox<Action: View>: View {
             // empty, as Messages has it, and still there to add to a draft.
             HStack(spacing: ButtonGroup.corner) {
                 if let dictation, role.editable {
-                    DictationMic(dictation: dictation, composer: composer, ringsWhileWriting: micRings, willStart: willDictate)
+                    DictationMic(dictation: dictation, composer: composer, ringsWhileWriting: micRings) {
+                        // Its Send, for words said into an empty box and ended with ✓: once they're
+                        // in, they go, even with the box (or the app) left by then.
+                        dictation.boxSend = sendDictated ?? { [role, composer] in role.send(composer) }
+                        willDictate()
+                    }
                 }
                 action()
             }
@@ -307,13 +312,8 @@ struct ComposerBox<Action: View>: View {
             if composer.suggestionIndex != 0 { composer.suggestionIndex = 0 }
             composer.updateSuggestions()
         }
-        // The host's Voice settings, read as the box shows, so the first tap knows who hears it;
-        // and its Send, for words said into an empty box and ended with ✓: once they're in, they
-        // go, even with the box (or the app) left by then.
-        .task(id: dictation.map(ObjectIdentifier.init)) {
-            dictation?.boxSend = sendDictated ?? { [role, composer] in role.send(composer) }
-            await dictation?.refresh()
-        }
+        // The host's Voice settings, read as the box shows, so the first tap knows who hears it.
+        .task(id: dictation.map(ObjectIdentifier.init)) { await dictation?.refresh() }
         .onChange(of: dictation?.last) { _, last in
             if last != nil {
                 Haptics.selection()

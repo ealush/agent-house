@@ -140,6 +140,11 @@ final class DictationModel {
             case .writing, .idle: break
             default: whenWritten = nil
             }
+            // The box's Send is this dictation's alone, while you speak.
+            switch phase {
+            case .starting, .listening: break
+            default: boxSend = nil
+            }
         }
     }
     /// What goes once the words are in: Send, pressed while they were being written down
@@ -147,8 +152,9 @@ final class DictationModel {
     private var whenWritten: (send: @MainActor () -> Void, pressed: Bool)?
     /// The message goes as soon as the words are in the box.
     var sendsWhenWritten: Bool { isWriting && whenWritten != nil }
-    /// What the box's Send does (set by the box as it shows): words said into an empty box go
-    /// through it, whether or not the box is still on screen by then.
+    /// What the box's Send does, given by the box as you start dictating: words said into an
+    /// empty box go through it, whether or not the box is still on screen by then. Let go as
+    /// listening ends (it holds the box's session, and so this model).
     @ObservationIgnored var boxSend: (@MainActor () -> Void)?
     private(set) var level: Float = 0
     /// Loudness over the last few seconds, oldest first (about 30 a second): the box's waves.
@@ -368,6 +374,7 @@ final class DictationModel {
     func finish(into composer: ComposerModel, send: Bool = false) async {
         guard isListening, let capture else { return }
         limit?.cancel()
+        let boxSend = self.boxSend
         phase = .writing
         if send, startedEmpty, let boxSend { whenWritten = (boxSend, false) }
         let release = Self.keepWriting?()

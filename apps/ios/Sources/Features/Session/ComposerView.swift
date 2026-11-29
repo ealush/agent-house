@@ -1439,12 +1439,11 @@ struct ComposerTextField: UIViewRepresentable {
                 composer.accept(composer.suggestions[min(composer.suggestionIndex, composer.suggestions.count - 1)])
                 return
             }
-            // What was said is still being written down: Return, as Send, sends once it's in.
+            // What was said is still being written down: Return, as Send, sends once it's in
+            // (pressed again, it waits after all).
             if let dictation = parent.role.dictation, dictation.isWriting {
-                if !dictation.sendsWhenWritten {
-                    let role = parent.role
-                    dictation.sendWhenWritten(dictation.boxSend ?? { [composer] in role.send(composer) })
-                }
+                let role = parent.role
+                dictation.sendWhenWritten { [composer] in role.send(composer) }
                 return
             }
             // An empty box steers the next queued message, like its Steer button.

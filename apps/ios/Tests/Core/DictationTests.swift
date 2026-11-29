@@ -695,6 +695,7 @@ private func query(_ q: String?) -> [String: String] {
     #expect(composer.text == "Fix the build.", "the words are in first")
     #expect(modelSent.count == 1, "then the box sends them")
     #expect(!host.paths().contains { $0.hasSuffix("/send") }, "the box sends, not dictation")
+    #expect(model.boxSend == nil, "let go once listening ended: it holds the box's session")
 
     // Words as you speak, a long one: once tidied in place, it goes too.
     host.batchTexts = ["okay so first", "and the last"]
