@@ -226,8 +226,14 @@ host's audio faster or slower at its own pitch (0.85×, 1×, 1.2×, 1.4×).
 
 **Settings → Voice → Read Aloud** (when the host can read): **Read By** (the host's,
 for every device: Off, or a subscription), its **Model** and **Voice** (the model's
-voices; a model whose voices aren't known takes a typed name), this device's
-**Speed** (Slower, Normal, Faster, Fastest), and **Hear a Sample**.
+voices; a model whose voices aren't known takes a typed name), its **Narration** (with
+`voice` 3, the model's `narrations`: Warm, Friendly, Calm, Professional; None only when
+set so through the API), this device's **Speed** (Slower, Normal, Faster, Fastest), and
+**Hear a Sample**. A voice or narration picked is heard at once from the samples the app
+ships (`App/ReadAloudSamples`: one sentence in each of Orpheus's six English voices and
+four narrations, made once through Groq by `scripts/read-aloud-samples.mjs`), without
+asking the host or spending its provider's quota; Hear a Sample plays the same, and asks
+the host only for a voice or model the app has no sample of.
 
 Reading isn't kept going in the background yet: the app has no background audio mode.
 The web app doesn't read aloud.

@@ -194,3 +194,31 @@ private func voicePage(_ host: SettingsHost) -> VoiceSettingsModel {
     #expect(VoiceSettings.Reading.limitReached(by: "Groq", wait: 1800, daily: true) == "Groq’s daily limit is reached: try again in 30 minutes")
     #expect(VoiceSettings.Reading.retryAfter("too much being read aloud at once") == nil)
 }
+
+@Test func aShippedSampleIsFoundForGroqsEnglishVoicesInTheirNarrationsOnly() throws {
+    let reading = VoiceSettings.Reading(subscriptionId: "g", name: "Groq", model: "canopylabs/orpheus-v1-english", voice: "troy", maxChars: 193, languages: ["en"], narration: "calm", narrations: ["warm", "calm"])
+    #expect(ReadAloudSamples.name(for: reading) == "troy-calm")
+    let plain = VoiceSettings.Reading(subscriptionId: "g", name: "Groq", model: "canopylabs/orpheus-v1-english", voice: "troy", maxChars: 200, languages: ["en"])
+    #expect(ReadAloudSamples.name(for: plain) == nil, "none was made without a narration")
+    let openAI = VoiceSettings.Reading(subscriptionId: "o", name: "OpenAI", model: "gpt-4o-mini-tts", voice: "marin", maxChars: 4096, languages: [], narration: "warm")
+    #expect(ReadAloudSamples.name(for: openAI) == nil)
+    #expect(ReadAloudSamples.label("professionally") == "Professional" && ReadAloudSamples.label("warm") == "Warm")
+    // As the samples script names them, every one shipped.
+    let shipped = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../App/ReadAloudSamples").standardized
+    for voice in ReadAloudSamples.voices {
+        for narration in ReadAloudSamples.narrations {
+            #expect(FileManager.default.fileExists(atPath: shipped.appending(path: "\(voice)-\(narration).m4a").path), "\(voice)-\(narration)")
+        }
+    }
+}
+
+@Test func aNarrationPickedIsSentAndOneLeftOutIsKept() throws {
+    let pick = VoiceChange.ReadingPick(subscriptionId: "g", model: "m", voice: "diana", narration: .some("calm"))
+    #expect(String(decoding: try JSONEncoder().encode(pick), as: UTF8.self).contains(#""narration":"calm""#))
+    let none = VoiceChange.ReadingPick(subscriptionId: "g", model: "m", voice: "diana", narration: .some(nil))
+    #expect(String(decoding: try JSONEncoder().encode(none), as: UTF8.self).contains(#""narration":null"#))
+    let kept = VoiceChange.ReadingPick(subscriptionId: "g", model: "m", voice: "diana")
+    #expect(!String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains("narration"))
+    let decoded = try JSONDecoder().decode(VoiceSettings.Reading.self, from: Data(#"{"subscriptionId":"g","name":"Groq","model":"m","voice":"diana","maxChars":193,"languages":["en"],"narration":"warm","narrations":["warm","calm"]}"#.utf8))
+    #expect(decoded.narration == "warm" && decoded.narrations == ["warm", "calm"])
+}

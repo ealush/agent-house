@@ -47,14 +47,21 @@ struct VoiceSettings: Codable, Equatable, Sendable {
         let maxChars: Int
         /// The languages its model speaks (ISO 639-1); empty for any.
         let languages: [String]
+        /// How its voice reads: a direction sent before each piece ("warm"); nil for none, and
+        /// from a host before `voice` 3.
+        let narration: String?
+        /// The narrations offered for its model; empty when it takes none.
+        let narrations: [String]
 
-        init(subscriptionId: String, name: String, model: String, voice: String, maxChars: Int, languages: [String]) {
+        init(subscriptionId: String, name: String, model: String, voice: String, maxChars: Int, languages: [String], narration: String? = nil, narrations: [String] = []) {
             self.subscriptionId = subscriptionId
             self.name = name
             self.model = model
             self.voice = voice
             self.maxChars = maxChars
             self.languages = languages
+            self.narration = narration
+            self.narrations = narrations
         }
 
         init(from decoder: any Decoder) throws {
@@ -65,6 +72,8 @@ struct VoiceSettings: Codable, Equatable, Sendable {
             voice = try c.decode(String.self, forKey: .voice)
             maxChars = max(1, try c.decodeIfPresent(Int.self, forKey: .maxChars) ?? 200)
             languages = try c.decodeIfPresent([String].self, forKey: .languages) ?? []
+            narration = try c.decodeIfPresent(String.self, forKey: .narration)
+            narrations = try c.decodeIfPresent([String].self, forKey: .narrations) ?? []
         }
 
         /// Whether it reads a passage in this language.
@@ -139,6 +148,18 @@ struct VoiceChange: Encodable, Equatable, Sendable {
         let subscriptionId: String
         let model: String
         let voice: String
+        /// Left out: the host keeps the one it had; `.some(nil)`: none.
+        var narration: String?? = nil
+
+        private enum CodingKeys: String, CodingKey { case subscriptionId, model, voice, narration }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(subscriptionId, forKey: .subscriptionId)
+            try c.encode(model, forKey: .model)
+            try c.encode(voice, forKey: .voice)
+            if let narration { if let narration { try c.encode(narration, forKey: .narration) } else { try c.encodeNil(forKey: .narration) } }
+        }
     }
     var speech: Pick??
     var cleanup: Pick??

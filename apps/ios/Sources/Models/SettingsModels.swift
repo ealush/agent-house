@@ -308,6 +308,11 @@ final class VoiceSettingsModel {
         await save(VoiceChange(reading: .some(.init(subscriptionId: reading.subscriptionId, model: reading.model, voice: voice))))
     }
 
+    func setNarration(_ narration: String?) async {
+        guard let reading = settings?.reading, narration != reading.narration else { return }
+        await save(VoiceChange(reading: .some(.init(subscriptionId: reading.subscriptionId, model: reading.model, voice: reading.voice, narration: .some(narration)))))
+    }
+
     /// The voice to read with on `model`: the one kept when it has it, else its best. A model
     /// whose voices aren't known keeps any name, starting with OpenAI's first.
     nonisolated static func voice(for model: String, in listed: ReadingModels, keeping kept: String?) -> String {
