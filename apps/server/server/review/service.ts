@@ -1274,11 +1274,14 @@ export class ReviewService {
         if (pushed) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { state: 'done', doneAt: now() } });
       }
       const open = layers.filter((l) => l.state === 'open' || l.state === 'skipped');
+      // A layer that merged before Review ever read it (a merged pull request's link) is read
+      // once, at the head it merged with: it has a diff to show, not "not fetched yet".
+      const unread = layers.filter((l) => l.state === 'merged' && !l.currentRevId);
       const mergedAt = layers.filter((l) => l.state === 'merged').map((l) => Math.floor(Date.parse(byNumber.get(l.pr)?.mergedAt ?? '') / 1000) || 0);
       const settling = now() - Math.max(this.settle.get(id) ?? 0, ...mergedAt) < SETTLE_S;
       const remote = await remoteFor(s.repoRoot, s.repo);
-      const branches = [...new Set([s.trunk, ...open.map((l) => l.baseRef)])];
-      await fetchStack(s.repoRoot, remote, id, open.map((l) => l.pr), branches);
+      const branches = [...new Set([s.trunk, ...open.map((l) => l.baseRef), ...unread.map((l) => l.baseRef)])];
+      await fetchStack(s.repoRoot, remote, id, [...open, ...unread].map((l) => l.pr), branches);
       const mergedHeads = new Set(layers.filter((l) => l.state === 'merged').map((l) => l.headRef));
       for (const l of open) {
         const head = (await resolve(s.repoRoot, prRef(id, l.pr))) ?? (validSha(l.headSha) ? await resolve(s.repoRoot, l.headSha) : null);
@@ -1298,17 +1301,7 @@ export class ReviewService {
         const base = (await mergeBase(s.repoRoot, baseTip, head)) ?? baseTip;
         // GitHub merges its stacks only when each branch sits on the one under it.
         if (native && !needs && !settling && l.baseRef !== s.trunk && base !== baseTip) needs = 'restack';
-        let rev = await this.db.reviewRevision.findUnique({ where: { stackId_pr_baseSha_headSha: { stackId: id, pr: l.pr, baseSha: base, headSha: head } } });
-        const fresh = !rev;
-        if (!rev) {
-          const [pid, st] = await Promise.all([patchId(s.repoRoot, base, head), diffStat(s.repoRoot, base, head)]);
-          // The same patch on new commits keeps the summary it had.
-          const prior = await this.db.reviewRevision.findFirst({ where: { stackId: id, pr: l.pr, patchId: pid, summary: { not: null } }, orderBy: { id: 'desc' } });
-          rev = await this.db.reviewRevision.create({
-            data: { stackId: id, pr: l.pr, baseSha: base, headSha: head, patchId: pid, files: st.files, additions: st.additions, deletions: st.deletions, summary: prior?.summary ?? null, summaryAt: prior?.summaryAt ?? null, createdAt: now() },
-          });
-          await pin(s.repoRoot, id, rev.id, head);
-        }
+        const { rev, fresh } = await this.revisionAt(s.repoRoot, id, l.pr, base, head);
         // A restack is done once the layer no longer repeats a merged parent: its patch is its own again.
         const done = !native && needs === 'restack' && l.reviewedRevId && fresh ? (await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }))?.patchId === rev.patchId : false;
         await this.db.reviewLayer.updateMany({ where: { stackId: id, pr: l.pr }, data: { currentRevId: rev.id, baseSha: base, needs: done ? '' : needs } });
@@ -1316,6 +1309,15 @@ export class ReviewService {
           const reviewed = await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } });
           if (reviewed && reviewed.patchId !== rev.patchId) void this.recheck(id, l.pr).catch((err) => console.error(`review recheck #${l.pr}:`, err));
         }
+      }
+      for (const l of unread) {
+        const head = (await resolve(s.repoRoot, prRef(id, l.pr))) ?? (validSha(l.headSha) ? await resolve(s.repoRoot, l.headSha) : null);
+        // Its base branch is often gone once it merged: then where it left the trunk.
+        const baseTip = (await resolve(s.repoRoot, branchRef(id, l.baseRef))) ?? (await resolve(s.repoRoot, branchRef(id, s.trunk)));
+        if (!head || !baseTip) continue;
+        const base = (await mergeBase(s.repoRoot, baseTip, head)) ?? baseTip;
+        const { rev } = await this.revisionAt(s.repoRoot, id, l.pr, base, head);
+        await this.db.reviewLayer.updateMany({ where: { stackId: id, pr: l.pr }, data: { currentRevId: rev.id, baseSha: base } });
       }
       const finished = layers.every((l) => l.state !== 'open');
       await this.db.reviewStack.update({ where: { id }, data: { syncedAt: now(), syncError: null, ...(finished && s.state === 'open' ? { state: 'done' } : {}) } });
@@ -1326,6 +1328,20 @@ export class ReviewService {
     } finally {
       await this.refreshState();
     }
+  }
+
+  /** The revision of a layer from base to head, read (patch id, size) and pinned the first time it's seen. */
+  private async revisionAt(root: string, id: string, pr: number, base: string, head: string): Promise<{ rev: ReviewRevision; fresh: boolean }> {
+    const rev = await this.db.reviewRevision.findUnique({ where: { stackId_pr_baseSha_headSha: { stackId: id, pr, baseSha: base, headSha: head } } });
+    if (rev) return { rev, fresh: false };
+    const [pid, st] = await Promise.all([patchId(root, base, head), diffStat(root, base, head)]);
+    // The same patch on new commits keeps the summary it had.
+    const prior = await this.db.reviewRevision.findFirst({ where: { stackId: id, pr, patchId: pid, summary: { not: null } }, orderBy: { id: 'desc' } });
+    const made = await this.db.reviewRevision.create({
+      data: { stackId: id, pr, baseSha: base, headSha: head, patchId: pid, files: st.files, additions: st.additions, deletions: st.deletions, summary: prior?.summary ?? null, summaryAt: prior?.summaryAt ?? null, createdAt: now() },
+    });
+    await pin(root, id, made.id, head);
+    return { rev: made, fresh: true };
   }
 
   /**

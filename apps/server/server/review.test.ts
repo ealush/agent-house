@@ -1186,6 +1186,9 @@ test('review: a link to a pull request opens the review it is in, else one from 
 
 test("review: a merged pull request's link starts its review from that PR alone, never every PR the repository had", async () => {
   const t = await setup();
+  // GitHub keeps a merged PR's head as refs/pull/9/head.
+  t.w.g('branch', 'other', 'base');
+  t.w.publish('other', 9);
   await t.setState((s) => {
     s.prs.find((p) => p.number === 9)!.state = 'MERGED';
   });
@@ -1196,6 +1199,12 @@ test("review: a merged pull request's link starts its review from that PR alone,
     const log = await readFile(`${t.w.stateFile}.log`, 'utf8');
     assert.doesNotMatch(log, /pr list --state all/);
     assert.match(log, /pr view 9/);
+    // Merged before Review read it: read once all the same, at the head it merged with.
+    await t.svc.sync(opened.stack.id, true);
+    const layer = (await t.svc.view(opened.stack.id)).layers.find((l) => l.pr === 9)!;
+    assert.equal(layer.status, 'merged');
+    assert.ok(layer.current, 'a merged layer has its revision');
+    assert.ok(layer.current.files >= 1, 'and its diff');
   });
 });
 
