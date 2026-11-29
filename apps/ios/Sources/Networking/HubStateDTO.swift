@@ -223,6 +223,9 @@ struct SessionDTO: Codable, Equatable, Sendable {
     /// works on it (plain words, clipped). Nil from a host that predates it, or before its
     /// transcript has been read.
     let reply: Reply?
+    /// Text left unsent in its composer, on this device or another (plain words, clipped;
+    /// `features.draftPreview`). Nil when its box is empty, or from a host that predates it.
+    let draft: DraftPreview?
     /// Where its conversation came from, when the host carried it over from another agent
     /// or session (`server/portable`). Nil from a host that predates it.
     let continued: ContinuedLineage?
@@ -261,6 +264,12 @@ struct SessionDTO: Codable, Equatable, Sendable {
         var isYours: Bool { role == "user" }
     }
 
+    struct DraftPreview: Codable, Equatable, Sendable {
+        let text: String
+        /// Epoch milliseconds when it was last saved.
+        let at: Double
+    }
+
     struct ForkLineage: Codable, Equatable, Sendable {
         let parentUid: String
         let parentTitle: String
@@ -272,7 +281,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, continued, subagents, busySince, supervision, scm
+        case queued, unsent, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm
     }
 
     init(from decoder: any Decoder) throws {
@@ -318,6 +327,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         fork = try c.decodeIfPresent(ForkLineage.self, forKey: .fork)
         // A reply this build can't read is left out, never the whole session.
         reply = try? c.decodeIfPresent(Reply.self, forKey: .reply)
+        draft = try? c.decodeIfPresent(DraftPreview.self, forKey: .draft)
         continued = try? c.decodeIfPresent(ContinuedLineage.self, forKey: .continued)
         subagents = try? c.decodeIfPresent(SubagentSummaryDTO.self, forKey: .subagents)
         busySince = try? c.decodeIfPresent(Double.self, forKey: .busySince)

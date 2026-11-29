@@ -7,6 +7,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MESSAGE_MAX } from './http.ts';
+import { plain } from './replies.ts';
 
 /**
  * A chip the draft's box held over its words (a quoted reply, a reused prompt, a long paste),
@@ -54,6 +55,13 @@ export class Drafts {
 
   get(uid: string): Draft | null {
     return this.map.get(uid) ?? null;
+  }
+
+  /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */
+  preview(uid: string): { text: string; at: number } | null {
+    const d = this.map.get(uid);
+    const text = d ? plain(d.text) : '';
+    return d && text ? { text, at: d.at } : null;
   }
 
   /** Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */

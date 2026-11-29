@@ -25,6 +25,7 @@ GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkouts: number
 GET /api/capabilities.features.concurrentCreate: number
 GET /api/capabilities.features.draftParts: number
+GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
 GET /api/capabilities.features.interruptions: number
@@ -101,6 +102,7 @@ GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkouts: number
 GET /api/hello.features.concurrentCreate: number
 GET /api/hello.features.draftParts: number
+GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
 GET /api/hello.features.interruptions: number
@@ -199,6 +201,7 @@ GET /api/state.features.capabilities: number
 GET /api/state.features.checkouts: number
 GET /api/state.features.concurrentCreate: number
 GET /api/state.features.draftParts: number
+GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
 GET /api/state.features.interruptions: number
@@ -372,6 +375,9 @@ GET /api/state.windows[].createdAt: number
 GET /api/state.windows[].cwd: string
 GET /api/state.windows[].detail: null|string
 GET /api/state.windows[].devices: array
+GET /api/state.windows[].draft.at: number
+GET /api/state.windows[].draft.text: string
+GET /api/state.windows[].draft: null|object
 GET /api/state.windows[].feed: null
 GET /api/state.windows[].fork: null
 GET /api/state.windows[].harnessId: null
@@ -498,6 +504,7 @@ SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkouts: number
 SSE /api/events state.features.concurrentCreate: number
 SSE /api/events state.features.draftParts: number
+SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
 SSE /api/events state.features.interruptions: number
@@ -671,6 +678,9 @@ SSE /api/events state.windows[].createdAt: number
 SSE /api/events state.windows[].cwd: string
 SSE /api/events state.windows[].detail: null|string
 SSE /api/events state.windows[].devices: array
+SSE /api/events state.windows[].draft.at: number
+SSE /api/events state.windows[].draft.text: string
+SSE /api/events state.windows[].draft: null|object
 SSE /api/events state.windows[].feed: null
 SSE /api/events state.windows[].fork: null
 SSE /api/events state.windows[].harnessId: null

@@ -488,6 +488,7 @@ export class Core {
         const file = adapter && w.harnessId ? transcripts.find((t) => t.harness === adapter && t.harnessId === w.harnessId)?.file : undefined;
         if (adapter && file) targets.push({ uid: w.uid, file, adapter });
         w.reply = this.replies.peek(w.uid);
+        w.draft = this.draftOf?.(w.uid) ?? null;
       }
       void this.replies.refresh(targets).catch(() => false);
       // The same for what each one's agent spawned: read in the background, carried by the next pass.
@@ -647,6 +648,8 @@ export class Core {
 
   /** Set by main.ts: the versions each check read. */
   onAgentVersions?: (versions: Record<string, string | null>) => void;
+  /** Each session's unsent composer text, as lists show it (`WindowView.draft`; server/drafts.ts). */
+  draftOf?: (uid: string) => { text: string; at: number } | null;
 
   async refreshTmuxPath() {
     // Agents launch inside tmux shells, so check availability against tmux's PATH.

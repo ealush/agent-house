@@ -99,6 +99,12 @@ export type WindowView = {
    */
   reply?: { role: 'assistant' | 'user'; text: string; at: number } | null;
   /**
+   * Text left unsent in its composer (server/drafts.ts), plain and clipped, for lists to show
+   * as "Draft: …" the way a chat app does once you've stepped out of the conversation. Null
+   * when its box is empty (`draftPreview`).
+   */
+  draft?: { text: string; at: number } | null;
+  /**
    * The agents its agent spawned (server/subagents): counts over the whole tree, nested ones
    * too, and `rev`, which changes with anything in it. Absent for a harness ah can't read
    * subagents of; zeros until it spawns one. The tree itself: GET /api/sessions/:uid/subagents.

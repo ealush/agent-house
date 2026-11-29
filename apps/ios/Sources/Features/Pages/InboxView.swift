@@ -688,6 +688,8 @@ struct SessionRowView: View {
     var selectable = false
     /// The Space the list is narrowed to: its rows say their project, not the Space again.
     var shownSpace: String? = nil
+    /// Its session is on screen beside the list (the sidebar's selected row): its draft isn't shown.
+    var isOpen = false
     let open: () -> Void
     @Environment(\.theme) private var theme
     /// Increased when the row is selected in a focused list (filled with the accent).
@@ -854,7 +856,7 @@ struct SessionRowView: View {
             guard let s = row.spaceName, s != shownSpace else { return project }
             return s == project || project.isEmpty ? s : "\(s) · \(project)"
         }()
-        return [multiHost ? row.host : nil, spaceLabel, SessionSnippet.line(row.dto)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return [multiHost ? row.host : nil, spaceLabel, SessionSnippet.line(row.dto, open: isOpen)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -1016,7 +1018,7 @@ struct SessionListView: View {
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
             }
-            SessionBlocks(scene: scene, hub: hub, sections: sections, sidebar: true)
+            SessionBlocks(scene: scene, hub: hub, sections: sections, sidebar: true, openKey: selected)
             if hub.awaitingState {
                 ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).ahRow(false) }
             } else if hub.rows.isEmpty && scene.notes.summaries.isEmpty {
@@ -1062,6 +1064,8 @@ struct SessionBlocks: View {
     var notes: [NotesModel.Summary]? = nil
     /// Sessions that need you are left out: the Inbox has them on top, as cards.
     var leavesOutWaiting = false
+    /// The sidebar's selected row, the session on screen beside it.
+    var openKey: String? = nil
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -1076,7 +1080,7 @@ struct SessionBlocks: View {
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
-                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar) { scene.open(row.key) }
+                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.open(row.key) }
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }

@@ -165,6 +165,7 @@ setInterval(() => auth.prune(), 3600_000).unref();
 // Each agent CLI's current modes and efforts, and the host's hidden and added agents.
 const harnesses = new Harnesses();
 const drafts = new Drafts();
+core.draftOf = (uid) => drafts.preview(uid);
 const sidechat = new SideChatStore();
 const voice = new VoiceService(sidechat);
 const envStore = new EnvStore();

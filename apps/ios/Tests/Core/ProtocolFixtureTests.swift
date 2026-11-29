@@ -56,6 +56,9 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     let state = try decode(HubStateDTO.self, "state.json")
     try state.validate()
     #expect(state.windows.contains { $0.name == "contract" })
+    // Text left in the shell's box (`draftPreview`): its row's draft.
+    #expect(state.windows.first { $0.name == "contract" }?.draft?.text == "and then the docs")
+    #expect(state.supports("draftPreview"))
     // The agent asking permission: its question and choices come through.
     #expect(state.windows.contains { $0.ask?.options?.isEmpty == false })
     #expect(state.supports("notes"))

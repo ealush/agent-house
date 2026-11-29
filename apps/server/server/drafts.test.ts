@@ -53,3 +53,21 @@ test("a draft keeps its box's chips (draftParts), and loses them when saved with
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('lists see a draft as plain, clipped words (draftPreview), and nothing once it is cleared', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const d = new Drafts(join(dir, 'drafts.json'));
+    assert.equal(d.preview('a1'), null);
+    d.set('a1', '> the reply\n\nfix **the** `p95`\nthen push', 'iPhone', 'c1');
+    assert.deepEqual(d.preview('a1'), { text: 'the reply fix the p95 then push', at: d.get('a1')!.at });
+    d.set('a1', 'x'.repeat(1000), 'iPhone', 'c1');
+    assert.ok(d.preview('a1')!.text.length <= 300 && d.preview('a1')!.text.endsWith('…'), 'clipped as a last message is');
+    d.set('a1', '```\n\n```', 'iPhone', 'c1');
+    assert.equal(d.preview('a1'), null, 'no words in it, nothing to show');
+    d.set('a1', '', 'iPhone', 'c1');
+    assert.equal(d.preview('a1'), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
