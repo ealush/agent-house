@@ -36,7 +36,9 @@ change a stack later; nothing on GitHub changes. → A-34 (fixed)
 ## REV-3 · The stack — shipped
 
 A spine of layers (trunk on top, one status dot each) beside **Up next** (the
-one thing to do, ⌘↵ on its button), the merge order as a table (layer, PR,
+one thing to do, ⌘↵ on its button: what came back or needs you, then findings to send, then
+the next layer to read; a layer ready to merge is up next only once none above it is unread,
+so a stack is reviewed through before any of it lands), the merge order as a table (layer, PR,
 status, findings, checks), and cards: **Made in** (the session that built the
 stack), **Fixes go to**, **Plan** (a plan file, else the first PR's
 description) and **Decisions** (pinned statements the reviewer and agent are

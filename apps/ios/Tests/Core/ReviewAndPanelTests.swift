@@ -246,7 +246,19 @@ private func snap(_ id: Int, turn: Int, kind: String = "turn", prompt: String = 
 
 @Test func aStackSaysWhereItStandsWantsFirst() {
     let summary = StackSummary(id: "s1", title: "Cache", repo: "o/api", trunk: "main", state: "open", source: "chain", ghStack: nil, layers: 3, merged: 1, needsYou: 1, next: 102, syncedAt: 0, spine: [
-        .init(pr: 101, role: "layer", status: .merged), .init(pr: 102, role: "layer", status: .rereview), .init(pr: 103, role: "layer", status: .unreviewed),
+        .init(pr: 101, role: "H0", status: .merged), .init(pr: 102, role: "F1", status: .rereview), .init(pr: 103, role: "", status: .unreviewed),
     ])
-    #expect(summary.statusLine == "1 to re-review · 1 to review · 1 merged · next up #102")
+    #expect(summary.statusLine == "1 to re-review · 1 to review · 1 merged · next up F1")
+}
+
+@Test func aStackIsReviewedThroughBeforeItsBottomLayerIsUpNextToMerge() {
+    // H0 is reviewed and ready to merge (the host's `next`), but #1357 above it is unread.
+    let summary = StackSummary(id: "s1", title: "Schema", repo: "o/v", trunk: "latest", state: "open", source: "manual", ghStack: nil, layers: 3, merged: 0, needsYou: 1, next: 1351, syncedAt: 0, spine: [
+        .init(pr: 1351, role: "H0", status: .approved), .init(pr: 1357, role: "", status: .unreviewed), .init(pr: 1356, role: "O13", status: .unreviewed),
+    ])
+    #expect(summary.nextUp?.pr == 1357)
+    // A number past #999 reads as it is.
+    #expect(summary.statusLine == "2 to review · 1 reviewed · next up #1357")
+    let reviewed = StackSummary(id: "s1", title: "Schema", repo: "o/v", trunk: "latest", state: "open", source: "manual", ghStack: nil, layers: 1, merged: 0, needsYou: 1, next: 1351, syncedAt: 0, spine: [.init(pr: 1351, role: "H0", status: .approved)])
+    #expect(reviewed.statusLine == "1 reviewed · next up H0")
 }
