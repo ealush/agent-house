@@ -153,6 +153,87 @@ enum Spoken {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
+    /// A passage cut for a reader that takes `max` characters at a time (the host's reading
+    /// subscription): whole sentences together while they fit, a longer sentence at its commas,
+    /// then at its spaces. Each piece is read as it is, so it never ends in the middle of a word
+    /// unless a single word is longer than `max`.
+    static func pieces(_ passage: String, max: Int) -> [String] {
+        let text = tidy(passage)
+        guard max > 0, text.count > max else { return text.isEmpty ? [] : [text] }
+        return pack(sentences(text), max: max) { sentence in
+            pack(cut(sentence, after: [",", ";", ":"]), max: max) { clause in
+                pack(clause.split(separator: " ").map(String.init), max: max) { word in
+                    stride(from: 0, to: word.count, by: max).map { String(word.dropFirst($0).prefix(max)) }
+                }
+            }
+        }
+    }
+
+    /// Passages read one after another as one text, each ending as a sentence ("Severity, File,
+    /// Finding" with a full stop), so a reader that takes a few sentences at a time (`pieces`)
+    /// gets them together and still pauses between them.
+    static func joined(_ passages: [String]) -> String {
+        passages.map(tidy).filter { !$0.isEmpty }.map { p in
+            ".!?…:;".contains(p.last!) || ".!?…".contains(p.trimmingCharacters(in: CharacterSet(charactersIn: "\"'”’)]")).last ?? " ") ? p : p + "."
+        }.joined(separator: " ")
+    }
+
+    /// `parts` joined by spaces into runs of `max` characters at most; a part longer than that is
+    /// cut by `smaller` first.
+    private static func pack(_ parts: [String], max: Int, smaller: (String) -> [String]) -> [String] {
+        var out: [String] = []
+        var run = ""
+        for part in parts {
+            for piece in part.count > max ? smaller(part) : [part] {
+                if run.isEmpty {
+                    run = piece
+                } else if run.count + 1 + piece.count <= max {
+                    run += " " + piece
+                } else {
+                    out.append(run)
+                    run = piece
+                }
+            }
+        }
+        if !run.isEmpty { out.append(run) }
+        return out
+    }
+
+    /// A passage's sentences: each ends at . ! ? or … followed by a space, with any closing
+    /// quote or bracket after it ("3.5" and "e.g.x" stay whole).
+    static func sentences(_ text: String) -> [String] {
+        cut(text, after: [".", "!", "?", "…"])
+    }
+
+    /// `text` cut after any of `marks` that a space follows (closing quotes and brackets stay
+    /// with the mark), trimmed.
+    private static func cut(_ text: String, after marks: Set<Character>) -> [String] {
+        var out: [String] = []
+        var current = ""
+        let chars = Array(text)
+        var i = 0
+        while i < chars.count {
+            current.append(chars[i])
+            if marks.contains(chars[i]) {
+                var j = i + 1
+                while j < chars.count, "\"'”’)]".contains(chars[j]) {
+                    current.append(chars[j])
+                    j += 1
+                }
+                if j == chars.count || chars[j] == " " {
+                    out.append(current.trimmingCharacters(in: .whitespaces))
+                    current = ""
+                }
+                i = j
+                continue
+            }
+            i += 1
+        }
+        let rest = current.trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty { out.append(rest) }
+        return out.filter { !$0.isEmpty }
+    }
+
     /// One line, single-spaced.
     private static func tidy(_ s: String) -> String {
         s.split(whereSeparator: \.isWhitespace).joined(separator: " ")

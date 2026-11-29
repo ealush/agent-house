@@ -368,6 +368,17 @@ struct APIClient: Sendable {
     func speechModels(subscriptionId: String) async throws -> [String] {
         (try await call("POST", "/api/voice/models", json: ["subscriptionId": subscriptionId], as: ModelsResult.self)).models
     }
+    /// The text-to-speech models a subscription's endpoint lists, with their voices (`voice` 2).
+    func readingModels(subscriptionId: String) async throws -> ReadingModels {
+        try await call("POST", "/api/voice/models", json: ReadingModelsBody(subscriptionId: subscriptionId, kind: "reading"))
+    }
+    /// One piece of a message read aloud by the host's reading subscription: its audio (WAV).
+    /// `text` holds the reading's `maxChars` at most.
+    func speak(_ text: String, voice: String? = nil) async throws -> Data {
+        var req = await request("POST", "/api/voice/speak", body: try JSONEncoder().encode(SpeakBody(text: text, voice: voice)))
+        req.timeoutInterval = 40
+        return try await send(req)
+    }
     /// A recording (AAC in an `.m4a`) heard by the host's speech subscription, tidied unless `style` is verbatim.
     /// `context`: what was heard before it, for a batch of a longer dictation (the speech model reads it as what came before).
     func dictate(_ file: URL, style: VoiceStyle? = nil, context: String = "") async throws -> DictationResult {
@@ -665,6 +676,8 @@ private struct LaunchChange: Encodable { let model: String?; let effort: String?
 private struct ModelsQuery: Encodable { let baseUrl: String; let apiKey: String?; let id: String? }
 private struct SummarizeBody: Encodable { let text: String; let subscriptionId: String? }
 private struct RefineBody: Encodable { let text: String; let style: String?; let phone: String? }
+private struct ReadingModelsBody: Encodable { let subscriptionId: String; let kind: String }
+private struct SpeakBody: Encodable { let text: String; let voice: String? }
 private struct EnvBody: Encodable { let name: String; let value: String?; let secret: Bool }
 private struct HostUpdateBody: Encodable { let check: Bool?; let requires: [String: Int] }
 private struct CustomAgent: Encodable { let name: String; let command: String; let resume: String? }

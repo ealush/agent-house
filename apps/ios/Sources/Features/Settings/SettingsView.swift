@@ -1186,6 +1186,7 @@ private struct VoiceSection: View {
 
     /// Whether the host does voice, by its state's `features`; nil until that's in.
     private var hostDoesVoice: Bool? { scene.hub?.state(host: nil).map { $0.supports("voice") } }
+    private var hostReadsAloud: Bool { scene.hub?.state(host: nil)?.supports("voice", version: 2) ?? false }
     private var device: String { DeviceSpeech.thisDevice }
     private var Device: String { device.prefix(1).uppercased() + device.dropFirst() }
     private var locale: Locale { (model.settings ?? VoiceSettings()).locale }
@@ -1209,16 +1210,16 @@ private struct VoiceSection: View {
                 words(settings)
                 whileYouSpeak
             } else if model.loaded {
-                Button("Try Again", systemImage: "arrow.clockwise") { Task { await model.load(hostDoesVoice: hostDoesVoice) } }
+                Button("Try Again", systemImage: "arrow.clockwise") { Task { await model.load(hostDoesVoice: hostDoesVoice, hostReadsAloud: hostReadsAloud) } }
             } else {
                 ProgressView()
             }
             onDevice
-            ReadAloudSection(app: scene.app)
+            ReadAloudSection(scene: scene, voice: model)
         }
         .task { await checkDevice() }
         // Again once the host's state is in (a link can open the page before it is).
-        .task(id: hostDoesVoice) { await model.load(hostDoesVoice: hostDoesVoice) }
+        .task(id: hostDoesVoice) { await model.load(hostDoesVoice: hostDoesVoice, hostReadsAloud: hostReadsAloud) }
         .sheet(item: Binding(get: { adding.map { SubscriptionsSection.IdentifiedDraft(draft: $0) } }, set: { adding = $0?.draft })) { item in
             SubscriptionEditor(model: providers, draft: item.draft) {
                 adding = nil
@@ -1394,10 +1395,14 @@ private struct VoiceSection: View {
     }
 }
 
-/// How this device reads an agent's message aloud (`MessageReader`): its speed, and a voice
-/// for each language it's set to.
+/// How an agent's message is read aloud (`MessageReader`): by the host's reading subscription
+/// (the host's choice, for every device) or this device's own voices, its speed, and a device
+/// voice for each language it's set to.
 private struct ReadAloudSection: View {
-    let app: AppModel
+    let scene: SceneModel
+    let voice: VoiceSettingsModel
+    private var app: AppModel { scene.app }
+    @State private var typedVoice = ""
 
     private var preferences: DevicePreferences.ReadAloud { app.preferences.readAloud }
 
@@ -1410,14 +1415,43 @@ private struct ReadAloudSection: View {
         return seen
     }
 
+    /// The host's reading pick, when it can read aloud and its settings are in.
+    private var reading: VoiceSettings.Reading? { voice.hostReadsAloud ? voice.settings?.reading : nil }
+    private var device: String { DeviceSpeech.thisDevice }
+
     var body: some View {
         Section {
+            if voice.hostReadsAloud, let settings = voice.settings {
+                Picker("Read By", selection: Binding(get: { settings.reading?.subscriptionId }, set: { id in Task { await voice.readWith(id) } })) {
+                    Text(device.prefix(1).uppercased() + device.dropFirst()).tag(String?.none)
+                    ForEach(voice.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
+                }
+                if let reading = settings.reading {
+                    Picker("Model", selection: Binding(get: { reading.model }, set: { m in Task { await voice.setReadingModel(m) } })) {
+                        ForEach(VoiceSection.including(voice.readingModels.models, reading.model), id: \.self) { Text($0).tag($0) }
+                    }
+                    let voices = voice.readingModels.voices[reading.model] ?? []
+                    if voices.isEmpty {
+                        TextField("Voice", text: $typedVoice)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit { Task { await voice.setReadingVoice(typedVoice) } }
+                            .onAppear { typedVoice = reading.voice }
+                    } else {
+                        Picker("Voice", selection: Binding(get: { reading.voice }, set: { v in Task { await voice.setReadingVoice(v) } })) {
+                            ForEach(VoiceSection.including(voices, reading.voice), id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    }
+                }
+            }
             Picker("Speed", selection: Binding(get: { preferences.speed }, set: { app.preferences.readAloud.speed = $0 })) {
                 ForEach(DevicePreferences.ReadAloud.Speed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
             ForEach(languages, id: \.self) { code in
                 let voices = MessageReader.voices(for: code)
-                if !voices.isEmpty {
+                // A language the host's voice reads has no device voice to pick, but for when it can't.
+                if !voices.isEmpty, reading.map({ !$0.speaks(code) }) ?? true {
                     Picker("\(Locale.current.localizedString(forLanguageCode: code) ?? code) Voice", selection: Binding(
                         get: { preferences.voices[code].flatMap { id in voices.contains { $0.identifier == id } ? id : nil } },
                         set: { app.preferences.readAloud.voices[code] = $0 }
@@ -1428,12 +1462,20 @@ private struct ReadAloudSection: View {
                 }
             }
             Button("Hear a Sample", systemImage: "speaker.wave.2") {
-                MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences)
+                let host = reading == nil ? nil : MessageReader.Host(api: voice.api)
+                MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences, host: host) { why in
+                    scene.toast("Read by \(device) instead: \(why)", error: true)
+                }
             }
         } header: {
             Text("Read Aloud")
         } footer: {
-            Text("Tap or long-press an agent’s message, then Read Aloud. It’s read by this device’s own voices; nothing leaves it. For a better voice, search the Settings app for Voices and download a Premium or Enhanced one.")
+            if let reading {
+                let others = reading.languages.isEmpty ? "" : " \(device.prefix(1).uppercased() + device.dropFirst())’s own voices read other languages, and take over when \(reading.name) can’t."
+                Text("Tap or long-press an agent’s message, then Read Aloud. The words go through your host to \(reading.name), a sentence or two at a time; its key stays on the host.\(others)")
+            } else {
+                Text("Tap or long-press an agent’s message, then Read Aloud. It’s read by \(device)’s own voices; nothing leaves it. For a better voice, search the Settings app for Voices and download a Premium or Enhanced one\(voice.hostReadsAloud ? ", or pick a Groq or OpenAI subscription to read it" : "").")
+            }
         }
     }
 

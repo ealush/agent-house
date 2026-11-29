@@ -105,3 +105,34 @@ import Testing
     let later = try JSONDecoder().decode(DevicePreferences.ReadAloud.self, from: Data(#"{"speed":"warp","voices":{"en":"x"}}"#.utf8))
     #expect(later.speed == .normal && later.voices == ["en": "x"])
 }
+
+@Test func aPassageIsCutAtSentencesForAReaderThatTakesLittleAtATime() {
+    let passage = "The tests pass on the Mac. The pill goes by itself when it’s done! Version 3.5 is out (see the notes.) Then we ship."
+    let pieces = Spoken.pieces(passage, max: 70)
+    #expect(pieces == ["The tests pass on the Mac. The pill goes by itself when it’s done!", "Version 3.5 is out (see the notes.) Then we ship."])
+    #expect(pieces.allSatisfy { $0.count <= 70 })
+    #expect(Spoken.pieces("Short.", max: 200) == ["Short."])
+    #expect(Spoken.pieces("  ", max: 200).isEmpty)
+}
+
+@Test func aLongSentenceIsCutAtItsCommasThenItsSpacesNeverMidWord() {
+    let sentence = "First the composer, then the transcript, then the overlay window that only takes touches on the targets it registered, and last of all the settings page."
+    let pieces = Spoken.pieces(sentence, max: 60)
+    #expect(pieces.allSatisfy { $0.count <= 60 }, "\(pieces)")
+    #expect(pieces.first == "First the composer, then the transcript,")
+    #expect(pieces.joined(separator: " ") == sentence, "nothing lost or reordered")
+    let words = Set(sentence.split(separator: " ").map(String.init))
+    #expect(pieces.flatMap { $0.split(separator: " ").map(String.init) }.allSatisfy(words.contains), "no word cut in half")
+    // Only a word longer than the limit is cut.
+    #expect(Spoken.pieces(String(repeating: "x", count: 25), max: 10) == ["xxxxxxxxxx", "xxxxxxxxxx", "xxxxx"])
+}
+
+@Test func passagesGoTogetherAsSentencesForAReaderThatTakesAFewAtATime() {
+    let passages = ["Findings", "Severity, File, Finding", "Two findings worth fixing first:", "High, ledger.ts:88, Refund is recorded early", "Ready after one fix", "Done!", "He said “stop.”"]
+    let text = Spoken.joined(passages)
+    #expect(text == "Findings. Severity, File, Finding. Two findings worth fixing first: High, ledger.ts:88, Refund is recorded early. Ready after one fix. Done! He said “stop.”")
+    let pieces = Spoken.pieces(text, max: 200)
+    #expect(pieces.count == 1, "one request, not seven")
+    #expect(Spoken.pieces(text, max: 60) == ["Findings. Severity, File, Finding.", "Two findings worth fixing first: High, ledger.ts:88,", "Refund is recorded early. Ready after one fix. Done!", "He said “stop.”"])
+    #expect(Spoken.joined([]).isEmpty && Spoken.joined(["  "]).isEmpty)
+}

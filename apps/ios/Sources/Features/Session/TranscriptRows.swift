@@ -1027,7 +1027,9 @@ enum ReadAloud {
     static func id(of block: FeedBlock, in session: SessionModel) -> String { "\(session.key)/\(block.id)" }
 
     static func toggle(_ block: FeedBlock, in session: SessionModel, scene: SceneModel) {
-        guard MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud) else {
+        let host = session.hostReadsAloud ? MessageReader.Host(api: session.api) : nil
+        let fellBack: @MainActor (String) -> Void = { [weak scene] why in scene?.toast("Read by \(DeviceSpeech.thisDevice) instead: \(why)", error: true) }
+        guard MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud, host: host, fellBack: fellBack) else {
             scene.toast("Can’t read aloud while you’re dictating", error: true)
             return
         }
