@@ -22,6 +22,14 @@ type PhoneTab = 'diff' | 'findings';
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const when = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 
+const CHECK_ORDER = { bad: 0, run: 1, ok: 2, muted: 3 };
+function checkTone(conclusion: string | null) {
+  const c = (conclusion ?? '').toLowerCase();
+  if (['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(c)) return 'bad';
+  if (['skipped', 'neutral'].includes(c)) return 'muted';
+  return c === 'success' ? 'ok' : 'run';
+}
+
 /** A choice kept in this browser (a fold, a tab), read once. */
 export function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
@@ -821,11 +829,9 @@ export function LayerView({
       {checksErr && <p className="hint">Couldn't read check runs: {checksErr}</p>}
       {checksData && (
         <ul className="checks-runs">
-          {checksData.runs.map((r) => {
-            const c = (r.conclusion ?? '').toLowerCase();
-            const failed = ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(c);
-            const passed = ['success', 'skipped', 'neutral'].includes(c);
-            const tone = failed ? 'bad' : passed ? 'ok' : 'run';
+          {checksData.runs.toSorted((a, b) => CHECK_ORDER[checkTone(a.conclusion)] - CHECK_ORDER[checkTone(b.conclusion)]).map((r) => {
+            const tone = checkTone(r.conclusion);
+            const failed = tone === 'bad';
             return (
               <li key={r.id} className={`check-run ${tone}`}>
                 <div className="check-run-line">

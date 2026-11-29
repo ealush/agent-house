@@ -150,7 +150,7 @@
   transition: border-color var(--dur-1) var(--ease);
 }
 
-.glance-pill.clickable:hover,
+:where(:root:not([data-touch])) .glance-pill.clickable:hover,
 .glance-pill.clickable.on {
   border-color: currentColor;
 }
