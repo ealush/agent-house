@@ -7,12 +7,13 @@ import Testing
 #endif
 
 // The line under a session's title in the lists (`SessionSnippet`).
-private func row(_ status: String, reply: [String: Any]? = nil, detail: String? = nil, limit: String? = nil, ask: [String: Any]? = nil) throws -> SessionDTO {
+private func row(_ status: String, reply: [String: Any]? = nil, detail: String? = nil, limit: String? = nil, ask: [String: Any]? = nil, draft: [String: Any]? = nil) throws -> SessionDTO {
     var object: [String: Any] = ["id": "@1", "uid": "u1", "name": "claude", "title": "Users latency", "statusSource": "hook", "project": "orbit-api", "projectPath": "/p/orbit-api", "status": status, "command": "claude", "agent": "claude"]
     if let reply { object["reply"] = reply }
     if let detail { object["detail"] = detail }
     if let limit { object["limit"] = limit }
     if let ask { object["ask"] = ask }
+    if let draft { object["draft"] = draft }
     return try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
 }
 
@@ -29,4 +30,16 @@ private func row(_ status: String, reply: [String: Any]? = nil, detail: String? 
     // A reply whose first line leads into a list trails off in the row, not on a colon.
     #expect(SessionSnippet.line(try row("idle", reply: ["role": "assistant", "text": "Two findings worth fixing first:", "at": 3])) == "Two findings worth fixing first…")
     #expect(SessionSnippet.ending("Ratio 3:2") == "Ratio 3:2", "a colon inside the line stays")
+}
+
+@Test func textLeftInTheBoxShowsAsADraftOnceYouveSteppedOut() throws {
+    let reply: [String: Any] = ["role": "assistant", "text": "Back to two queries and p95 176 ms.", "at": 1]
+    let draft: [String: Any] = ["text": "and then the docs", "at": 2]
+    #expect(SessionSnippet.line(try row("idle", reply: reply, draft: draft)) == "Draft: and then the docs", "before the last thing said")
+    #expect(SessionSnippet.line(try row("attention", reply: reply, limit: "Session limit · resets 12am", draft: draft)) == "Draft: and then the docs")
+    #expect(SessionSnippet.line(try row("idle", reply: reply, draft: draft), open: true) == "Back to two queries and p95 176 ms.", "not on the row of the session on screen")
+    #expect(SessionSnippet.line(try row("waiting", reply: reply, ask: ["kind": "command", "text": "Bash command\n./keys/rotate.sh"], draft: draft)) == "Wants to run ./keys/rotate.sh", "what it asks still leads")
+    #expect(SessionSnippet.line(try row("idle", reply: reply, draft: ["text": "", "at": 3])) == "Back to two queries and p95 176 ms.")
+    #expect(SessionSnippet.line(try row("idle", reply: reply, draft: ["text": "the list:", "at": 4])) == "Draft: the list…")
+    #expect(try row("idle", draft: ["text": 7]).draft == nil, "a draft it can't read is left out, not the session")
 }
