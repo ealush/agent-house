@@ -56,6 +56,10 @@ struct ReviewAPI: Sendable {
     }
     func setLayer(_ id: String, pr: Int, _ patch: LayerPatch) async throws -> ReviewStack { try await api.call("PATCH", l(id, pr), json: patch) }
     func diff(_ id: String, pr: Int, scope: DiffScope) async throws -> DiffOut { try await api.call("GET", "\(l(id, pr))/diff", query: [URLQueryItem(name: "mode", value: scope.rawValue)]) }
+    /// Detailed check runs, failing tests/logs, flake hints, and passed-above status (`reviewChecks`).
+    func checks(_ id: String, pr: Int) async throws -> LayerChecksDetail { try await api.call("GET", "\(l(id, pr))/checks") }
+    /// Rerun failed GitHub Actions workflow runs for this layer (`reviewChecks`).
+    func rerunChecks(_ id: String, pr: Int) async throws -> RerunChecksResult { try await api.call("POST", "\(l(id, pr))/checks/rerun") }
     func busy(_ id: String, pr: Int) async throws -> ReviewBusy { try await api.call("GET", "\(l(id, pr))/busy") }
     func summarize(_ id: String, pr: Int, force: Bool = false) async throws -> SummaryStart { try await api.call("POST", "\(l(id, pr))/summary", json: ["force": force]) }
     /// Marking reviewed is a human decision; withdrawing it is `approved: false`.

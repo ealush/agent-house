@@ -142,8 +142,8 @@ struct ReviewHomeView: View {
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(theme.done.opacity(0.14), in: Capsule())
                             .foregroundStyle(theme.done)
-                    } else if stack.readyToMerge == true {
-                        // Ready: the merge itself, not only a word saying so.
+                    } else if stack.offersMergeOnList {
+                        // Ready: every open layer is reviewed and the next one can land.
                         Button { startMerge(stack) } label: {
                             HStack(spacing: 4) {
                                 if fetching == stack.id { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.triangle.merge").accessibilityHidden(true) }
@@ -457,6 +457,7 @@ private struct StartReviewView: View {
     @State private var repo: ReviewRepo?
     @State private var candidates: Candidates?
     @State private var picked: [Int] = []
+    @State private var pullLink = ""
     @State private var creating = false
     @State private var error: String?
 
@@ -471,7 +472,25 @@ private struct StartReviewView: View {
                 }
             }
             if repo == nil {
+                Section("Pull request link") {
+                    HStack(spacing: 8) {
+                        TextField("owner/repo#123 or GitHub URL", text: $pullLink)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .onSubmit { openPullLink() }
+                        Button("Open") { openPullLink() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(creating || ReviewPullLink.parse(pullLink) == nil)
+                    }
+                }
                 Section("Repository") {
+                    if model.repos.isEmpty {
+                        Text("No repositories found yet. Paste a GitHub pull request link above, or start a session in a GitHub repository.")
+                            .font(.ah(.caption))
+                            .foregroundStyle(theme.muted)
+                    }
                     ForEach(model.repos, id: \.root) { r in
                         Button {
                             Haptics.selection()
@@ -588,6 +607,24 @@ private struct StartReviewView: View {
         trees.flatMap { [$0.pr] + flatten($0.children) }
     }
 
+    private func openPullLink() {
+        guard let parsed = ReviewPullLink.parse(pullLink), !creating else { return }
+        Haptics.tap()
+        creating = true
+        error = nil
+        Task {
+            defer { creating = false }
+            do {
+                let res = try await model.review.openPull(repo: parsed.repo, pr: parsed.pr)
+                Haptics.success()
+                created(res.stack.id)
+            } catch {
+                Haptics.failure()
+                self.error = APIError.wrap(error).message
+            }
+        }
+    }
+
     private func start(_ pick: ReviewAPI.Pick) {
         guard let repo, !creating else { return }
         Haptics.tap()
@@ -615,13 +652,16 @@ private struct StartReviewView: View {
             Button {
                 pick(tree.pr.number)
             } label: {
-                HStack(spacing: 8) {
-                    // A child sits under its parent with the branch's own glyph, not spaces.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    // Only indent when a chain forks (capped at 3), so deep linear chains keep full titles.
                     if depth > 0 {
-                        Image(systemName: "arrow.turn.down.right").font(.ah(.caption)).foregroundStyle(theme.faint).padding(.leading, CGFloat(depth - 1) * 14)
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.ah(.caption))
+                            .foregroundStyle(theme.faint)
+                            .padding(.leading, CGFloat(min(depth, 3) - 1) * 14)
                     }
                     Text("#\(String(tree.pr.number))").foregroundStyle(theme.muted).monospacedDigit()
-                    Text(tree.pr.title).foregroundStyle(theme.text).lineLimit(1)
+                    Text(tree.pr.title).foregroundStyle(theme.text).lineLimit(2)
                     Spacer(minLength: 8)
                     Text("+\(tree.pr.additions)").foregroundStyle(theme.done)
                     Text("−\(tree.pr.deletions)").foregroundStyle(theme.danger)
@@ -631,7 +671,8 @@ private struct StartReviewView: View {
             }
             .buttonStyle(.plain)
             .disabled(disabled || tree.pr.inStack != nil)
-            ForEach(tree.children) { child in TreeRow(tree: child, depth: depth + 1, disabled: disabled, pick: pick) }
+            let nextDepth = tree.children.count > 1 ? min(depth + 1, 3) : depth
+            ForEach(tree.children) { child in TreeRow(tree: child, depth: nextDepth, disabled: disabled, pick: pick) }
         }
     }
 }
@@ -1063,7 +1104,9 @@ struct LayerView: View {
     /// Reject's Request changes, waiting for its sheet to go before the send sheet comes.
     @State private var changesAsked = false
     @State private var showingReviewer = false
+    @State private var showingChecks = false
     @State private var resolving: Finding?
+    private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
     /// Files shown whole (past the first 300 lines): a line was asked for further down.
@@ -1146,6 +1189,9 @@ struct LayerView: View {
                     dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: text)
                 }
             }
+            .sheet(isPresented: $showingChecks) {
+                ChecksDetailSheet(scene: scene, model: model, stackId: stack.id, layer: layer)
+            }
         }
     }
 
@@ -1212,16 +1258,30 @@ struct LayerView: View {
                         verdictPill(blocker, symbol: "exclamationmark.circle", color: theme.limited)
                     }
 
-                    // CI checks badge
-                    switch confidence.checks {
-                    case .failing:
-                        verdictPill("\(layer.checks.fail) failing", symbol: "xmark.circle.fill", color: theme.danger)
-                    case .pending:
-                        verdictPill("\(layer.checks.pending) running", symbol: "clock.fill", color: theme.run)
-                    case .passing:
-                        verdictPill("\(layer.checks.pass) passing", symbol: "checkmark.circle.fill", color: theme.done)
-                    case .none:
-                        verdictPill("No CI", symbol: "questionmark.circle", color: theme.muted)
+                    // CI checks badge (tappable on hosts with reviewChecks to inspect runs/logs & rerun)
+                    let checksBadge: AnyView = {
+                        switch confidence.checks {
+                        case .failing:
+                            return AnyView(verdictPill("\(layer.checks.fail) failing", symbol: "xmark.circle.fill", color: theme.danger))
+                        case .pending:
+                            return AnyView(verdictPill("\(layer.checks.pending) running", symbol: "clock.fill", color: theme.run))
+                        case .passing:
+                            return AnyView(verdictPill("\(layer.checks.pass) passing", symbol: "checkmark.circle.fill", color: theme.done))
+                        case .none:
+                            return AnyView(verdictPill("No CI", symbol: "questionmark.circle", color: theme.muted))
+                        }
+                    }()
+                    if hostChecks && confidence.checks != .none {
+                        Button {
+                            Haptics.selection()
+                            showingChecks = true
+                        } label: {
+                            checksBadge
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Inspect CI checks and logs")
+                    } else {
+                        checksBadge
                     }
 
                     // Findings badge: the findings sit under the whole diff, so it takes you there.
@@ -1230,11 +1290,13 @@ struct LayerView: View {
                         Button {
                             Haptics.selection()
                             // The page is lazy: past a long diff the first scroll lands on an
-                            // estimate, short of rows not built yet; the second, once they are, lands.
+                            // estimate while sections materialize; stepping settles right on Findings.
                             withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
                             Task {
-                                try? await Task.sleep(for: .milliseconds(400))
-                                withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                                for delay in [180, 280] {
+                                    try? await Task.sleep(for: .milliseconds(delay))
+                                    withAnimation(.snappy) { proxy.scrollTo("challenge", anchor: .top) }
+                                }
                             }
                         } label: {
                             if layer.blocking > 0 {
@@ -2197,6 +2259,7 @@ private struct ReviewerQuestionField: View {
     /// again, and making one reads and writes the outbox, which drew the sheet again, forever.
     @State private var box: ComposerModel?
     @State private var dictation: DictationModel?
+    @State private var keyboardAsk = 0
 
     private var busy: Bool { model.loading.contains("ask") }
 
@@ -2205,7 +2268,7 @@ private struct ReviewerQuestionField: View {
             if let box, let dictation {
                 let message = ComposerMessage(identifier: "reviewer-question", placeholder: wholeStack ? "Ask the reviewer about this stack" : "Ask the reviewer about this PR",
                                               dictation: dictation, busy: busy, send: { ask(box, dictation) })
-                ComposerBox(composer: box, role: .message(message), scene: scene) {
+                ComposerBox(composer: box, role: .message(message), scene: scene, keyboardAsk: keyboardAsk) {
                     if !dictation.isDictating && (!box.isEmpty || busy) { sendButton(box, dictation) }
                 }
             } else {
@@ -2213,10 +2276,17 @@ private struct ReviewerQuestionField: View {
             }
         }
         .onAppear {
-            guard box == nil else { return }
-            let api = model.review.api
-            box = ComposerModel(api: api, outbox: scene.app.outbox, key: "reviewer", uid: "", isShell: false)
-            dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak scene] in scene?.hub?.state(host: nil)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
+            if box == nil {
+                let api = model.review.api
+                box = ComposerModel(api: api, outbox: scene.app.outbox, key: "reviewer", uid: "", isShell: false)
+                dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak scene] in scene?.hub?.state(host: nil)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
+            }
+            keyboardAsk += 1
+        }
+        .task {
+            // Once the sheet's presentation transition settles into its window, focus the field.
+            try? await Task.sleep(for: .milliseconds(250))
+            keyboardAsk += 1
         }
     }
 
@@ -3475,6 +3545,145 @@ struct StackMergeSheet: View {
         case .waits: return "pause.circle"
         case .stays: return "circle.dashed"
         case .review, .held, .restack: return "exclamationmark.circle"
+        }
+    }
+}
+
+/// CI checks for one layer: run statuses, failing tests, failure log excerpts, known-flake
+/// signals, whether a layer above passed CI, and a button to rerun failed workflow jobs.
+private struct ChecksDetailSheet: View {
+    let scene: SceneModel
+    let model: ReviewModel
+    let stackId: String
+    let layer: Layer
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+    @State private var detail: LayerChecksDetail?
+    @State private var loading = true
+    @State private var error: String?
+    @State private var rerunning = false
+
+    private var hasRerunnable: Bool {
+        detail?.runs.contains(where: { $0.isFailure && $0.runId != nil }) == true
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error {
+                    Banner(text: error, tone: .error)
+                }
+                if let above = detail?.passedAbove {
+                    Section {
+                        Label("Layer above (\(above.name)), which contains this one, passed CI.", systemImage: "checkmark.seal.fill")
+                            .font(.ah(.callout))
+                            .foregroundStyle(theme.done)
+                    }
+                }
+                if loading && detail == nil {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading check runs from GitHub…").font(.ah(.callout)).foregroundStyle(theme.muted)
+                    }
+                } else if let detail {
+                    Section("Check runs") {
+                        if detail.runs.isEmpty {
+                            Text("No check runs reported for this revision.").font(.ah(.callout)).foregroundStyle(theme.muted)
+                        }
+                        ForEach(detail.runs) { run in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: run.isFailure ? "xmark.circle.fill" : run.isPassing ? "checkmark.circle.fill" : "clock.fill")
+                                        .foregroundStyle(run.isFailure ? theme.danger : run.isPassing ? theme.done : theme.run)
+                                    Text(run.name).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
+                                    if run.flaky == true {
+                                        Text("Known flake")
+                                            .font(.ah(.caption2).weight(.semibold))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(theme.limited.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(theme.limited)
+                                    }
+                                    Spacer()
+                                    if let urlString = run.url, let url = URL(string: urlString) {
+                                        Button { openURL(url) } label: {
+                                            Image(systemName: "arrow.up.right").font(.ah(.caption))
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                }
+                                if let tests = run.failedTests, !tests.isEmpty {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        ForEach(tests, id: \.self) { t in
+                                            Text("• \(t)").font(.ahMono(.caption2)).foregroundStyle(theme.danger)
+                                        }
+                                    }
+                                }
+                                if let excerpt = run.excerpt, !excerpt.isEmpty {
+                                    DisclosureGroup("Failure log") {
+                                        ScrollView(.horizontal, showsIndicators: true) {
+                                            Text(excerpt)
+                                                .font(.ahMono(.caption2))
+                                                .foregroundStyle(theme.text2)
+                                                .textSelection(.enabled)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                    }
+                                    .font(.ah(.caption))
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .ahFormGround()
+            .navigationTitle("CI · \(layer.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
+                }
+                if hasRerunnable {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(rerunning ? "Rerunning…" : "Rerun Failed") { rerun() }
+                            .disabled(rerunning)
+                            .buttonStyle(.glassProminent)
+                    }
+                }
+            }
+            .task { await load() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        loading = true
+        error = nil
+        do {
+            detail = try await model.review.checks(stackId, pr: layer.pr)
+        } catch {
+            self.error = APIError.wrap(error).message
+        }
+        loading = false
+    }
+
+    private func rerun() {
+        guard !rerunning else { return }
+        rerunning = true
+        Haptics.tap()
+        Task {
+            defer { rerunning = false }
+            do {
+                let res = try await model.review.rerunChecks(stackId, pr: layer.pr)
+                Haptics.success()
+                scene.toast("Rerunning \(res.rerun.count) failed workflow\(res.rerun.count == 1 ? "" : "s")")
+                await model.refresh()
+                dismiss()
+            } catch {
+                Haptics.failure()
+                self.error = APIError.wrap(error).message
+            }
         }
     }
 }

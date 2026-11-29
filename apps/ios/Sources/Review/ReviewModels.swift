@@ -18,6 +18,66 @@ struct Checks: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+struct LayerCheckRun: Codable, Equatable, Sendable, Hashable, Identifiable {
+    let id: Int
+    let name: String
+    let status: String
+    let conclusion: String?
+    let url: String?
+    let runId: Int?
+    let failedTests: [String]?
+    let excerpt: String?
+    let flaky: Bool?
+
+    var isFailure: Bool {
+        guard let c = conclusion?.lowercased() else { return false }
+        return ["failure", "timed_out", "cancelled", "action_required", "startup_failure"].contains(c)
+    }
+
+    var isPassing: Bool {
+        guard let c = conclusion?.lowercased() else { return false }
+        return ["success", "skipped", "neutral"].contains(c)
+    }
+}
+
+struct LayerChecksDetail: Codable, Equatable, Sendable {
+    struct PassedAbove: Codable, Equatable, Sendable {
+        let pr: Int
+        let role: String
+        var name: String { role.isEmpty ? "#\(pr)" : role }
+    }
+    let head: String
+    let runs: [LayerCheckRun]
+    let passedAbove: PassedAbove?
+}
+
+struct RerunChecksResult: Codable, Equatable, Sendable {
+    let rerun: [Int]
+}
+
+enum ReviewPullLink {
+    /// Parses a GitHub PR URL (`https://github.com/owner/repo/pull/123`) or shorthand (`owner/repo#123`).
+    static func parse(_ input: String) -> (repo: String, pr: Int)? {
+        let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = s.range(of: #"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)"#, options: [.regularExpression, .caseInsensitive]) {
+            let matched = String(s[r])
+            let parts = matched.split(separator: "/")
+            if parts.count >= 4, let pr = Int(parts.last!) {
+                let repo = "\(parts[parts.count - 4])/\(parts[parts.count - 3])"
+                return (repo, pr)
+            }
+        }
+        let hashParts = s.split(separator: "#", maxSplits: 1)
+        if hashParts.count == 2, let pr = Int(hashParts[1]), pr > 0 {
+            let repo = String(hashParts[0])
+            if repo.range(of: #"^[\w.-]+/[\w.-]+$"#, options: .regularExpression) != nil {
+                return (repo, pr)
+            }
+        }
+        return nil
+    }
+}
+
 struct Verdict: Codable, Equatable, Sendable, Hashable {
     struct Item: Codable, Equatable, Sendable, Hashable {
         let id: Int
@@ -287,6 +347,13 @@ struct StackSummary: Codable, Equatable, Sendable, Identifiable {
 extension StackSummary {
     /// The session linked to this review (origin first, else owner).
     var linkedSession: StackOwner? { origin ?? owner }
+
+    /// Whether the list row should show a prominent "Merge into …" chip: only when the next
+    /// layer is ready AND no other layers in the stack are still unreviewed or in-progress.
+    var offersMergeOnList: Bool {
+        guard state == "open", readyToMerge == true else { return false }
+        return !spine.contains { $0.status == .unreviewed || $0.status == .changes || $0.status == .rereview || $0.status == .fixing }
+    }
 
     /// Where the stack stands, in words: how many layers are in each state (the ones that
     /// want something first), and the layer up next.

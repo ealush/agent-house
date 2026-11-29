@@ -56,8 +56,6 @@ const PENDING = {
   'POST /api/migrations': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/retry': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/cancel': 'Move a session to another host.',
-  'GET /api/review/stacks/([\\w-]{4,40})/layers/(\\d{1,7})/checks': 'Review CI check details in the native app (layer 5 of round 2).',
-  'POST /api/review/stacks/([\\w-]{4,40})/layers/(\\d{1,7})/checks/rerun': 'Rerun failed CI jobs from the native app (layer 5 of round 2).',
 };
 
 // ---------- routes

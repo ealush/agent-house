@@ -114,6 +114,7 @@ struct ArchitectureOverview: Equatable, Sendable {
             c.add += file.additions
             c.del += file.deletions
             components[folder] = c
+            guard !Self.isGenerated(file.path) else { continue }
             nodes[file.path] = Node(id: file.path, label: (file.path as NSString).lastPathComponent, component: folder, changed: true)
 
             for (index, line) in file.lines.enumerated() where line.kind == .add || line.kind == .del || line.kind == .ctx {
@@ -179,7 +180,7 @@ struct ArchitectureOverview: Equatable, Sendable {
             claims.append(Claim(kind: .testsChanged, text: "\((test.path as NSString).lastPathComponent): \(test.additions) added, \(test.deletions) removed", certainty: .inDiff, evidence: evidence))
         }
         let testNames = Set(tests.map { baseName($0.path) })
-        for file in files where role(file.path) == .source && file.additions + file.deletions > 0 {
+        for file in files where role(file.path) == .source && !isGenerated(file.path) && file.additions + file.deletions > 0 {
             guard !testNames.contains(baseName(file.path)) else { continue }
             let first = file.lines.firstIndex { $0.kind == .add || $0.kind == .del }
             let evidence = first.map { [Evidence(path: file.path, index: $0, number: file.lines[$0].number, side: file.lines[$0].kind == .add ? .added : .removed, text: file.lines[$0].text.trimmingCharacters(in: .whitespaces))] } ?? []
@@ -295,14 +296,29 @@ struct ArchitectureOverview: Equatable, Sendable {
         return parts.isEmpty ? "(root)" : parts.prefix(2).joined(separator: "/")
     }
 
+    /// Lockfiles, generated outputs, snapshots and baseline files: not hand-authored source code.
+    static func isGenerated(_ path: String) -> Bool {
+        let p = path.lowercased()
+        let name = (p as NSString).lastPathComponent
+        let generatedNames: Set<String> = [
+            "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "cargo.lock", "package.resolved",
+            "gemfile.lock", "poetry.lock", "go.sum", "llms.txt", "llms-full.txt",
+        ]
+        if generatedNames.contains(name) { return true }
+        if name.contains("bundle-size.baseline") || name.hasSuffix(".snap") || name.hasSuffix(".min.js") || name.hasSuffix(".min.css") || name.hasSuffix(".pb.go") || name.hasSuffix(".g.dart") || name.hasSuffix(".d.ts") || name.contains(".generated.") { return true }
+        if p.hasPrefix("dist/") || p.contains("/dist/") || p.hasPrefix("generated/") || p.contains("/generated/") { return true }
+        return false
+    }
+
     static func role(_ path: String) -> Component.Role {
         let p = path.lowercased()
         let name = (p as NSString).lastPathComponent
+        let ext = (name as NSString).pathExtension
         if p.contains("/test/") || p.contains("/tests/") || p.hasPrefix("test/") || p.hasPrefix("tests/") || p.contains("__tests__") || name.contains(".test.") || name.contains(".spec.") || name.hasSuffix("tests.swift") || name.hasSuffix("_test.go") || name.hasPrefix("test_") { return .tests }
         if p.contains("migration") || p.hasSuffix(".sql") || name == "schema.prisma" { return .migrations }
-        if name.hasSuffix(".md") || p.hasPrefix("docs/") { return .docs }
-        if ["json", "yml", "yaml", "toml", "plist", "xcconfig", "lock", "ini", "env"].contains((name as NSString).pathExtension) || name.hasPrefix(".") || name == "package.json" || name == "dockerfile" { return .config }
-        if ["png", "jpg", "jpeg", "svg", "gif", "webp", "ico", "pdf", "woff", "woff2", "ttf"].contains((name as NSString).pathExtension) { return .assets }
+        if ["md", "mdx", "txt", "rst"].contains(ext) || p.hasPrefix("docs/") || name == "license" || name.hasPrefix("changelog") { return .docs }
+        if ["json", "yml", "yaml", "toml", "plist", "xcconfig", "lock", "resolved", "ini", "env", "sum"].contains(ext) || name.hasPrefix(".") || name == "package.json" || name == "dockerfile" || name.contains("bundle-size.baseline") { return .config }
+        if ["png", "jpg", "jpeg", "svg", "gif", "webp", "ico", "pdf", "woff", "woff2", "ttf", "snap"].contains(ext) || isGenerated(path) { return .assets }
         return .source
     }
 
