@@ -373,12 +373,12 @@ struct SpineBar: View {
                         .fill(LayerColor.color(layer.status, theme))
                         .frame(height: 6)
                     if numbered, spine.count <= 8 {
-                        Text("#\(layer.pr)").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.faint)
+                        Text("#\(String(layer.pr))").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.faint)
                     }
                 }
                 .frame(maxWidth: 140)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("#\(layer.pr) \(layer.status.word)")
+                .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
             }
         }
     }
@@ -502,7 +502,7 @@ private struct StartReviewView: View {
                             Button { start(.native(stack.number)) } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Stack #\(stack.number)").foregroundStyle(theme.text)
+                                        Text("Stack #\(String(stack.number))").foregroundStyle(theme.text)
                                         Text("\(stack.prs.map { "#\($0)" }.joined(separator: " → ")) onto \(stack.base)").font(.ah(.caption)).foregroundStyle(theme.muted)
                                     }
                                     Spacer(minLength: 8)
@@ -527,7 +527,7 @@ private struct StartReviewView: View {
                                 Image(systemName: picked.contains(pr.number) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(picked.contains(pr.number) ? theme.accent : theme.faint)
                                     .contentTransition(.symbolEffect(.replace))
-                                Text("#\(pr.number)").foregroundStyle(theme.muted).monospacedDigit()
+                                Text("#\(String(pr.number))").foregroundStyle(theme.muted).monospacedDigit()
                                 Text(pr.title).foregroundStyle(theme.text).lineLimit(1)
                                 if let order = picked.firstIndex(of: pr.number) { Spacer(); Text("\(order + 1)").foregroundStyle(theme.muted).monospacedDigit() }
                             }
@@ -620,7 +620,7 @@ private struct StartReviewView: View {
                     if depth > 0 {
                         Image(systemName: "arrow.turn.down.right").font(.ah(.caption)).foregroundStyle(theme.faint).padding(.leading, CGFloat(depth - 1) * 14)
                     }
-                    Text("#\(tree.pr.number)").foregroundStyle(theme.muted).monospacedDigit()
+                    Text("#\(String(tree.pr.number))").foregroundStyle(theme.muted).monospacedDigit()
                     Text(tree.pr.title).foregroundStyle(theme.text).lineLimit(1)
                     Spacer(minLength: 8)
                     Text("+\(tree.pr.additions)").foregroundStyle(theme.done)
@@ -774,7 +774,7 @@ struct StackCockpitView: View {
                                         if let error = model.error { scene.toast(error, error: true) }
                                         return
                                     }
-                                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(pr)" }
+                                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(String(pr))" }
                                     if out.failed.isEmpty {
                                         Haptics.success()
                                         scene.toast(out.ready.count == 1 ? "\(name(out.ready[0])) is ready for review" : "\(out.ready.count) layers ready for review")
@@ -1150,7 +1150,7 @@ struct LayerView: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(layer.role.isEmpty ? "#\(layer.pr)" : "#\(layer.pr) · \(layer.role)")
+                    Text(layer.role.isEmpty ? "#\(String(layer.pr))" : "#\(String(layer.pr)) · \(layer.role)")
                         .font(.ahMono(.caption).weight(.semibold))
                         .foregroundStyle(theme.muted)
                     StatusTag(text: layer.status.word, color: LayerColor.tag(layer.status, theme))
@@ -1823,7 +1823,7 @@ struct LayerView: View {
     private func lineBar(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("L\(number)").font(.ah(.subheadline).weight(.semibold)).monospacedDigit()
+                Text("L\(String(number))").font(.ah(.subheadline).weight(.semibold)).monospacedDigit()
                 Text((path as NSString).lastPathComponent).font(.ahMono(.caption2)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
             }
             .padding(.leading, 6)
@@ -1932,7 +1932,7 @@ struct LayerView: View {
         if let next = model.neighbor(1) {
             Button { go(to: next) } label: {
                 HStack(spacing: 4) {
-                    Text(next.role.isEmpty ? "#\(next.pr)" : next.role).lineLimit(1)
+                    Text(next.role.isEmpty ? "#\(String(next.pr))" : next.role).lineLimit(1)
                     Image(systemName: "chevron.down")
                 }
                 .font(.ah(.subheadline).weight(.semibold))
@@ -1987,7 +1987,7 @@ struct LayerView: View {
                 mergeRequest = LayerMergeRequest(layer: layer, approveHead: false)
             } label: {
                 // Ink on the green, as ah's light controls carry it: white on it barely read.
-                Label("Merge #\(layer.pr)…", systemImage: "arrow.triangle.merge")
+                Label("Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
                     .font(.ah(.subheadline).weight(.semibold))
                     .foregroundStyle(theme.background)
                     .frame(maxWidth: .infinity)
@@ -2000,7 +2000,7 @@ struct LayerView: View {
                 Haptics.selection()
                 mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
             } label: {
-                Label("Approve & Merge #\(layer.pr)…", systemImage: "arrow.triangle.merge")
+                Label("Approve & Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
                     .font(.ah(.subheadline).weight(.semibold))
                     .foregroundStyle(theme.background)
                     .frame(maxWidth: .infinity)
@@ -2016,7 +2016,7 @@ struct LayerView: View {
                     await model.markReviewed(true)
                     if model.layer?.approved == true {
                         Haptics.success()
-                        scene.toast("Marked #\(layer.pr) reviewed")
+                        scene.toast("Marked #\(String(layer.pr)) reviewed")
                     } else {
                         Haptics.failure()
                     }
@@ -2065,7 +2065,7 @@ struct LayerView: View {
                                 await model.markReviewed(true)
                                 if model.layer?.approved == true {
                                     Haptics.success()
-                                    scene.toast("Marked #\(layer.pr) reviewed")
+                                    scene.toast("Marked #\(String(layer.pr)) reviewed")
                                 }
                             }
                         }
@@ -2089,7 +2089,7 @@ struct LayerView: View {
                             Haptics.tap()
                             Task {
                                 await model.retarget()
-                                if model.error == nil { scene.toast("Retargeted #\(layer.pr)") }
+                                if model.error == nil { scene.toast("Retargeted #\(String(layer.pr))") }
                             }
                         }
                         .disabled(model.loading.contains("retarget"))
@@ -2101,7 +2101,7 @@ struct LayerView: View {
                             Haptics.tap()
                             Task {
                                 await model.ready()
-                                if model.error == nil { scene.toast("Marked #\(layer.pr) ready") }
+                                if model.error == nil { scene.toast("Marked #\(String(layer.pr)) ready") }
                             }
                         }
                         .disabled(model.loading.contains("ready"))
@@ -2119,7 +2119,7 @@ struct LayerView: View {
                     }
                 }
                 if layer.state == "open" {
-                    Button("Reject #\(layer.pr)…", systemImage: "xmark.circle", role: .destructive) {
+                    Button("Reject #\(String(layer.pr))…", systemImage: "xmark.circle", role: .destructive) {
                         Haptics.selection()
                         closingLayer = layer
                     }
@@ -2782,7 +2782,7 @@ private struct DispatchSheet: View {
                     } else if kind != nil {
                         Text("The agent does this itself; the review follows what lands on GitHub. Nothing is marked reviewed for you.")
                     } else if openFindings.isEmpty {
-                        Text("Sends this feedback straight back to the session working on #\(layer.pr).")
+                        Text("Sends this feedback straight back to the session working on #\(String(layer.pr)).")
                     }
                 }
                 if kind == nil && hostPosts {
@@ -2790,7 +2790,7 @@ private struct DispatchSheet: View {
                         Toggle("Also Post on GitHub", isOn: $post)
                             .accessibilityIdentifier("review-post")
                     } footer: {
-                        Text("One review on #\(layer.pr) at the head you reviewed: each finding on its line, the rest and your own words in its body.")
+                        Text("One review on #\(String(layer.pr)) at the head you reviewed: each finding on its line, the rest and your own words in its body.")
                     }
                 }
                 Section("Send to") {
@@ -2858,12 +2858,12 @@ private struct RejectSheet: View {
         NavigationStack {
             AhForm {
                 Section {
-                    LabeledContent("PR", value: "#\(layer.pr) \(layer.title)")
+                    LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                 }
                 Section {
                     row(.changes, "Request Changes", "It stays in the stack. You say what should change next, and the agent gets it with the layer and commit it's about.", "arrow.uturn.backward.circle")
                     row(.out, "Take It Out of the Stack", canTakeOut ? "Its PR stays open on GitHub; it leaves this review with its findings." : "It's the only layer in the stack.", "rectangle.stack.badge.minus")
-                    row(.close, "Close #\(layer.pr) on GitHub", "Out completely: the PR is closed, its branch stays.", "xmark.circle")
+                    row(.close, "Close #\(String(layer.pr)) on GitHub", "Out completely: the PR is closed, its branch stays.", "xmark.circle")
                 } header: {
                     Text("What happens to it")
                 }
@@ -2943,7 +2943,7 @@ private struct RejectSheet: View {
                 await model.removeLayer(layer.pr)
                 if model.error == nil {
                     Haptics.success()
-                    scene.toast("Took #\(layer.pr) out of the stack; its PR is still open")
+                    scene.toast("Took #\(String(layer.pr)) out of the stack; its PR is still open")
                     dismiss()
                 } else if let err = model.error {
                     Haptics.failure()
@@ -2958,7 +2958,7 @@ private struct RejectSheet: View {
                 defer { working = false }
                 if await model.closeLayer(comment: note.isEmpty ? nil : note, removeIfDone: removeIfDone) {
                     Haptics.success()
-                    scene.toast("Closed #\(layer.pr)")
+                    scene.toast("Closed #\(String(layer.pr))")
                     dismiss()
                 } else {
                     Haptics.failure()
@@ -3001,7 +3001,7 @@ private struct ReviewerChatSheet: View {
                     HStack(spacing: 8) {
                         if let pr = model.selectedPR {
                             Picker("Scope", selection: $wholeStack) {
-                                Text("#\(pr)").tag(false)
+                                Text("#\(String(pr))").tag(false)
                                 Text("Whole stack").tag(true)
                             }
                             .pickerStyle(.segmented)
@@ -3289,7 +3289,7 @@ private struct MergeLayerSheet: View {
         NavigationStack {
             AhForm {
                 Section("What lands") {
-                    LabeledContent("PR", value: "#\(layer.pr) \(layer.title)")
+                    LabeledContent("PR", value: "#\(String(layer.pr)) \(layer.title)")
                     LabeledContent("Into", value: layer.baseRef)
                     LabeledContent("Exactly this head", value: String(layer.headSha.prefix(12)))
                     LabeledContent("Method", value: model.stack?.mergeMethod ?? "merge")
@@ -3312,7 +3312,7 @@ private struct MergeLayerSheet: View {
                     }
                 }
             }
-            .navigationTitle(approveHead ? "Approve & Merge #\(layer.pr)" : "Merge #\(layer.pr)")
+            .navigationTitle(approveHead ? "Approve & Merge #\(String(layer.pr))" : "Merge #\(String(layer.pr))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: failure == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
@@ -3414,7 +3414,7 @@ struct StackMergeSheet: View {
                 if let result {
                     Section("Result") {
                         if !result.merged.isEmpty { Text("Merged \(result.merged.map { "#\($0)" }.joined(separator: ", "))") }
-                        if let stopped = result.stopped { Text("Stopped at #\(stopped.pr): \(stopped.why)") }
+                        if let stopped = result.stopped { Text("Stopped at #\(String(stopped.pr)): \(stopped.why)") }
                         if let waiting = result.waiting { Text("Waiting on \(waiting)") }
                         if !result.restack.isEmpty { Text("Needs a restack: \(result.restack.map { "#\($0)" }.joined(separator: ", "))") }
                     }

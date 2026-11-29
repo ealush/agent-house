@@ -1582,7 +1582,7 @@ private struct StackPanel: View {
                                     }
                                 }
                                 if let pr = branch.pr {
-                                    Link("#\(pr.number) \(pr.title)", destination: URL(string: pr.url) ?? URL(string: "https://github.com")!)
+                                    Link("#\(String(pr.number)) \(pr.title)", destination: URL(string: pr.url) ?? URL(string: "https://github.com")!)
                                         .font(.ah(.caption))
                                     HStack(spacing: 8) {
                                         Text(LayerConfidence.checksLabel(pr.checks)).foregroundStyle(theme.faint)
