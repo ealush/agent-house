@@ -186,16 +186,19 @@ recording may take four minutes to arrive.
 
 ## VOX-5 Read aloud
 
-The native app reads an agent's message aloud, by the host's reading subscription
-when it has one (VOX-2's `reading`, `POST /api/voice/speak`) and otherwise with the
-device's own voices (`AVSpeechSynthesizer`), when nothing goes to the host or a
-provider. **Read Aloud** is in the message's actions: a tap on it, a long press
-on its steps or pictures, and Message in the menu of words selected in it. While
-it reads, that item is **Stop Reading**, and a **Reading Aloud** pill floats where
-toasts do, over whatever screen you've gone to, with **Stop**. Starting another message stops the first; dictation, a video,
-a call or another app's audio stops it too. While dictation listens (in any window)
-it doesn't start, and says so. Other audio ducks while it speaks (a
-podcast pauses).
+The native app reads an agent's message aloud by the host's reading subscription
+(VOX-2's `reading`, `POST /api/voice/speak`), never with the device's own voices
+(`AVSpeechSynthesizer` read an agent's technical messages too badly to be worth
+hearing). **Read Aloud** is in the message's actions when the host can read (feature
+`voice` 2): a tap on it, a long press on its steps or pictures, and Message in the
+menu of words selected in it. While it reads, that item is **Stop Reading**, and a
+pill floats where toasts do, over whatever screen you've gone to, with **Stop**: a
+spinner and **Getting Audio…** while a piece is on its way (between pieces only once
+the wait passes 0.3 seconds), **Waiting for Groq…** while its provider's limit is
+waited out, and **Reading Aloud** while it plays. Starting another message stops the
+first; dictation, a video, a call or another app's audio stops it too. While
+dictation listens (in any window) it doesn't start, and says so. Other audio ducks
+while it plays (a podcast pauses).
 
 What's said is the message's words, not its marks (`Spoken`): each heading,
 paragraph, list item and table row on its own, with a pause between; a task item as
@@ -204,28 +207,27 @@ paragraph, list item and table row on its own, with a pause between; a task item
 length; a link by its words, a bare link by its site, a path by its file's name;
 struck-out words left out. Its widgets are read where they are (a card's title and
 words, a table's rows, a checklist's items as done, in progress or to do, a choice's
-options); its steps and thinking aren't. Each passage is read in its own language where its words
-tell (a Hebrew paragraph in a Hebrew voice), else the message's.
+options); its steps and thinking aren't. Only passages in a language the reading's
+model speaks (`languages`, by their words where they tell, else the message's) are
+read; the rest is left out, with a toast saying so.
 
-**By the host** (feature `voice` 2, a `reading` set): the app asks for the host's Voice
-settings as it starts each message, cuts each passage the reading's model speaks
-(`languages`) into pieces of `maxChars` at most (`Spoken.pieces`: whole sentences
-together while they fit, a longer one at its commas, then its spaces, never inside a
-word), and plays them in order, fetching the next two while one plays. Passages in
-other languages are read by the device's voice, where they are. A provider's limit
-(`voice_rate_limited`, 429) is waited out three times, as long as its message says
-("try again in 6s", 20 seconds at most); any other failure, or a limit that doesn't
-pass, hands the rest of the message to the device's voice, with a toast saying why.
-The speed plays the host's audio faster or slower at its own pitch (0.85×, 1×, 1.2×,
-1.4×).
+The app asks for the host's Voice settings as it starts each message (none set: a
+toast says to pick a voice in Settings), joins the passages it reads as sentences, and
+cuts them into pieces of `maxChars` at most (`Spoken.pieces`: whole sentences together
+while they fit, a longer one at its commas, then its spaces, never inside a word). It
+asks for a piece and the next one only, the next while the first plays: a message
+stopped partway costs that much and no more, and the pieces don't outrun a provider's
+per-minute limit (Groq's free plan reads 1,200 characters a minute, about as fast as
+they're heard). A provider's limit (`voice_rate_limited`, 429) is waited out three
+times when it asks for 20 seconds or less ("try again in 6s"); a longer one stops the
+message with when to try again, and says so when it's the day's ("Groq’s daily limit is
+reached: try again in 30 minutes": Groq's free plan reads 3,600 characters a day). Any other failure stops it with a toast saying why. The speed plays the
+host's audio faster or slower at its own pitch (0.85×, 1×, 1.2×, 1.4×).
 
-**Settings → Voice → Read Aloud**: **Read By** (the host's, for every device: this
-device, or a subscription), its **Model** and **Voice** (the model's voices; a model
-whose voices aren't known takes a typed name); then this device's own: the speed
-(Slower, Normal, Faster, Fastest), and a voice for each language the device is set
-to that the host's voice doesn't read, Best Installed by
-default (Premium over Enhanced over the default voice, the device's region first);
-Hear a Sample. Better voices are downloaded in the system's Settings (Accessibility → Spoken Content → Voices on iOS 27.0; the footer says to search Settings for Voices, which finds them whatever the page is called).
+**Settings → Voice → Read Aloud** (when the host can read): **Read By** (the host's,
+for every device: Off, or a subscription), its **Model** and **Voice** (the model's
+voices; a model whose voices aren't known takes a typed name), this device's
+**Speed** (Slower, Normal, Faster, Fastest), and **Hear a Sample**.
 
 Reading isn't kept going in the background yet: the app has no background audio mode.
 The web app doesn't read aloud.

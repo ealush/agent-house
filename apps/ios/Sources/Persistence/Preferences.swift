@@ -181,10 +181,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     }
 
     struct ReadAloud: Codable, Equatable, Sendable {
+        /// How fast the host's audio plays (at its own pitch).
         var speed: Speed = .normal
-        /// The voice chosen for each language (its code: `en`, `he`), by the voice's
-        /// identifier; a language not here is read by the best voice installed for it.
-        var voices: [String: String] = [:]
 
         enum Speed: String, Codable, Sendable, CaseIterable {
             case slower, normal, faster, fastest
@@ -195,10 +193,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             speed = (try? c.decode(Speed.self, forKey: .speed)) ?? .normal
-            voices = (try? c.decode([String: String].self, forKey: .voices)) ?? [:]
         }
 
-        private enum CodingKeys: String, CodingKey { case speed, voices }
+        private enum CodingKeys: String, CodingKey { case speed }
     }
 
     init() {}

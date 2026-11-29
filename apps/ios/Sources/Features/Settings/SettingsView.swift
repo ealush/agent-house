@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -1215,7 +1214,7 @@ private struct VoiceSection: View {
                 ProgressView()
             }
             onDevice
-            ReadAloudSection(scene: scene, voice: model)
+            if hostReadsAloud { ReadAloudSection(scene: scene, voice: model) }
         }
         .task { await checkDevice() }
         // Again once the host's state is in (a link can open the page before it is).
@@ -1397,8 +1396,8 @@ private struct VoiceSection: View {
 }
 
 /// How an agent's message is read aloud (`MessageReader`): by the host's reading subscription
-/// (the host's choice, for every device) or this device's own voices, its speed, and a device
-/// voice for each language it's set to.
+/// (the host's choice, for every device), its model and voice, and this device's speed. Never
+/// by this device's own voices.
 private struct ReadAloudSection: View {
     let scene: SceneModel
     let voice: VoiceSettingsModel
@@ -1407,24 +1406,11 @@ private struct ReadAloudSection: View {
 
     private var preferences: DevicePreferences.ReadAloud { app.preferences.readAloud }
 
-    /// The languages this device is set to, then any a voice was chosen for since.
-    private var languages: [String] {
-        var seen: [String] = []
-        for code in Locale.preferredLanguages.compactMap({ Locale(identifier: $0).language.languageCode?.identifier }) + preferences.voices.keys.sorted() where !seen.contains(code) {
-            seen.append(code)
-        }
-        return seen
-    }
-
-    /// The host's reading pick, when it can read aloud and its settings are in.
-    private var reading: VoiceSettings.Reading? { voice.hostReadsAloud ? voice.settings?.reading : nil }
-    private var device: String { DeviceSpeech.thisDevice }
-
     var body: some View {
-        Section {
-            if voice.hostReadsAloud, let settings = voice.settings {
+        if let settings = voice.settings {
+            Section {
                 Picker("Read By", selection: Binding(get: { settings.reading?.subscriptionId }, set: { id in Task { await voice.readWith(id) } })) {
-                    Text(device.prefix(1).uppercased() + device.dropFirst()).tag(String?.none)
+                    Text("Off").tag(String?.none)
                     ForEach(voice.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
                 }
                 // One change at a time, so the last one picked is the one the host keeps.
@@ -1447,58 +1433,29 @@ private struct ReadAloudSection: View {
                             ForEach(VoiceSection.including(voices, reading.voice), id: \.self) { Text($0.capitalized).tag($0) }
                         }
                     }
-                }
-            }
-            Picker("Speed", selection: Binding(get: { preferences.speed }, set: { app.preferences.readAloud.speed = $0 })) {
-                ForEach(DevicePreferences.ReadAloud.Speed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-            }
-            ForEach(languages, id: \.self) { code in
-                let voices = MessageReader.voices(for: code)
-                // A language the host's voice reads has no device voice to pick, but for when it can't.
-                if !voices.isEmpty, reading.map({ !$0.speaks(code) }) ?? true {
-                    Picker("\(Locale.current.localizedString(forLanguageCode: code) ?? code) Voice", selection: Binding(
-                        get: { preferences.voices[code].flatMap { id in voices.contains { $0.identifier == id } ? id : nil } },
-                        set: { app.preferences.readAloud.voices[code] = $0 }
-                    )) {
-                        Text("Best Installed").tag(String?.none)
-                        ForEach(voices, id: \.identifier) { voice in Text(Self.name(of: voice, among: voices)).tag(Optional(voice.identifier)) }
+                    Picker("Speed", selection: Binding(get: { preferences.speed }, set: { app.preferences.readAloud.speed = $0 })) {
+                        ForEach(DevicePreferences.ReadAloud.Speed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
+                    Button("Hear a Sample", systemImage: "speaker.wave.2") {
+                        MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences, host: MessageReader.Host(api: voice.api)) { notice in
+                            scene.toast(notice.text, error: notice.error)
+                        }
                     }
                 }
-            }
-            Button("Hear a Sample", systemImage: "speaker.wave.2") {
-                let host = reading == nil ? nil : MessageReader.Host(api: voice.api)
-                MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences, host: host) { why in
-                    scene.toast("Read by \(device) instead: \(why)", error: true)
+            } header: {
+                Text("Read Aloud")
+            } footer: {
+                if let reading = settings.reading {
+                    let only = reading.languages.isEmpty ? "" : " It reads \(MessageReader.languageNames(reading.languages)) only; the rest is left out."
+                    Text("Tap or long-press an agent’s message, then Read Aloud. The words go through your host to \(reading.name), a few sentences at a time, each asked for as the one before it plays; its key stays on the host.\(only)")
+                } else {
+                    Text("Pick a Groq or OpenAI subscription to read agents’ messages aloud. Add one under Hears You.")
                 }
             }
-        } header: {
-            Text("Read Aloud")
-        } footer: {
-            if let reading {
-                let others = reading.languages.isEmpty ? "" : " \(device.prefix(1).uppercased() + device.dropFirst())’s own voices read other languages, and take over when \(reading.name) can’t."
-                Text("Tap or long-press an agent’s message, then Read Aloud. The words go through your host to \(reading.name), a sentence or two at a time; its key stays on the host.\(others)")
-            } else {
-                Text("Tap or long-press an agent’s message, then Read Aloud. It’s read by \(device)’s own voices; nothing leaves it. For a better voice, search the Settings app for Voices and download a Premium or Enhanced one\(voice.hostReadsAloud ? ", or pick a Groq or OpenAI subscription to read it" : "").")
-            }
         }
     }
 
-    static let sample = "This is how an agent’s message sounds when it’s read aloud."
-
-    /// A voice by its name, with its quality when it's a downloaded one and its region when
-    /// another voice of the same name speaks elsewhere.
-    static func name(of voice: AVSpeechSynthesisVoice, among voices: [AVSpeechSynthesisVoice]) -> String {
-        var name = voice.name
-        if voices.contains(where: { $0.name == voice.name && $0.identifier != voice.identifier }),
-           let region = Locale(identifier: voice.language).region.flatMap({ Locale.current.localizedString(forRegionCode: $0.identifier) }) {
-            name += " (\(region))"
-        }
-        switch voice.quality {
-        case .premium: return name + " · Premium"
-        case .enhanced: return name + " · Enhanced"
-        default: return name
-        }
-    }
+    static let sample = "The tests pass, and the fix is on its branch. Want me to open the pull request, or keep going?"
 }
 
 // MARK: Environment

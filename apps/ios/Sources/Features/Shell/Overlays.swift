@@ -877,18 +877,32 @@ struct ToastStack: View {
     }
 }
 
-/// A message being read aloud (`MessageReader`), wherever you've gone since: Stop ends it.
+/// A message being read aloud (`MessageReader`), wherever you've gone since: a spinner while
+/// its audio is on its way, Stop to end it.
 private struct ReadingPill: View {
     let targets: OverlayTargets
     @Environment(\.theme) private var theme
 
+    private var phase: MessageReader.Phase { MessageReader.shared.phase }
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "speaker.wave.2.fill")
-                .foregroundStyle(theme.accent)
-                .accessibilityHidden(true)
-            Text("Reading Aloud")
+            Group {
+                if phase == .playing {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .foregroundStyle(theme.accent)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.accent)
+                }
+            }
+            .frame(width: 20)
+            .accessibilityHidden(true)
+            Text(title)
                 .foregroundStyle(theme.text)
+                .contentTransition(.opacity)
+                .accessibilityIdentifier("reading-phase")
             Button {
                 Haptics.tap()
                 MessageReader.shared.stop()
@@ -913,6 +927,15 @@ private struct ReadingPill: View {
         .shadow(color: theme.shadow, radius: 12, y: 5)
         .overlayTarget("reading-aloud", in: targets)
         .accessibilityElement(children: .contain)
+        .animation(.smooth(duration: 0.2), value: phase)
+    }
+
+    private var title: String {
+        switch phase {
+        case .loading: "Getting Audio…"
+        case .playing: "Reading Aloud"
+        case .waiting(let name): "Waiting for \(name)…"
+        }
     }
 }
 

@@ -213,7 +213,7 @@ extension BlockRow {
     /// The agent's message, on a long press of its steps, pictures and widgets.
     @ViewBuilder fileprivate var agentMenu: some View {
         Button("Copy", systemImage: "doc.on.doc") { scene.copy(block.text, say: "the message") }
-        if Spoken.hasWords(block) {
+        if session.hostReadsAloud, Spoken.hasWords(block) {
             let reading = MessageReader.shared.reading == ReadAloud.id(of: block, in: session)
             Button(reading ? "Stop Reading" : "Read Aloud", systemImage: reading ? "stop.fill" : "speaker.wave.2") {
                 ReadAloud.toggle(block, in: session, scene: scene)
@@ -282,7 +282,7 @@ extension BlockRow {
                     Haptics.tap()
                 }, at: 0)
             }
-            if Spoken.hasWords(block) { messageItems.insert(ReadAloud.action(block, in: session, scene: scene), at: messageItems.count - 2) }
+            if session.hostReadsAloud, Spoken.hasWords(block) { messageItems.insert(ReadAloud.action(block, in: session, scene: scene), at: messageItems.count - 2) }
             items.append(UIMenu(title: "Message", image: UIImage(systemName: "text.bubble"), children: messageItems))
             return items
         }
@@ -1020,16 +1020,16 @@ extension EnvironmentValues {
     @Entry var openSubagent: (@MainActor @Sendable (String) -> Void)? = nil
 }
 
-/// Read Aloud on an agent's message: its words spoken by this device (`MessageReader`), or
-/// stopped if they're the ones being read.
+/// Read Aloud on an agent's message: its words read by the host's reading subscription
+/// (`MessageReader`), or stopped if they're the ones being read. Offered when the host can
+/// (`voice` 2).
 @MainActor
 enum ReadAloud {
     static func id(of block: FeedBlock, in session: SessionModel) -> String { "\(session.key)/\(block.id)" }
 
     static func toggle(_ block: FeedBlock, in session: SessionModel, scene: SceneModel) {
-        let host = session.hostReadsAloud ? MessageReader.Host(api: session.api) : nil
-        let fellBack: @MainActor (String) -> Void = { [weak scene] why in scene?.toast("Read by \(DeviceSpeech.thisDevice) instead: \(why)", error: true) }
-        guard MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud, host: host, fellBack: fellBack) else {
+        let told: @MainActor (MessageReader.Notice) -> Void = { [weak scene] notice in scene?.toast(notice.text, error: notice.error) }
+        guard MessageReader.shared.toggle(Spoken.passages(of: block), id: id(of: block, in: session), preferences: scene.app.preferences.readAloud, host: MessageReader.Host(api: session.api), told: told) else {
             scene.toast("Can’t read aloud while you’re dictating", error: true)
             return
         }
@@ -1058,7 +1058,7 @@ enum MessageActions {
                 scene.copy(block.text, say: "the message")
             })
         }
-        if Spoken.hasWords(block) { items.append(ReadAloud.action(block, in: session, scene: scene)) }
+        if session.hostReadsAloud, Spoken.hasWords(block) { items.append(ReadAloud.action(block, in: session, scene: scene)) }
         if session.isLive, block.hasText {
             if block.isAgent {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
