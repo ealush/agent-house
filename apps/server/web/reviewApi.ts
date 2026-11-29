@@ -3,6 +3,48 @@ import { request } from './api.ts';
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
 export type LayerCheckRun = { id: number; name: string; status: string; conclusion: string | null; url: string | null; runId: number | null; failedTests?: string[]; excerpt?: string; flaky?: boolean };
+/** An issue or PR a layer points at: one it closes, or one its description names. */
+export type PrRef = { number: number; title: string; url: string; state: string; kind: 'issue' | 'pr'; closes: boolean };
+export type ThreadComment = { author: string; body: string; url: string; at: string; bot?: boolean };
+export type ReviewThread = { id: string; resolved: boolean; outdated: boolean; path: string | null; line: number | null; startLine: number | null; comments: ThreadComment[] };
+/** One line of a layer's history: GitHub's timeline and Review's own record, oldest first. */
+export type ContextEvent = {
+  source: 'github' | 'review';
+  at: string;
+  kind: 'comment' | 'review' | 'commit' | 'force-push' | 'ready' | 'draft' | 'base' | 'merged' | 'closed' | 'reopened' | 'renamed' | 'mention' | 'revision' | 'finding' | 'dispatch' | 'decision';
+  who: string | null;
+  bot: boolean;
+  text: string;
+  body: string;
+  url: string | null;
+  state: string | null;
+  ref: PrRef | null;
+};
+/** What a layer is beyond its diff; `github` is null when the host couldn't read GitHub. */
+export type LayerContext = {
+  pr: number;
+  url: string;
+  github: {
+    title: string;
+    url: string;
+    body: string;
+    draft: boolean;
+    state: string;
+    author: { login: string; avatar: string | null; bot: boolean };
+    createdAt: string;
+    updatedAt: string;
+    labels: { name: string; color: string }[];
+    refs: PrRef[];
+    decision: string | null;
+    reviews: { who: string; state: string; at: string }[];
+    commits: number;
+    comments: number;
+    threads: { total: number; open: number };
+    discussions: ReviewThread[];
+    earlier: number;
+  } | null;
+  events: ContextEvent[];
+};
 export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
 export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | 'not'; evidence: string }[]; unrequested: { title: string; path: string | null; line: number | null }[]; summary: string };
 export type RevView = { id: number; baseSha: string; headSha: string; patchId: string; files: number; additions: number; deletions: number; summary: string | null; verdict: Verdict | null };
@@ -186,6 +228,8 @@ export function reviewApi(base = '') {
     imageUrl: (id: string, src: string) => `${base}/api/review${s(id)}/image?src=${enc(src)}`,
     setLayer: (id: string, pr: number, patch: { role?: string; skipped?: boolean; ownerUid?: string | null }) => r<Stack>('PATCH', l(id, pr), patch),
     diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative') => r<DiffOut>('GET', `${l(id, pr)}/diff?mode=${mode}`),
+    /** Who opened it, when and why, what was said on it and what happened to it (reviewContext). */
+    context: (id: string, pr: number) => r<LayerContext>('GET', `${l(id, pr)}/context`),
     checks: (id: string, pr: number) => r<LayerChecksDetail>('GET', `${l(id, pr)}/checks`),
     rerunChecks: (id: string, pr: number) => r<{ rerun: number[] }>('POST', `${l(id, pr)}/checks/rerun`),
     busy: (id: string, pr: number) => r<{ summarizing: boolean; rechecking: boolean }>('GET', `${l(id, pr)}/busy`),

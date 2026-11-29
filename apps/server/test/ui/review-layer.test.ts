@@ -121,3 +121,80 @@ test('desktop: Up next reviews the stack through before the bottom layer, ready,
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// What a layer's context answers without GitHub: GitHub's half stands in through the page's
+// own route, the way the checks test above does.
+const CONTEXT = {
+  pr: 2,
+  url: 'https://github.com/me/proj/pull/2',
+  github: {
+    title: LONG,
+    url: 'https://github.com/me/proj/pull/2',
+    body: 'Adds `suite.changed()`, built on #1.\n\n## Plan\nThis is F2 of the relationships work.',
+    draft: false,
+    state: 'OPEN',
+    author: { login: 'pat', avatar: null, bot: false },
+    createdAt: '2026-10-03T09:48:06Z',
+    updatedAt: '2026-11-28T09:00:00Z',
+    labels: [{ name: 'feature', color: '2EA44F' }],
+    refs: [
+      { number: 12, title: 'Dependents never revalidate', state: 'OPEN', url: 'https://github.com/me/proj/issues/12', kind: 'issue', closes: true },
+      { number: 1, title: 'Add b', state: 'OPEN', url: 'https://github.com/me/proj/pull/1', kind: 'pr', closes: false },
+    ],
+    decision: null,
+    reviews: [{ who: 'sam', state: 'CHANGES_REQUESTED', at: '2026-11-02T12:00:00Z' }],
+    commits: 2,
+    comments: 2,
+    threads: { total: 1, open: 1 },
+    discussions: [{ id: 'T1', resolved: false, outdated: false, path: 'c.ts', line: 1, startLine: null, comments: [{ author: 'sam', body: 'Should this return 2?', url: 'https://gh/t1', at: '2026-11-02T12:00:00Z' }] }],
+    earlier: 0,
+  },
+  events: [
+    { source: 'github', at: '2026-10-03T12:00:00Z', kind: 'comment', who: 'vercel', bot: true, text: 'commented', body: 'Deployment ready for proj', url: 'https://gh/c1', state: null, ref: null },
+    { source: 'github', at: '2026-10-04T12:00:00Z', kind: 'comment', who: 'pat', bot: false, text: 'commented', body: 'Rebased on the new baseline.', url: 'https://gh/c2', state: null, ref: null },
+    { source: 'github', at: '2026-11-02T12:00:00Z', kind: 'review', who: 'sam', bot: false, text: 'requested changes', body: 'One question inline.', url: 'https://gh/r1', state: 'CHANGES_REQUESTED', ref: null },
+    { source: 'review', at: '2026-11-03T12:00:00Z', kind: 'revision', who: null, bot: false, text: 'Review read it at abc1234: 1 file, +1 −0', body: '', url: null, state: 'abc1234', ref: null },
+  ],
+};
+
+test('desktop: a layer says who opened it, when and why, where it sits, what was said and what happened, without GitHub', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  await page.route('**/layers/2/context', (route) => route.fulfill({ json: CONTEXT }));
+  await page.reload();
+  const about = page.getByRole('region', { name: 'About this pull request' });
+  await about.getByText('opened it').waitFor({ timeout: 20_000 });
+  const meta = await about.locator('.ctx-meta').innerText();
+  assert.match(meta, /pat/);
+  assert.match(meta, /Oct 3, 2026/);
+  assert.match(meta, /feature/);
+  // Why: the issue it closes, and the layer it names opens here, not on GitHub.
+  assert.match(await about.locator('.ctx-refs').innerText(), /Closes[\s\S]*#12[\s\S]*Dependents never revalidate/);
+  await about.getByText('This is F2 of the relationships work.').waitFor();
+  // Where: the layer under it, this one, and what's built on it.
+  const pos = about.getByRole('complementary', { name: 'Where this layer sits in the stack' });
+  assert.match(await pos.innerText(), /2 of 3[\s\S]*Add b[\s\S]*You are here[\s\S]*Document c/i);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-layer-context.png') });
+
+  // What was said: the open thread first, people before bots, a bot folded to a line.
+  await about.getByRole('button', { name: /2 comments · 1 of 1 threads open · 1 review/ }).click();
+  const talk = page.locator('.talk');
+  await talk.getByText('Should this return 2?').waitFor();
+  assert.match(await talk.locator('.talk-reviews').innerText(), /sam requested changes/);
+  const said = await talk.locator('.talk-list').last().locator('.talk-item').allInnerTexts();
+  assert.deepEqual(said.map((t) => t.split('\n')[0].trim().split(/\s+/)[0]), ['pat', 'sam', 'vercel']);
+  assert.equal(await talk.locator('.bot-line').count(), 1);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-layer-conversation.png') });
+
+  // What happened: GitHub's timeline and Review's own, newest day first.
+  await page.getByRole('tab', { name: /History/ }).click();
+  const days = await page.locator('.history-day .card-label').allTextContents();
+  assert.deepEqual(days, ['Nov 3, 2026', 'Nov 2, 2026', 'Oct 4, 2026', 'Oct 3, 2026']);
+  assert.match(await page.locator('.history').innerText(), /Review read it at abc1234[\s\S]*Review/);
+
+  // A layer it names, opened from the card.
+  await page.getByRole('tab', { name: /Changes/ }).click();
+  await about.locator('.ref-chip.in-stack').click();
+  await until(async () => /\/1$/.test(page.url()), 20_000, 'on #1');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
