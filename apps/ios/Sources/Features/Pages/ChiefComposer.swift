@@ -44,8 +44,11 @@ struct ChiefComposer: View {
             // ✓ beside it ends dictation; sending waits until it's done.
             EmptyView()
         } else if session.dictation.isWriting {
-            // What was said is being written down: Send, held back, the ring around it.
-            WaitingSend(size: control - 12).transition(.opacity)
+            // What was said is being written down: Send, the ring around it, goes once it's in.
+            WaitingSend(size: control - 12, dictation: session.dictation) { [composer, session] in
+                composer.submit(working: session.working)
+            }
+            .transition(.opacity)
         } else if !composer.isEmpty {
             let queues = session.working
             Button {

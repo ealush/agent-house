@@ -295,8 +295,8 @@ struct ComposerView: View {
             // ✓ beside it is what ends dictation; sending waits until it's done.
             EmptyView()
         } else if session.dictation.isWriting {
-            // What was said is being written down: Send, held back, a ring turning around it.
-            WaitingSend(size: control - 12)
+            // What was said is being written down: Send, a ring turning around it, goes once it's in.
+            WaitingSend(size: control - 12, dictation: session.dictation, send: send)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         } else if composer.showsStop(working: session.working) {
             Button {
@@ -1439,8 +1439,14 @@ struct ComposerTextField: UIViewRepresentable {
                 composer.accept(composer.suggestions[min(composer.suggestionIndex, composer.suggestions.count - 1)])
                 return
             }
-            // What was said is still being written down: Send waits for it, and so does Return.
-            if parent.role.dictation?.isWriting == true { return }
+            // What was said is still being written down: Return, as Send, sends once it's in.
+            if let dictation = parent.role.dictation, dictation.isWriting {
+                if !dictation.sendsWhenWritten {
+                    let role = parent.role
+                    dictation.sendWhenWritten(dictation.boxSend ?? { [composer] in role.send(composer) })
+                }
+                return
+            }
             // An empty box steers the next queued message, like its Steer button.
             if let session = parent.role.session, composer.isEmpty {
                 _ = session.queue.steerFirst()

@@ -95,25 +95,38 @@ struct WritingRing: View {
 }
 
 /// Send while what was said is written down (and tidied), where the box has nothing in it to
-/// send yet or has the words going in: there, held back, the ring turning around it.
+/// send yet or has the words going in: there, the ring turning around it. Pressed, it sends
+/// once the words are in (you can leave meanwhile): full strength from then, the ring still
+/// turning. Pressed again, it waits for you after all.
 struct WaitingSend: View {
     /// How wide the button is drawn (Send's own, in its box).
     let size: CGFloat
+    let dictation: DictationModel
+    /// What Send does once the words are in.
+    let send: @MainActor () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Image(systemName: "arrow.up")
-            .font(.system(size: size * 0.47, weight: .bold))
-            .foregroundStyle(theme.accentInk)
-            .frame(width: size, height: size)
-            .background(theme.accentStrong, in: Circle())
-            .opacity(0.45)
-            .overlay { WritingRing() }
-            .touchTarget()
-            .accessibilityElement()
-            .accessibilityLabel("Send")
-            .accessibilityValue("Writing down what you said")
-            .accessibilityIdentifier("dictation-writing")
+        let armed = dictation.sendsWhenWritten
+        Button {
+            Haptics.tap()
+            dictation.sendWhenWritten(send)
+        } label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: size * 0.47, weight: .bold))
+                .foregroundStyle(theme.accentInk)
+                .frame(width: size, height: size)
+                .background(theme.accentStrong, in: Circle())
+                .opacity(armed ? 1 : 0.45)
+                .overlay { WritingRing() }
+                .touchTarget()
+        }
+        .buttonStyle(.ahPress)
+        .animation(.snappy(duration: 0.18), value: armed)
+        .accessibilityLabel("Send")
+        .accessibilityValue(armed ? "Sends once what you said is written down" : "Writing down what you said")
+        .accessibilityHint(armed ? "Keeps it in the box instead" : "Sends it once it’s written down")
+        .accessibilityIdentifier("dictation-writing")
     }
 }
 

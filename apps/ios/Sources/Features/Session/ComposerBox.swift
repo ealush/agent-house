@@ -145,7 +145,7 @@ struct ComposerBox<Action: View>: View {
     var expand: (() -> Void)? = nil
     /// What Send does once words said into an empty box are in (a session's, which flies them
     /// up into the conversation); nil, the role's (`ComposerRole.send`).
-    var sendDictated: (() -> Void)? = nil
+    var sendDictated: (@MainActor () -> Void)? = nil
     /// Just before dictation starts listening (a session's box folds its settings away).
     var willDictate: () -> Void = {}
     /// Changed for each ask for the keyboard, where the box is asked directly (New session's).
@@ -307,17 +307,18 @@ struct ComposerBox<Action: View>: View {
             if composer.suggestionIndex != 0 { composer.suggestionIndex = 0 }
             composer.updateSuggestions()
         }
-        // The host's Voice settings, read as the box shows, so the first tap knows who hears it.
-        .task(id: dictation.map(ObjectIdentifier.init)) { await dictation?.refresh() }
+        // The host's Voice settings, read as the box shows, so the first tap knows who hears it;
+        // and its Send, for words said into an empty box and ended with ✓: once they're in, they
+        // go, even with the box (or the app) left by then.
+        .task(id: dictation.map(ObjectIdentifier.init)) {
+            dictation?.boxSend = sendDictated ?? { [role, composer] in role.send(composer) }
+            await dictation?.refresh()
+        }
         .onChange(of: dictation?.last) { _, last in
             if last != nil {
                 Haptics.selection()
                 AccessibilityNotification.Announcement("Dictation added to the message").post()
             }
-        }
-        // Said into an empty box and ended with ✓: once the words are in, they go.
-        .onChange(of: dictation?.sends) { _, _ in
-            if let sendDictated { sendDictated() } else { role.send(composer) }
         }
         // Left while listening, what was said goes into the box; a start still waiting stops.
         .onDisappear {
