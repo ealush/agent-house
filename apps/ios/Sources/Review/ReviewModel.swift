@@ -545,6 +545,19 @@ final class ReviewModel {
         return result
     }
 
+    /// A review straight to the layer's author on GitHub, for a PR no session here is fixing.
+    /// Requested changes leave the layer waiting on its author until a new head arrives.
+    func reviewOnGitHub(event: String, body: String, findings ids: [Int]) async -> DispatchResult.GitHubPost? {
+        guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }
+        var result: DispatchResult.GitHubPost?
+        await load("github-review") {
+            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids)
+            result = out.github
+            try await reload(id)
+        }
+        return result
+    }
+
     /// Log a comment (optionally line-anchored) and send it directly back to the linked session in one call.
     func sendQuickComment(title: String, body: String? = nil, severity: String = "should", path: String? = nil, line: Int? = nil) async -> DispatchResult? {
         guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }

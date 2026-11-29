@@ -97,6 +97,10 @@ struct ReviewAPI: Sendable {
         return (try await api.call("GET", "\(l(id, pr))/dispatch", query: query, as: R.self)).text
     }
     /// `postToGitHub` and `attachments` only reach a host with `reviewPost`; they're left out otherwise.
+    /// A review straight to the PR's author on GitHub (`reviewVerdict`): APPROVE, REQUEST_CHANGES or COMMENT.
+    func githubReview(_ id: String, pr: Int, event: String, body: String, findings: [Int]) async throws -> GitHubReviewResult {
+        try await api.call("POST", "\(l(id, pr))/github-review", json: GitHubReviewBody(event: event, body: body, findingIds: findings))
+    }
     func dispatch(_ id: String, pr: Int, findings: [Int], text: String?, targetUid: String?, newSessionPreset: String?, kind: String? = nil, comment: InlineComment? = nil, postToGitHub: Bool = false, attachments: [String] = []) async throws -> DispatchResult {
         try await api.call("POST", "\(l(id, pr))/dispatch", json: DispatchBody(findingIds: findings, text: text, targetUid: targetUid, newSession: newSessionPreset.map { ["preset": $0] }, kind: kind, comment: comment, postToGitHub: postToGitHub ? true : nil, attachments: attachments.isEmpty ? nil : attachments))
     }
@@ -227,3 +231,14 @@ private struct ApproveBody: Encodable {
     let head: String?
 }
 
+
+struct GitHubReviewBody: Encodable, Sendable {
+    let event: String
+    let body: String
+    let findingIds: [Int]
+}
+
+struct GitHubReviewResult: Decodable, Sendable {
+    let github: DispatchResult.GitHubPost
+    let stack: ReviewStack
+}

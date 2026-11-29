@@ -1127,9 +1127,24 @@ struct LayerView: View {
     @State private var showingReviewer = false
     @State private var showingChecks = false
     @State private var resolving: Finding?
-    private enum ContextSection: String, CaseIterable { case changes = "Changes", conversation = "Conversation", history = "History" }
-    @State private var contextSection: ContextSection = .changes
+    /// Why (its context, intent, what it touches), what (the diff, findings, checks), what was
+    /// said, and what happened: one at a time under the layer's header.
+    private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
+    @State private var contextSection: ContextSection = .overview
+    /// A first read starts on why; a layer that came back starts on what changed.
+    private static func startSection(_ layer: Layer) -> ContextSection { layer.status == .rereview ? .changes : .overview }
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
+    private var hostVerdict: Bool { scene.hub?.state(host: nil)?.supports("reviewVerdict") == true }
+    @State private var reviewingOnGitHub = false
+    /// Someone else's PR that no session here made or is fixing: your review goes to its author.
+    private func toAuthor(_ layer: Layer) -> Bool {
+        guard hostVerdict, model.linkedSession == nil, let stack = model.stack else { return false }
+        return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == true
+    }
+    private func ownPR(_ layer: Layer) -> Bool {
+        guard let stack = model.stack else { return false }
+        return model.context.entry(stack: stack.id, pr: layer.pr)?.value?.othersPR(author: layer.author) == false
+    }
     private var hostChecks: Bool { scene.hub?.state(host: nil)?.supports("reviewChecks") == true }
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
@@ -1145,7 +1160,10 @@ struct LayerView: View {
                     // on each tap), and the file being read keeps its name, its counts and
                     // its Viewed box pinned at the top.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        header(layer).padding(.bottom, 14)
+                        header(layer).padding(.bottom, stack.layers.count > 1 ? 10 : 14)
+                        if stack.layers.count > 1 {
+                            ReviewOrientationStrip(stack: stack, layer: layer, openLayer: { go(to: $0) }).padding(.bottom, 14)
+                        }
                         verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 24)
                         if hostContext {
                             Picker("Layer sections", selection: $contextSection) {
@@ -1154,13 +1172,23 @@ struct LayerView: View {
                             .pickerStyle(.segmented).padding(.bottom, 16).id("layer-sections")
                             .accessibilityIdentifier("review-context-tabs")
                         }
-                        if !hostContext || contextSection == .changes {
-                            if hostContext {
-                                ReviewContextCard(stack: stack, layer: layer, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, conversation: { contextSection = .conversation }, retry: { readContext(stack, layer, force: true) })
-                                    .id("context:\(layer.pr)").padding(.bottom, 28)
-                            }
+                        if !hostContext {
                             understand(layer).padding(.bottom, 28)
                             architecture(layer, proxy).padding(.bottom, 28)
+                            inspectHead(layer, proxy).padding(.bottom, 12)
+                            diffFiles(layer, proxy)
+                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
+                            verify(layer, confidence).padding(.top, 28)
+                        } else if contextSection == .overview {
+                            ReviewContextCard(stack: stack, layer: layer, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, conversation: { contextSection = .conversation }, retry: { readContext(stack, layer, force: true) })
+                                .id("context:\(layer.pr)").padding(.bottom, 28)
+                            understand(layer).padding(.bottom, 28)
+                            if !model.diffFiles.isEmpty {
+                                ReviewWhatChanged(files: model.diffFiles, viewed: model.viewed) { path in openFile(path, proxy) }
+                                    .padding(.bottom, 28)
+                            }
+                            architecture(layer, proxy).padding(.bottom, 28)
+                        } else if contextSection == .changes {
                             inspectHead(layer, proxy).padding(.bottom, 12)
                             diffFiles(layer, proxy)
                             challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
@@ -1202,10 +1230,10 @@ struct LayerView: View {
                 }
             }
             .animation(.smooth(duration: 0.2), value: layer.pr)
-            .onChange(of: layer.pr) {
+            .onChange(of: layer.pr, initial: true) {
                 selectedLines = nil
                 folded = []
-                contextSection = .changes
+                contextSection = Self.startSection(layer)
             }
             .task(id: "\(stack.id):\(layer.pr):\(layer.headSha):\(hostContext)") {
                 await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext)
@@ -1224,6 +1252,9 @@ struct LayerView: View {
             }
             .sheet(item: $resolving) { finding in
                 ResolveThreadSheet(model: model, finding: finding)
+            }
+            .sheet(isPresented: $reviewingOnGitHub) {
+                GitHubReviewSheet(model: model, layer: layer, own: ownPR(layer))
             }
             // A merge moves on to the next layer; the path follows once the sheet has gone.
             .sheet(item: $mergeRequest, onDismiss: followSelection) { req in
@@ -1248,6 +1279,15 @@ struct LayerView: View {
             .sheet(isPresented: $showingChecks) {
                 ChecksDetailSheet(scene: scene, model: model, stackId: stack.id, layer: layer)
             }
+        }
+    }
+
+    /// A file from What changed: Changes, scrolled to it once its section is built.
+    private func openFile(_ path: String, _ proxy: ScrollViewProxy) {
+        contextSection = .changes
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(Self.fileID(path), anchor: .top) }
         }
     }
 
@@ -1400,17 +1440,32 @@ struct LayerView: View {
                     .buttonStyle(.bordered)
                     .tint(theme.accent)
 
-                    let sessionTitle = model.linkedSession?.title ?? "Session"
-                    Button {
-                        Haptics.selection()
-                        dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "")
-                    } label: {
-                        Label(layer.open > 0 ? "Send \(layer.open) to \(sessionTitle)" : "Send to \(sessionTitle)", systemImage: "paperplane")
-                            .font(.ah(.caption).weight(.semibold))
-                            .lineLimit(1)
+                    if toAuthor(layer) {
+                        // Nobody here made it: your review goes to its author, on GitHub.
+                        Button {
+                            Haptics.selection()
+                            reviewingOnGitHub = true
+                        } label: {
+                            Label(layer.open > 0 ? "Request Changes (\(layer.open))" : "Review on GitHub", systemImage: "arrow.triangle.pull")
+                                .font(.ah(.caption).weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(layer.open > 0 ? theme.brand : theme.text2)
+                        .accessibilityIdentifier("review-on-github")
+                    } else {
+                        let sessionTitle = model.linkedSession?.title ?? "Session"
+                        Button {
+                            Haptics.selection()
+                            dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "")
+                        } label: {
+                            Label(layer.open > 0 ? "Send \(layer.open) to \(sessionTitle)" : "Send to \(sessionTitle)", systemImage: "paperplane")
+                                .font(.ah(.caption).weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(layer.open > 0 ? theme.brand : theme.text2)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(layer.open > 0 ? theme.brand : theme.text2)
                 }
             }
         }
@@ -1921,8 +1976,14 @@ struct LayerView: View {
                 .background(theme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             if confidence.agentWorking, let dispatch = layer.dispatch {
-                Label("\(dispatch.targetTitle ?? "The agent") is fixing \(dispatch.findings.count) finding\(dispatch.findings.count == 1 ? "" : "s")", systemImage: "wrench.and.screwdriver")
-                    .foregroundStyle(theme.run)
+                if dispatch.kind == "github" {
+                    // Changes requested on GitHub: its author has them; a push brings it back here.
+                    Label("Changes requested on GitHub · waiting on its author", systemImage: "person.crop.circle.badge.clock")
+                        .foregroundStyle(theme.run)
+                } else {
+                    Label("\(dispatch.targetTitle ?? "The agent") is fixing \(dispatch.findings.count) finding\(dispatch.findings.count == 1 ? "" : "s")", systemImage: "wrench.and.screwdriver")
+                        .foregroundStyle(theme.run)
+                }
             }
         }
     }
@@ -1964,13 +2025,27 @@ struct LayerView: View {
         .animation(.snappy(duration: 0.3), value: confidence)
     }
 
+    /// A line picked in the diff: ask the reviewer about it, queue a finding on it, or send it to
+    /// the session. Labelled while they fit on one line; at larger text, icons (still named for
+    /// VoiceOver) rather than words broken in two.
     private func lineBar(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine) -> some View {
+        ViewThatFits(in: .horizontal) {
+            lineBarRow(layer, path, number, line, titles: true)
+            lineBarRow(layer, path, number, line, titles: false)
+        }
+        .padding(6)
+        .glassEffect(.regular, in: Capsule())
+    }
+
+    private func lineBarRow(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine, titles: Bool) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("L\(String(number))").font(.ah(.subheadline).weight(.semibold)).monospacedDigit()
+                Text("L\(String(number))").font(.ah(.subheadline).weight(.semibold)).monospacedDigit().lineLimit(1)
                 Text((path as NSString).lastPathComponent).font(.ahMono(.caption2)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
             }
             .padding(.leading, 6)
+            .frame(minWidth: 44, alignment: .leading)
+            .layoutPriority(-1)
             Spacer(minLength: 4)
             Button {
                 Haptics.selection()
@@ -1978,23 +2053,21 @@ struct LayerView: View {
                 selectedLines = nil
                 showingReviewer = true
             } label: {
-                Label("Ask", systemImage: "sparkles").font(.ah(.subheadline).weight(.semibold))
+                lineAction("Ask", "sparkles", titles: titles)
             }
             .buttonStyle(.glass)
             Button {
                 Haptics.selection()
                 addingFinding = true
             } label: {
-                Label("Queue", systemImage: "flag").font(.ah(.subheadline).weight(.semibold))
+                lineAction("Queue", "flag", titles: titles)
             }
             .buttonStyle(.glass)
             Button {
                 Haptics.selection()
                 quickCommentTarget = QuickCommentTarget(path: path, line: line)
             } label: {
-                Label("Send", systemImage: "paperplane.fill")
-                    .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.accentInk)
+                lineAction("Send", "paperplane.fill", titles: titles).foregroundStyle(theme.accentInk)
             }
             .buttonStyle(.glassProminent)
             .tint(theme.accentStrong)
@@ -2007,8 +2080,16 @@ struct LayerView: View {
             .buttonBorderShape(.circle)
             .accessibilityLabel("Let go of the line")
         }
-        .padding(6)
-        .glassEffect(.regular, in: Capsule())
+    }
+
+    /// One of the line bar's actions: its word never breaks, and goes when there's no room for it.
+    private func lineAction(_ title: String, _ symbol: String, titles: Bool) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(LineActionLabelStyle(titles: titles))
+            .font(.ah(.subheadline).weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel(title)
     }
 
     private func decisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
@@ -3745,6 +3826,18 @@ private struct ChecksDetailSheet: View {
                 Haptics.failure()
                 self.error = APIError.wrap(error).message
             }
+        }
+    }
+}
+
+/// The line bar's labels: icon and title, or the icon alone when the row has no room for words.
+private struct LineActionLabelStyle: LabelStyle {
+    let titles: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if titles {
+            HStack(spacing: 6) { configuration.icon; configuration.title }
+        } else {
+            configuration.icon
         }
     }
 }

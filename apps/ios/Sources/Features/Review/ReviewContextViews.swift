@@ -515,3 +515,215 @@ struct ReviewStackAboutView: View {
         .accessibilityLabel("Layers in merge order, sized by changed lines")
     }
 }
+
+/// Where you are, always in sight under a layer's title: the stack as a row of segments, one per
+/// layer in merge order (this one taller), each a tap from opening, and one line saying what it
+/// sits on and what's built on it.
+struct ReviewOrientationStrip: View {
+    let stack: ReviewStack
+    let layer: Layer
+    let openLayer: (Layer) -> Void
+    @Environment(\.theme) private var theme
+
+    private var order: [Layer] { stack.layers.filter { $0.state != "closed" } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 3) {
+                ForEach(order, id: \.pr) { l in
+                    let here = l.pr == layer.pr
+                    Button {
+                        if !here { openLayer(l) }
+                    } label: {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(LayerColor.color(l.status, theme).opacity(here ? 1 : 0.4))
+                            .frame(height: here ? 10 : 6)
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(here ? "\(l.name), this layer" : "\(l.name): \(l.title)")
+                }
+            }
+            Text(line)
+                .font(.ah(.caption))
+                .foregroundStyle(theme.muted)
+                .lineLimit(2)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("review-orientation")
+    }
+
+    private var line: String {
+        var words: [String] = []
+        if let at = order.firstIndex(where: { $0.pr == layer.pr }) { words.append("\(layer.name) · \(at + 1) of \(order.count)") }
+        let under = stack.layers.first { $0.headRef == layer.baseRef }
+        words.append("on \(under?.name ?? layer.baseRef)")
+        let above = stack.layers.filter { $0.baseRef == layer.headRef && $0.pr != layer.pr }
+        if !above.isEmpty { words.append("\(above.map(\.name).joined(separator: ", ")) \(above.count == 1 ? "builds" : "build") on it") }
+        return words.joined(separator: " · ")
+    }
+}
+
+/// What the layer changes, before its lines: its files by folder with their size, the biggest
+/// first, each a tap from its place in the diff.
+struct ReviewWhatChanged: View {
+    let files: [FileDiff]
+    let viewed: Set<String>
+    let open: (String) -> Void
+    @State private var all = false
+    @Environment(\.theme) private var theme
+
+    private struct Folder: Identifiable {
+        let id: String
+        let files: [FileDiff]
+        var size: Int { files.reduce(0) { $0 + $1.additions + $1.deletions } }
+    }
+
+    private var folders: [Folder] {
+        Dictionary(grouping: files) { ($0.path as NSString).deletingLastPathComponent }
+            .map { Folder(id: $0.key, files: $0.value.sorted { $0.additions + $0.deletions > $1.additions + $1.deletions }) }
+            .sorted { $0.size > $1.size }
+    }
+
+    var body: some View {
+        let add = files.reduce(0) { $0 + $1.additions }
+        let del = files.reduce(0) { $0 + $1.deletions }
+        let shown = all ? folders : Array(folders.prefix(4))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("What changed", systemImage: "square.stack").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("\(files.count) file\(files.count == 1 ? "" : "s") +\(add) −\(del)").font(.ahMono(.caption)).foregroundStyle(theme.muted)
+            }
+            ForEach(shown) { folder in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(folder.id.isEmpty ? "(top)" : folder.id + "/")
+                        .font(.ahMono(.caption).weight(.semibold))
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(1).truncationMode(.head)
+                    ForEach(folder.files, id: \.path) { file in
+                        Button {
+                            Haptics.selection()
+                            open(file.path)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: viewed.contains(file.path) ? "checkmark.circle.fill" : "doc.text")
+                                    .foregroundStyle(viewed.contains(file.path) ? theme.done : theme.faint)
+                                    .font(.ah(.caption))
+                                Text((file.path as NSString).lastPathComponent)
+                                    .font(.ah(.callout)).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 8)
+                                Text("+\(file.additions)").font(.ahMono(.caption)).foregroundStyle(theme.done)
+                                Text("−\(file.deletions)").font(.ahMono(.caption)).foregroundStyle(theme.danger)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens it in Changes")
+                    }
+                }
+            }
+            if folders.count > 4 {
+                Button(all ? "Fewer folders" : "All \(folders.count) folders") { withAnimation(.snappy) { all.toggle() } }
+                    .font(.ah(.caption).weight(.semibold))
+                    .foregroundStyle(theme.accent)
+            }
+        }
+        .accessibilityIdentifier("review-what-changed")
+    }
+}
+
+/// A review straight to the PR's author on GitHub, for a PR no session here made or is fixing:
+/// Request changes, Approve or Comment, with the findings picked and your words.
+struct GitHubReviewSheet: View {
+    @Bindable var model: ReviewModel
+    let layer: Layer
+    /// Your own PR: GitHub takes only a comment.
+    let own: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    @State private var verdict: String
+    @State private var picked: Set<Int>
+    @State private var words = ""
+    @State private var posting = false
+    @State private var failed: String?
+
+    init(model: ReviewModel, layer: Layer, own: Bool) {
+        self.model = model
+        self.layer = layer
+        self.own = own
+        let open = model.findings(for: layer.pr).filter(\.isOpen)
+        _picked = State(initialValue: Set(open.map(\.id)))
+        _verdict = State(initialValue: own ? "COMMENT" : open.isEmpty ? "APPROVE" : "REQUEST_CHANGES")
+    }
+
+    private var open: [Finding] { model.findings(for: layer.pr).filter(\.isOpen) }
+    private var empty: Bool { verdict != "APPROVE" && picked.isEmpty && words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            AhForm {
+                Section {
+                    Picker("Verdict", selection: $verdict) {
+                        Text("Request changes").tag("REQUEST_CHANGES")
+                        Text("Approve").tag("APPROVE")
+                        Text("Comment").tag("COMMENT")
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .disabled(own)
+                } footer: {
+                    Text(own ? "It’s your own pull request, so GitHub takes only a comment."
+                         : verdict == "REQUEST_CHANGES" ? "Its author has to answer before it merges. It waits on them here, and comes back when they push."
+                         : verdict == "APPROVE" ? "Approved on GitHub, and marked reviewed here."
+                         : "Your findings and words, without a verdict.")
+                }
+                if !open.isEmpty {
+                    Section("Findings to include") {
+                        ForEach(open) { finding in
+                            Toggle(finding.title, isOn: Binding(get: { picked.contains(finding.id) }, set: { on in if on { picked.insert(finding.id) } else { picked.remove(finding.id) } }))
+                        }
+                    }
+                }
+                Section {
+                    TextField(verdict == "APPROVE" ? "Optional" : "What to change, and why", text: $words, axis: .vertical)
+                        .lineLimit(4...10)
+                        .accessibilityIdentifier("github-review-words")
+                } header: {
+                    Text("Your words")
+                } footer: {
+                    Text("On #\(String(layer.pr)) at \(layer.headSha.prefix(7)): findings with a line go on that line.")
+                }
+                if let failed {
+                    Section { Banner(text: failed, tone: .error) }
+                }
+            }
+            .navigationTitle("Review \(layer.name) on GitHub")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(verdict == "REQUEST_CHANGES" ? "Request" : verdict == "APPROVE" ? "Approve" : "Post") { post() }
+                        .disabled(posting || empty)
+                        .accessibilityIdentifier("github-review-post")
+                }
+            }
+        }
+    }
+
+    private func post() {
+        posting = true
+        failed = nil
+        Task {
+            defer { posting = false }
+            let out = await model.reviewOnGitHub(event: verdict, body: words, findings: Array(picked))
+            if let out, out.posted {
+                Haptics.success()
+                dismiss()
+            } else {
+                failed = out?.error ?? model.error ?? "GitHub didn’t take the review."
+            }
+        }
+    }
+}
