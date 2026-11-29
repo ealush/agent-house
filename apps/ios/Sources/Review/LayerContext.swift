@@ -8,14 +8,23 @@ struct LayerContext: Decodable, Equatable, Sendable {
     let url: String?
     let github: GitHubLayerContext?
     let events: [LayerContextEvent]?
+    /// Who the host's gh is signed in as (`reviewVerdict`): on their own PR GitHub takes only a comment.
+    let viewer: String?
 
-    private enum CodingKeys: String, CodingKey { case pr, url, github, events }
+    private enum CodingKeys: String, CodingKey { case pr, url, github, events, viewer }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pr = try c.decodeIfPresent(Int.self, forKey: .pr)
         url = try c.decodeIfPresent(String.self, forKey: .url)
         github = try c.decodeIfPresent(GitHubLayerContext.self, forKey: .github)
         events = try c.decodeIfPresent([LayerContextEvent].self, forKey: .events)?.filter { $0.knownKind }
+        viewer = try c.decodeIfPresent(String.self, forKey: .viewer)
+    }
+
+    /// Someone else's PR, as far as the host knows: nil when it can't say who's signed in.
+    func othersPR(author: String) -> Bool? {
+        guard let viewer, !viewer.isEmpty, !author.isEmpty else { return nil }
+        return viewer.lowercased() != author.lowercased()
     }
 
     var conversation: [LayerContextEvent] {
