@@ -285,7 +285,7 @@ const ENVELOPE = [
   'Format content as GitHub-flavored markdown: short sections under ### headings, - bullets, fenced code with language tags.',
   'Reply with ONLY a JSON object, no fences, no other text:',
   '{"content": "markdown answer", "followups": [{"title": "4 words max", "kind": "session|chat", "text": "..."}], "findings": [{"title": "short imperative", "body": "why, and what to change", "severity": "blocking|should|nit", "path": "repo/relative.ts", "line_start": 1, "line_end": 2, "owner_pr": 123}]}.',
-  'findings: 0-4 concrete changes you recommend, each one the human could send to the agent as is; owner_pr is the layer that should change (it may differ from the one being discussed). Leave findings empty when answering a question that needs no change.',
+  'findings: 0-4 concrete changes you recommend, each one the human could send to the agent as is; owner_pr is the layer that should change (it may differ from the one being discussed). path and lines only for a change to that code: a finding about the PR description, its title or the stack as a whole has no path (GitHub would post it on those lines). Leave findings empty when answering a question that needs no change.',
   'A "session" followup sends its text to the agent that owns the stack; a "chat" followup asks you a premade question. 0-2, only when useful.',
 ].join(' ');
 
@@ -376,6 +376,7 @@ export async function recheckMessages(env: ReviewEnv, pr: number, sent: FindingL
       content: [
         ROLE,
         'The human sent these findings to the agent, and the agent pushed a new revision. For each finding, judge from the code whether it is addressed, partly addressed, or not, citing path:line.',
+        "A finding about something the diff can't show (the PR's description or title, another layer's branch, a restack, a GitHub reply) is judged from that: pr_info reads a layer's description, stack_map the layers' heads and bases. Read it before calling one partly or not.",
         'Then list changes nobody asked for (behavior changes, new APIs, removed tests), and one summary line.',
         'Reply with ONLY JSON: {"items": [{"id": 1, "verdict": "addressed|partly|not", "evidence": "path:line — what you saw"}], "unrequested": [{"title": "...", "path": "...", "line": 1}], "summary": "one line"}.',
       ].join(' '),

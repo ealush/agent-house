@@ -99,7 +99,11 @@ From you (a diff line or the add box), the reviewer, or a GitHub thread.
 Owner layer, severity (blocking / should / nit), state (open, sent, fixed,
 not fixed, won't fix, dismissed) with who changed it and at which revision.
 Only blocking findings stop the merge; waiving one needs a reason. A finding
-open when its layer merges follows to the next open layer.
+open when its layer merges follows to the next open layer. Its words are yours to change
+(*Edit*, on an open or proposed one: the first line is the title), and one with the agent
+can be marked *Fixed* or *Won't fix* where it is. The reviewer gives a finding a file and
+lines only when the change is to that code: one about the PR's description or the stack as
+a whole has none, so GitHub doesn't get it on a file's lines.
 
 ## REV-7 · GitHub's words — shipped
 
@@ -142,7 +146,9 @@ GitHub aren't posted again. GitHub saying no doesn't undo the send; it's said.
 
 A push after a send brings the layer back with the reviewer's verdict per
 finding (fixed, partly, not) and anything it changed that wasn't asked for;
-*Accept fixes* settles them.
+*Accept fixes* settles them. Some fixes need no push (a PR's description, a
+reply): when the agent finishes without one, the layer says so until you settle what it
+carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card.
 
 ## REV-10 · Merge & next, and GitHub's own stacks — shipped
 

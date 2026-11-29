@@ -148,8 +148,11 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
               : { key: 'base', ok: l.baseRef === s.trunk, label: `Targets ${s.trunk}`, detail: l.baseRef === s.trunk ? undefined : under ? `On ${name(under)}: targets ${s.trunk} once it merges` : `Targets ${l.baseRef}` },
             { key: 'order', ok: firstOpen === l.pr, label: 'Next in merge order', detail: firstOpen === l.pr || !first ? undefined : `${name(first)} merges first` },
           ];
+    // A fix that needed no push (a description, a reply) is over once you've settled what it carried.
+    const carried = d ? findings.filter((f) => f.dispatchId === d.id) : [];
+    const settled = d?.state === 'no-push' && d.kind !== 'merge' && carried.length > 0 && carried.every((f) => f.state !== 'sent');
     const dv: DispatchView | null = d
-      ? { id: d.id, pr: d.pr, kind: d.kind, state: d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text }
+      ? { id: d.id, pr: d.pr, kind: d.kind, state: settled ? 'settled' : d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text }
       : null;
     return {
       pr: l.pr,
