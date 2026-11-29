@@ -6,10 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import type { PrismaClient, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '@prisma/client';
 import { mainRepo } from '../git.ts';
+import { expandHome } from '../config.ts';
 import type { SideChatStore } from '../sidechat.ts';
 import {
+  checkRuns,
   closePr,
   createPr,
+  failedRunLog,
   GhError,
   ghImage,
   hasGhStack,
@@ -18,15 +21,18 @@ import {
   linkStack,
   listStacks,
   markReady,
+  parseFailedLog,
   postReview,
   mergePr,
   mergeStatus,
   repoInfo,
   replyAndResolve,
   requestMerge,
+  rerunFailed,
   retarget,
   reviewThreads,
   viewPr,
+  type CheckRun,
   type Checks,
   type GhImage,
   type GhPr,
@@ -99,7 +105,12 @@ export type ReviewDeps = {
   launch: (p: { preset: string; root: string; label: string; fromRef: string }) => Promise<SessionLite>;
   /** A session's transcript as text: the human's messages, and the latest entries. null when there's none to read. */
   transcript: (uid: string) => Promise<{ prompts: { at: number; text: string }[]; entries: { role: string; at: number; text: string }[] } | null>;
+  /** Configured project / Space git roots to offer even when no agent session runs in them yet. */
+  roots?: () => Promise<string[]>;
 };
+
+export type LayerCheckRun = CheckRun & { failedTests?: string[]; excerpt?: string; flaky?: boolean };
+export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
 
 export type LayerStatus = 'unreviewed' | 'changes' | 'fixing' | 'rereview' | 'approved' | 'merged' | 'closed' | 'skipped';
 export type Gate = { key: 'reviewed' | 'findings' | 'checks' | 'mergeable' | 'base' | 'below' | 'order'; ok: boolean; label: string; detail?: string };
@@ -440,13 +451,19 @@ export class ReviewService {
     return root;
   }
 
-  /** GitHub repos your sessions work in, plus those with stacks. */
+  /** GitHub repos your sessions work in, plus configured project/Space repos and those with stacks. */
   async repos(): Promise<{ root: string; repo: string; trunk: string }[]> {
     const sessions = await this.deps.sessions();
     const roots = new Set<string>();
     for (const s of sessions) {
-      const r = s.cwd ? await this.mainOf(s.cwd) : null;
+      const r = s.cwd ? await this.mainOf(expandHome(s.cwd)) : null;
       if (r) roots.add(r);
+    }
+    if (this.deps.roots) {
+      for (const dir of await this.deps.roots().catch(() => [])) {
+        const r = dir ? await this.mainOf(expandHome(dir)) : null;
+        if (r) roots.add(r);
+      }
     }
     for (const s of await this.db.reviewStack.findMany({ select: { repoRoot: true } })) roots.add(s.repoRoot);
     const out: { root: string; repo: string; trunk: string }[] = [];
@@ -459,7 +476,7 @@ export class ReviewService {
 
   /** Open PRs in a repo as trees: each root and what's stacked on it. */
   async candidates(root: string): Promise<{ root: string; repo: string; trunk: string; trees: CandidateTree[]; stacks: { id: string; title: string }[]; native: CandidateStack[] }> {
-    const main = await this.mainOf(root);
+    const main = await this.mainOf(expandHome(root));
     if (!main) throw new ReviewError(400, 'not a git repository');
     const { repo, trunk } = await this.repoOf(main);
     if (!repo) throw new ReviewError(400, 'not a GitHub repository (or gh is not signed in)');
@@ -847,7 +864,7 @@ export class ReviewService {
    */
   /** `open`: the repository's open PRs, when the caller has just listed them. */
   async create(root: string, input: { pr: number } | { prs: number[] } | { native: number }, title?: string, from?: string, { open }: { open?: GhPr[] } = {}): Promise<StackView> {
-    const main = await this.mainOf(root);
+    const main = await this.mainOf(expandHome(root));
     if (!main) throw new ReviewError(400, 'not a git repository');
     const { repo, trunk } = await this.repoOf(main);
     if (!repo) throw new ReviewError(400, 'not a GitHub repository (or gh is not signed in)');
@@ -1360,6 +1377,59 @@ export class ReviewService {
     if (rev.headSha === cur.headSha && rev.baseSha === cur.baseSha) return { kind: 'patch', text: '', truncated: false, from: rev.headSha, to: cur.headSha };
     const d = await sinceReview(s.repoRoot, { base: rev.baseSha, head: rev.headSha }, { base: cur.baseSha, head: cur.headSha });
     return { ...d, from: rev.headSha, to: cur.headSha };
+  }
+
+  /** Detailed check runs for a layer's head, with failure excerpts, flake detection, and whether a layer above passed CI. */
+  async layerChecks(id: string, pr: number): Promise<LayerChecksDetail> {
+    const s = await this.stack(id);
+    const l = await this.layer(id, pr);
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    const head = cur?.headSha ?? l.headSha;
+    if (!validSha(head)) return { head: '', runs: [], passedAbove: null };
+    const runs: LayerCheckRun[] = await checkRuns(s.repoRoot, s.repo, head);
+    const failing = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
+    const runIds = [...new Set(failing.map((r) => r.runId).filter((x): x is number => x !== null))].slice(0, 3);
+    const logs = new Map<number, { tests: string[]; excerpt: string; flaky: boolean }>();
+    await Promise.all(
+      runIds.map(async (runId) => {
+        const raw = await failedRunLog(s.repoRoot, runId);
+        if (raw) logs.set(runId, parseFailedLog(raw));
+      }),
+    );
+    const enriched: LayerCheckRun[] = runs.map((r) => {
+      const parsed = r.runId !== null && failing.includes(r) ? logs.get(r.runId) : undefined;
+      return parsed ? { ...r, failedTests: parsed.tests, excerpt: parsed.excerpt, flaky: parsed.flaky } : r;
+    });
+    const layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
+    const nodes = layers.map((x) => ({ number: x.pr, headRefName: x.headRef, baseRefName: x.baseRef }));
+    const above = descendants(nodes, pr, layers.map((x) => x.pr))
+      .map((n) => layers.find((x) => x.pr === n)!)
+      .filter((x) => x.state === 'open');
+    const passing = above.find((x) => {
+      const c = checksOf(x);
+      return c.fail === 0 && c.pending === 0 && c.pass > 0;
+    });
+    return {
+      head,
+      runs: enriched,
+      passedAbove: passing ? { pr: passing.pr, role: passing.role || titleRole(passing.title) } : null,
+    };
+  }
+
+  /** Rerun failed GitHub Actions workflow runs for a layer's current head. */
+  async rerunChecks(id: string, pr: number): Promise<{ rerun: number[] }> {
+    const s = await this.stack(id);
+    const l = await this.layer(id, pr);
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    const head = cur?.headSha ?? l.headSha;
+    if (!validSha(head)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const runs = await checkRuns(s.repoRoot, s.repo, head);
+    const failing = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
+    const runIds = [...new Set(failing.map((r) => r.runId).filter((x): x is number => x !== null))];
+    if (!runIds.length) throw new ReviewError(409, 'no failing workflow runs to rerun');
+    for (const runId of runIds) await this.gh(() => rerunFailed(s.repoRoot, runId));
+    void this.sync(id, true).catch(() => {});
+    return { rerun: runIds };
   }
 
   /** Mark the current revision reviewed: the checkpoint "since review" diffs from, and a merge gate. */

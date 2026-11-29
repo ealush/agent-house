@@ -1426,3 +1426,63 @@ test('review: stack_map and reviewer labels honor PR title role tags', async () 
     assert.match(map, /1\. H0 #1 "feat\(core\): base layer \(H0\)"/);
   });
 });
+
+test('review: repos() discovers configured project roots with zero sessions running', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const bareSvc = new ReviewService(t.db, t.chat, {
+      sessions: async () => [],
+      send: async () => ({ outcome: 'sent' }),
+      alert: () => {},
+      changed: () => {},
+      readPlan: async () => '',
+      launch: async () => { throw new Error('unused'); },
+      transcript: async () => null,
+      roots: async () => [t.w.local],
+    });
+    const repos = await bareSvc.repos();
+    assert.equal(repos.length, 1);
+    assert.equal(repos[0].repo, 'me/proj');
+    assert.equal(repos[0].root, t.w.local);
+  });
+});
+
+test('review: layerChecks reports failing tests, flake hints, passedAbove, and reruns failed jobs', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
+    await t.svc.sync(v.id, true);
+    const sha1 = (await t.svc.view(v.id, { autoSync: false })).layers.find((l) => l.pr === 1)!.current!.headSha;
+    await t.setState((st) => {
+      st.prs.find((p) => p.number === 1)!.statusCheckRollup = [{ __typename: 'CheckRun', name: 'server', status: 'COMPLETED', conclusion: 'FAILURE' }];
+      st.prs.find((p) => p.number === 4)!.statusCheckRollup = [];
+      st.prs.find((p) => p.number === 2)!.title = 'feat: layer two (F2)';
+      st.prs.find((p) => p.number === 2)!.statusCheckRollup = [{ __typename: 'CheckRun', name: 'server', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+      (st as Record<string, unknown>).checkRuns = {
+        [sha1]: [
+          { id: 101, name: 'server', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/101' },
+          { id: 102, name: 'contract', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/9001/job/102' },
+        ],
+      };
+      (st as Record<string, unknown>).runLogs = {
+        9001: 'server\tRun tests\t2026-11-29T10:00:00Z ✖ activities survive a host restart (52ms)\nserver\tRun tests\t2026-11-29T10:00:01Z AssertionError: expected 1 to equal 2\n',
+      };
+    });
+    await t.svc.sync(v.id, true);
+
+    const detail = await t.svc.layerChecks(v.id, 1);
+    assert.equal(detail.head, sha1);
+    assert.equal(detail.runs.length, 2);
+    const failed = detail.runs.find((r) => r.name === 'server')!;
+    assert.equal(failed.runId, 9001);
+    assert.deepEqual(failed.failedTests, ['activities survive a host restart']);
+    assert.equal(failed.flaky, true, 'recognizes known flaky test');
+    assert.match(failed.excerpt ?? '', /AssertionError/);
+    assert.deepEqual(detail.passedAbove, { pr: 2, role: 'F2' }, 'reports that layer above passed CI');
+
+    const rerun = await t.svc.rerunChecks(v.id, 1);
+    assert.deepEqual(rerun, { rerun: [9001] });
+    const raw = JSON.parse(await readFile(t.w.stateFile, 'utf8'));
+    assert.deepEqual(raw.reruns, [9001]);
+  });
+});

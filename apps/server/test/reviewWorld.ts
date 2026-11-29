@@ -64,6 +64,17 @@ else if (a[0] === 'pr' && a[1] === 'create') {
   process.stdout.write(url + '\\n');
 }
 else if (a[0] === 'stack' && a[1] === '--version') { if (st.noGhStack) process.exit(1); process.stdout.write('gh stack version 0.2.1'); }
+else if (a[0] === 'run' && a[1] === 'view') {
+  const id = Number(a[2]);
+  const log = (st.runLogs || {})[id] || '';
+  if (!log) process.exit(1);
+  process.stdout.write(log);
+}
+else if (a[0] === 'run' && a[1] === 'rerun') {
+  const id = Number(a[2]);
+  st.reruns = [...(st.reruns || []), id];
+  save();
+}
 else if (a[0] === 'api' && a[1] === '--include') {
   const rest = a.slice(2);
   const method = rest[0] === '--method' ? rest[1] : 'GET';
@@ -106,6 +117,10 @@ else if (a[0] === 'api' && a[1] === '--include') {
     if (st.mergeMode === 'enqueue') { const s = stackOf(n); st.queued = s.prs.slice(0, s.prs.indexOf(n) + 1).filter((x) => pr(x).state === 'OPEN'); save(); http(200, { status: 'enqueued', details: { message: 'Pull request was added to the merge queue.' } }); }
     if (st.mergeMode === 'fail') { save(); http(200, { status: 'failed', details: { message: 'Merge conflict: the pull request could not be merged.' } }); }
     land(n); save(); http(200, { status: 'merged', details: { message: 'Pull request was merged.', sha: pr(n).headRefOid } });
+  }
+  if (parts[3] === 'commits' && parts[5] === 'check-runs') {
+    const sha = parts[4];
+    http(200, { check_runs: (st.checkRuns || {})[sha] || [] });
   }
   http(404, { message: 'Not Found' });
 }

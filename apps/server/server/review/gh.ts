@@ -84,6 +84,7 @@ export async function repoInfo(root: string): Promise<RepoInfo> {
 }
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
+export type CheckRun = { id: number; name: string; status: string; conclusion: string | null; url: string | null; runId: number | null };
 export type GhPr = {
   number: number;
   title: string;
@@ -324,6 +325,100 @@ export async function retarget(root: string, n: number, base: string): Promise<v
 /** Take a PR out of draft. */
 export async function markReady(root: string, n: number): Promise<void> {
   await gh(root, ['pr', 'ready', String(n)]);
+}
+
+/** Detailed check runs on a commit, with workflow run IDs parsed from their Actions URLs. */
+export async function checkRuns(root: string, repo: string, sha: string): Promise<CheckRun[]> {
+  if (!/^[0-9a-f]{7,40}$/i.test(sha)) return [];
+  const r = await ghApi(root, [`repos/${repo}/commits/${sha}/check-runs?per_page=100`]);
+  if (r.status !== 200 || !r.body || Array.isArray(r.body)) return [];
+  const raw = (r.body as { check_runs?: unknown }).check_runs;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((it): CheckRun[] => {
+    if (!it || typeof it !== 'object') return [];
+    const x = it as { id?: unknown; name?: unknown; status?: unknown; conclusion?: unknown; html_url?: unknown; details_url?: unknown };
+    if (typeof x.id !== 'number' || typeof x.name !== 'string') return [];
+    const url = typeof x.html_url === 'string' ? x.html_url : typeof x.details_url === 'string' ? x.details_url : null;
+    const m = url?.match(/\/actions\/runs\/(\d+)/);
+    return [{
+      id: x.id,
+      name: x.name,
+      status: typeof x.status === 'string' ? x.status : 'queued',
+      conclusion: typeof x.conclusion === 'string' ? x.conclusion : null,
+      url,
+      runId: m ? Number(m[1]) : null,
+    }];
+  });
+}
+
+/** Failed log lines for a GitHub Actions workflow run; empty string when unavailable. */
+export async function failedRunLog(root: string, runId: number): Promise<string> {
+  if (!Number.isInteger(runId) || runId <= 0) return '';
+  try {
+    return await gh(root, ['run', 'view', String(runId), '--log-failed'], 30_000);
+  } catch {
+    return '';
+  }
+}
+
+/** Rerun only the failed jobs of a GitHub Actions workflow run. */
+export async function rerunFailed(root: string, runId: number): Promise<void> {
+  if (!Number.isInteger(runId) || runId <= 0) throw new GhError('invalid workflow run');
+  await gh(root, ['run', 'rerun', String(runId), '--failed'], 30_000);
+}
+
+const KNOWN_FLAKE_PATTERNS = [
+  /activities survive a host restart/i,
+  /a hook stuck on waiting/i,
+  /mobile: real conversation scrolls behind glass/i,
+  /timed out waiting for (three active|its transcript|the sign-in)/i,
+  /vapid\.json/i,
+  /Disk quota exceeded/i,
+  /\b(ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/,
+];
+
+/** Pull failing test names, a concise log excerpt, and known-flake signals from `gh run view --log-failed`. */
+export function parseFailedLog(raw: string): { tests: string[]; excerpt: string; flaky: boolean } {
+  const clean = raw
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+    .split('\n')
+    .map((line) => line.replace(/^[^\t]+\t[^\t]+\t\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, '').trimEnd())
+    .filter(Boolean);
+  const tests: string[] = [];
+  const seen = new Set<string>();
+  const add = (t: string) => {
+    const s = t.trim().slice(0, 160);
+    if (s && !seen.has(s) && tests.length < 10) {
+      seen.add(s);
+      tests.push(s);
+    }
+  };
+  for (const l of clean) {
+    const m =
+      l.match(/^\s*[✖✗×]\s+(.+?)(?:\s+\([\d.]+m?s\))?$/) ??
+      l.match(/^\s*FAIL\s+(.+)$/) ??
+      l.match(/Test Case ['"]([^'"]+)['"] failed/i) ??
+      l.match(/^\s*not ok \d+\s*-\s*(.+)$/);
+    if (m?.[1]) add(m[1]);
+  }
+  // Prefer lines around failure markers, falling back to the tail of the log.
+  const hitIndices: number[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    if (/[✖✗×]|^\s*FAIL\b|AssertionError|Error:|Test Case .+ failed|^\s*not ok \d+/i.test(clean[i])) hitIndices.push(i);
+  }
+  let picked: string[];
+  if (hitIndices.length) {
+    const take = new Set<number>();
+    for (const idx of hitIndices.slice(-8)) {
+      for (let j = Math.max(0, idx - 1); j <= Math.min(clean.length - 1, idx + 3); j++) take.add(j);
+    }
+    picked = [...take].sort((a, b) => a - b).map((i) => clean[i]).slice(-40);
+  } else {
+    picked = clean.slice(-30);
+  }
+  const excerpt = picked.join('\n').slice(0, 3500);
+  const flaky = KNOWN_FLAKE_PATTERNS.some((re) => re.test(excerpt) || tests.some((t) => re.test(t)));
+  return { tests, excerpt, flaky };
 }
 
 export type ThreadComment = { author: string; body: string; url: string; at: string };

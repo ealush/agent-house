@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "eebaf832",
+      "uid": "133905fd",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "narrate/host",
+      "branch": null,
       "worktree": true,
       "status": "busy",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1795955126,
-      "createdAt": 1795955127,
+      "activity": 1795963175,
+      "createdAt": 1795963176,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -55,14 +55,11 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1795955127,
-      "contentAt": 1795955126,
+      "busySince": 1795963176,
+      "contentAt": 1795963175,
       "terminal": null,
       "reply": null,
-      "scm": {
-        "dirty": 5,
-        "pull": null
-      }
+      "scm": null
     },
     {
       "id": "@1",
@@ -70,7 +67,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "f850d557",
+      "uid": "fb21e969",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -90,8 +87,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1795955128,
-      "createdAt": 1795955127,
+      "activity": 1795963178,
+      "createdAt": 1795963176,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -104,8 +101,8 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1795955127,
-      "contentAt": 1795955128,
+      "busySince": 1795963176,
+      "contentAt": 1795963178,
       "terminal": null,
       "reply": null,
       "scm": {
@@ -120,7 +117,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "c7c48a34",
+      "uid": "a8fb4ad1",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -154,11 +151,11 @@
         ]
       },
       "answerable": true,
-      "askId": "32933b670c3f68ca",
+      "askId": "d29806c15bb465a5",
       "viewers": 0,
       "devices": [],
-      "activity": 1795955127,
-      "createdAt": 1795955127,
+      "activity": 1795963176,
+      "createdAt": 1795963176,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -171,7 +168,7 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1795955128,
+      "contentAt": 1795963178,
       "terminal": null,
       "reply": null,
       "scm": null,
@@ -420,7 +417,7 @@
           "args": [
             "--ask-for-approval",
             "never",
-            "--sandbox",
+            "--host",
             "workspace-write"
           ],
           "description": "Runs without asking, but can only write inside the workspace."
@@ -429,10 +426,10 @@
           "id": "yolo",
           "name": "Full access",
           "args": [
-            "--dangerously-bypass-approvals-and-sandbox"
+            "--dangerously-bypass-approvals-and-host"
           ],
           "dangerous": true,
-          "description": "No approvals and no sandbox: runs any command anywhere."
+          "description": "No approvals and no host: runs any command anywhere."
         }
       ],
       "effort": {
@@ -1225,6 +1222,7 @@
     "reviewLinks": 1,
     "reviewReady": 1,
     "reviewPost": 1,
+    "reviewChecks": 1,
     "usage": 1,
     "activityPush": 1,
     "interruptions": 2,
