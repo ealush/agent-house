@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "133905fd",
+      "uid": "8eef4e44",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -29,10 +29,10 @@
       "command": "bash",
       "cwd": "/repo/apps/server",
       "project": "agent-house",
-      "projectPath": "/home/me/code/agent-house",
-      "branch": null,
-      "worktree": true,
-      "status": "busy",
+      "projectPath": "/repo",
+      "branch": "draft-snippet/server",
+      "worktree": false,
+      "status": "idle",
       "detail": null,
       "limit": null,
       "limitResetsAt": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1795963175,
-      "createdAt": 1795963176,
+      "activity": 1795978182,
+      "createdAt": 1795978183,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -55,11 +55,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1795963176,
-      "contentAt": 1795963175,
+      "contentAt": 1795978182,
       "terminal": null,
       "reply": null,
-      "scm": null
+      "draft": null,
+      "scm": {
+        "dirty": 26,
+        "pull": null
+      }
     },
     {
       "id": "@1",
@@ -67,7 +70,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "fb21e969",
+      "uid": "4c2d74d9",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -87,8 +90,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1795963178,
-      "createdAt": 1795963176,
+      "activity": 1795978185,
+      "createdAt": 1795978183,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -101,10 +104,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1795963176,
-      "contentAt": 1795963178,
+      "busySince": 1795978183,
+      "contentAt": 1795978185,
       "terminal": null,
       "reply": null,
+      "draft": {
+        "text": "and then the docs",
+        "at": 1795978185427
+      },
       "scm": {
         "dirty": 0,
         "pull": null
@@ -117,7 +124,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "a8fb4ad1",
+      "uid": "306b8796",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -151,11 +158,11 @@
         ]
       },
       "answerable": true,
-      "askId": "d29806c15bb465a5",
+      "askId": "59ee8461de359010",
       "viewers": 0,
       "devices": [],
-      "activity": 1795963176,
-      "createdAt": 1795963176,
+      "activity": 1795978183,
+      "createdAt": 1795978183,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -168,9 +175,10 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1795963178,
+      "contentAt": 1795978185,
       "terminal": null,
       "reply": null,
+      "draft": null,
       "scm": null,
       "recovery": null
     }
@@ -417,7 +425,7 @@
           "args": [
             "--ask-for-approval",
             "never",
-            "--host",
+            "--sandbox",
             "workspace-write"
           ],
           "description": "Runs without asking, but can only write inside the workspace."
@@ -426,10 +434,10 @@
           "id": "yolo",
           "name": "Full access",
           "args": [
-            "--dangerously-bypass-approvals-and-host"
+            "--dangerously-bypass-approvals-and-sandbox"
           ],
           "dangerous": true,
-          "description": "No approvals and no host: runs any command anywhere."
+          "description": "No approvals and no sandbox: runs any command anywhere."
         }
       ],
       "effort": {
@@ -1230,6 +1238,7 @@
     "voice": 3,
     "notes": 2,
     "draftParts": 1,
+    "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
     "sendId": 1,

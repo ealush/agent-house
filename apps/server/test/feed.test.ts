@@ -125,6 +125,11 @@ test('a long message arrives whole, and one over the limit is refused as too lon
     const parts = [{ kind: 'quote', body: 'the reply' }, { kind: 'paste', body: long }];
     await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: `> the reply\n\n${long}\n\nand this`, parts } });
     assert.deepEqual((await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft.parts, parts);
+    // Lists see it as the session's draft (draftPreview), plain and clipped, until it's cleared.
+    const listed = await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.draft, 5000, 'the draft on its row');
+    assert.ok(listed.text.startsWith('the reply w0 w1') && listed.text.endsWith('…') && typeof listed.at === 'number', JSON.stringify(listed));
+    await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '' } });
+    await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.draft === null, 5000, 'the draft gone from its row');
 
     const over = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'x'.repeat(128 * 1024 + 1) } });
     assert.equal(over.status, 400);

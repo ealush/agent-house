@@ -179,6 +179,9 @@ test('the shapes clients read are still all there', async () => {
   assert.equal(attached.status, 200, attached.body);
   take('space-projects.json', 'PUT /api/spaces/:name/projects', attached.json());
   await until(async () => (await state()).windows.find((w: { uid: string }) => w.uid === uid)?.space === 'Contract', 15000, 'the shell in the Space its repository is attached to');
+  // Text left in the shell's box: its row carries it as its draft (draftPreview).
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { cookie, body: { text: 'and then the docs', device: 'iPhone', client: 'contract' } })).status, 200);
+  await until(async () => (await state()).windows.find((w: { uid: string }) => w.uid === uid)?.draft?.text === 'and then the docs', 15000, 'the shell row with its draft');
   take('hello.json', 'GET /api/hello', (await http(ah, 'GET', '/api/hello')).json());
   take('auth-status.json', 'GET /api/auth/status', (await http(ah, 'GET', '/api/auth/status', { cookie })).json());
   take('state.json', 'GET /api/state', await state());
