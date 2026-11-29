@@ -139,6 +139,7 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
 
     /// Tapped in the tab bar: the keyboard rises as the page shows, in the same pass, so the
     /// field goes up with it from over the tab bar (Back from a session found leaves it down).
+    /// The switch to Search moves the pages as the keyboard starts (`SearchMorph`).
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         if raiseOnAppear {
@@ -147,6 +148,12 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         }
         focusIfAsked()
     }
+
+    /// Whether the field has the keyboard (on its way up, it may not have moved yet).
+    var typing: Bool { field.isFirstResponder }
+
+    /// What's found, under the field: the switch to and from Search moves it.
+    var pageView: UIView { page.view }
 
     /// Asked for by name on its way here: the field takes the keyboard, as a tap on the tab gives it.
     private func focusIfAsked() {

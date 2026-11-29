@@ -8,15 +8,16 @@ import SwiftUI
 struct AhLargeTitle: View {
     let title: String
     var tagline: String? = nil
+    /// A phone tab's own (`tabTitle`): the switch to and from Search turns it into the other's.
+    var tab: (id: String, scene: SceneModel)? = nil
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            (Text(title).foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
-                .font(.ah(.largeTitle))
-                .tracking(-0.6)
+            let word = AhTitleWord(word: title)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel(title)
+            if let tab { word.tabTitle(tab.id, word: title, in: tab.scene) } else { word }
             if let tagline, !tagline.isEmpty {
                 Text(tagline).font(.custom(AhType.ui, size: 17, relativeTo: .headline)).foregroundStyle(theme.text2)
                     // Counts change in place, as numbers do, not as two sentences ghosting
@@ -27,6 +28,39 @@ struct AhLargeTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
         .padding(.bottom, 6)
+    }
+}
+
+/// A large title's word and its full stop, as every page's title draws them.
+struct AhTitleWord: View {
+    let word: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        (Text(word).foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
+            .font(.ah(.largeTitle))
+            .tracking(-0.6)
+    }
+}
+
+extension View {
+    /// A phone tab's title word (`SceneModel.tabTitles`): what it says and where it's drawn are
+    /// kept, so switching to or from Search turns it into the other tab's in place; while that
+    /// runs, it's out of sight under the one changing.
+    func tabTitle(_ tab: String, word: String, in scene: SceneModel) -> some View {
+        modifier(TabTitleWord(tab: tab, word: word, scene: scene))
+    }
+}
+
+private struct TabTitleWord: ViewModifier {
+    let tab: String
+    let word: String
+    let scene: SceneModel
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(scene.titleMorphing ? 0 : 1)
+            .onGeometryChange(for: TabTitleSpot.self) { TabTitleSpot(word: word, frame: $0.frame(in: .global)) } action: { scene.tabTitles[tab] = $0 }
     }
 }
 

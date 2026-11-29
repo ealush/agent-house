@@ -988,6 +988,46 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         return nil
     }
 
+    /// Into Search from a tab's page, or out of it back to one, as one movement with the
+    /// keyboard (`SearchMorph`). Any other switch, or one with a session pushed on either tab,
+    /// cuts, as tabs do.
+    func tabBarController(_ tabBarController: UITabBarController, animationControllerForTransitionFrom fromVC: UIViewController, to toVC: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
+        guard let from = tabID(of: fromVC), let to = tabID(of: toVC), (from == Self.searchID) != (to == Self.searchID),
+              [fromVC, toVC].allSatisfy({ ($0 as? UINavigationController)?.viewControllers.count == 1 }) else { return nil }
+        let opening = to == Self.searchID
+        let page = opening ? from : to
+        let pageView = (opening ? fromVC : toVC).view!
+        let theme = root.theme.theme(scene.app.preferences.appearance)
+        // Asked once both pages are laid out where they'll be: Search's title, the first time,
+        // only then.
+        return SearchMorph(opening: opening, search: searchPage, ground: UIColor(theme.background)) { [weak self] in
+            guard let self, !UIAccessibility.isReduceMotionEnabled else { return (0, nil) }
+            let (lift, titles) = self.titles(page: page, pageView: pageView)
+            guard let titles else { return (lift, nil) }
+            scene.titleMorphing = true
+            return (lift, .init(page: titles.page, search: titles.search, theme: theme, word: titleWord) { [scene] in scene.titleMorphing = false })
+        }
+    }
+
+    /// The title turning from one tab's into Search's, or back (`SearchMorph`).
+    private lazy var titleWord = SearchTitleWord()
+
+    private func tabID(of controller: UIViewController) -> String? {
+        navs.first { $0.value === controller }?.key
+    }
+
+    /// How far a page's title sits below Search's, as both were last laid out, and the two
+    /// titles, to turn one into the other. Either not known yet, or out of sight (a list
+    /// scrolled down): no title to turn, and the page's bar's height, which Search hasn't. A
+    /// long Space name, drawn smaller, crosses as it is.
+    private func titles(page: String, pageView: UIView) -> (CGFloat, (page: TabTitleSpot, search: TabTitleSpot)?) {
+        if let spot = scene.tabTitles[page], let search = scene.tabTitles[Self.searchID], search.frame.minY > 0,
+           case let lift = spot.frame.minY - search.frame.minY, (0...160).contains(lift) {
+            return (lift, abs(spot.frame.height - search.frame.height) < 1 ? (spot, search) : nil)
+        }
+        return (SearchMorph.bar(in: pageView)?.bounds.height ?? 0, nil)
+    }
+
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
         let id = Self.id(of: selectedTab)
         guard let route = Self.route(ofTab: id) else { return }
