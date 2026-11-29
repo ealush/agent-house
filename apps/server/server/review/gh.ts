@@ -351,8 +351,14 @@ export async function checkRuns(root: string, repo: string, sha: string): Promis
   });
 }
 
-/** Failed log lines for a GitHub Actions workflow run; empty string when unavailable. */
-export async function failedRunLog(root: string, runId: number): Promise<string> {
+/** Failed log lines for one job, falling back to its workflow run; empty string when unavailable. */
+export async function failedRunLog(root: string, runId: number | null, jobId?: number): Promise<string> {
+  if (jobId !== undefined && Number.isInteger(jobId) && jobId > 0) {
+    try {
+      return await gh(root, ['run', 'view', '--job', String(jobId), '--log-failed'], 30_000);
+    } catch {}
+  }
+  if (runId === null) return '';
   if (!Number.isInteger(runId) || runId <= 0) return '';
   try {
     return await gh(root, ['run', 'view', String(runId), '--log-failed'], 30_000);
@@ -388,7 +394,7 @@ export function parseFailedLog(raw: string): { tests: string[]; excerpt: string;
   const seen = new Set<string>();
   const add = (t: string) => {
     const s = t.trim().slice(0, 160);
-    if (s && !seen.has(s) && tests.length < 10) {
+    if (s && !/^failing tests:$/i.test(s) && !seen.has(s) && tests.length < 10) {
       seen.add(s);
       tests.push(s);
     }

@@ -8,7 +8,7 @@ import { ensureMigrated, getDb } from './db.ts';
 import { SideChatStore } from './sidechat.ts';
 import { ReviewService, readTextFile, replyMark, threadTitle, type SessionLite } from './review/service.ts';
 import { commitRefsIn } from './review/git.ts';
-import { imageSource } from './review/gh.ts';
+import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { runReviewTool } from './review/reviewer.ts';
 import { pr, withGh, world } from '../test/reviewWorld.ts';
 
@@ -1447,7 +1447,30 @@ test('review: repos() discovers configured project roots with zero sessions runn
   });
 });
 
-test('review: layerChecks reports failing tests, flake hints, passedAbove, and reruns failed jobs', async () => {
+test('review: failedRunLog prefers job logs, falls back to the run, and tolerates unavailable logs', async () => {
+  const w = await world();
+  await writeFile(w.stateFile, JSON.stringify({ jobLogs: { 101: 'job failure' }, runLogs: { 9001: 'workflow failure' } }));
+  await withGh(w, async () => {
+    assert.equal(await failedRunLog(w.local, 9001, 101), 'job failure');
+    assert.equal(await failedRunLog(w.local, null, 101), 'job failure', 'a job does not need a workflow URL');
+    assert.equal(await failedRunLog(w.local, 9001, 999), 'workflow failure');
+    assert.equal(await failedRunLog(w.local, 9001), 'workflow failure');
+    assert.equal(await failedRunLog(w.local, 9999, 999), '');
+    assert.equal(await failedRunLog(w.local, null, 999), '');
+    const log = await readFile(`${w.stateFile}.log`, 'utf8');
+    assert.equal(await failedRunLog(w.local, -1, 0), '');
+    assert.equal(await readFile(`${w.stateFile}.log`, 'utf8'), log, 'invalid IDs never reach gh');
+    assert.match(log, /run view --job 101 --log-failed/);
+    assert.match(log, /run view --job 999 --log-failed\nrun view 9001 --log-failed/);
+  });
+});
+
+test('review: parseFailedLog skips the node:test summary heading', () => {
+  const parsed = parseFailedLog('✖ failing tests:\n✖ first test (12ms)\n✖ second test (1.5s)\n✖ first test (12ms)\n');
+  assert.deepEqual(parsed.tests, ['first test', 'second test']);
+});
+
+test('review: layerChecks reports per-job failing tests, flake hints, passedAbove, and reruns failed jobs', async () => {
   const t = await setup();
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
@@ -1461,23 +1484,41 @@ test('review: layerChecks reports failing tests, flake hints, passedAbove, and r
       (st as Record<string, unknown>).checkRuns = {
         [sha1]: [
           { id: 101, name: 'server', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/101' },
-          { id: 102, name: 'contract', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/9001/job/102' },
+          { id: 102, name: 'contract', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/me/proj/actions/runs/9001/job/102' },
+          { id: 103, name: 'build', status: 'completed', conclusion: 'success', html_url: 'https://github.com/me/proj/actions/runs/9001/job/103' },
+          { id: 104, name: 'external', status: 'completed', conclusion: 'failure', html_url: 'https://ci.example.com/check/104' },
         ],
       };
+      (st as Record<string, unknown>).jobLogs = {
+        101: 'server\tRun tests\t2026-11-29T10:00:00Z ✖ failing tests:\nserver\tRun tests\t2026-11-29T10:00:00Z ✖ activities survive a host restart (52ms)\nserver\tRun tests\t2026-11-29T10:00:01Z AssertionError: expected 1 to equal 2\n',
+        102: 'contract\tRun tests\t2026-11-29T10:00:00Z ✖ contract fields stay additive (12ms)\n',
+        104: 'FAIL external check\n',
+      };
       (st as Record<string, unknown>).runLogs = {
-        9001: 'server\tRun tests\t2026-11-29T10:00:00Z ✖ activities survive a host restart (52ms)\nserver\tRun tests\t2026-11-29T10:00:01Z AssertionError: expected 1 to equal 2\n',
+        9001: '✖ activities survive a host restart (52ms)\n✖ contract fields stay additive (12ms)\n',
       };
     });
     await t.svc.sync(v.id, true);
 
     const detail = await t.svc.layerChecks(v.id, 1);
     assert.equal(detail.head, sha1);
-    assert.equal(detail.runs.length, 2);
+    assert.equal(detail.runs.length, 4);
     const failed = detail.runs.find((r) => r.name === 'server')!;
     assert.equal(failed.runId, 9001);
     assert.deepEqual(failed.failedTests, ['activities survive a host restart']);
     assert.equal(failed.flaky, true, 'recognizes known flaky test');
     assert.match(failed.excerpt ?? '', /AssertionError/);
+    assert.doesNotMatch(failed.excerpt ?? '', /contract fields/);
+    const contract = detail.runs.find((r) => r.name === 'contract')!;
+    assert.deepEqual(contract.failedTests, ['contract fields stay additive']);
+    assert.equal(contract.flaky, false, 'another job in the same run does not inherit the flake hint');
+    assert.doesNotMatch(contract.excerpt ?? '', /activities survive|AssertionError/);
+    assert.equal(detail.runs.find((r) => r.name === 'build')!.failedTests, undefined);
+    assert.deepEqual(detail.runs.find((r) => r.name === 'external')!.failedTests, ['external check']);
+    const log = await readFile(`${t.w.stateFile}.log`, 'utf8');
+    assert.match(log, /run view --job 101 --log-failed/);
+    assert.match(log, /run view --job 102 --log-failed/);
+    assert.doesNotMatch(log, /run view 9001|run view --job 103/);
     assert.deepEqual(detail.passedAbove, { pr: 2, role: 'F2' }, 'reports that layer above passed CI');
 
     const rerun = await t.svc.rerunChecks(v.id, 1);

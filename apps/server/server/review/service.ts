@@ -1388,16 +1388,15 @@ export class ReviewService {
     if (!validSha(head)) return { head: '', runs: [], passedAbove: null };
     const runs: LayerCheckRun[] = await checkRuns(s.repoRoot, s.repo, head);
     const failing = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes((r.conclusion ?? '').toLowerCase()));
-    const runIds = [...new Set(failing.map((r) => r.runId).filter((x): x is number => x !== null))].slice(0, 3);
     const logs = new Map<number, { tests: string[]; excerpt: string; flaky: boolean }>();
     await Promise.all(
-      runIds.map(async (runId) => {
-        const raw = await failedRunLog(s.repoRoot, runId);
-        if (raw) logs.set(runId, parseFailedLog(raw));
+      failing.slice(0, 3).map(async (r) => {
+        const raw = await failedRunLog(s.repoRoot, r.runId, r.id);
+        if (raw) logs.set(r.id, parseFailedLog(raw));
       }),
     );
     const enriched: LayerCheckRun[] = runs.map((r) => {
-      const parsed = r.runId !== null && failing.includes(r) ? logs.get(r.runId) : undefined;
+      const parsed = logs.get(r.id);
       return parsed ? { ...r, failedTests: parsed.tests, excerpt: parsed.excerpt, flaky: parsed.flaky } : r;
     });
     const layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });

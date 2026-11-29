@@ -65,8 +65,9 @@ else if (a[0] === 'pr' && a[1] === 'create') {
 }
 else if (a[0] === 'stack' && a[1] === '--version') { if (st.noGhStack) process.exit(1); process.stdout.write('gh stack version 0.2.1'); }
 else if (a[0] === 'run' && a[1] === 'view') {
-  const id = Number(a[2]);
-  const log = (st.runLogs || {})[id] || '';
+  const job = a.indexOf('--job');
+  const id = Number(job >= 0 ? a[job + 1] : a[2]);
+  const log = (job >= 0 ? st.jobLogs || {} : st.runLogs || {})[id] || '';
   if (!log) process.exit(1);
   process.stdout.write(log);
 }
