@@ -144,7 +144,10 @@ recording may take four minutes to arrive.
   file or chip) and ended with ✓ (or by letting go of a held microphone), what was
   said is sent once it's written down, as Send would send it; with anything in the
   box already, or ended any other way (a call taking the microphone, the time
-  limit, leaving the session), the words go in and wait for Send. Only a failure shows a card over
+  limit, leaving the session), the words go in and wait for Send. Send (or Return) pressed while
+  the ring turns does the same: the message goes once the words are in, even if the session
+  or the app was left meanwhile. While it's set to go, Send shows full strength; pressed again,
+  the words wait in the box after all. A failure, or nothing heard, sends nothing. Only a failure shows a card over
   the conversation. What goes in is the cleanup's words; if the cleanup fails, the
   words as the speech subscription heard them; if that fails too, the device's own
   hearing. A toast says when it fell back. There's no undo for a cleanup.

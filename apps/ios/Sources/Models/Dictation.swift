@@ -128,8 +128,34 @@ final class DictationModel {
     /// Words as You Speak (Settings → Voice, this device's): each batch goes into the box as
     /// soon as the host hears it; set at launch from the device's preferences.
     static var wordsAsYouSpeak: @MainActor () -> Bool = { true }
+    /// Asked for while what was said is being written down, so it finishes with the app put
+    /// away (and a Send pressed meanwhile goes): returns what to call once it's done. (The
+    /// app's layer sets it; none in tests.)
+    static var keepWriting: (@MainActor () -> (@MainActor () -> Void))?
 
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase = .idle {
+        // A Send pressed while writing is that dictation's: one that failed, or the next, never sends it.
+        didSet {
+            switch phase {
+            case .writing, .idle: break
+            default: whenWritten = nil
+            }
+            // The box's Send is this dictation's alone, while you speak.
+            switch phase {
+            case .starting, .listening: break
+            default: boxSend = nil
+            }
+        }
+    }
+    /// What goes once the words are in: Send, pressed while they were being written down
+    /// (`pressed`), or the box's own Send, for words said into an empty box and ended with ✓.
+    private var whenWritten: (send: @MainActor () -> Void, pressed: Bool)?
+    /// The message goes as soon as the words are in the box.
+    var sendsWhenWritten: Bool { isWriting && whenWritten != nil }
+    /// What the box's Send does, given by the box as you start dictating: words said into an
+    /// empty box go through it, whether or not the box is still on screen by then. Let go as
+    /// listening ends (it holds the box's session, and so this model).
+    @ObservationIgnored var boxSend: (@MainActor () -> Void)?
     private(set) var level: Float = 0
     /// Loudness over the last few seconds, oldest first (about 30 a second): the box's waves.
     private(set) var levels: [Float] = []
@@ -149,13 +175,8 @@ final class DictationModel {
         heard.filter { ($0.start ?? .infinity) >= placedThrough - 0.1 }.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private(set) var last: Inserted?
-    /// Moves on each time words said into an empty box are in it, with ✓ (or the microphone let
-    /// go) what ended it: the box sends them, as Send would.
-    private(set) var sends = 0
     /// The box held nothing as this dictation started (no text, file or chip).
     private var startedEmpty = false
-    /// You ended it, into a box that was empty: once the words are in, they go.
-    private var sendsWhenWritten = false
     /// The host's Voice settings; nil when it doesn't do voice or before they're read.
     private(set) var settings: VoiceSettings?
     /// This dictation puts each batch in the box as it's heard (Words as You Speak).
@@ -234,6 +255,23 @@ final class DictationModel {
     /// What was said is being written down (and tidied): Send waits for it.
     var isWriting: Bool { phase == .writing }
 
+    /// Send, pressed while what was said is being written down: `send` goes once the words are
+    /// in the box, whether or not its screen (or the app) is still in front by then. Pressed
+    /// again (or once the words were going anyway), they wait for you after all.
+    func sendWhenWritten(_ send: @escaping @MainActor () -> Void) {
+        guard isWriting else { return }
+        whenWritten = whenWritten == nil ? (send, true) : nil
+    }
+
+    /// The words are in the box: what was to go once they were goes now. `edited`: what went in
+    /// as you spoke was changed, so only a Send you pressed sends it.
+    private func sendIfAsked(edited: Bool = false) {
+        guard let armed = whenWritten else { return }
+        whenWritten = nil
+        if edited && !armed.pressed { return }
+        armed.send()
+    }
+
     /// Reads the host's settings (on showing the composer, and as each dictation starts).
     func refresh() async {
         guard hostDoesVoice() else { settings = nil; return }
@@ -267,7 +305,6 @@ final class DictationModel {
         placed = ""
         editedLive = false
         startedEmpty = composer.isEmpty
-        sendsWhenWritten = false
         // The words may need this device after all (the settings changed): read them while
         // listening, and decide when the recording ends.
         reading = Task { await refresh() }
@@ -337,8 +374,11 @@ final class DictationModel {
     func finish(into composer: ComposerModel, send: Bool = false) async {
         guard isListening, let capture else { return }
         limit?.cancel()
-        sendsWhenWritten = send && startedEmpty
+        let boxSend = self.boxSend
         phase = .writing
+        if send, startedEmpty, let boxSend { whenWritten = (boxSend, false) }
+        let release = Self.keepWriting?()
+        defer { release?() }
         let result: CaptureResult
         do {
             result = try await capture.finish()
@@ -366,7 +406,7 @@ final class DictationModel {
     /// Stops listening and keeps nothing: what went into the box as you spoke comes out again.
     func cancel(in composer: ComposerModel? = nil) async {
         attempt += 1
-        sendsWhenWritten = false
+        whenWritten = nil
         limit?.cancel()
         reading?.cancel()
         hearing?.cancel()
@@ -419,6 +459,8 @@ final class DictationModel {
     func retry(into composer: ComposerModel) async {
         guard case .failed(_, true) = phase, let kept else { return }
         phase = .writing
+        let release = Self.keepWriting?()
+        defer { release?() }
         await settingsRead()
         if !batches.isEmpty {
             for i in batches.indices where batches[i].text == nil { batches[i].queued = false }
@@ -578,6 +620,7 @@ final class DictationModel {
         queue(into: composer)
         await hearing?.value
         if batches.contains(where: { $0.text == nil }) {
+            whenWritten = nil
             if closed { finished(result); return }
             kept = result
             capture = nil
@@ -588,6 +631,7 @@ final class DictationModel {
         let byDevice = batches.contains(where: \.byDevice)
         let missed = batches.contains(where: \.missed)
         guard !raw.isEmpty else {
+            whenWritten = nil
             finished(result)
             composer.notify("Didn’t catch anything.")
             return
@@ -597,6 +641,7 @@ final class DictationModel {
             finished(result)
             last = nil
             composer.notify("Kept your edits; the rest went in as said.")
+            sendIfAsked(edited: true)
             return
         }
         var text = raw
@@ -621,19 +666,13 @@ final class DictationModel {
             finished(result)
             last = nil
             composer.notify("Kept your edits; the rest went in as said.")
+            sendIfAsked(edited: true)
             return
         }
         last = Inserted(text: text, raw: raw, heardBy: byDevice ? thisDevice : speech, cleanedBy: cleanedBy)
         finished(result)
         if let note { composer.notify(note) }
         sendIfAsked()
-    }
-
-    /// The words are in: a box that was empty when you started sends them, now (`sends`).
-    private func sendIfAsked() {
-        guard sendsWhenWritten else { return }
-        sendsWhenWritten = false
-        sends += 1
     }
 
     private func dropBatches() {
@@ -647,7 +686,7 @@ final class DictationModel {
 
     func dismiss() {
         guard !isBusy else { return }
-        sendsWhenWritten = false
+        whenWritten = nil
         discardKept()
         phase = .idle
     }
@@ -655,6 +694,7 @@ final class DictationModel {
     private func write(_ result: CaptureResult, into composer: ComposerModel) async {
         do {
             guard let words = try await words(for: result) else {
+                whenWritten = nil
                 finished(result)
                 composer.notify("Didn’t catch anything.")
                 return
@@ -666,6 +706,7 @@ final class DictationModel {
             if let note = words.note { composer.notify(note) }
             sendIfAsked()
         } catch {
+            whenWritten = nil
             // Its session is gone: no Try Again to keep the recording for.
             if closed { finished(result); return }
             kept = result

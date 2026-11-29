@@ -145,7 +145,7 @@ struct ComposerBox<Action: View>: View {
     var expand: (() -> Void)? = nil
     /// What Send does once words said into an empty box are in (a session's, which flies them
     /// up into the conversation); nil, the role's (`ComposerRole.send`).
-    var sendDictated: (() -> Void)? = nil
+    var sendDictated: (@MainActor () -> Void)? = nil
     /// Just before dictation starts listening (a session's box folds its settings away).
     var willDictate: () -> Void = {}
     /// Changed for each ask for the keyboard, where the box is asked directly (New session's).
@@ -270,7 +270,12 @@ struct ComposerBox<Action: View>: View {
             // empty, as Messages has it, and still there to add to a draft.
             HStack(spacing: ButtonGroup.corner) {
                 if let dictation, role.editable {
-                    DictationMic(dictation: dictation, composer: composer, ringsWhileWriting: micRings, willStart: willDictate)
+                    DictationMic(dictation: dictation, composer: composer, ringsWhileWriting: micRings) {
+                        // Its Send, for words said into an empty box and ended with ✓: once they're
+                        // in, they go, even with the box (or the app) left by then.
+                        dictation.boxSend = sendDictated ?? { [role, composer] in role.send(composer) }
+                        willDictate()
+                    }
                 }
                 action()
             }
@@ -314,10 +319,6 @@ struct ComposerBox<Action: View>: View {
                 Haptics.selection()
                 AccessibilityNotification.Announcement("Dictation added to the message").post()
             }
-        }
-        // Said into an empty box and ended with ✓: once the words are in, they go.
-        .onChange(of: dictation?.sends) { _, _ in
-            if let sendDictated { sendDictated() } else { role.send(composer) }
         }
         // Left while listening, what was said goes into the box; a start still waiting stops.
         .onDisappear {

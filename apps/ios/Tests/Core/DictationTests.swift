@@ -20,6 +20,8 @@ private final class VoiceHost: HTTPTransport, @unchecked Sendable {
     /// dictate calls fail first.
     var batchTexts: [String] = []
     var failing = 0
+    /// How long writing down takes (dictate and refine each).
+    var slow: Duration = .zero
     private(set) var asked: [(method: String, path: String, query: String?, body: Data?)] = []
 
     func all(_ path: String) -> [(query: String?, body: Data?)] { lock.withLock { asked.filter { $0.path == path }.map { ($0.query, $0.body) } } }
@@ -36,6 +38,7 @@ private final class VoiceHost: HTTPTransport, @unchecked Sendable {
         switch url.path {
         case "/api/voice": return answer(200, settings)
         case "/api/voice/dictate":
+            if slow > .zero { try? await Task.sleep(for: slow) }
             let next: (Int, Any) = lock.withLock {
                 if failing > 0 { failing -= 1; return (502, ["error": "speech provider: 503 busy", "code": "voice_provider"]) }
                 if !batchTexts.isEmpty { let t = batchTexts.removeFirst(); return (200, ["raw": t, "text": t, "style": "verbatim", "speech": "Groq", "cleanedBy": NSNull()]) }
@@ -320,6 +323,14 @@ private var claude: [String: Any] { ["subscriptionId": "s2", "name": "Claude", "
 @MainActor
 private func until(_ done: () -> Bool) async {
     for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+/// The box's Send, counted each time dictation calls it.
+@MainActor private final class BoxSend { var count = 0 }
+@MainActor private func sends(_ model: DictationModel) -> BoxSend {
+    let sent = BoxSend()
+    model.boxSend = { sent.count += 1 }
+    return sent
 }
 
 private func query(_ q: String?) -> [String: String] {
@@ -676,27 +687,30 @@ private func query(_ q: String?) -> [String: String] {
     host.settings["speech"] = groq
     host.settings["cleanup"] = claude
     let (model, composer, _) = bed(host)
+    let modelSent = sends(model)
     await model.refresh()
     await model.toggle(into: composer)
-    #expect(model.sends == 0, "not while you speak")
+    #expect(modelSent.count == 0, "not while you speak")
     await model.toggle(into: composer)
     #expect(composer.text == "Fix the build.", "the words are in first")
-    #expect(model.sends == 1, "then the box sends them")
+    #expect(modelSent.count == 1, "then the box sends them")
     #expect(!host.paths().contains { $0.hasSuffix("/send") }, "the box sends, not dictation")
+    #expect(model.boxSend == nil, "let go once listening ended: it holds the box's session")
 
     // Words as you speak, a long one: once tidied in place, it goes too.
     host.batchTexts = ["okay so first", "and the last"]
     host.refined = (200, ["text": "First, and the last.", "cleanedBy": "Claude"])
     let (long, box, capture) = bed(host)
+    let longSent = sends(long)
     capture.heard = "okay so first and the last"
     capture.batches = 1
     await long.refresh()
     await long.toggle(into: box)
     await until { box.text == "okay so first" }
-    #expect(long.sends == 0, "in the box as you speak, but not sent")
+    #expect(longSent.count == 0, "in the box as you speak, but not sent")
     await long.toggle(into: box)
     #expect(box.text == "First, and the last.")
-    #expect(long.sends == 1)
+    #expect(longSent.count == 1)
 }
 
 @MainActor
@@ -704,18 +718,20 @@ private func query(_ q: String?) -> [String: String] {
     let host = VoiceHost()
     host.settings["speech"] = groq
     let (model, composer, _) = bed(host, draft: "Then")
+    let modelSent = sends(model)
     await model.refresh()
     await model.toggle(into: composer)
     await model.toggle(into: composer)
     #expect(composer.text == "Then Fix the build.")
-    #expect(model.sends == 0, "words above: they wait for Send")
+    #expect(modelSent.count == 0, "words above: they wait for Send")
 
     let (after, box, _) = bed(host, draft: "  ")
+    let afterSent = sends(after)
     box.caret = 0
     await after.refresh()
     await after.toggle(into: box)
     await after.toggle(into: box)
-    #expect(after.sends == 1, "only spaces is empty")
+    #expect(afterSent.count == 1, "only spaces is empty")
 }
 
 @MainActor
@@ -723,18 +739,19 @@ private func query(_ q: String?) -> [String: String] {
     let host = VoiceHost()
     host.settings["speech"] = groq
     let (model, composer, capture) = bed(host)
+    let modelSent = sends(model)
     await model.refresh()
     // A call took the microphone, the time ran out, the screen was left: the words go in, and wait.
     await model.toggle(into: composer)
     await model.finish(into: composer)
     #expect(composer.text == "Fix the build.")
-    #expect(model.sends == 0)
+    #expect(modelSent.count == 0)
 
     // ✕: nothing goes in, nothing goes.
     composer.text = ""
     await model.toggle(into: composer)
     await model.cancel(in: composer)
-    #expect(model.sends == 0)
+    #expect(modelSent.count == 0)
 
     // Nothing heard, by the host or this device: nothing to send.
     capture.fromFile = ""
@@ -742,5 +759,98 @@ private func query(_ q: String?) -> [String: String] {
     await model.toggle(into: composer)
     await model.toggle(into: composer)
     #expect(composer.text.isEmpty)
-    #expect(model.sends == 0)
+    #expect(modelSent.count == 0)
+}
+
+@MainActor
+@Test func sendPressedWhileWritingGoesOnceTheWordsAreIn() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    host.slow = .milliseconds(150)
+    let (model, composer, _) = bed(host)
+    await model.refresh()
+    await model.toggle(into: composer)
+    let done = Task { await model.toggle(into: composer) }
+    await until { model.isWriting }
+    var sent = 0
+    model.sendWhenWritten { sent += 1; composer.submit(working: false) }
+    #expect(model.sendsWhenWritten)
+    #expect(composer.text.isEmpty, "nothing goes before the words are in")
+    await done.value
+    #expect(sent == 1)
+    #expect(composer.text.isEmpty, "the words went with it")
+    await until { host.paths().contains { $0.hasSuffix("/send") } }
+    let body = host.last("/api/sessions/u1/send")?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    #expect(body?["text"] as? String == "Fix the build.", "what was said, as written down")
+    #expect(!model.sendsWhenWritten)
+}
+
+@MainActor
+@Test func doneInAnEmptyBoxShowsSendArmedAndPressingItKeepsTheWords() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    host.slow = .milliseconds(150)
+    let (model, composer, _) = bed(host)
+    let sent = sends(model)
+    await model.refresh()
+    await model.toggle(into: composer)
+    let done = Task { await model.toggle(into: composer) }
+    await until { model.isWriting }
+    #expect(model.sendsWhenWritten, "✓ in an empty box: Send is already on its way")
+    model.sendWhenWritten { Issue.record("pressing it again stops it, it doesn't send twice") }
+    #expect(!model.sendsWhenWritten)
+    await done.value
+    #expect(sent.count == 0)
+    #expect(composer.text == "Fix the build.", "in the box, for you to send")
+}
+
+@MainActor
+@Test func sendPressedTwiceWhileWritingWaitsForYouAfterAll() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    host.slow = .milliseconds(150)
+    let (model, composer, _) = bed(host)
+    await model.refresh()
+    await model.toggle(into: composer)
+    let done = Task { await model.toggle(into: composer) }
+    await until { model.isWriting }
+    var sent = 0
+    model.sendWhenWritten { sent += 1 }
+    model.sendWhenWritten { sent += 1 }
+    #expect(!model.sendsWhenWritten)
+    await done.value
+    #expect(sent == 0)
+    #expect(composer.text == "Fix the build.", "in the box, for you to send")
+}
+
+@MainActor
+@Test func aSendPressedWhileWritingThatFailsNeverGoesNorDoesTheNextDictation() async {
+    let host = VoiceHost()
+    host.settings["speech"] = groq
+    host.slow = .milliseconds(150)
+    host.dictation = (401, ["error": "signed out"])
+    let (model, composer, _) = bed(host)
+    await model.refresh()
+    await model.toggle(into: composer)
+    let done = Task { await model.toggle(into: composer) }
+    await until { model.isWriting }
+    var sent = 0
+    model.sendWhenWritten { sent += 1 }
+    await done.value
+    #expect(model.phase == .failed("signed out", retry: true))
+    #expect(!model.sendsWhenWritten)
+    host.dictation = (200, ["raw": "ok", "text": "OK.", "speech": "Groq", "cleanedBy": "Claude"])
+    await model.retry(into: composer)
+    #expect(composer.text == "OK.")
+    #expect(sent == 0, "Try Again is pressed anew; the Send before it was that attempt's")
+}
+
+@MainActor
+@Test func sendIsntArmedOutsideWriting() async {
+    let host = VoiceHost()
+    let (model, _, _) = bed(host, voice: false)
+    var sent = 0
+    model.sendWhenWritten { sent += 1 }
+    #expect(!model.sendsWhenWritten)
+    #expect(sent == 0)
 }

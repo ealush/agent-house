@@ -16,6 +16,8 @@ enum Sending {
     static func install(_ app: AppModel) {
         let outbox = app.outbox
         outbox.keepUploading = { name in keepUploading(name) }
+        // What was said, written down with the app put away: a Send pressed meanwhile goes.
+        DictationModel.keepWriting = { keepUploading("Writing down what you said") }
         outbox.keepAlive = { [weak app] id in
             let held = Held()
             // Out of time: the upload stops where it is (and the message comes back to its box).
