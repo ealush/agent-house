@@ -113,6 +113,169 @@
 
 /* ---- the list: stacks in review, projects to start from */
 
+.quick-open-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.quick-open-bar.compact {
+  margin-bottom: 4px;
+}
+
+.quick-open-bar:focus-within {
+  border-color: var(--accent-line);
+}
+
+.quick-open-bar input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.glance-pill.clickable {
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.glance-pill.clickable:hover,
+.glance-pill.clickable.on {
+  border-color: currentColor;
+}
+
+.checks-tray {
+  flex: none;
+  margin: 10px 18px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.checks-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checks-above {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--done) 12%, transparent);
+  color: var(--done);
+  font-size: 13px;
+}
+
+.checks-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.check-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.check-run-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.check-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.check-dot.ok {
+  background: var(--done);
+}
+
+.check-dot.bad {
+  background: var(--danger);
+}
+
+.check-dot.run {
+  background: var(--run);
+}
+
+.check-name {
+  font-weight: 600;
+}
+
+.check-failed-tests {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.check-log {
+  margin-left: 16px;
+}
+
+.check-log summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.check-log pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 220px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.file-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .review-list .accent {
   color: var(--accent);
 }

@@ -5,7 +5,7 @@
 // whole chain is one click, and ah warns when a PR would come before its base.
 // A stack on GitHub is its own group: reviewing it follows GitHub's stack.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { reviewApi, reviewHash, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
+import { parsePullLink, reviewApi, reviewHash, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
 import { showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
@@ -194,6 +194,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
   const [title, setTitle] = useState('');
   const [titled, setTitled] = useState(false);
   const [filter, setFilter] = useState('');
+  const [customPath, setCustomPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -202,9 +203,31 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
     if (stack) return;
     api.repos().then((r) => {
       setRepos(r);
-      setRoot((cur) => cur || (r.some((x) => x.root === lastRoot()) ? lastRoot() : (r[0]?.root ?? '')));
+      setRoot((cur) => cur || lastRoot() || (r[0]?.root ?? ''));
     }, (e) => setError(e.message));
   }, [stack?.id]);
+
+  const openFromInput = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = customPath.trim();
+    if (!raw || busy) return;
+    const pull = parsePullLink(raw);
+    if (pull) {
+      setBusy(true);
+      try {
+        const res = await api.openPull(pull.repo, pull.pr);
+        onDone(res.stack);
+      } catch (err) {
+        showError(err, `Couldn't open ${pull.repo}#${pull.pr}`);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    rememberRoot(raw);
+    setRoot(raw);
+    setCustomPath('');
+  };
   useEffect(() => {
     if (!root) return;
     setCands(null);
@@ -352,7 +375,24 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
       </header>
       <div className="pick-body">
         <section className="pick-list" aria-label="Open pull requests">
-          {repos?.length === 0 && <p className="panel-msg">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in.</p>}
+          {!stack && (
+            <form className="quick-open-bar compact" onSubmit={openFromInput}>
+              <Icon name="pull" size={15} />
+              <input
+                value={customPath}
+                onChange={(e) => setCustomPath(e.target.value)}
+                placeholder="Open a GitHub PR link or another local repo path (e.g. ~/code/my-repo)…"
+                aria-label="Open a PR link or repository path"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              <button type="submit" className="btn small" disabled={!customPath.trim() || busy}>
+                {parsePullLink(customPath) ? 'Open PR' : 'Load repo'}
+              </button>
+            </form>
+          )}
+          {repos?.length === 0 && !root && <p className="panel-msg">No GitHub repositories found automatically yet. Enter a local repository path or paste a GitHub PR link above.</p>}
           {error && <p className="panel-msg">{error}</p>}
           {!cands && !error && root && <p className="panel-msg">Asking GitHub…</p>}
           {cands && all.size === 0 && <p className="panel-msg">No open pull requests in {cands.repo}.</p>}

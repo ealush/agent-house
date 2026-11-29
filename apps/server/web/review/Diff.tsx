@@ -10,6 +10,16 @@ export type Severity = 'blocking' | 'should' | 'nit';
 
 const STATE_WORD: Record<string, string> = { sent: 'with the agent', addressed: 'fixed', wontfix: "won't fix" };
 
+/** Lockfiles, generated outputs, and size baselines start folded so real code comes first. */
+export function isGeneratedFile(path: string): boolean {
+  const p = path.toLowerCase();
+  const name = p.split('/').pop() ?? p;
+  if (['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'cargo.lock', 'package.resolved', 'gemfile.lock', 'poetry.lock', 'go.sum', 'llms.txt', 'llms-full.txt'].includes(name)) return true;
+  if (name.includes('bundle-size.baseline') || name.endsWith('.snap') || name.endsWith('.min.js') || name.endsWith('.min.css') || name.endsWith('.pb.go') || name.endsWith('.g.dart') || /\.generated\.[^.]+$/.test(name)) return true;
+  if (p.startsWith('dist/') || p.includes('/dist/') || p.startsWith('generated/') || p.includes('/generated/')) return true;
+  return false;
+}
+
 /** A finding's first line is its title; the rest is the why. */
 export function splitNote(text: string): { title: string; body: string } {
   const t = text.trim();
@@ -50,9 +60,9 @@ export function ReviewDiff({
 }: {
   patch: string;
   findings: Finding[];
-  onFile?: (f: { path: string; line: number; title: string; body: string; severity: Severity }) => Promise<void>;
+  onFile?: (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: Severity }) => Promise<void>;
   /** Log a line comment and send it straight back to the originating/owner session. */
-  onSendLine?: (f: { path: string; line: number; title: string; body: string; severity: Severity }) => Promise<void>;
+  onSendLine?: (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: Severity }) => Promise<void>;
   sessionName?: string | null;
   /** Bring the lines to the reviewer, with what you wrote as the start of your question. */
   onAsk?: (lines: AskedLines, note: string) => void;
@@ -87,13 +97,13 @@ export function ReviewDiff({
     setDraft('');
   }
 
-  async function submit(path: string, line: number, sendNow = false) {
+  async function submit(path: string, lineStart: number, lineEnd: number, sendNow = false) {
     const { title, body } = splitNote(draft);
     const fn = sendNow ? onSendLine : onFile;
     if (!title || !fn) return;
     setBusy(sendNow ? 'send' : 'save');
     try {
-      await fn({ path, line, title, body, severity: sev });
+      await fn({ path, lineStart, lineEnd, title, body, severity: sev });
       setOpen(null);
       setDraft('');
     } finally {
@@ -104,10 +114,12 @@ export function ReviewDiff({
   return (
     <div className="diff review-diff" data-rove=".dl.pickable">
       {files.map((f, fi) => {
+        const generated = isGeneratedFile(f.path);
         const big = f.lines.length > 400;
-        const shut = folded.has(f.path) || (big && !unfolded.has(f.path));
+        const autoFold = big || generated;
+        const shut = folded.has(f.path) || (autoFold && !unfolded.has(f.path));
         const toggle = () => {
-          if (big) setUnfolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
+          if (autoFold) setUnfolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
           else setFolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
         };
         return (
@@ -118,6 +130,7 @@ export function ReviewDiff({
                   <Icon name="chevron-down" size={14} />
                 </span>
                 <span className="grow">{f.path}</span>
+                {generated && <span className="file-tag">generated</span>}
                 <span className="add-n">+{f.add}</span>
                 <span className="del-n">−{f.del}</span>
                 {files.length > 1 && <span className="file-n">{`${fi + 1} of ${files.length}`}</span>}
@@ -130,7 +143,7 @@ export function ReviewDiff({
             </div>
             {shut ? (
               <button type="button" className="diff-fold" onClick={toggle}>
-                Show {f.lines.length} lines
+                {generated ? `Generated · Show ${f.lines.length} lines` : `Show ${f.lines.length} lines`}
               </button>
             ) : (
               f.lines.map((l, i) => {
@@ -139,12 +152,15 @@ export function ReviewDiff({
                 const fileable = !!onFile && l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null;
                 const pickable = l.kind !== 'hunk' && (fileable || !!onAsk);
                 const mine = open?.file === f.path;
+                const first = mine ? Math.min(open.i, open.j ?? open.i) : -1;
                 const last = mine ? Math.max(open.i, open.j ?? open.i) : -1;
-                const inRange = mine && i >= Math.min(open.i, open.j ?? open.i) && i <= last;
+                const inRange = mine && i >= first && i <= last;
                 // By touch, the box opens only once you choose Comment in the bar.
                 const isOpen = mine && i === last && (!touch || !!open.writing);
-                const anchor = mine ? f.lines[open.i] : null;
-                const anchorFileable = !!onFile && !!anchor && anchor.kind !== 'del' && anchor.n !== null;
+                const selectedNewNums = mine ? f.lines.slice(first, last + 1).filter((x) => x.kind !== 'hunk' && x.kind !== 'del' && x.n !== null).map((x) => x.n!) : [];
+                const rangeStart = selectedNewNums.length ? Math.min(...selectedNewNums) : null;
+                const rangeEnd = selectedNewNums.length ? Math.max(...selectedNewNums) : null;
+                const anchorFileable = !!onFile && rangeStart !== null && rangeEnd !== null;
                 const pick = (shift: boolean) => {
                   // By touch there's no Shift: a tap on another line of the file stretches the selection to it.
                   if ((shift || touch) && mine && !(touch && i === open.i && open.j === undefined)) setOpen({ file: f.path, i: open.i, j: i === open.i ? undefined : i });
@@ -185,7 +201,7 @@ export function ReviewDiff({
                         data-confirm
                         onSubmit={(e) => {
                           e.preventDefault();
-                          if (anchorFileable) void submit(f.path, anchor!.n!, !!onSendLine);
+                          if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
                         }}
                       >
                         {open.j !== undefined && <p className="hint range-hint">{(() => { const p = pickedLines(f.lines, f.path, open.i, open.j); return `${p.removed ? 'Removed lines' : 'Lines'} ${p.start}–${p.end}`; })()}</p>}
@@ -194,7 +210,7 @@ export function ReviewDiff({
                           value={draft}
                           disabled={busy !== null}
                           onChange={(e) => setDraft(e.target.value)}
-                          placeholder={anchorFileable ? `Comment on ${f.path}:${anchor!.n}… Send directly to ${sessionName || 'the session'}, queue as a finding, or ask the reviewer.` : 'What do you want to know about these lines?'}
+                          placeholder={anchorFileable ? `Comment on ${f.path}:${rangeStart}${rangeEnd! > rangeStart! ? `–${rangeEnd}` : ''}… Send directly to ${sessionName || 'the session'}, queue as a finding, or ask the reviewer.` : 'What do you want to know about these lines?'}
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') {
                               e.stopPropagation();
@@ -202,7 +218,7 @@ export function ReviewDiff({
                             }
                             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                               e.preventDefault();
-                              if (anchorFileable) void submit(f.path, anchor!.n!, !!onSendLine);
+                              if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
                               else ask(f.lines, f.path);
                             }
                           }}
@@ -219,7 +235,7 @@ export function ReviewDiff({
                             </button>
                           )}
                           {anchorFileable && (
-                            <button type="button" className="btn small" disabled={busy !== null || !draft.trim()} onClick={() => void submit(f.path, anchor!.n!, false)} title="Queue this comment so you can send several together">
+                            <button type="button" className="btn small" disabled={busy !== null || !draft.trim()} onClick={() => void submit(f.path, rangeStart!, rangeEnd!, false)} title="Queue this comment so you can send several together">
                               {busy === 'save' ? 'Saving…' : 'Queue comment'}
                             </button>
                           )}
@@ -267,7 +283,7 @@ export function ReviewDiff({
                 </button>
               )}
               {fileable && (
-                <button type="button" className="btn" onClick={() => setOpen({ ...open, j: undefined, writing: true })}>
+                <button type="button" className="btn" onClick={() => setOpen({ ...open, writing: true })}>
                   <Icon name="send" size={15} /> Comment / Send
                 </button>
               )}
