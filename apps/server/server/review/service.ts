@@ -23,6 +23,7 @@ import {
   markReady,
   parseFailedLog,
   postReview,
+  ghViewer,
   prContext,
   mergePr,
   mergeStatus,
@@ -41,6 +42,7 @@ import {
   type MergeRequest,
   type NativeStack,
   type PrContext,
+  type ReviewEvent,
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
@@ -115,7 +117,14 @@ export type ReviewDeps = {
 /** One line of a layer's history: GitHub's timeline and Review's own record, together. */
 export type ContextEvent = Omit<PrEvent, 'kind'> & { source: 'github' | 'review'; kind: PrEvent['kind'] | 'revision' | 'finding' | 'dispatch' | 'decision' };
 /** What a layer is beyond its diff (service.context): GitHub's side is null when gh couldn't read it. */
-export type LayerContext = { pr: number; url: string; github: Omit<PrContext, 'events'> | null; events: ContextEvent[] };
+export type LayerContext = {
+  pr: number;
+  url: string;
+  github: Omit<PrContext, 'events'> | null;
+  events: ContextEvent[];
+  /** Who this host's gh is signed in as: on their own PR, a review can only comment (reviewVerdict). */
+  viewer: string | null;
+};
 
 export type LayerCheckRun = CheckRun & { failedTests?: string[]; excerpt?: string; flaky?: boolean };
 export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
@@ -899,9 +908,11 @@ export class ReviewService {
         source = 'tree';
       } else {
         // Already merged or closed: still a review, so a commit opens here rather than on GitHub.
+        // From someone's fork: a review of its own, never a stack (its branch names are the
+        // fork's), read through GitHub's refs/pull/N/head; its review goes to its author.
         // That one PR alone (half a second), never every PR the repository ever had (ten and more).
         const found = await viewPr(main, input.pr);
-        if (!found || found.crossRepo) throw new ReviewError(404, `#${input.pr} is not a pull request in ${repo}`);
+        if (!found) throw new ReviewError(404, `#${input.pr} is not a pull request in ${repo}`);
         prs = [found];
         order = [found.number];
         base = found.baseRefName || trunk;
@@ -1823,22 +1834,59 @@ export class ReviewService {
   }
 
   /**
+   * A review straight to the PR's author on GitHub, for a PR no agent here is fixing (made
+   * elsewhere, or by someone else): Approve, Request changes, or Comment, with the findings
+   * picked (on their lines where GitHub can place them) and your words. Requested changes
+   * wait on the author like a fix waits on an agent: the layer is "fixing" until a new head
+   * arrives. An approval marks the layer reviewed here too. GitHub refuses Approve and
+   * Request changes on your own PR: those are refused before anything is posted.
+   */
+  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[] }): Promise<{ github: GitHubPost; stack: StackView }> {
+    const s = await this.stack(id);
+    const l = await this.layer(id, pr);
+    if (l.state !== 'open') throw new ReviewError(409, `#${pr} is ${l.state}`);
+    if (!l.currentRevId || !validSha(l.headSha)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const viewer = input.event === 'COMMENT' ? null : await ghViewer(s.repoRoot);
+    if (viewer && l.author && viewer.toLowerCase() === l.author.toLowerCase())
+      throw new ReviewError(409, `GitHub doesn't let you ${input.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request: post it as a comment`);
+    if (input.event === 'REQUEST_CHANGES' && !input.findingIds.length && !input.body.trim()) throw new ReviewError(400, 'Say what to change: pick findings or write it');
+    const ids = input.findingIds.length ? (await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: input.findingIds } }, select: { id: true } })).map((f) => f.id) : [];
+    const github = await this.postFindings(s, l, ids, input.body, input.event);
+    if (!github.posted) return { github, stack: await this.view(id) };
+    if (input.event === 'APPROVE') return { github, stack: await this.approve(id, pr, true, l.headSha) };
+    // Told to the author: the findings are theirs to fix, and this revision is the checkpoint.
+    let dispatchId: number | null = null;
+    if (input.event === 'REQUEST_CHANGES') {
+      const d = await this.db.reviewDispatch.create({ data: { stackId: id, pr, targetUid: '', targetKey: '', kind: 'github', text: input.body.slice(0, 20_000), fromRevId: l.currentRevId, fromHead: l.headSha, state: 'sent', sentAt: now() } });
+      dispatchId = d.id;
+    }
+    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
+    if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
+    await this.refreshState();
+    return { github, stack: await this.view(id) };
+  }
+
+  /**
    * What was sent, on the PR as a review at the reviewed head: each finding with a line on
    * it, the rest and your own words in the review's body. Where GitHub can't place the lines
    * (they're outside its diff), all of it goes in the body. The threads it made are the
    * findings' own from then on, so importing GitHub's threads doesn't bring them back.
    * Findings that came from GitHub aren't posted again.
    */
-  private async postFindings(s: ReviewStack, l: ReviewLayer, ids: number[], own: string): Promise<GitHubPost> {
+  private async postFindings(s: ReviewStack, l: ReviewLayer, ids: number[], own: string, event: ReviewEvent = 'COMMENT'): Promise<GitHubPost> {
     const found = ids.length ? await this.db.reviewFinding.findMany({ where: { stackId: s.id, id: { in: ids }, ghThread: null }, orderBy: { id: 'asc' } }) : [];
-    if (!found.length && !own.trim()) return { posted: false, url: null, inline: 0, error: null };
+    if (!found.length && !own.trim() && event === 'COMMENT') return { posted: false, url: null, inline: 0, error: null };
     if (!validSha(l.headSha)) return { posted: false, url: null, inline: 0, error: `#${l.pr} has not been fetched yet` };
     const text = (f: ReviewFinding) => f.body.split(/\n---\n|<!-- ah:reply /)[0].trim();
     const where = (f: ReviewFinding) => (f.path ? ` (\`${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}\`)` : '');
     const comment = (f: ReviewFinding) => [`**${f.title}**`, text(f), `<sub>${SEVERITY_WORD[f.severity] ?? f.severity} · from the review in Agent House</sub>`].filter(Boolean).join('\n\n');
     const body = (loose: ReviewFinding[]) =>
       [
-        `Review of ${label(l)} at \`${l.headSha.slice(0, 8)}\`, sent to ${l.ownerKey || s.ownerKey ? 'the agent working on it' : 'an agent'} to fix.`,
+        event === 'APPROVE'
+          ? `Reviewed ${label(l)} at \`${l.headSha.slice(0, 8)}\` in Agent House: approved.`
+          : event === 'REQUEST_CHANGES'
+            ? `Reviewed ${label(l)} at \`${l.headSha.slice(0, 8)}\` in Agent House: changes requested.`
+            : `Review of ${label(l)} at \`${l.headSha.slice(0, 8)}\`, sent to ${l.ownerKey || s.ownerKey ? 'the agent working on it' : 'an agent'} to fix.`,
         own.trim(),
         loose.map((f) => `- **${f.title}**${where(f)}${text(f) ? `: ${text(f).split('\n\n')[0]}` : ''} · ${SEVERITY_WORD[f.severity] ?? f.severity}`).join('\n'),
       ]
@@ -1850,12 +1898,13 @@ export class ReviewService {
     try {
       let r = await postReview(s.repoRoot, s.repo, l.pr, {
         commitId: l.headSha,
+        event,
         body: body(found.filter((f) => !placed.includes(f))),
         comments: placed.map((f) => ({ path: f.path!, line: line(f), startLine: f.lineStart, body: comment(f) })),
       });
       let inline = placed.length;
       if ('refused' in r) {
-        r = await postReview(s.repoRoot, s.repo, l.pr, { commitId: l.headSha, body: body(found), comments: [] });
+        r = await postReview(s.repoRoot, s.repo, l.pr, { commitId: l.headSha, event, body: body(found), comments: [] });
         inline = 0;
       }
       const url = 'url' in r ? r.url : null;
@@ -1878,7 +1927,9 @@ export class ReviewService {
   /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
   private async watch(): Promise<void> {
     if (this.merging.size) await this.watchMerges();
-    const active = await this.db.reviewDispatch.findMany({ where: { state: { in: ACTIVE_DISPATCH } } });
+    // Changes requested from a PR's author on GitHub have no session to watch: a sync settles
+    // them when the author pushes.
+    const active = await this.db.reviewDispatch.findMany({ where: { state: { in: ACTIVE_DISPATCH }, kind: { not: 'github' } } });
     const due = now() - this.lastPoll > (active.length ? 30 : 300);
     if (active.length) {
       const sessions = await this.deps.sessions();
@@ -2386,13 +2437,14 @@ export class ReviewService {
       review.push({ source: 'review', at: iso(f.createdAt), kind: 'finding', who, bot: false, text: `${f.source === 'reviewer' ? 'proposed' : 'raised'} “${f.title}”${f.path ? ` on ${f.path}${f.lineStart ? `:${f.lineStart}` : ''}` : ''}`, body: '', url: f.ghUrl, state: f.state, ref: null });
     }
     for (const d of sent) {
-      if (d.sentAt) review.push({ source: 'review', at: iso(d.sentAt), kind: 'dispatch', who: 'You', bot: false, text: d.kind === 'merge' ? 'asked the agent to merge it' : d.kind === 'restack' ? 'asked the agent to restack it' : 'sent fixes to the agent', body: d.text, url: null, state: d.state, ref: null });
-      if (d.doneAt) review.push({ source: 'review', at: iso(d.doneAt), kind: 'dispatch', who: 'The agent', bot: false, text: d.state === 'done' ? 'pushed its fix' : d.state === 'no-push' ? 'finished without pushing' : `finished (${d.state})`, body: '', url: null, state: d.state, ref: null });
+      const author = d.kind === 'github';
+      if (d.sentAt) review.push({ source: 'review', at: iso(d.sentAt), kind: 'dispatch', who: 'You', bot: false, text: author ? 'requested changes from its author on GitHub' : d.kind === 'merge' ? 'asked the agent to merge it' : d.kind === 'restack' ? 'asked the agent to restack it' : 'sent fixes to the agent', body: d.text, url: null, state: d.state, ref: null });
+      if (d.doneAt) review.push({ source: 'review', at: iso(d.doneAt), kind: 'dispatch', who: author ? 'The author' : 'The agent', bot: false, text: d.state === 'done' ? (author ? 'pushed a new revision' : 'pushed its fix') : d.state === 'no-push' ? 'finished without pushing' : `finished (${d.state})`, body: '', url: null, state: d.state, ref: null });
     }
     for (const x of decided) if (x.at) review.push({ source: 'review', at: iso(x.at), kind: 'decision', who: 'You', bot: false, text: 'decided', body: x.text, url: null, state: null, ref: null });
     const events = [...(github?.events ?? []).map((e): ContextEvent => ({ ...e, source: 'github' })), ...review].sort((a, b) => a.at.localeCompare(b.at));
     const about = github ? (({ events: _events, ...rest }) => rest)(github) : null;
-    return { pr, url: l.url, github: about, events };
+    return { pr, url: l.url, github: about, events, viewer: await ghViewer(s.repoRoot) };
   }
 
   /** A layer's pull request description, as GitHub has it now (the list keeps the last synced copy). */

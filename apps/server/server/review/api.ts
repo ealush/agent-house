@@ -189,6 +189,13 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     return send(res, 200, await svc.summarize(m[1], Number(m[2]), body.force === true));
   }
 
+  if ((m = route('POST', `/stacks/${ID}/layers/${PR}/github-review`))) {
+    const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
+    const event = body.event === 'APPROVE' || body.event === 'REQUEST_CHANGES' ? body.event : 'COMMENT';
+    const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
+    return send(res, 200, await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids }));
+  }
+
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/approve`))) {
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     const head = opt(body.head, (x) => str(x, 'head', 64));
