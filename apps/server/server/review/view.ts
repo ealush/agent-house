@@ -8,10 +8,17 @@ import type { Checks, MergeMethod, NativeStack } from './gh.ts';
 import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';
 import { resolveSession } from './owners.ts';
+import { titleRole } from './stack.ts';
 
 export const OPEN_FINDING = ['open', 'sent'];
 export const ACTIVE_DISPATCH = ['sent', 'working'];
-export const label = (l: { role: string; pr: number }) => (l.role ? `${l.role} #${l.pr}` : `#${l.pr}`);
+/** A layer as the gates name it: its role (from you, the plan or its title), else its number. */
+const name = (l: { role: string; title: string; pr: number }) => l.role || titleRole(l.title) || `#${l.pr}`;
+/** A layer as the messages to the agent and the reviewer name it: its role (yours, the plan's or its title's) and number. */
+export const label = (l: { role: string; pr: number; title?: string }) => {
+  const role = l.role || (l.title ? titleRole(l.title) : '');
+  return role ? `${role} #${l.pr}` : `#${l.pr}`;
+};
 
 export const sourceOf = (s: ReviewStack): StackView['source'] => (s.source === 'manual' || s.source === 'native' ? s.source : 'tree');
 
@@ -103,6 +110,9 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
                 ? 'changes'
                 : 'unreviewed';
     const checks = checksOf(l);
+    // Sitting on another open layer of the stack is how a stack is built, not a fault: say so.
+    const under = l.baseRef !== s.trunk ? layers.find((x) => x.state === 'open' && x.headRef === l.baseRef) : undefined;
+    const first = layers.find((x) => x.pr === firstOpen);
     const lands = (l.ghStack !== null && natives.find((n) => n.number === l.ghStack)?.base) || null;
     const blocked =
       l.needs === 'merging'
@@ -135,15 +145,16 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
             // A PR in a GitHub stack lands in the stack's base, whatever branch it targets now.
             l.ghStack !== null
               ? { key: 'base', ok: (lands ?? s.trunk) === s.trunk, label: `Lands in ${s.trunk}`, detail: (lands ?? s.trunk) === s.trunk ? undefined : `GitHub's stack #${l.ghStack} lands in ${lands}` }
-              : { key: 'base', ok: l.baseRef === s.trunk, label: `Targets ${s.trunk}`, detail: l.baseRef === s.trunk ? undefined : `Targets ${l.baseRef}` },
-            { key: 'order', ok: firstOpen === l.pr, label: 'Next in merge order', detail: firstOpen === l.pr ? undefined : `#${firstOpen} comes first` },
+              : { key: 'base', ok: l.baseRef === s.trunk, label: `Targets ${s.trunk}`, detail: l.baseRef === s.trunk ? undefined : under ? `On ${name(under)}: targets ${s.trunk} once it merges` : `Targets ${l.baseRef}` },
+            { key: 'order', ok: firstOpen === l.pr, label: 'Next in merge order', detail: firstOpen === l.pr || !first ? undefined : `${name(first)} merges first` },
           ];
     const dv: DispatchView | null = d
       ? { id: d.id, pr: d.pr, kind: d.kind, state: d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text }
       : null;
     return {
       pr: l.pr,
-      role: l.role,
+      // A role you or the plan gave wins; else the one the PR's title ends with.
+      role: l.role || titleRole(l.title),
       position: l.position,
       title: l.title,
       url: l.url,

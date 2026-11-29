@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ReviewDispatch, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '@prisma/client';
-import { buildStackView, type StackContext, type StackRows } from './review/view.ts';
+import { buildStackView, label, type StackContext, type StackRows } from './review/view.ts';
 import type { SessionLite } from './review/service.ts';
 
 const stack = (o: Partial<ReviewStack> = {}): ReviewStack => ({ id: 'st1', repoRoot: '/r', repo: 'me/r', trunk: 'main', title: 'S', planPath: null, ownerUid: null, ownerKey: null, mergeMethod: 'merge', source: 'tree', ghStack: null, originUid: null, originKey: null, state: 'open', createdAt: 0, syncedAt: 0, syncError: null, ...o });
@@ -52,8 +52,29 @@ test('the gates to merging say what holds each layer back', () => {
   assert.equal(gate(v, 2, 'findings')?.detail, '1 blocking');
   assert.equal(gate(v, 3, 'checks')?.detail, 'No checks reported');
   assert.equal(gate(v, 3, 'base')?.detail, 'Targets release');
-  assert.deepEqual([gate(v, 1, 'order')?.ok, gate(v, 2, 'order')?.detail], [true, '#1 comes first']);
+  assert.deepEqual([gate(v, 1, 'order')?.ok, gate(v, 2, 'order')?.detail], [true, '#1 merges first']);
+  // Sitting on the open layer under it is how a stack is built: the gate stays shut, and says so.
+  assert.deepEqual(gate(v, 2, 'base'), { key: 'base', ok: false, label: 'Targets main', detail: 'On #1: targets main once it merges' });
   assert.equal(v.next, 1);
+});
+
+test('a layer’s role: yours or the plan’s, else the tag its title ends with', () => {
+  const v = buildStackView(
+    stack(),
+    rows({
+      layers: [layer(1, 0, { title: 'test(repo): refresh the baseline (H0)' }), layer(2, 1, { title: 'feat(n4s): plan paths (F2)', role: 'Planner' }), layer(3, 2, { title: 'Bump vite (#1234)' })],
+      revs: [rev(10, 1), rev(20, 2), rev(30, 3)],
+    }),
+    ctx(),
+  );
+  assert.deepEqual(v.layers.map((l) => l.role), ['H0', 'Planner', '']);
+  // The gates name layers the same way.
+  assert.equal(gate(v, 2, 'base')?.detail, 'On H0: targets main once it merges');
+  assert.equal(gate(v, 3, 'order')?.detail, 'H0 merges first');
+  // And so do the messages to the agent and the reviewer, from the stored row.
+  assert.equal(label(layer(1353, 0, { title: 'feat(n4s): declare relationships (F1)' })), 'F1 #1353');
+  assert.equal(label(layer(1354, 1, { title: 'feat(n4s): plan paths (F2)', role: 'Planner' })), 'Planner #1354');
+  assert.equal(label(layer(9, 2)), '#9');
 });
 
 test('a layer in a GitHub stack lands in the stack’s base, and needs the layers under it ready', () => {
