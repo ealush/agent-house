@@ -517,6 +517,7 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', eyebrow: 'Up next', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   const fixing = open.find((l) => l.status === 'fixing');
   if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
+  if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', eyebrow: 'Waiting', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
   if (fixing) return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
   if (first) return { tone: 'todo', eyebrow: 'Up next', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   return { tone: 'done', eyebrow: 'Done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
@@ -644,7 +645,7 @@ function MergeTable({ stack, onOpen, onMerge, onReady }: { stack: Stack; onOpen:
               <span role="cell">
                 <span className={`tone-pill ${tone}`}>
                   <Dot tone={tone} size="sm" />
-                  {l.status === 'fixing' && l.dispatch?.kind === 'merge' ? 'Agent merging' : SHORT[l.status]}
+                  {l.status === 'fixing' && l.dispatch?.kind === 'merge' ? 'Agent merging' : l.status === 'fixing' && l.dispatch?.kind === 'github' ? 'Author fixing' : SHORT[l.status]}
                 </span>
               </span>
               <span className="mt-f" role="cell">

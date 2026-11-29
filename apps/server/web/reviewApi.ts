@@ -44,6 +44,8 @@ export type LayerContext = {
     earlier: number;
   } | null;
   events: ContextEvent[];
+  /** Who the host's gh is signed in as: on their own PR a review can only comment. */
+  viewer?: string | null;
 };
 export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };
 export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | 'not'; evidence: string }[]; unrequested: { title: string; path: string | null; line: number | null }[]; summary: string };
@@ -237,6 +239,9 @@ export function reviewApi(base = '') {
     approve: (id: string, pr: number, approved = true) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved }),
     accept: (id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}) => r<Stack>('POST', `${l(id, pr)}/accept`, { overrides }),
     importThreads: (id: string, pr: number) => r<{ added: number }>('POST', `${l(id, pr)}/threads`),
+    /** A review straight to the PR's author on GitHub (reviewVerdict). */
+    githubReview: (id: string, pr: number, body: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string; findingIds: number[] }) =>
+      r<{ github: { posted: boolean; url: string | null; inline: number; error: string | null }; stack: Stack }>('POST', `${l(id, pr)}/github-review`, body),
     /** Merge the stack bottom up, to the top or to `upTo`; it stops where a step fails, waits on GitHub, or leaves a restack. */
     mergeStack: (id: string, body: { method?: string; markReviewed?: boolean; upTo?: number }) =>
       r<{ merged: number[]; restack: number[]; waiting: 'github' | 'queue' | null; stopped: { pr: number; why: string } | null; next: number | null }>('POST', `${s(id)}/merge`, body),

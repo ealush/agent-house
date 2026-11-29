@@ -37,7 +37,7 @@ export type ReviewHost = {
  * checkout (a stand-in that writes what it's sent to `agentInput()`), for sends to go to.
  * `says`: what that agent has said, a Claude Code-shaped transcript of one answer.
  */
-export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string } = {}): Promise<ReviewHost> {
+export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; viewer?: string } = {}): Promise<ReviewHost> {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-review-ui-'));
   const heard = join(scratch, 'agent-input.txt');
   const agent = join(scratch, 'agent.mjs');
@@ -63,7 +63,8 @@ write('assistant', 2, [{ type: 'text', text: ${JSON.stringify(opts.says)} }]);
   await w.commit('README.md', '# c\n', 'docs');
   const h3 = w.publish('docs', 3);
   const prs = [pr(1, 'base', 'main', h1, { title: 'Add b' }), pr(2, 'feat', 'base', h2, { title: 'Add c' }), pr(3, 'docs', 'feat', h3, { title: 'Document c' })].map(extra);
-  writeFileSync(w.stateFile, JSON.stringify({ prs, threads: [], remote: w.remote }));
+  // Who gh is signed in as: the PRs' own author unless said (`viewer`), as reviewing your own work.
+  writeFileSync(w.stateFile, JSON.stringify({ prs, threads: [], remote: w.remote, ...(opts.viewer ? { viewer: opts.viewer } : {}) }));
 
   const dist = join(scratch, 'dist');
   execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });

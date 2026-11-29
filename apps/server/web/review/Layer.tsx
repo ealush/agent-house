@@ -15,6 +15,7 @@ import { FindingsList } from './Findings.tsx';
 import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
 import { ContextCard, Conversation, History } from './Context.tsx';
+import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
@@ -82,6 +83,19 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
   const verdict = layer.current?.verdict;
   const who = d?.targetAgent ? look(d.targetAgent).name : (d?.targetTitle ?? 'The agent');
   if (layer.state !== 'open') return null;
+  // Changes requested on GitHub: nobody to open, its author has them.
+  if (d && d.kind === 'github' && (d.state === 'sent' || d.state === 'working'))
+    return (
+      <div className="layer-band busy">
+        <span className="pulse" aria-hidden />
+        <span className="grow">
+          Changes requested on GitHub{d.findings.length ? ` · ${d.findings.length} finding${d.findings.length > 1 ? 's' : ''}` : ''} · {when(d.sentAt)} · back here when its author pushes
+        </span>
+        <a className="btn small" href={layer.url} target="_blank" rel="noreferrer">
+          Open on GitHub
+        </a>
+      </div>
+    );
   if (d && (d.state === 'sent' || d.state === 'working'))
     return (
       <div className="layer-band busy">
@@ -266,6 +280,8 @@ export function LayerView({
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [sending, setSending] = useState<{ ids: number[]; extra: string; kind?: 'restack' } | null>(null);
   const [rejecting, setRejecting] = useState(false);
+  /** Review on GitHub: the verdict it opens on and the findings picked for it. */
+  const [onGitHub, setOnGitHub] = useState<{ start: Verdict; ids: number[] } | null>(null);
   const [summarizing, setSummarizing] = useState(false);
   /** Who writes briefings and re-checks: Settings → Subscriptions' choice, else the active one. */
   const [subs, setSubs] = useState<Subscription[]>([]);
@@ -283,6 +299,7 @@ export function LayerView({
   const [view, setView] = useState<View>('changes');
   // Who opened it, when and why, and what happened to it: read when the layer opens, kept per head.
   const [ctx, setCtx] = useState<{ key: string; data: LayerContext } | { key: string; error: string } | null>(null);
+  const context = ctx?.key.startsWith(`${layer.pr}:`) && 'data' in ctx ? ctx.data : null;
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const busy = busyLabel !== null;
   const [diffLoading, setDiffLoading] = useState(false);
@@ -592,8 +609,18 @@ export function LayerView({
   // On a button: the agent's name, short; its session's title (which can be a sentence) is the tooltip.
   const agentAgent = linkedSession?.agent ?? stack.owner?.agent ?? null;
   const agentShort = agentAgent ? look(agentAgent).name : agent;
+  // Someone else's PR that no session here made or is fixing: your review goes to its author on
+  // GitHub. Your own (or while nobody knows whose it is): an agent can fix it, as before.
+  const own = !!context?.viewer && !!layer.author && context.viewer.toLowerCase() === layer.author.toLowerCase();
+  const toAuthor = !linkedSession && !!context?.viewer && !own;
+  const reviewOnGitHub = (ids: number[]) => setOnGitHub({ start: own ? 'COMMENT' : ids.length ? 'REQUEST_CHANGES' : 'APPROVE', ids });
   // The flow's next step sits in the header; sending the findings you picked sits under them.
-  const send = chosen.length && layer.state === 'open' ? { text: `Send ${chosen.length} to ${agentShort}`, act: () => setSending({ ids: chosen, extra: '' }) } : null;
+  const send =
+    chosen.length && layer.state === 'open'
+      ? toAuthor
+        ? { text: own ? `Comment ${chosen.length} on GitHub` : `Request changes (${chosen.length}) on GitHub`, act: () => reviewOnGitHub(chosen) }
+        : { text: `Send ${chosen.length} to ${agentShort}`, act: () => setSending({ ids: chosen, extra: '' }) }
+      : null;
   let main: { text: string; act: () => void } | null = null;
   if (layer.state === 'open') {
     if (sentWithVerdict) main = { text: 'Accept fixes', act: accept };
@@ -641,22 +668,30 @@ export function LayerView({
           Reject #{layer.pr}…
         </button>
       )}
+      {layer.state === 'open' && rev && (
+        <button disabled={busy} onClick={() => (close(), reviewOnGitHub(chosen.length ? chosen : [...openIds]))}>
+          Review on GitHub…
+        </button>
+      )}
       <a href={layer.url} target="_blank" rel="noreferrer" onClick={close}>
         Open on GitHub
       </a>
     </>
   );
-  const secondary = layer.state === 'open' && !chosen.length && (
-    <button
-      className="btn"
-      disabled={busy}
-      onClick={() => setSending({ ids: openIds.size ? [...openIds] : [], extra: '' })}
-      title={`Send feedback directly to ${agent}`}
-    >
-      <Icon name="send" size={14} />
-      {openIds.size ? `Send ${openIds.size} to ${agentShort}` : `Feedback to ${agentShort}`}
-    </button>
-  );
+  const secondary =
+    layer.state === 'open' &&
+    !chosen.length &&
+    (toAuthor ? (
+      <button className="btn" disabled={busy || !rev} onClick={() => reviewOnGitHub([...openIds])} title={`No session here made #${layer.pr}: review it on GitHub, to its author`}>
+        <Icon name="pull" size={14} />
+        {own ? 'Comment on GitHub' : openIds.size ? `Request changes (${openIds.size})` : 'Review on GitHub'}
+      </button>
+    ) : (
+      <button className="btn" disabled={busy} onClick={() => setSending({ ids: openIds.size ? [...openIds] : [], extra: '' })} title={`Send feedback directly to ${agent}`}>
+        <Icon name="send" size={14} />
+        {openIds.size ? `Send ${openIds.size} to ${agentShort}` : `Feedback to ${agentShort}`}
+      </button>
+    ));
 
   const nav = (l: Layer | null, dir: 'prev' | 'next', round = false) => (
     <button className={round ? 'icon-btn round' : `btn nav-btn ${dir}`} disabled={!l} onClick={() => onNavigate(l?.pr ?? null)} aria-label={l ? `${dir === 'prev' ? 'Previous' : 'Next'} layer, ${l.role || `#${l.pr}`}` : dir === 'prev' ? 'No earlier layer' : 'No later layer'} title={l ? `${l.role || `#${l.pr}`} · ${l.title} (${dir === 'prev' ? 'k' : 'j'})` : undefined}>
@@ -914,7 +949,6 @@ export function LayerView({
       live = false;
     };
   }, [ctxKey, stack.id]);
-  const context = ctx?.key.startsWith(`${layer.pr}:`) && 'data' in ctx ? ctx.data : null;
   const image = (src: string) => api.imageUrl(stack.id, src);
   const viewsRef = useRef<HTMLDivElement>(null);
   // From the comment count in the context card: the conversation, brought up to read.
@@ -1114,6 +1148,24 @@ export function LayerView({
   );
 
   const rejectDialog = rejecting && <RejectDialog stack={stack} layer={layer} agent={agent} onClose={() => setRejecting(false)} onChoose={reject} />;
+  const githubDialog = onGitHub && (
+    <GitHubReviewDialog
+      api={api}
+      stack={stack}
+      layer={layer}
+      findings={findings.filter((f) => openIds.has(f.id))}
+      picked={onGitHub.ids}
+      own={own}
+      start={onGitHub.start}
+      onClose={() => setOnGitHub(null)}
+      onPosted={(s, url, verdict) => {
+        setSelected(new Set());
+        toast(verdict === 'APPROVE' ? 'Approved on GitHub' : verdict === 'REQUEST_CHANGES' ? 'Changes requested on GitHub' : url ? 'Posted on GitHub' : 'Posted');
+        onStack(s);
+        onFindings();
+      }}
+    />
+  );
 
   const dialog = sending && (
     <DispatchDialog
@@ -1186,6 +1238,7 @@ export function LayerView({
         </footer>
         {dialog}
         {rejectDialog}
+        {githubDialog}
       </div>
     );
 
@@ -1218,6 +1271,7 @@ export function LayerView({
       </div>
       {dialog}
         {rejectDialog}
+        {githubDialog}
     </div>
   );
 }
