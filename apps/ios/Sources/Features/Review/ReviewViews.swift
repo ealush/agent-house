@@ -2025,13 +2025,27 @@ struct LayerView: View {
         .animation(.snappy(duration: 0.3), value: confidence)
     }
 
+    /// A line picked in the diff: ask the reviewer about it, queue a finding on it, or send it to
+    /// the session. Labelled while they fit on one line; at larger text, icons (still named for
+    /// VoiceOver) rather than words broken in two.
     private func lineBar(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine) -> some View {
+        ViewThatFits(in: .horizontal) {
+            lineBarRow(layer, path, number, line, titles: true)
+            lineBarRow(layer, path, number, line, titles: false)
+        }
+        .padding(6)
+        .glassEffect(.regular, in: Capsule())
+    }
+
+    private func lineBarRow(_ layer: Layer, _ path: String, _ number: Int, _ line: DiffLine, titles: Bool) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("L\(String(number))").font(.ah(.subheadline).weight(.semibold)).monospacedDigit()
+                Text("L\(String(number))").font(.ah(.subheadline).weight(.semibold)).monospacedDigit().lineLimit(1)
                 Text((path as NSString).lastPathComponent).font(.ahMono(.caption2)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
             }
             .padding(.leading, 6)
+            .frame(minWidth: 44, alignment: .leading)
+            .layoutPriority(-1)
             Spacer(minLength: 4)
             Button {
                 Haptics.selection()
@@ -2039,23 +2053,21 @@ struct LayerView: View {
                 selectedLines = nil
                 showingReviewer = true
             } label: {
-                Label("Ask", systemImage: "sparkles").font(.ah(.subheadline).weight(.semibold))
+                lineAction("Ask", "sparkles", titles: titles)
             }
             .buttonStyle(.glass)
             Button {
                 Haptics.selection()
                 addingFinding = true
             } label: {
-                Label("Queue", systemImage: "flag").font(.ah(.subheadline).weight(.semibold))
+                lineAction("Queue", "flag", titles: titles)
             }
             .buttonStyle(.glass)
             Button {
                 Haptics.selection()
                 quickCommentTarget = QuickCommentTarget(path: path, line: line)
             } label: {
-                Label("Send", systemImage: "paperplane.fill")
-                    .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.accentInk)
+                lineAction("Send", "paperplane.fill", titles: titles).foregroundStyle(theme.accentInk)
             }
             .buttonStyle(.glassProminent)
             .tint(theme.accentStrong)
@@ -2068,8 +2080,16 @@ struct LayerView: View {
             .buttonBorderShape(.circle)
             .accessibilityLabel("Let go of the line")
         }
-        .padding(6)
-        .glassEffect(.regular, in: Capsule())
+    }
+
+    /// One of the line bar's actions: its word never breaks, and goes when there's no room for it.
+    private func lineAction(_ title: String, _ symbol: String, titles: Bool) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(LineActionLabelStyle(titles: titles))
+            .font(.ah(.subheadline).weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel(title)
     }
 
     private func decisionBar(_ layer: Layer, _ confidence: LayerConfidence) -> some View {
@@ -3806,6 +3826,18 @@ private struct ChecksDetailSheet: View {
                 Haptics.failure()
                 self.error = APIError.wrap(error).message
             }
+        }
+    }
+}
+
+/// The line bar's labels: icon and title, or the icon alone when the row has no room for words.
+private struct LineActionLabelStyle: LabelStyle {
+    let titles: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if titles {
+            HStack(spacing: 6) { configuration.icon; configuration.title }
+        } else {
+            configuration.icon
         }
     }
 }
