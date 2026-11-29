@@ -83,6 +83,27 @@ final class MessageReader {
             stop()
             return true
         }
+        begin(id) { [weak self] in await self?.perform(passages, preferences: preferences, host: host, told: told) }
+        return true
+    }
+
+    /// Plays a sample the app ships (`ReadAloudSamples`), as a message is read: the pill, Stop,
+    /// the speed. False while dictation listens.
+    @discardableResult
+    func play(sample url: URL, id: String, preferences: DevicePreferences.ReadAloud, told: @escaping @MainActor (Notice) -> Void = { _ in }) -> Bool {
+        guard !VoiceCapture.isListening else { return false }
+        halt()
+        begin(id) { [weak self] in
+            do {
+                try await self?.play(Data(contentsOf: url), speed: preferences.speed)
+            } catch {
+                if !Task.isCancelled { told(Notice(text: "The sample couldn’t be played", error: true)) }
+            }
+        }
+        return true
+    }
+
+    private func begin(_ id: String, _ work: @escaping @MainActor () async -> Void) {
         let session = AVAudioSession.sharedInstance()
         // Heard with the ringer switch off, as a message you asked to hear is; a podcast
         // pauses and music ducks under it.
@@ -92,7 +113,7 @@ final class MessageReader {
         reading = id
         phase = .loading
         run = Task { [weak self] in
-            await self?.perform(passages, preferences: preferences, host: host, told: told)
+            await work()
             // Stopped, or another message took over: that one's own.
             guard let self, !Task.isCancelled else { return }
             reading = nil
@@ -100,7 +121,6 @@ final class MessageReader {
             fetches = []
             release()
         }
-        return true
     }
 
     /// `handingOver`: something else (dictation, a video) is taking the audio session, and

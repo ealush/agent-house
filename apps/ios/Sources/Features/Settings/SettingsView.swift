@@ -1429,25 +1429,29 @@ private struct ReadAloudSection: View {
                             // What's saved, as it changes (another subscription starts on its own).
                             .task(id: reading.voice) { typedVoice = reading.voice }
                     } else {
-                        Picker("Voice", selection: Binding(get: { reading.voice }, set: { v in Task { await voice.setReadingVoice(v) } })) {
+                        // A voice picked is heard at once, from the samples the app ships.
+                        Picker("Voice", selection: Binding(get: { reading.voice }, set: { v in Task { await voice.setReadingVoice(v); hearShipped() } })) {
                             ForEach(VoiceSection.including(voices, reading.voice), id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    }
+                    if !reading.narrations.isEmpty {
+                        Picker("Narration", selection: Binding(get: { reading.narration }, set: { n in Task { await voice.setNarration(n); hearShipped() } })) {
+                            // None only when the host was told so elsewhere: it reads flat.
+                            if reading.narration == nil { Text("None").tag(String?.none) }
+                            ForEach(VoiceSection.including(reading.narrations, reading.narration ?? reading.narrations[0]), id: \.self) { Text(ReadAloudSamples.label($0)).tag(Optional($0)) }
                         }
                     }
                     Picker("Speed", selection: Binding(get: { preferences.speed }, set: { app.preferences.readAloud.speed = $0 })) {
                         ForEach(DevicePreferences.ReadAloud.Speed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
-                    Button("Hear a Sample", systemImage: "speaker.wave.2") {
-                        MessageReader.shared.toggle([Self.sample], id: "settings.sample", preferences: preferences, host: MessageReader.Host(api: voice.api)) { notice in
-                            scene.toast(notice.text, error: notice.error)
-                        }
-                    }
+                    Button("Hear a Sample", systemImage: "speaker.wave.2") { hear(reading) }
                 }
             } header: {
                 Text("Read Aloud")
             } footer: {
                 if let reading = settings.reading {
                     let only = reading.languages.isEmpty ? "" : " It reads \(MessageReader.languageNames(reading.languages)) only; the rest is left out."
-                    Text("Tap or long-press an agent’s message, then Read Aloud. The words go through your host to \(reading.name), a few sentences at a time, each asked for as the one before it plays; its key stays on the host.\(only)")
+                    Text("Tap or long-press an agent’s message, then Read Aloud. The words go through your host to \(reading.name), a few sentences at a time, each asked for as the one before it plays; its key stays on the host.\(only)\(reading.narrations.isEmpty ? "" : " Narration is how the voice reads: warm, friendly, calm or professional.")")
                 } else {
                     Text("Pick a Groq or OpenAI subscription to read agents’ messages aloud. Add one under Hears You.")
                 }
@@ -1455,7 +1459,22 @@ private struct ReadAloudSection: View {
         }
     }
 
-    static let sample = "The tests pass, and the fix is on its branch. Want me to open the pull request, or keep going?"
+    /// The sample for this voice and narration: the one the app ships, else read by the host.
+    private func hear(_ reading: VoiceSettings.Reading) {
+        let told: @MainActor (MessageReader.Notice) -> Void = { [weak scene] notice in scene?.toast(notice.text, error: notice.error) }
+        if let name = ReadAloudSamples.name(for: reading), let url = Bundle.main.url(forResource: name, withExtension: "m4a") {
+            MessageReader.shared.play(sample: url, id: "settings.sample", preferences: preferences, told: told)
+        } else {
+            MessageReader.shared.read([ReadAloudSamples.sentence], id: "settings.sample", preferences: preferences, host: MessageReader.Host(api: voice.api), told: told)
+        }
+    }
+
+    /// The sample for the voice and narration just picked, when the app ships it; nothing is
+    /// asked of the host for a pick.
+    private func hearShipped() {
+        guard let reading = voice.settings?.reading, let name = ReadAloudSamples.name(for: reading), let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
+        MessageReader.shared.play(sample: url, id: "settings.sample", preferences: preferences)
+    }
 }
 
 // MARK: Environment
