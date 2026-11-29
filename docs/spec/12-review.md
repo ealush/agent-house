@@ -43,7 +43,11 @@ description) and **Decisions** (pinned statements the reviewer and agent are
 held to). While layers are drafts on GitHub, the merge order offers *Ready for
 review (n)* (and the stack's ···): one confirm takes every draft out of draft,
 bottom up, and says any GitHub refused; a draft layer's ··· has it for itself. The reviewer sits beside it (REV-5).
-→ A-31
+A layer's role is the one you or the plan gave it, else the tag its PR title ends with
+("… schema paths (F2)"), so a stack whose titles carry their roles reads by them everywhere
+without a plan. A layer built on the open one under it says *On O14: targets latest once it
+merges* and *H0 merges first*, not a bare branch name: that's how a stack is built, not a
+fault. → A-31
 
 ## REV-4 · A layer — shipped
 

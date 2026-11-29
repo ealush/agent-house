@@ -117,3 +117,12 @@ export function planRoles(markdown: string): Map<number, string> {
   }
   return roles;
 }
+
+/**
+ * The role a PR's title gives itself: a short tag in parentheses at its end, as
+ * in "feat(n4s): plan affected schema paths (F2)". Letters then digits ("H0",
+ * "F12", "O10b"), so "(#123)", "(wip)" and "(v2.1)" aren't roles.
+ */
+export function titleRole(title: string): string {
+  return title.match(/\(([A-Z]{1,3}\d{1,3}[a-z]?)\)\s*$/)?.[1] ?? '';
+}

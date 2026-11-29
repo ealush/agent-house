@@ -6,7 +6,7 @@ import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diff, diffStat, fetchStack, patchId, pin, prRef, branchRef, remoteFor, resolve, showAt, sinceReview, unpinStack, mergeBase } from './review/git.ts';
-import { defaultOrder, descendants, forest, planRoles, subtree, validOrder } from './review/stack.ts';
+import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder } from './review/stack.ts';
 import { mergePr, rollup, listPrs, GhError } from './review/gh.ts';
 
 // A "GitHub" (bare repo with refs/pull/<n>/head) and a local clone of it.
@@ -192,4 +192,13 @@ test('gh: merge passes --match-head-commit and never deletes the branch; errors 
     process.env.PATH = saved;
     delete process.env.AH_GH_FAIL;
   }
+});
+
+test('a PR title’s own role tag: letters then digits in parentheses at its end', () => {
+  assert.equal(titleRole('test(repo): refresh bundle-size baseline after fundamentals (H0)'), 'H0');
+  assert.equal(titleRole('feat(vest): add opt-in suite.changed() (F3)'), 'F3');
+  assert.equal(titleRole('test(repo): verify packed relationship consumers (O10) '), 'O10');
+  assert.equal(titleRole('fix: a thing (O10b)'), 'O10b');
+  // Not roles: a PR number, words, a version, a tag that isn't at the end.
+  for (const t of ['Bump vite (#1234)', 'Spec draft (wip)', 'Release (v2.1)', 'fix(F2): something', 'feat(vest): add opt-in suite.changed()']) assert.equal(titleRole(t), '', t);
 });
