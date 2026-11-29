@@ -30,7 +30,7 @@ struct ReviewHomeView: View {
                     }
                     return "\(doneStacks.count) completed review\(doneStacks.count == 1 ? "" : "s")."
                 }()
-                AhLargeTitle(title: "Review", tagline: tagline).textCase(nil)
+                AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene)).textCase(nil)
             }
             if let error = model.error { Banner(text: error, tone: .error).listRowBackground(Color.clear) }
             if model.stacks.isEmpty && !loaded {

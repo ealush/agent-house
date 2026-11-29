@@ -38,7 +38,7 @@ private struct SearchList: View {
         List {
             // Its title in the page, as the Inbox's and Review's are, with no bar over it.
             Section { } header: {
-                AhLargeTitle(title: "Search", tagline: project.map { $0.isOutside ? "\($0.title)." : "In \($0.title)." } ?? "Sessions, History and what was said, on every host.").textCase(nil)
+                AhLargeTitle(title: "Search", tagline: project.map { $0.isOutside ? "\($0.title)." : "In \($0.title)." } ?? "Sessions, History and what was said, on every host.", tab: ("search", scene)).textCase(nil)
             }
             SearchResults(scene: scene, model: search, project: project)
         }

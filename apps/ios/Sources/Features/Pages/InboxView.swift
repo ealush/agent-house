@@ -429,13 +429,12 @@ struct InboxTitle: View {
             }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                (Text(project?.title ?? "Inbox").foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
-                    .font(.ah(.largeTitle))
-                    .tracking(-0.6)
+                AhTitleWord(word: project?.title ?? "Inbox")
                     // A long project name shrinks a little, then ends in "…", on one line.
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .truncationMode(.middle)
+                    .tabTitle("inbox", word: project?.title ?? "Inbox", in: scene)
                 // Small, beside the title, as a title that opens a menu has it; in the accent
                 // while it narrows the Inbox.
                 Image(systemName: "chevron.down")

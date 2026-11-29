@@ -102,6 +102,13 @@ final class SceneModel {
     var tabBarTop: Double?
     /// Whether a sheet covers the window (its own bottom is the screen's then).
     var sheetUp = false
+    /// Each phone tab's large title as last laid out: its word and where it sits (window
+    /// points). Switching to or from Search turns one into the other in place. Read only
+    /// then, so a scroll that moves a title redraws nothing.
+    @ObservationIgnored var tabTitles: [String: TabTitleSpot] = [:]
+    /// While a switch to or from Search turns one tab's title into the other's: the titles
+    /// themselves step aside for the one changing over them.
+    var titleMorphing = false
     /// Toasts sit above this: the tab bar or the composer, whichever is higher. Read where
     /// toasts draw, so a composer that moves (the keyboard, a new screen) moves them at once.
     var toastFloor: Double? {
@@ -2252,4 +2259,10 @@ extension SceneSnapshot.Panel {
             return session.hub.state(host: SessionKey(session.key)?.host)?.supports("attachedTerminal") ?? false
         }
     }
+}
+
+/// A phone tab's large title: its word (a Space's name, narrowed) and where it was drawn.
+struct TabTitleSpot: Equatable {
+    var word: String
+    var frame: CGRect
 }
