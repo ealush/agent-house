@@ -215,7 +215,7 @@ private struct BranchHeader: View {
             Spacer(minLength: 6)
             if let pr = branch?.pr {
                 if let mark = SourceControlMark(pr) { SourceControlGlyph(mark: mark) }
-                Text("#\(pr.number)").font(.ah(.caption).weight(.semibold)).monospacedDigit()
+                Text("#\(String(pr.number))").font(.ah(.caption).weight(.semibold)).monospacedDigit()
                 if let layer = branch?.layer {
                     Text(layer.status.word).foregroundStyle(LayerColor.tag(layer.status, theme))
                 } else if pr.state != "OPEN" {

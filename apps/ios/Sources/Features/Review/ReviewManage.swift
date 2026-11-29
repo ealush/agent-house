@@ -135,7 +135,7 @@ private struct LayerManageRow: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("#\(layer.pr)").foregroundStyle(theme.muted).monospacedDigit()
+                    Text("#\(String(layer.pr))").foregroundStyle(theme.muted).monospacedDigit()
                     Text(layer.title).lineLimit(2).foregroundStyle(layer.status == .skipped ? theme.muted : theme.text)
                 }
                 TextField("Role (optional)", text: $role)
@@ -148,7 +148,7 @@ private struct LayerManageRow: View {
                 Text("Skip").font(.ah(.caption)).foregroundStyle(theme.muted)
             }
             .fixedSize()
-            .accessibilityLabel("Skip #\(layer.pr)")
+            .accessibilityLabel("Skip #\(String(layer.pr))")
         }
         .padding(.vertical, 2)
     }

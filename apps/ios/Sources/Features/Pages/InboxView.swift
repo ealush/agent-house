@@ -662,7 +662,7 @@ private struct ReviewAlertRow: View {
                 Image(systemName: "checkmark.seal").foregroundStyle(theme.brand).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.ah(.subheadline).weight(.semibold))
-                    Text("\(alert.stackTitle) · #\(alert.pr) \(alert.title)").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                    Text("\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)").font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                 }
             }
         }

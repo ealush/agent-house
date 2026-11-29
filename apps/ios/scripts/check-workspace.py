@@ -155,6 +155,14 @@ def check(port_kit: Path | None) -> list[str]:
     except (OSError, KeyError, ValueError) as error:
         problems.append(f"Invalid provenance or parity metadata: {error}")
 
+    # SwiftUI formats an Int in a string literal for the locale: Text("#\\(pr)") reads "#1,356".
+    # Pull request and line numbers go in as String(n).
+    numbered = re.compile(r'"[^"\n]*(?:#|\bL)\\\((?!String\()[\w.]*(?:pr|number|Number)\)')
+    for swift in sorted((ROOT / "Sources" / "Features").rglob("*.swift")):
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            if numbered.search(line):
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: interpolate the number as String(…) so it isn't grouped (\"#1,356\")")
+
     print(f"Scanned {len(files)} native workspace files; checked scaffold, links, plist, provenance and 89 command rows.")
     if not skipped:
         print(f"Compared {len(provenance['sourceFiles'])} audited source hashes at {provenance['sourceCommit'][:12]} in this repository's history.")

@@ -901,7 +901,7 @@ struct BranchSheet: View {
                     let rows = rows(branches)
                     if let number = model.pull?.number, let link = model.pull?.url.flatMap(URL.init(string:)) {
                         Link(destination: link) {
-                            Label("Pull request #\(number)", systemImage: "arrow.triangle.pull")
+                            Label("Pull request #\(String(number))", systemImage: "arrow.triangle.pull")
                         }
                     }
                     if let created {
