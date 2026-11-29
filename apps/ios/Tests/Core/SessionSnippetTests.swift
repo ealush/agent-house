@@ -42,4 +42,9 @@ private func row(_ status: String, reply: [String: Any]? = nil, detail: String? 
     #expect(SessionSnippet.line(try row("idle", reply: reply, draft: ["text": "", "at": 3])) == "Back to two queries and p95 176 ms.")
     #expect(SessionSnippet.line(try row("idle", reply: reply, draft: ["text": "the list:", "at": 4])) == "Draft: the list…")
     #expect(try row("idle", draft: ["text": 7]).draft == nil, "a draft it can't read is left out, not the session")
+    // The row draws the label in the accent only when the line is the draft.
+    #expect(SessionSnippet.showsDraft(try row("idle", reply: reply, draft: draft)))
+    #expect(!SessionSnippet.showsDraft(try row("idle", reply: reply, draft: draft), open: true))
+    #expect(!SessionSnippet.showsDraft(try row("waiting", reply: reply, ask: ["kind": "command", "text": "Bash command\n./keys/rotate.sh"], draft: draft)))
+    #expect(!SessionSnippet.showsDraft(try row("idle", reply: ["role": "assistant", "text": "Draft: the plan", "at": 5])), "a reply that happens to begin with the word isn't one")
 }
