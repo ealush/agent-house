@@ -97,13 +97,13 @@ import Testing
 
     var prefs = DevicePreferences()
     prefs.readAloud.speed = .faster
-    prefs.readAloud.voices["he"] = "com.apple.voice.premium.he-IL.Carmit"
     let back = try JSONDecoder().decode(DevicePreferences.self, from: JSONEncoder().encode(prefs))
     #expect(back.readAloud == prefs.readAloud)
 
-    // A speed a later version adds reads as Normal here, and keeps the voices.
+    // A speed a later version adds reads as Normal here; the device voices an earlier one
+    // kept are let go.
     let later = try JSONDecoder().decode(DevicePreferences.ReadAloud.self, from: Data(#"{"speed":"warp","voices":{"en":"x"}}"#.utf8))
-    #expect(later.speed == .normal && later.voices == ["en": "x"])
+    #expect(later == DevicePreferences.ReadAloud())
 }
 
 @Test func aPassageIsCutAtSentencesForAReaderThatTakesLittleAtATime() {

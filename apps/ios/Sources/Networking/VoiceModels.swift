@@ -70,11 +70,28 @@ struct VoiceSettings: Codable, Equatable, Sendable {
         /// Whether it reads a passage in this language.
         func speaks(_ language: String) -> Bool { languages.isEmpty || languages.contains(language) }
 
-        /// How long a provider's limit asks to wait ("try again in 6.5s", "in 450ms"), at most 20
-        /// seconds; nil when it doesn't say.
+        /// How long a provider's limit asks to wait, in seconds: "try again in 6.5s", "in 450ms",
+        /// or a day's limit's "in 14m24s"; nil when it doesn't say.
         static func retryAfter(_ message: String) -> Double? {
-            guard let match = message.firstMatch(of: /try again in ([0-9]+(?:\.[0-9]+)?)(ms|s)\b/), let n = Double(match.output.1) else { return nil }
-            return min(20, max(0.2, match.output.2 == "ms" ? n / 1000 : n))
+            guard let match = message.firstMatch(of: /try again in (?:([0-9]+)h)?(?:([0-9]+)m(?!s))?(?:([0-9]+(?:\.[0-9]+)?)(ms|s))?\b/) else { return nil }
+            let (_, hours, minutes, amount, unit) = match.output
+            guard hours != nil || minutes != nil || amount != nil else { return nil }
+            let rest = amount.flatMap { Double($0) }.map { unit == "ms" ? $0 / 1000 : $0 } ?? 0
+            return max(0.2, (hours.flatMap { Double($0) } ?? 0) * 3600 + (minutes.flatMap { Double($0) } ?? 0) * 60 + rest)
+        }
+
+        /// Whether a provider's limit is the day's (Groq: "tokens per day (TPD)").
+        static func isDaily(_ message: String) -> Bool { message.localizedCaseInsensitiveContains("per day") }
+
+        /// A message stopped by its provider's limit, and when to try again: "Groq’s daily limit
+        /// is reached: try again in 30 minutes".
+        static func limitReached(by name: String, wait seconds: Double, daily: Bool = false) -> String {
+            let when = switch seconds {
+            case ..<60: "\(Int(seconds.rounded(.up))) seconds"
+            case ..<5400: "\(Int((seconds / 60).rounded(.up))) minutes"
+            default: "\(Int((seconds / 3600).rounded(.up))) hours"
+            }
+            return "\(name)’s \(daily ? "daily " : "")limit is reached: try again in \(when)"
         }
     }
     var speech: Pick?
