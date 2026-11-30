@@ -5,6 +5,7 @@ import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { Popover } from '../ModelPicker.tsx';
+import { copyReviewLink } from '../reviewLinks.ts';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
 import { Thread } from './Thread.tsx';
@@ -326,6 +327,16 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                           {fetching === s.id ? 'Reading…' : 'Merge…'}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="btn ghost small stack-link-btn"
+                        onClick={() => copyReviewLink(s.id)}
+                        aria-label={`Copy a link to ${s.title}`}
+                        title="Copy a link to this review, to paste in a session or open on another device"
+                      >
+                        <Icon name="copy" size={13} />
+                        Copy link
+                      </button>
                       <button
                         type="button"
                         className="btn ghost small danger-text stack-remove-btn"
@@ -996,6 +1007,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
 
   const layerItems = (l: Layer) => (close: () => void) => (
     <>
+      <button onClick={() => (close(), copyReviewLink(stack.id, l.pr))}>Copy link to {l.role || `#${l.pr}`}</button>
       {l.state === 'open' && <button onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
       {l.state === 'open' && (
         <>
@@ -1206,6 +1218,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
             <button disabled={syncing} onClick={() => (close(), sync())}>
               {syncing ? 'Refreshing…' : 'Refresh from GitHub'}
             </button>
+            <button onClick={() => (close(), copyReviewLink(stack.id))}>Copy link</button>
             {stackItems(close)}
           </div>
         )}

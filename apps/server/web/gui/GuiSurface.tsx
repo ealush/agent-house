@@ -26,6 +26,7 @@ import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';
 import { ReviewContext } from '../reviewContext.ts';
+import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
 import { homeRepo, openPullReview, useReviewRepoList, useReviewRepos } from '../pullLinks.ts';
 
 const UNAVAILABLE: Record<string, string> = {
@@ -396,6 +397,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         : undefined,
     [reviewRepos, repoList, review, w.host, w.uid, w.project, knownPulls],
   );
+  // A link to a review here: a chip with its title, opening it.
+  const reviewState = review?.state ?? null;
+  const reviews = useMemo(
+    () => (review ? { origin: location.origin, label: (r: ReviewRef) => reviewLabel(reviewState, r), open: (r: ReviewRef) => review.open(r.stack, r.pr) } : undefined),
+    [review, reviewState],
+  );
   const actions = useMemo<GuiActions>(
     () => ({
       reply: (text) => void client.send(w.uid, text, true).catch((e) => showError(e, "Couldn't send")),
@@ -411,8 +418,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       media: streams ? { url: client.fs.media, open: setPreview } : undefined,
       ...(onOpenSession && sessionLookup.size > 0 ? { sessions: { lookup: sessionLookup, open: onOpenSession } } : {}),
       pulls,
+      reviews,
     }),
-    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, streams, onOpenSession, sessionLookup, pulls],
+    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, streams, onOpenSession, sessionLookup, pulls, reviews],
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
