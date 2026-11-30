@@ -456,7 +456,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             cell.item = item
             // A row growing or folding in an animation is drawn inside its cell as it goes. Not a
             // message on its way, whose "Sending…" hangs below it.
-            if case .outgoing = item { cell.clipsToBounds = false } else { cell.clipsToBounds = true }
+            cell.clipsRow = { if case .outgoing = item { false } else { true } }()
             cell.contentConfiguration = UIHostingConfiguration { self.row(item, in: cell) }.margins(.all, 0)
             cell.backgroundConfiguration = .clear()
             self.configureSwipe(on: cell, for: item)
@@ -1372,6 +1372,26 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
     #endif
     private let badgeIcon = UIImageView()
+
+    /// Whether it draws its row only inside its own height (`clip`).
+    var clipsRow = false {
+        didSet { mask = clipsRow ? clip : nil }
+    }
+    /// What a row growing or folding is clipped to: the cell's height, and its sides as far as the
+    /// column's margin, where a chip that starts a line of words reaches past them (the words
+    /// stand 2 in, a chip's side about 5 out). Placed with each frame and bounds as they're set,
+    /// in the animation that sets them.
+    private let clip: UIView = {
+        let v = UIView()
+        v.backgroundColor = .black
+        return v
+    }()
+    override var frame: CGRect {
+        didSet { clip.frame = bounds.insetBy(dx: -16, dy: 0) }
+    }
+    override var bounds: CGRect {
+        didSet { clip.frame = bounds.insetBy(dx: -16, dy: 0) }
+    }
 
     private lazy var swipePan: UIPanGestureRecognizer = {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSwipe(_:)))

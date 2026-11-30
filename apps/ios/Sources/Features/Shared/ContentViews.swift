@@ -286,30 +286,44 @@ enum InlineText {
                 }
             }
         }
-        // A chip reaches into the spaces beside it: they're kerned wider by as much (a space
-        // between two chips for both).
-        let reach = MentionChip.reach(AhType.uiFont(style).pointSize)
+        // A chip reaches past its letters at its sides: the letter before it and its own last
+        // letter are kerned wider by as much (a space between two chips for both), and a "(" or
+        // "." right against it (no space) a little more, off its edge.
+        let size = AhType.uiFont(style).pointSize
+        let reach = MentionChip.reach(size)
+        func room(_ neighbour: Character?) -> CGFloat {
+            reach + (neighbour.map { $0.isWhitespace } ?? true ? 0 : MentionChip.apart(size))
+        }
+        // The room after each chip, for its last letter (below).
+        var after: [Int: CGFloat] = [:]
         for i in parts.indices {
             guard case .chip = parts[i] else { continue }
             if i > 0, case .words(var before) = parts[i - 1], !before.characters.isEmpty {
                 // Through `.kern`: the attribute's key type spelled out crashed Swift 6.4's type
                 // checker (constraints.size() == 1 in bindOverloadType), so the app didn't build.
                 let last = before.characters.index(before: before.endIndex)
-                before[last..<before.endIndex].kern = (before[last..<before.endIndex].kern ?? 0) + reach
+                before[last..<before.endIndex].kern = (before[last..<before.endIndex].kern ?? 0) + room(before.characters.last)
                 parts[i - 1] = .words(before)
             }
-            if i + 1 < parts.count, case .words(var after) = parts[i + 1], !after.characters.isEmpty {
-                let first = after.characters.index(after: after.startIndex)
-                after[after.startIndex..<first].kern = reach
-                parts[i + 1] = .words(after)
+            if i + 1 < parts.count, case .words(let next) = parts[i + 1] {
+                after[i] = room(next.characters.first)
+            } else {
+                after[i] = reach
             }
         }
         var out = Text(verbatim: "")
-        for part in parts {
+        for (i, part) in parts.enumerated() {
             let piece: Text
             switch part {
             case .words(let words): piece = Text(words)
-            case .chip(let words): piece = Text(words).customAttribute(MentionChipAttribute())
+            case .chip(let words) where !words.characters.isEmpty:
+                // Its last letter apart, kerned, and marked so: the renderer ends the chip short of that.
+                let last = words.characters.index(before: words.endIndex)
+                let trail = after[i] ?? reach
+                var end = AttributedString(words[last..<words.endIndex])
+                end.kern = (end.kern ?? 0) + trail
+                piece = Text("\(Text(AttributedString(words[words.startIndex..<last])).customAttribute(MentionChipAttribute()))\(Text(end).customAttribute(MentionChipAttribute(trail: trail)))")
+            case .chip(let words): piece = Text(words)
             case .text(let text): piece = text
             }
             out = Text("\(out)\(piece)")
