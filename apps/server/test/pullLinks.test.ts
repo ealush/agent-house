@@ -43,6 +43,14 @@ test('"#286" names a pull request of the session repository, as GitHub links it,
   );
 });
 
+test('both ends of a range of pull requests are chips, as on GitHub, and a word or address beside one still isn\u2019t', () => {
+  const text = '#249–#255, #271-#274 and #281; **#7**/x, but not é#3, #4é, ##5 or a/#6.';
+  assert.deepEqual(
+    findBarePulls(text, 'o/r').map((p) => p.number),
+    [249, 255, 271, 274, 281, 7],
+  );
+});
+
 test("a session's repository is the one reviewed here from its checkout, else by its name, when just one is", () => {
   const repos = [
     { repo: 'ealush/agent-house', root: '/home/me/code/agent-house' },

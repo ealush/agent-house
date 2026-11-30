@@ -30,8 +30,9 @@ export function findPulls(text: string): PullLink[] {
 }
 
 // "#286" in a session's words names a pull request in the session's own repository, as GitHub
-// links it in a pull request or an issue: on its own, not inside a word, an address or code.
-const BARE = /(?<=^|[\s([{])#(\d{1,7})(?=$|[\s.,;:!?)\]}])/g;
+// links it in a pull request or an issue: not inside a word, an address or code, but beside any
+// other mark, so both ends of "#249–#255" (or "#249-#255", "(#12)", "**#7**") are its chips.
+const BARE = /(?<![\p{L}\p{N}_/#&])#(\d{1,7})(?![\p{L}\p{N}_])/gu;
 
 /** Every "#<n>" in a text, as pull requests of `repo` ("owner/name"). */
 export function findBarePulls(text: string, repo: string): PullLink[] {
