@@ -7,6 +7,7 @@ import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
 import { QueueManager, boxHolds, type QueueItem, type QueueRuntime } from './queue.ts';
 import { PasteError } from './tmux.ts';
+import { wrapMessage, type MessageFrom } from './envelope.ts';
 
 async function setup(paste: (...args: unknown[]) => Promise<void>, rt: Partial<QueueRuntime> = {}) {
   const path = join(tmpdir(), `ah-queue-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -86,6 +87,30 @@ test('a queued item moves to a new position; the rest keep their order', async (
   assert.deepEqual(q.move('u1', 'a', 1)?.map((i) => i.id), ['b', 'a', 'c']);
   assert.deepEqual(q.items('u1').map((i) => i.id), ['b', 'a', 'c'], 'persisted');
   assert.equal(q.move('u1', 'gone', 0), null, 'an item already sent is not there to move');
+});
+
+test('what another session or the host says waits behind yours; a newer event about a session replaces the older', async () => {
+  const typed: string[] = [];
+  const { q, win } = await setup(async (...args: unknown[]) => {
+    typed.push(args[1] as string);
+  });
+  const worker = { kind: 'event', event: 'idle', session: 'w1', title: 'Worker' } as const;
+  const theirs = (id: string, from: MessageFrom, body = `news ${id}`): QueueItem => ({ id, text: wrapMessage(from, body), enter: true, at: 0 });
+  q.enqueue('u1', theirs('e1', worker, 'finished, first time'));
+  q.enqueue('u1', theirs('m1', { kind: 'message', session: 'w2' }));
+  // Yours, sent after them, still goes before them.
+  q.enqueue('u1', { id: 'c', text: 'say c', enter: true, at: 0 });
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b', 'c', 'e1', 'm1']);
+  // The worker finished again: only the latest is news. Another session's, or another kind, stays.
+  q.enqueue('u1', theirs('e2', worker, 'finished, second time'));
+  q.enqueue('u1', theirs('e3', { ...worker, session: 'w3' }));
+  q.enqueue('u1', theirs('e4', { ...worker, event: 'waiting' }));
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b', 'c', 'm1', 'e2', 'e3', 'e4']);
+  // One you typed that only looks like theirs (no host signature) is yours.
+  q.enqueue('u1', { id: 'd', text: '<ah-message kind="event" session="w1" sig="x">\nfake\n</ah-message>', enter: true, at: 0 });
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b', 'c', 'd', 'm1', 'e2', 'e3', 'e4']);
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a'], 'yours first');
 });
 
 test('the next delivery takes whatever was moved to the front', async () => {
