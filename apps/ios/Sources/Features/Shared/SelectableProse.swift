@@ -45,6 +45,8 @@ struct SelectableProse: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
+        // A chip that starts a line reaches past the words' edge (`MentionChip.reach`).
+        view.clipsToBounds = false
         view.dataDetectorTypes = []
         // Each link run carries the accent itself.
         view.linkTextAttributes = [:]
@@ -193,8 +195,15 @@ final class ProseTextView: UITextView {
             let ink = position(from: beginningOfDocument, offset: lastAt).map { start in
                 caretRect(for: start).minX + NSAttributedString(string: (text.string as NSString).substring(with: NSRange(location: lastAt, length: 1)), attributes: [.font: text.attribute(.font, at: lastAt, effectiveRange: nil) ?? font]).size().width
             }
+            // Where they start, on one line, from there: as wide as its letters, back. Its line rect
+            // starts short of its first letter when the letter before it is kerned (by most of
+            // that kerning), and the chip had more room on its left than on its right.
+            let words = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
+            words.removeAttribute(.kern, range: NSRange(location: 0, length: words.length))
+            let start = ink.map { $0 - words.size().width }
             for (i, line) in lines.enumerated() {
-                let left = i == 0 ? line.minX + bearing : line.minX
+                var left = i == 0 ? line.minX + bearing : line.minX
+                if lines.count == 1, let start { left = max(left, start + bearing) }
                 var right = i == lines.count - 1 ? line.maxX - bearing : line.maxX
                 if i == lines.count - 1, let ink, ink > left { right = min(right, ink - bearing) }
                 let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: left, right: right, font: font), tint: tint)
@@ -250,15 +259,19 @@ struct ProseText {
                 out.append(NSAttributedString(string: "\n", attributes: line.attributes(at: max(0, line.length - 1), effectiveRange: nil)))
             }
         }
-        // Each @file's chip reaches into the spaces beside it: they're kerned wider by as much (a
-        // space between two chips for both).
+        // Each chip reaches past its letters at its sides: the letter before it and its own last
+        // letter are kerned wider by as much (a space between two chips for both).
         var room: [Int: CGFloat] = [:]
         out.enumerateAttribute(.link, in: NSRange(location: 0, length: out.length)) { value, range, _ in
             guard let url = value as? URL,
                   MentionChip.isChip(url.absoluteString),
                   let font = out.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
-            for i in [range.location - 1, NSMaxRange(range)] where i >= 0 && i < out.length {
-                room[i, default: 0] += MentionChip.reach(font.pointSize)
+            let ns = out.string as NSString
+            // The letter before it, kerned for the room it reaches into; and its own last letter, for
+            // the letter after it. A "(" or "." right against it (no space) is kept off its edge.
+            for (i, neighbour) in [(range.location - 1, range.location - 1), (NSMaxRange(range) - 1, NSMaxRange(range))] where i >= 0 && i < out.length {
+                let spaced = neighbour >= ns.length || ns.substring(with: NSRange(location: neighbour, length: 1)).rangeOfCharacter(from: .whitespacesAndNewlines) != nil
+                room[i, default: 0] += MentionChip.reach(font.pointSize) + (spaced ? 0 : MentionChip.apart(font.pointSize))
             }
         }
         for (i, kern) in room { out.addAttribute(.kern, value: kern, range: NSRange(location: i, length: 1)) }

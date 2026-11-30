@@ -3,8 +3,9 @@ import UIKit
 
 /// An @file's chip, wherever it's drawn: in the box as you type (`ComposerTextView`), in an
 /// agent's selectable words (`ProseTextView`) and in your sent message (`MentionChipRenderer`).
-/// A tinted fill with a border off the letters, the same room on every side, round corners. A
-/// chip has only the room its letters take: nothing in the line moves for it.
+/// A tinted fill with a border off the letters, round corners, wider at its sides than over and
+/// under them. Over and under, a chip has only the room its lines leave it; at its sides the
+/// words beside it move aside for it.
 enum MentionChip {
     static let radius: CGFloat = 6
 
@@ -19,9 +20,10 @@ enum MentionChip {
     /// chips on lines one under the other barely meet.
     static func pad(_ size: CGFloat) -> CGFloat { size * 0.12 + 1 }
 
-    /// The composer's chip is wider at its sides than over and under its letters (the ×
-    /// crowded its edge): the letters make that room, the @ kerned for twice it and the name's
-    /// last letter for once (`ComposerTextView.styleMentions`), so the line moves aside for it.
+    /// A chip is wider at its sides than over and under its letters: with only `pad` there its
+    /// first and last letters met its border (and the composer's × crowded it). The line makes
+    /// that room: in the composer the @ is kerned for twice it and the name's last letter for
+    /// once (`ComposerTextView.styleMentions`); in sent and agent's words, `reach`.
     static func extra(_ size: CGFloat) -> CGFloat { size * 0.16 }
     static func side(_ size: CGFloat) -> CGFloat { pad(size) + extra(size) }
 
@@ -33,18 +35,22 @@ enum MentionChip {
     /// it: about a sixteenth of the size in Rubik ("@" 0.061, "g" 0.082).
     static func bearing(_ size: CGFloat) -> CGFloat { size * 0.06 }
 
-    /// How far a chip reaches past its letters' advance into the space beside it: what that
-    /// space gets back as kerning in sent words, so a chip stands a space from its neighbours.
-    static func reach(_ size: CGFloat) -> CGFloat { pad(size) - bearing(size) }
+    /// How far a chip reaches past its letters' advance at each side: what the letter before it
+    /// and its own last letter get as kerning in sent and agent's words, so a chip stands a space
+    /// from its neighbours, and a "." right after it isn't under its edge.
+    static func reach(_ size: CGFloat) -> CGFloat { side(size) - bearing(size) }
+
+    /// Between a chip and a letter right against it, with no space between ("(#102)."): more
+    /// kerning, so the letter isn't on the chip's edge.
+    static func apart(_ size: CGFloat) -> CGFloat { size * 0.06 }
 
     /// A chip's box on one line, its letters' ink from `left` to `right` on `baseline`: from the
     /// capitals' tops to the descenders' bottoms (a line's own box has the font's ascent over
     /// the capitals, and next to nothing under a "g"), with the room round it. The border is
-    /// drawn inside the box, so it's room too.
-    /// `side`: the room left and right, when it isn't `pad` (the composer's).
-    static func box(baseline: CGFloat, left: CGFloat, right: CGFloat, font: UIFont, side: CGFloat? = nil) -> CGRect {
+    /// drawn inside the box, so it's room too; at its sides the room is `side`.
+    static func box(baseline: CGFloat, left: CGFloat, right: CGFloat, font: UIFont) -> CGRect {
         let pad = pad(font.pointSize)
-        let side = side ?? pad
+        let side = side(font.pointSize)
         let top = baseline - font.capHeight - pad
         let bottom = baseline - font.descender * 0.97 + pad
         return CGRect(x: left - side, y: top, width: right - left + 2 * side, height: bottom - top)
@@ -108,8 +114,11 @@ extension UITextView {
     }
 }
 
-/// Marks an @file's words in a `Text` for `MentionChipRenderer`.
-struct MentionChipAttribute: TextAttribute {}
+/// Marks an @file's words in a `Text` for `MentionChipRenderer`. `trail`: the kerning on its
+/// last letter (`MentionChip.reach`), which the chip's box doesn't take in.
+struct MentionChipAttribute: TextAttribute {
+    var trail: CGFloat = 0
+}
 
 /// Draws a chip behind each run marked `MentionChipAttribute`, then the text: SwiftUI's own
 /// background on a run is a square band as tall as the line, with no room round the letters.
@@ -119,7 +128,8 @@ struct MentionChipRenderer: TextRenderer {
 
     var displayPadding: EdgeInsets {
         let room = MentionChip.pad(font.pointSize) + 1
-        return EdgeInsets(top: room, leading: room, bottom: room, trailing: room)
+        let side = MentionChip.side(font.pointSize) + 1
+        return EdgeInsets(top: room, leading: side, bottom: room, trailing: side)
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
@@ -136,16 +146,17 @@ struct MentionChipRenderer: TextRenderer {
                 context.stroke(shape.path(in: box.insetBy(dx: 0.5, dy: 0.5)), with: .color(tint.opacity(MentionChip.border)), lineWidth: 1)
             }
             for run in line {
-                guard run[MentionChipAttribute.self] != nil else {
+                guard let mark = run[MentionChipAttribute.self] else {
                     chip()
                     continue
                 }
                 let bounds = run.typographicBounds
                 let rect = bounds.rect
+                let right = rect.maxX - mark.trail - bearing
                 if let found = ink {
-                    ink = (found.left, rect.maxX - bearing, found.baseline)
+                    ink = (found.left, right, found.baseline)
                 } else {
-                    ink = (rect.minX + bearing, rect.maxX - bearing, bounds.origin.y)
+                    ink = (rect.minX + bearing, right, bounds.origin.y)
                 }
             }
             chip()

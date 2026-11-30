@@ -1809,7 +1809,7 @@ class ComposerTextView: UITextView {
     /// sides (`MentionChip.side`).
     private func chipBox(_ line: CGRect, from left: CGFloat?, to right: CGFloat?) -> CGRect {
         guard let font else { return line.insetBy(dx: -2, dy: 0) }
-        return MentionChip.box(baseline: MentionChip.baseline(line, font: font, leading: MentionChip.leading(font)), left: left ?? line.minX, right: right ?? line.maxX, font: font, side: MentionChip.side(font.pointSize))
+        return MentionChip.box(baseline: MentionChip.baseline(line, font: font, leading: MentionChip.leading(font)), left: left ?? line.minX, right: right ?? line.maxX, font: font)
     }
 
     private final class ChipButton: UIButton {
