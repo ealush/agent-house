@@ -1,4 +1,4 @@
-import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
@@ -17,6 +17,7 @@ import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachment
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
+import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { appendSaid, canDictate, useDictation } from './dictation.ts';
@@ -170,7 +171,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const rawTrigger = isShell ? null : triggerAt(text, caret);
   const triggerKey = rawTrigger ? `${rawTrigger.kind}:${rawTrigger.start}` : null;
   const trigger = rawTrigger && triggerKey !== dismissed ? rawTrigger : null;
-  const suggestions = useSuggestions(client, target, trigger, undefined, sessions, w?.space || w?.project);
+  // "#" also completes the reviews on this page's host: their links (web/reviewLinks.ts).
+  const reviewHere = useContext(ReviewContext);
+  const reviewState = reviewHere?.state ?? null;
+  const reviewLinks = useMemo(() => (reviewHere ? { state: reviewState, origin: location.origin } : undefined), [reviewHere, reviewState]);
+  const suggestions = useSuggestions(client, target, trigger, undefined, sessions, w?.space || w?.project, reviewLinks);
   const suggesting = !!trigger && suggestions.length > 0;
   useEffect(() => setPick(0), [trigger?.kind, trigger?.query]);
   const syncCaret = () => setCaret(area.current?.selectionStart ?? 0);
@@ -189,9 +194,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const pullChips: Chip[] = findPulls(text)
     .filter((p) => reviewable(reviewRepos, p) && !named.some((c) => c.start < p.end && p.start < c.end))
     .map((p) => ({ start: p.start, end: p.end, path: p.url, pull: { repo: p.repo, number: p.number } }));
-  const chips = [...named, ...pullChips].sort((a, b) => a.start - b.start);
+  // A link to a review here (Copy link, or the "#" completion): a chip that opens it.
+  const reviewChips: Chip[] = review && !isShell
+    ? findReviewLinks(text, location.origin)
+        .filter((r) => !named.some((c) => c.start < r.end && r.start < c.end))
+        .map((r) => ({ start: r.start, end: r.end, path: r.url, review: { stack: r.stack, pr: r.pr, label: reviewLabel(review.state, r) } }))
+    : [];
+  const chips = [...named, ...pullChips, ...reviewChips].sort((a, b) => a.start - b.start);
   const [preview, setPreview] = useState<string | null>(null);
   function openChip(m: Chip) {
+    if (m.review) {
+      review?.open(m.review.stack, m.review.pr);
+      return;
+    }
     if (m.pull) {
       if (review) void openPullReview(m.pull, review, w && w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review"));
       return;

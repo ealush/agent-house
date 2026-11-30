@@ -35,12 +35,15 @@ export type ReviewHost = {
 /**
  * `extra` changes each pull request as GitHub has it. `agent`: an agent session in the
  * checkout (a stand-in that writes what it's sent to `agentInput()`), for sends to go to.
- * `says`: what that agent has said, a Claude Code-shaped transcript of one answer.
+ * `says`: what that agent has said, a Claude Code-shaped transcript of one answer; "{stack}" in it
+ * is the review's id and "{origin}" the host's address, for an answer that links the review.
  */
 export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; viewer?: string } = {}): Promise<ReviewHost> {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-review-ui-'));
   const heard = join(scratch, 'agent-input.txt');
   const agent = join(scratch, 'agent.mjs');
+  // What it says, written once the review's id is known (the agent starts after it).
+  const saysFile = join(scratch, 'says.txt');
   // Not an agent: it keeps what it's typed, the way a session would read it.
   const says = opts.says
     ? `const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
@@ -48,10 +51,10 @@ mkdirSync(dir, { recursive: true });
 const id = randomUUID();
 const write = (type, n, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: type + '-' + n, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n');
 write('user', 1, 'Where is the fix?');
-write('assistant', 2, [{ type: 'text', text: ${JSON.stringify(opts.says)} }]);
+write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysFile)}, 'utf8') }]);
 `
     : '';
-  writeFileSync(agent, `import { appendFileSync, mkdirSync } from 'node:fs';\nimport { join } from 'node:path';\nimport { randomUUID } from 'node:crypto';\n${says}process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(heard)}, d));\nconsole.log('READY');\nsetInterval(() => {}, 1 << 30);\n`);
+  writeFileSync(agent, `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nimport { randomUUID } from 'node:crypto';\n${says}process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(heard)}, d));\nconsole.log('READY');\nsetInterval(() => {}, 1 << 30);\n`);
   const w = await world(scratch);
   w.g('checkout', '-q', '-b', 'base');
   await w.commit('b.ts', 'export const b = 1;\n', 'base');
@@ -83,6 +86,7 @@ write('assistant', 2, [{ type: 'text', text: ${JSON.stringify(opts.says)} }]);
   }
   const made = await http(ah, 'POST', '/api/review/stacks', { body: { root: w.local, pr: 1 } });
   if (made.status !== 200) throw new Error(`stack: ${made.status} ${made.body}`);
+  if (opts.says) writeFileSync(saysFile, opts.says.replaceAll('{stack}', made.json().id).replaceAll('{origin}', `http://localhost:${ah.port}`));
   let agentUid: string | null = null;
   if (opts.agent) {
     const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: w.local, label: 'Fixer' } });

@@ -8,6 +8,7 @@ import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../medi
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
 import { findBarePulls, pullLabel, pullOf, remarkBarePulls, reviewable, useKnownPulls } from '../pullLinks.ts';
 import { Icon } from '../icons.tsx';
+import { reviewOf } from '../reviewLinks.ts';
 
 /**
  * Agent prose is already markdown: tables, links, lists and code come free.
@@ -87,6 +88,23 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
               >
                 {info?.status && <span className={`dot ${info.status}`} />}
                 <span>{info?.role === 'chief' ? '♛ ' : '#'}{children}</span>
+              </a>
+            );
+          }
+          // A review on this page's host: a chip with its title that opens it here.
+          const rev = gui.reviews ? reviewOf(href, gui.reviews.origin) : null;
+          if (gui.reviews && rev) {
+            const label = gui.reviews.label(rev);
+            const go = gui.reviews.open;
+            const bare = [children].flat().join('') === href;
+            return (
+              <a className="mention-chip review-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                go(rev);
+              }}>
+                <Icon name="stack" size={13} />
+                <span>{bare ? label : children}</span>
               </a>
             );
           }

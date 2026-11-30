@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { HostApi } from '../api.ts';
 import type { SessionChipInfo } from '../mentions.ts';
 import type { PullRef } from '../pullLinks.ts';
+import type { ReviewRef } from '../reviewLinks.ts';
 
 /** What renderers may do back to the session. Everything goes through the same
  *  send path as the terminal, so the agent sees it as text it can reason about. */
@@ -30,6 +31,8 @@ export type GuiActions = {
    *  `home`: the session's own repository, where a bare "#<n>" names a pull request, as on GitHub.
    *  `known`: the host says which "#<n>" are pull requests there (`reviewKnownPulls`), so only those are chips. */
   pulls?: { repos: Set<string>; open: (pull: PullRef) => void; home?: string | null; known?: boolean };
+  /** A link to a review on this page's host (`origin`): a chip with its stack's title that opens it (web/reviewLinks.ts). */
+  reviews?: { origin: string; label: (ref: ReviewRef) => string; open: (ref: ReviewRef) => void };
 };
 
 export const GuiContext = createContext<GuiActions>({ reply: () => {}, fileUrl: () => '#', resolvePath: (p) => p, displayPath: (p) => p });

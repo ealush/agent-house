@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostApi, SlashCommand, Win } from './api.ts';
 import { rankSessions } from './sessionRank.ts';
+import { rankReviews } from './reviewLinks.ts';
+import type { ReviewState } from './api.ts';
 
 // Composer autocomplete. "/" at the start of a message lists the agent's slash
 // commands (yours and the project's included); "@" lists files in the session's
 // project; "#" lists live sessions (the most recently active first) to
-// insert a linkable session reference (`#<uid>`). Arrows move, Tab or Enter accepts,
+// insert a linkable session reference (`#<uid>`), and the reviews here (a stack or one of its
+// layers) to insert a link to one (web/reviewLinks.ts). Arrows move, Tab or Enter accepts,
 // Escape closes. The text box keeps focus the whole time, so typing never stops.
 
 export type Trigger = { kind: 'slash' | 'file' | 'session'; query: string; start: number; end: number };
@@ -45,17 +48,24 @@ function rankCommands(list: SlashCommand[], q: string): Item[] {
  * sessions rank immediately from live state.
  * `dir`: files under that folder instead of the session's (a note, which has no session).
  */
-export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | null, dir?: string, sessions?: Win[], currentSpace?: string): Item[] {
+export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | null, dir?: string, sessions?: Win[], currentSpace?: string, reviews?: { state: ReviewState | null; origin: string }): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   const seq = useRef(0);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  const reviewsRef = useRef(reviews);
+  reviewsRef.current = reviews;
   const sessionTriggerTick = trigger?.kind === 'session' ? sessions : undefined;
+  const reviewTriggerTick = trigger?.kind === 'session' ? reviews?.state : undefined;
   useEffect(() => {
     const mine = ++seq.current;
     if (!trigger) return setItems([]);
     if (trigger.kind === 'session') {
-      setItems(rankSessions(sessionsRef.current ?? [], trigger.query, uid, currentSpace));
+      const people = rankSessions(sessionsRef.current ?? [], trigger.query, uid, currentSpace);
+      const r = reviewsRef.current;
+      const stacks = r ? rankReviews(r.state, trigger.query, r.origin) : [];
+      // "#1355" is a layer's number far more often than a session's id.
+      setItems(/^\d/.test(trigger.query) ? [...stacks, ...people] : [...people, ...stacks]);
       return;
     }
     if (trigger.kind === 'slash') {
@@ -70,7 +80,7 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
         .catch(() => mine === seq.current && setItems([]));
     }, 90);
     return () => clearTimeout(t);
-  }, [client, uid, dir, trigger?.kind, trigger?.query, sessionTriggerTick, currentSpace]);
+  }, [client, uid, dir, trigger?.kind, trigger?.query, sessionTriggerTick, reviewTriggerTick, currentSpace]);
   return items;
 }
 
@@ -81,7 +91,7 @@ export function SuggestList({ items, index, onPick, kind }: { items: Item[]; ind
   }, [index]);
   if (!items.length) return null;
   return (
-    <ul ref={list} className="suggest" role="listbox" aria-label={kind === 'slash' ? 'Commands' : kind === 'session' ? 'Sessions' : 'Files'}>
+    <ul ref={list} className="suggest" role="listbox" aria-label={kind === 'slash' ? 'Commands' : kind === 'session' ? 'Sessions and reviews' : 'Files'}>
       {items.map((it, i) => (
         <li
           key={it.value}
