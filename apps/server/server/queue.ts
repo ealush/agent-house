@@ -10,7 +10,7 @@ import { needleFor, type ConversationMark } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
-import type { MessageFrom } from './envelope.ts';
+import { unwrapMessage, type MessageFrom } from './envelope.ts';
 
 export type LaunchChange = { model?: string; effort?: string };
 
@@ -31,6 +31,10 @@ export type QueueItem = {
 };
 
 const now = () => Math.floor(Date.now() / 1000);
+
+/** Who a queued message is from when it isn't you: a session, or the host about one. */
+const theirs = (q: QueueItem): MessageFrom | null => q.from ?? unwrapMessage(q.text)?.from ?? null;
+const sameEvent = (a: MessageFrom | null, b: MessageFrom) => a?.kind === 'event' && a.session === b.session && (a.event ?? '') === (b.event ?? '');
 
 /**
  * A freshly (re)started agent is still drawing its UI, and its terminal may not
@@ -169,12 +173,24 @@ export class QueueManager {
     this.registry.setMeta(uid, 'ah.queue', items.length ? items : undefined);
   }
 
-  /** Append an item; returns the new queue length. */
+  /**
+   * Queue an item; returns the new queue length. Two lanes in one list: yours first, then what
+   * ah typed for another session or the host (server/envelope.ts), so a worker's news never
+   * stands in front of what you asked next. A newer event about a session replaces one about
+   * it still waiting: by the time it goes in, only the latest is news.
+   */
   enqueue(uid: string, item: QueueItem): number {
-    const items = this.items(uid);
-    items.push(item);
+    let items = this.items(uid);
+    const from = theirs(item);
+    if (from?.kind === 'event') {
+      const stale = items.filter((q) => sameEvent(theirs(q), from));
+      if (stale.length) devlog.event('queue', { action: 'superseded', uid, items: stale.map((q) => q.id), by: item.id });
+      items = items.filter((q) => !stale.includes(q));
+    }
+    const at = from ? items.length : items.findIndex((q) => theirs(q));
+    items.splice(at < 0 ? items.length : at, 0, item);
     this.store(uid, items);
-    devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.length });
+    devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.indexOf(item) + 1, ...(from ? { from: from.kind } : {}) });
     return items.length;
   }
 
