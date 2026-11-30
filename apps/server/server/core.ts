@@ -1302,7 +1302,9 @@ export class Core {
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
-    const toAgent = shown ? !!shown.agent : (this.registry.get(target.uid)?.harness ?? 'shell') !== 'shell';
+    // An agent session whose agent isn't up yet (just launched, its window still a shell) is one
+    // too: what's sent waits in its queue for the agent, and goes in as it was meant.
+    const toAgent = !!shown?.agent || (this.registry.get(target.uid)?.harness ?? 'shell') !== 'shell';
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
     const from = toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
     if (o.remember !== false && !from) this.remember(text);

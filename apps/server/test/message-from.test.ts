@@ -10,7 +10,8 @@ import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 
 type Entry = { role: string; parts: Array<{ type: string; text?: string }>; from?: Record<string, string> };
 
-test('a session’s message, its mail and the host’s event about it reach another session as theirs, not yours', async () => {
+// A session's credentials are read from its process's environment (/proc), as test/cli.test.ts does.
+test('a session’s message, its mail and the host’s event about it reach another session as theirs, not yours', { skip: process.platform !== 'linux' && 'reads /proc' }, async () => {
   const ah = await startBed();
   try {
     const chief = await launch(ah, 'claude', ah.project, 'Chief');

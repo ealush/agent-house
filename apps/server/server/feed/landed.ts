@@ -110,7 +110,9 @@ function said(entries: Entry[] | null, needle: string): boolean {
 export function needleFor(text: string): string | null {
   // Never the line ah put after a session's link, nor the tag around a message it typed for
   // another session: transcripts are read without them (feed.ts).
-  const lines = text.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).map((l) => l.trim()).filter((l) => !isLinkHint(l) && !isEnvelopeLine(l));
+  // The tag's lines go first, whole: a picture's path in a sender's title mustn't split one up.
+  const words = text.split('\n').filter((l) => !isEnvelopeLine(l)).join('\n');
+  const lines = words.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).map((l) => l.trim()).filter((l) => !isLinkHint(l));
   const longest = lines.reduce((a, b) => (b.length > a.length ? b : a), '');
   return longest.length >= 4 ? squash(longest).slice(0, 60) : null;
 }

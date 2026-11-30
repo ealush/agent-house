@@ -55,6 +55,8 @@ test('delivery is matched by its words, not by the tag around them', () => {
   const words = 'Finished.\nok';
   const sent = wrapMessage(event, words);
   assert.equal(needleFor(sent), needleFor(words));
+  // A picture's path in the sender's title doesn't break the tag's line up into "words".
+  assert.equal(needleFor(wrapMessage({ ...event, title: 'Check ./screen.png output for the whole long title here' }, words)), needleFor(words));
   // A link's line ah adds to the words goes inside the tag, and is still read back without it.
   const hinted = linkHints('Compare with #abcd1234', (uid) => (uid === 'abcd1234' ? 'Rust' : null), 'ah');
   const entry = ADAPTERS.claude(claudeLine(wrapMessage(event, hinted)), 1)!;

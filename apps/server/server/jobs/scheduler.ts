@@ -537,8 +537,11 @@ export class Scheduler {
       const before = await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null);
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), dispatchingAt: now(), mark: before?.size ?? 0, text: needle(text) }) });
       const jobActor = job.createdBy.startsWith('session:') ? job.createdBy.slice('session:'.length) : null;
-      const about = action.about && (job.createdBy.startsWith('system:') || jobActor === uid) ? await this.deps.resolveTarget(await this.fill(action.about, run)) : null;
-      const from: Sender | undefined = about ? { kind: 'event', session: about, ...(action.event ? { event: await this.fill(action.event, run) } : {}) } : undefined;
+      // Who it's about, when the run can still say (a retry may not carry its trigger): without
+      // it the message still goes, as the host's plain text.
+      const about = action.about && (job.createdBy.startsWith('system:') || jobActor === uid) ? await this.fill(action.about, run).then((ref) => this.deps.resolveTarget(ref)).catch(() => null) : null;
+      const event = about && action.event ? await this.fill(action.event, run).catch(() => null) : null;
+      const from: Sender | undefined = about ? { kind: 'event', session: about, ...(event ? { event } : {}) } : undefined;
       const out = await this.deps.send(uid, text, run.id, jobActor, from);
       await this.setDelivery(run, { acceptedAt: now(), outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
     }
