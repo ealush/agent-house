@@ -54,6 +54,11 @@ import Testing
     ])
 }
 
+@Test func bothEndsOfARangeOfPullRequestsAreChipsAndAWordOrAddressBesideOneStillIsnt() {
+    let text = "#249–#255, #271-#274 and #281; **#7**/x, but not é#3, #4é, ##5 or a/#6."
+    #expect(PullLinks.findBare(text, repo: "o/r").map(\.pull.number) == [249, 255, 271, 274, 281, 7])
+}
+
 @Test func aSessionsRepositoryIsTheOneFromItsCheckoutElseByItsNameWhenJustOneIs() {
     let repos = [
         (repo: "ealush/agent-house", root: "/home/me/code/agent-house"),
