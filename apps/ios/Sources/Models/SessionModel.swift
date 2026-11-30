@@ -52,7 +52,7 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var feedTask: Task<Void, Never>?
     @ObservationIgnored private var blocksCache: (count: Int, epoch: Int, last: Int, blocks: [FeedBlock])?
     @ObservationIgnored private var focusedCache: (count: Int, epoch: Int, last: Int, awaiting: String?, live: Bool, blocks: [FeedBlock])?
-    @ObservationIgnored private var endsCache: (count: Int, epoch: Int, last: Int, working: Bool, ends: [String: Double])?
+    @ObservationIgnored private var endsCache: (count: Int, epoch: Int, last: Int, working: Bool, ends: [String: TurnEnd])?
 
     struct Notice: Equatable, Identifiable, Sendable {
         enum Tone: Sendable { case info, error }
@@ -273,9 +273,9 @@ final class SessionModel: Identifiable {
         return shown
     }
 
-    /// Where each finished turn ends, and how long it took: worked out once per change, not
-    /// each time the transcript draws (it reads every entry and block).
-    var turnEnds: [String: Double] {
+    /// Where each finished turn ends, how long it took and when: worked out once per change,
+    /// not each time the transcript draws (it reads every entry and block).
+    var turnEnds: [String: TurnEnd] {
         let last = feed.entries.last?.seq ?? -1, working = working
         if let cache = endsCache, cache.count == feed.entries.count, cache.epoch == feed.epoch, cache.last == last, cache.working == working { return cache.ends }
         let ends = FeedProjection.turnEnds(blocks, durations: FeedProjection.turnDurations(feed.entries), working: working)

@@ -868,17 +868,25 @@ struct ChecklistView: View {
     }
 }
 
-/// The end of an answered turn: how long the agent took.
+/// The end of an answered turn: how long the agent took, and (at the other edge) when it
+/// finished, so a glance says how long ago that was.
 struct TurnFooter: View {
-    let seconds: Double
+    let end: TurnEnd
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Label("Done in \(WorkingRow.elapsed(seconds))", systemImage: "checkmark.circle")
-            .font(.ah(.caption2))
-            .foregroundStyle(theme.faint)
-            .padding(.leading, 4)
-            .accessibilityLabel("The agent took \(WorkingRow.elapsed(seconds))")
+        let clock = end.clock()
+        HStack(alignment: .firstTextBaseline) {
+            Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
+            Spacer(minLength: 12)
+            Text(clock).monospacedDigit()
+        }
+        .font(.ah(.caption2))
+        .foregroundStyle(theme.faint)
+        .lineLimit(1)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
     }
 }
 

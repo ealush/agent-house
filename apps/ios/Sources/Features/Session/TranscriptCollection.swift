@@ -62,7 +62,7 @@ struct TranscriptContent: Equatable {
     }
 
     var blocks: [FeedBlock] = []
-    var ends: [String: Double] = [:]
+    var ends: [String: TurnEnd] = [:]
     var outgoing: [Outbox.Item] = []
     var working: Working?
     var hasOlder = false
@@ -523,9 +523,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                                     }
                                 }
                             }
-                        if let seconds = content.ends[block.id] {
+                        if let end = content.ends[block.id] {
                             // The line under a reply and the room over it: a tap there is on the reply.
-                            TurnFooter(seconds: seconds)
+                            TurnFooter(end: end)
                                 .padding(.top, 18)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
