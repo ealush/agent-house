@@ -25,6 +25,7 @@ import {
   postReview,
   ghViewer,
   prContext,
+  pullNumbers,
   mergePr,
   mergeStatus,
   repoInfo,
@@ -78,6 +79,8 @@ const NATIVE_STALE_S = 15;
 const SETTLE_S = 180;
 const MERGE_WAIT_MS = 90_000;
 const MERGE_POLL_MS = 1000;
+/** How long "not a pull request" holds (it can become one: an issue never does, a new number may). A PR stays one. */
+const NOT_PULL_KEEP_S = 600;
 
 export type SessionLite = {
   uid: string;
@@ -381,6 +384,8 @@ export class ReviewService {
   private methods = new Map<string, MergeMethod[]>();
   private repoCache = new Map<string, { at: number; repo: string | null; trunk: string }>();
   private rootOf = new Map<string, string | null>();
+  /** "owner/name#n" (lowercased) → whether it's a pull request, and when that was read. */
+  private pullsKnown = new Map<string, { pr: boolean; at: number }>();
   private snapshot: ReviewState = { alerts: [], fixing: [], branches: [], sessions: [] };
   private timer: NodeJS.Timeout | null = null;
   private lastPoll = 0;
@@ -812,6 +817,46 @@ export class ReviewService {
       stack = await this.create(root, { pr }, undefined, undefined, { open: listed });
     }
     return { stack, pr, created: true };
+  }
+
+  /**
+   * Which of `numbers` are pull requests in `repo` (any state), for a "#286" in a session's words
+   * to be a chip only when it names one there. Read from GitHub in one batch, kept: a pull request
+   * for good, "not one" for a while. Only what's known comes back when GitHub can't say.
+   */
+  async knownPulls(repo: string, numbers: number[]): Promise<{ repo: string; pulls: number[] }> {
+    const want = repo.toLowerCase();
+    const root = (await this.repos()).find((r) => r.repo.toLowerCase() === want)?.root;
+    if (!root) throw new ReviewError(404, `${repo} is not a repository on this host`);
+    const at = now();
+    const yes = new Set<number>();
+    const ask: number[] = [];
+    for (const n of new Set(numbers)) {
+      const known = this.pullsKnown.get(`${want}#${n}`);
+      if (known && (known.pr || at - known.at < NOT_PULL_KEEP_S)) {
+        if (known.pr) yes.add(n);
+      } else ask.push(n);
+    }
+    // A layer in review here is one already, without asking.
+    if (ask.length) {
+      const stacks = (await this.db.reviewStack.findMany({ select: { id: true, repo: true } })).filter((s) => s.repo.toLowerCase() === want).map((s) => s.id);
+      const held = stacks.length ? await this.db.reviewLayer.findMany({ where: { stackId: { in: stacks }, pr: { in: ask } }, select: { pr: true } }) : [];
+      for (const { pr } of held) {
+        yes.add(pr);
+        this.pullsKnown.set(`${want}#${pr}`, { pr: true, at });
+      }
+      const rest = ask.filter((n) => !yes.has(n));
+      if (rest.length) {
+        const found = await pullNumbers(root, repo, rest);
+        if (found) {
+          for (const n of rest) {
+            this.pullsKnown.set(`${want}#${n}`, { pr: found.has(n), at });
+            if (found.has(n)) yes.add(n);
+          }
+        }
+      }
+    }
+    return { repo, pulls: [...yes].sort((a, b) => a - b) };
   }
 
   /** A branch before another when its head is an ancestor: bottom of the stack first. */

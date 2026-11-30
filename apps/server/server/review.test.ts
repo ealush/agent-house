@@ -10,6 +10,7 @@ import { ReviewService, readTextFile, replyMark, threadTitle, type SessionLite }
 import { commitRefsIn } from './review/git.ts';
 import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { runReviewTool } from './review/reviewer.ts';
+import { reviewApi } from './review/api.ts';
 import { pr, withGh, world } from '../test/reviewWorld.ts';
 
 async function withFetch(reply: (body: { messages: { role: string; content: string }[]; tools?: unknown[] }) => unknown, fn: () => Promise<void>) {
@@ -1685,5 +1686,54 @@ test('review: layerChecks reports per-job failing tests, flake hints, passedAbov
     assert.deepEqual(rerun, { rerun: [9001] });
     const raw = JSON.parse(await readFile(t.w.stateFile, 'utf8'));
     assert.deepEqual(raw.reruns, [9001]);
+  });
+});
+
+test('review: a "#<n>" names a pull request only when GitHub has one by that number: read once, kept, and a layer in review is one without asking', async () => {
+  const t = await setup();
+  await t.setState((s) => {
+    (s as Record<string, unknown>).issues = { 7: { __typename: 'Issue', number: 7, title: 'An issue', url: 'https://github.com/me/proj/issues/7', state: 'OPEN' } };
+  });
+  const asked = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8').catch(() => '')).split('\n').filter((l) => l.includes(':issueOrPullRequest')).length;
+  await withGh(t.w, async () => {
+    // #1 and #9 are pull requests, #7 an issue, #1324 nothing at all (GitHub's NOT_FOUND).
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [1324, 9, 7, 1, 9]), { repo: 'me/proj', pulls: [1, 9] });
+    assert.equal(await asked(), 1, 'one read for them all');
+    assert.deepEqual(await t.svc.knownPulls('ME/Proj', [1, 1324, 7]), { repo: 'ME/Proj', pulls: [1] });
+    assert.equal(await asked(), 1, 'kept: a pull request for good, the rest for a while');
+
+    // GitHub can't say: only what's known comes back, and nothing is kept as "not one".
+    await t.setState((s) => {
+      (s as Record<string, unknown>).githubDown = true;
+    });
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [2, 3]), { repo: 'me/proj', pulls: [] });
+    const v = await t.svc.create(t.w.local, { pr: 2 });
+    assert.ok(v.layers.some((l) => l.pr === 2));
+    // A layer in review here needs no read.
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [2]), { repo: 'me/proj', pulls: [2] });
+    await t.setState((s) => {
+      (s as Record<string, unknown>).githubDown = false;
+    });
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [3, 4]), { repo: 'me/proj', pulls: [3, 4] }, 'asked again once GitHub answers');
+
+    await assert.rejects(t.svc.knownPulls('someone/else', [1]), /not a repository on this host/);
+
+    // GET /api/review/pulls/known: one repository, 1 to 50 numbers.
+    const get = async (query: string) => {
+      const res = { status: 0, body: '', writeHead(s: number) { this.status = s; }, end(b: string) { this.body = b; } };
+      const url = new URL(`http://h/api/review/pulls/known?${query}`);
+      try {
+        await reviewApi({ method: 'GET' } as never, res as never, url, url.pathname, t.svc, () => {});
+      } catch (e) {
+        return { status: (e as { status?: number }).status ?? 500, body: (e as Error).message };
+      }
+      return { status: res.status, body: JSON.parse(res.body) };
+    };
+    assert.deepEqual(await get('repo=me/proj&n=1,1324'), { status: 200, body: { repo: 'me/proj', pulls: [1] } });
+    assert.equal((await get('repo=me/proj&n=')).status, 400);
+    assert.equal((await get('repo=me/proj&n=1,x')).status, 400);
+    assert.equal((await get('repo=me/proj&n=10000000')).status, 400);
+    assert.equal((await get(`repo=me/proj&n=${Array.from({ length: 51 }, (_, i) => i + 1).join(',')}`)).status, 400);
+    assert.equal((await get('repo=not-a-repo&n=1')).status, 400);
   });
 });

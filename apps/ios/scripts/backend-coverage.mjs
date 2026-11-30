@@ -56,6 +56,7 @@ const PENDING = {
   'POST /api/migrations': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/retry': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/cancel': 'Move a session to another host.',
+  'GET /api/review/pulls/known': 'A "#286" chip only for a pull request: the app layer of this stack.',
 };
 
 // ---------- routes
