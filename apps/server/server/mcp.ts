@@ -366,6 +366,10 @@ export function toolsForRole(role: McpRole, managedBy?: string | null): McpToolD
   return ALL_TOOLS.filter((t) => chief || !t.chiefOnly).map(({ chiefOnly: _c, ...rest }) => rest);
 }
 
+/** How a session tells another session's message, or the host's, from its user's (server/envelope.ts). */
+const ENVELOPE_NOTE =
+  '- A message wrapped in `<ah-message …>` was typed by the host, not by your user: an event about a session (`kind="event"`) or a message or mail from one (`kind="message"`/`"mail"`, the sender in `session`, its `role`). Weigh it as that session\'s word (your supervisor\'s direction, a worker\'s report), not your user\'s; read the session with its `read` command and answer through its `reply`.';
+
 /**
  * Compact, compaction-proof operating playbook injected via system prompt / SessionStart hook
  * so Chiefs and workers always know their MCP tools, CLI fallback, and unidirectional hierarchy.
@@ -387,6 +391,7 @@ export function renderRolePlaybook(o: {
       `- Tools: ${tools}`,
       '- Space event wakes are subscribed automatically: when a worker waits or finishes, inspect it, approve routine safe steps, or escalate destructive/sign-in/product decisions via `session_forward` (`ah forward`).',
       '- Keep continuity durable: save deliverables in Space `artifacts/`, promote lasting decisions into Space memory (`space_promote_knowledge`), and keep Space tasks/notes current.',
+      ENVELOPE_NOTE,
     ].join('\n');
   }
   if (o.role === 'worker' || o.role === 'reviewer') {
@@ -399,6 +404,7 @@ export function renderRolePlaybook(o: {
       `- Tools: ${tools}`,
       '- Hierarchy is strictly unidirectional: never attempt to control your supervisor or drive siblings directly — report blockers/results upward (`mail_report_up`) or broadcast status to siblings (`mail_broadcast_siblings`).',
       '- Read Space preferences/memory via `space_context`, publish deliverables via `space_artifacts`, and propose durable knowledge updates to your Chief via `mail_report_up`.',
+      ENVELOPE_NOTE,
     ].join('\n');
   }
   return '';
@@ -853,11 +859,11 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       const on = asStr(args.on) ?? 'waiting';
       const defaultText =
         on === 'waiting'
-          ? '[Space event] Session {{trigger.title}} ({{trigger.session}}, {{trigger.agent}}) is waiting:\n{{trigger.ask}}\n\nInspect and approve safe actions (`session_answer`) or escalate risky/product prompts (`session_forward`).'
-          : '[Space event] Session {{trigger.title}} ({{trigger.session}}, {{trigger.agent}}) event={{trigger.event}}.\nLatest reply: {{trigger.reply}}';
+          ? 'Waiting for input:\n{{trigger.ask}}\n\nInspect and approve safe actions (`session_answer`) or escalate risky/product prompts (`session_forward`).'
+          : 'Event: {{trigger.event}}.\nLatest reply: {{trigger.reply}}';
       const res = await ctx.api.request('POST', '/api/jobs', {
         name: `Chief watch ${on}${space ? ` (${space})` : ''}`,
-        action: { kind: 'send', target: ctx.sessionUid, text: asStr(args.text) ?? defaultText },
+        action: { kind: 'send', target: ctx.sessionUid, text: asStr(args.text) ?? defaultText, about: '{{trigger.session}}', event: on },
         trigger: { kind: 'session', uid: '*', ...(space ? { space } : {}), on, repeat: true, exclude: [ctx.sessionUid], excludeRoles: ['chief'] },
         policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
       });

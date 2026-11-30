@@ -32,6 +32,7 @@ GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
 GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
+GET /api/capabilities.features.messageFrom: number
 GET /api/capabilities.features.migration: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.portable: number
@@ -111,6 +112,7 @@ GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
 GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
+GET /api/hello.features.messageFrom: number
 GET /api/hello.features.migration: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.portable: number
@@ -212,6 +214,7 @@ GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
 GET /api/state.features.logging: number
 GET /api/state.features.media: number
+GET /api/state.features.messageFrom: number
 GET /api/state.features.migration: number
 GET /api/state.features.notes: number
 GET /api/state.features.portable: number
@@ -517,6 +520,7 @@ SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number
 SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
+SSE /api/events state.features.messageFrom: number
 SSE /api/events state.features.migration: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.portable: number

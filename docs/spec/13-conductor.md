@@ -333,8 +333,11 @@ one, and records which (`sessionUid`).
 **Actions**
 - `launch { preset, cwd, prompt, name?, model?, effort?, mode?, worktree? }`: a new agent
   session (configured agents only, choices checked like New session) given `prompt`.
-- `send { target, text }`: a message to a session (typed, queued, or resumed then queued,
-  as Send does).
+- `send { target, text, about?, event? }`: a message to a session (typed, queued, or resumed
+  then queued, as Send does). A job a session made is typed as that session's message; `about`
+  (a session, templated) makes it the host's event about that session (`event`: what happened),
+  honored only on the host's own jobs and a session's jobs on itself (its wake subscriptions).
+  Either way the target's agent and GUI see whom it's from ([gui.md](../gui.md)).
 - `decide { title, body?, then? }`: waits for your answer; *Go ahead* runs `then` (a
   launch or send) as part of the same run, *Stop here* ends it.
 - Texts may name `{{trigger.reply}}`, `{{trigger.session}}` (the run that triggered this

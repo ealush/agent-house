@@ -224,7 +224,9 @@ git repository:
   compaction.
 - **Auto-subscribed Space Chiefs:** Starting a Chief of Staff in a Space automatically registers
   Space-scoped event-wake jobs (`waiting` and finished turns, `ifLive: true`, excluding the Chief
-  itself), rekeyed across relaunches and cancelled automatically when the Chief ends.
+  itself), rekeyed across relaunches and cancelled automatically when the Chief ends. Each wake
+  is the host's event about that worker (`about`, `event` on the job's send), typed in a signed
+  `<ah-message kind="event">` tag and shown as the worker's, not the user's ([gui.md](../gui.md)).
 - **API & CLI:** `GET /api/spaces/:name/context` returns the full bundle (preferences, memory
   index/entries, artifacts inventory, Space notes, paths, and rendered markdown). Agents and users
   can also run `ah space context [space]`, `ah space artifacts [space]`, and

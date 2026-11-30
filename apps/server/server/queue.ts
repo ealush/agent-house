@@ -10,6 +10,7 @@ import { needleFor, type ConversationMark } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
+import type { MessageFrom } from './envelope.ts';
 
 export type LaunchChange = { model?: string; effort?: string };
 
@@ -25,6 +26,8 @@ export type QueueItem = {
   unsent?: boolean;
   /** Times ah typed it again because its conversation never showed it: kept with it, across restarts. */
   retyped?: number;
+  /** Lists only (Core.queue): who a message ah typed for someone else is from (server/envelope.ts). */
+  from?: MessageFrom;
 };
 
 const now = () => Math.floor(Date.now() / 1000);

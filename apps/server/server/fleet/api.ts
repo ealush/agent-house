@@ -5,6 +5,11 @@ import { actorUid, HttpError, readJson, send } from '../http.ts';
 import { checkMailSend, hierarchyRelation, isAncestor, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
 import type { MailboxStore } from './mailbox.ts';
 import type { TaskStore } from './tasks.ts';
+import type { Sender } from '../core.ts';
+
+/** How much of a mail its wake-up note carries: the rest is a command away. */
+const MAIL_PREVIEW = 600;
+const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
 
@@ -57,7 +62,7 @@ export async function fleetApi(
     tasks: TaskStore;
     graph?: () => SupervisionGraph;
     spaceOf?: (uid: string) => string | null;
-    wake?: (uid: string, text: string, actorUid: string | null) => Promise<void>;
+    wake?: (uid: string, text: string, actorUid: string | null, from?: Sender) => Promise<void>;
     audit: Audit;
   },
 ): Promise<void> {
@@ -119,8 +124,15 @@ export async function fleetApi(
     });
     o.audit(req, 'fleet.mail.send', { id: msg.id, from: msg.fromUid, to: msg.toUid, kind: msg.kind });
     if (body.wake === true && check.allowWake && o.wake) {
-      const note = `[ah mail ${msg.id}${msg.fromUid ? ` from ${msg.fromUid}` : ''}${msg.subject ? ` · ${msg.subject}` : ''}] Read with: ah mail inbox self`;
-      await o.wake(msg.toUid, note, actor).catch(() => {});
+      // From a session: the note is that session's mail (server/envelope.ts), its words. The tag
+      // carries its subject, and the command that reads it whole (`read`) when it's cut short.
+      const note = msg.fromUid
+        ? msg.body.length > MAIL_PREVIEW
+          ? `${clip(msg.body, MAIL_PREVIEW)}\n\n(It goes on: ah mail show ${msg.id})`
+          : msg.body || `(No words: ah mail show ${msg.id})`
+        : `[ah mail ${msg.id}${msg.subject ? ` · ${msg.subject}` : ''}] Read with: ah mail inbox self`;
+      const from: Sender | undefined = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : undefined;
+      await o.wake(msg.toUid, note, actor, from).catch(() => {});
     }
     return send(res, 201, msg);
   }

@@ -39,7 +39,8 @@
     "spaceChief": 1,
     "fleet": 2,
     "sourceControl": 1,
-    "serverUpdate": 2
+    "serverUpdate": 2,
+    "messageFrom": 1
   },
   "uploads": {
     "maxBytes": 4294967296,

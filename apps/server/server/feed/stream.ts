@@ -106,9 +106,10 @@ export async function feedPrompts(resolve: Resolve): Promise<FeedPrompt[] | null
   const open = await openFeed(resolve, false);
   if ('reason' in open) return null;
   await open.feed.update();
-  // The same test the GUI's projection uses for a user block: a user entry with more than notices and tool results.
+  // The same test the GUI's projection uses for a user block: a user entry with more than notices and tool results,
+  // and yours (not one ah typed from another session, `from`).
   return open.feed.entries
-    .filter((e) => e.role === 'user' && e.parts.some((p) => p.type !== 'notice' && p.type !== 'tool_result'))
+    .filter((e) => e.role === 'user' && !e.from && e.parts.some((p) => p.type !== 'notice' && p.type !== 'tool_result'))
     .map((e) => ({
       seq: e.seq,
       at: e.at,
