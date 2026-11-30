@@ -316,16 +316,16 @@ final class QueueModel {
     /// Send Now met a session whose agent has exited (`agent_gone`), on a host that can bring it
     /// back: the tray offers Resume beside why it couldn't send.
     private(set) var offersResume = false
-    /// Your queue as shown: less a message waiting only for a just-started agent to be up,
-    /// which shows as your message in the conversation (it goes in on its own), and less what
-    /// the host typed for other sessions (`theirs`). The host lists yours first, so positions
-    /// among these are the queue's own.
+    /// The queue as shown, in the order it goes in: yours, and what the host typed for another
+    /// session or about one (`from`), which keeps its place but isn't yours to edit or move. Less
+    /// a message waiting only for a just-started agent to be up, which shows as your message in
+    /// the conversation (it goes in on its own).
     var items: [QueueItem] {
         let held = Set(outbox.items(for: key).compactMap(\.heldAs))
-        return listed.filter { $0.from == nil && !held.contains($0.id) }
+        return held.isEmpty ? listed : listed.filter { !held.contains($0.id) }
     }
-    /// What another session sent, or the host about one: it waits behind yours, in its own lane.
-    var theirs: [QueueItem] { listed.filter { $0.from != nil } }
+    /// Whether everything queued is another session's: the tray's line says so.
+    var onlyTheirs: Bool { !items.isEmpty && items.allSatisfy { $0.from != nil } }
     /// Being sent now (a steer can take seconds): a second press goes to the next row.
     private(set) var sending: Set<String> = []
     var isDragging = false
@@ -354,7 +354,7 @@ final class QueueModel {
         outbox.items(for: key).filter { mine in mine.state == .queued && (mine.confirmedAt == nil || !items.contains { $0.text == mine.text }) }
     }
 
-    var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty && theirs.isEmpty }
+    var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
 
     func load() async {
         let started = Date().timeIntervalSince1970

@@ -2102,9 +2102,9 @@ struct QueueTrayView: View {
     /// Nothing queued, only what never went in: the line says that instead of what's next.
     private var onlyUnsent: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty && !queue.unsent.isEmpty }
     /// Nothing of yours, only what other sessions sent: the line says that.
-    private var onlyTheirs: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
-    /// What the line counts: yours, else what never went in, else theirs.
-    private var lineCount: Int { onlyUnsent ? queue.unsent.count : onlyTheirs ? queue.theirs.count : queue.items.count + queue.pendingRows.count }
+    private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
+    /// What the line counts: what's queued, else what never went in.
+    private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
     private var lineTitle: String { onlyUnsent ? "Not sent" : onlyTheirs ? "From other sessions" : "Up next" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
@@ -2133,8 +2133,8 @@ struct QueueTrayView: View {
                                 }
                                 // Folded, it still says what goes next.
                                 Text(onlyUnsent ? (shut ? queue.unsent.first.map { Uploads.summary($0.text) } ?? "" : "Typed in, but the agent never took it")
-                                     : onlyTheirs ? (shut ? queue.theirs.first.map { theirLine($0) } ?? "" : working ? "Sent when this turn ends" : "Sending…")
-                                     : shut ? (queue.items.first.map { Uploads.summary($0.text) } ?? "Sending…") : held ? "Sent once you answer above" : working ? "Sent one by one when this turn ends" : "Sending…")
+                                     : onlyTheirs ? (shut ? queue.items.first.map { theirLine($0) } ?? "" : working ? "Sent when this turn ends" : "Sending…")
+                                     : shut ? (queue.items.first.map { $0.from == nil ? Uploads.summary($0.text) : theirLine($0) } ?? "Sending…") : held ? "Sent once you answer above" : working ? "Sent one by one when this turn ends" : "Sending…")
                                     .font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(1)
                             }
                         }
@@ -2206,16 +2206,6 @@ struct QueueTrayView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                             }
-                            // What the host typed for other sessions waits behind yours: its own lane.
-                            if !queue.theirs.isEmpty {
-                                if !onlyTheirs {
-                                    Text("After yours, from other sessions")
-                                        .font(.ah(.caption2)).foregroundStyle(theme.faint)
-                                        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-                                ForEach(queue.theirs) { theirRow($0) }
-                            }
                             if let error = queue.error {
                                 HStack(alignment: .firstTextBaseline) {
                                     Label(error, systemImage: "exclamationmark.triangle.fill").font(.ah(.caption)).foregroundStyle(theme.danger)
@@ -2234,7 +2224,7 @@ struct QueueTrayView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(listHeight > room ? .automatic : .hidden)
-                    .frame(height: min(listHeight > 0 ? listHeight : rowHeight * CGFloat(queue.unsent.count + shown.count + queue.pendingRows.count + queue.theirs.count), room))
+                    .frame(height: min(listHeight > 0 ? listHeight : rowHeight * CGFloat(queue.unsent.count + shown.count + queue.pendingRows.count), room))
                     if folds {
                         Button {
                             withAnimation(reduceMotion ? nil : Self.motion) { queue.expanded.toggle() }
@@ -2267,7 +2257,6 @@ struct QueueTrayView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.items.map(\.id))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.unsent.map(\.id))
-            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.theirs.map(\.id))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.sending)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Queued messages")
@@ -2277,7 +2266,10 @@ struct QueueTrayView: View {
 
     private func rows(_ items: [(offset: Int, element: QueueItem)]) -> some View {
         ForEach(items, id: \.element.id) { index, item in
-            row(index: index, item: item)
+            Group {
+                // Another session's keeps its place in the queue, and its own look.
+                if item.from != nil { theirRow(index: index, item: item) } else { row(index: index, item: item) }
+            }
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity)))
         }
     }
@@ -2292,13 +2284,20 @@ struct QueueTrayView: View {
         return "\(from.title ?? from.session) \(from.what)"
     }
 
-    /// What another session sent, or the host about one, waiting behind yours: whom it's from and
-    /// its line. Send Now or Remove; never Edit or a place among yours.
-    private func theirRow(_ item: QueueItem) -> some View {
+    /// What another session sent, or the host about one, in its place in the queue: whom it's from
+    /// and its line. Send Now or Remove; never Edit or a move of its own (yours move past it).
+    private func theirRow(index: Int, item: QueueItem) -> some View {
         HStack(spacing: 10) {
-            AgentMark(agent: item.from?.agent, size: 20)
+            Text("\(index + 1)")
+                .font(.ah(.caption2).weight(.bold).monospacedDigit())
+                .foregroundStyle(theme.accent)
+                .frame(width: 20, height: 20)
+                .background(theme.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 1) {
-                Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                HStack(spacing: 5) {
+                    AgentMark(agent: item.from?.agent, size: 14)
+                    Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                }
                 Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
