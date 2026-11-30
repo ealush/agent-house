@@ -208,6 +208,24 @@ enum FeedBlock: Equatable, Sendable, Identifiable {
     }
 }
 
+/// An answered turn's footer: how long the agent took, and when its last entry came (the
+/// host's clock, ms since 1970; shown in the device's time zone).
+struct TurnEnd: Equatable, Sendable {
+    let seconds: Double
+    let at: Double
+
+    var date: Date { Date(timeIntervalSince1970: at / 1000) }
+
+    /// When it finished, on this device's clock: the time today, with the day before that
+    /// (and the year, in another one).
+    func clock(now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).hour().minute()
+        if !calendar.isDate(date, inSameDayAs: now) { style = style.month(.abbreviated).day() }
+        if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
+        return date.formatted(style)
+    }
+}
+
 enum FeedProjection {
     /// Focus mode: what's said, not how. The agent's thinking and its runs of tool steps go,
     /// unless `keeps` a run (one asking you something), and so does a message of the agent's
@@ -286,29 +304,30 @@ enum FeedProjection {
     }
 
     /// Where each finished turn ends (the block before your next message, or the last one
-    /// once the agent is done), with how long it took.
-    static func turnEnds(_ blocks: [FeedBlock], durations: [String: Double], working: Bool) -> [String: Double] {
-        var out: [String: Double] = [:]
+    /// once the agent is done), with how long it took and when.
+    static func turnEnds(_ blocks: [FeedBlock], durations: [String: TurnEnd], working: Bool) -> [String: TurnEnd] {
+        var out: [String: TurnEnd] = [:]
         var start: String?
         for (index, block) in blocks.enumerated() {
             if block.isPrompt { start = nil; continue }
             if block.isAgent && start == nil { start = block.id }
             let next = index + 1 < blocks.count ? blocks[index + 1] : nil
             let ends = next.map(\.isPrompt) ?? !working
-            if ends, let start, let seconds = durations[start] { out[block.id] = seconds }
+            if ends, let start, let end = durations[start] { out[block.id] = end }
         }
         return out
     }
 
     /// How long each answered turn took: from your message to the agent's last entry before
-    /// your next one, keyed by the agent block that starts the answer (its first entry's seq).
-    /// Turns without both ends (history cut mid-turn, timestamps missing) are left out.
-    static func turnDurations(_ entries: [FeedEntry]) -> [String: Double] {
-        var out: [String: Double] = [:]
+    /// your next one, and when that last entry came, keyed by the agent block that starts the
+    /// answer (its first entry's seq). Turns without both ends (history cut mid-turn,
+    /// timestamps missing) are left out.
+    static func turnDurations(_ entries: [FeedEntry]) -> [String: TurnEnd] {
+        var out: [String: TurnEnd] = [:]
         var asked: Double?
         var answer: (key: String, end: Double)?
         func close() {
-            if let asked, let answer, asked > 0, answer.end > asked { out[answer.key] = (answer.end - asked) / 1000 }
+            if let asked, let answer, asked > 0, answer.end > asked { out[answer.key] = TurnEnd(seconds: (answer.end - asked) / 1000, at: answer.end) }
             answer = nil
         }
         for entry in entries {

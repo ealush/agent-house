@@ -331,14 +331,30 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
         entry(21, .assistant, [.text("Anytime.")]),
     ]
     let durations = FeedProjection.turnDurations(entries)
-    #expect(durations["5"] == 12, "from the message at 3 s to the last answer at 15 s")
-    #expect(durations["21"] == 1)
+    #expect(durations["5"] == TurnEnd(seconds: 12, at: 15_000), "from the message at 3 s to the last answer at 15 s, which is when it ended")
+    #expect(durations["21"]?.seconds == 1)
     #expect(durations["1"] == nil, "a turn whose question isn't in view")
     #expect(FeedProjection.project(entries).contains { $0.id == "5" }, "keyed by the agent block that answers")
     let blocks = FeedProjection.project(entries)
     let ends = FeedProjection.turnEnds(blocks, durations: durations, working: false)
-    #expect(ends.values.sorted() == [1, 12], "each answered turn's footer, once")
-    #expect(FeedProjection.turnEnds(blocks, durations: durations, working: true).values.sorted() == [12], "the turn under way has no footer yet")
+    #expect(ends.values.map(\.seconds).sorted() == [1, 12], "each answered turn's footer, once")
+    #expect(FeedProjection.turnEnds(blocks, durations: durations, working: true).values.map(\.seconds).sorted() == [12], "the turn under way has no footer yet")
+}
+
+@Test func aTurnsFooterSaysWhenItFinishedOnThisDevicesClock() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Jerusalem")!
+    let locale = Locale(identifier: "en_US")
+    // 2026-11-30 23:05 UTC is 1:05 the next morning in Jerusalem.
+    let end = TurnEnd(seconds: 25, at: 1_796_079_900_000)
+    let sameNight = Date(timeIntervalSince1970: 1_796_080_000)
+    // The words around the date are the OS's ("Dec 1 at 1:05 AM", "Dec 1, 1:05 AM"): what it shows is ours.
+    let today = end.clock(now: sameNight, calendar: calendar, locale: locale)
+    #expect(today.hasPrefix("1:05") && today.hasSuffix("AM") && !today.contains("Dec"), "today: the time alone, in the device's zone, not the host's (\(today))")
+    let tomorrow = end.clock(now: sameNight.addingTimeInterval(86_400), calendar: calendar, locale: locale)
+    #expect(tomorrow.hasPrefix("Dec 1") && tomorrow.contains("1:05") && !tomorrow.contains("2026"), "another day: with its date (\(tomorrow))")
+    let nextYear = end.clock(now: sameNight.addingTimeInterval(86_400 * 40), calendar: calendar, locale: locale)
+    #expect(nextYear.hasPrefix("Dec 1") && nextYear.contains("2026") && nextYear.contains("1:05"), "another year: with that too (\(nextYear))")
 }
 
 @Test func aLongSessionsSnapshotReadsInOneLine() throws {
@@ -541,7 +557,8 @@ private struct UnsavedDrafts: HTTPTransport {
     #expect(later.what == "message")
     #expect(FeedProjection.transcriptProse(Array(entries[1...3])) == "Chips padding finished its turn:\nFinished its turn.\nLatest reply: pushed.\n\nAssistant:\nleft it alone\n\nMail from Chips padding · Tests:\nTests 03 and 26")
     // The agent's answer to it is a turn of its own, as one to your message is.
-    #expect(FeedProjection.turnEnds(blocks, durations: ["1": 1, "3": 2], working: false) == ["1": 1, "3": 2])
+    let turns = ["1": TurnEnd(seconds: 1, at: 1), "3": TurnEnd(seconds: 2, at: 2)]
+    #expect(FeedProjection.turnEnds(blocks, durations: turns, working: false) == turns)
     // It survives the sealed cache: encoded and read back, still theirs.
     let again = try JSONDecoder().decode([FeedEntry].self, from: JSONEncoder().encode(entries))
     #expect(again == entries)
