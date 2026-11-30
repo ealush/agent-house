@@ -113,6 +113,10 @@ final class SessionModel: Identifiable {
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []
         }
+        composer.reviewsProvider = { [weak hub = self.hub] query in
+            guard let hub, let review = hub.review else { return [] }
+            return ReviewLinks.completions(review.branches, query: query, origin: hub.api.origin.absoluteString)
+        }
         composer.currentSpace = { [weak self] in
             self?.row?.spaceName
         }

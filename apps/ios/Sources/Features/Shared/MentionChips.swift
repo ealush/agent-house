@@ -9,9 +9,9 @@ import UIKit
 enum MentionChip {
     static let radius: CGFloat = 6
 
-    /// Whether a link in rendered markdown is a chip's: an @file, a #session, a pull request's review.
+    /// Whether a link in rendered markdown is a chip's: an @file, a #session, a pull request's review, a review.
     static func isChip(_ url: String) -> Bool {
-        url.hasPrefix(Mentions.scheme) || url.hasPrefix(SessionMentions.scheme) || url.hasPrefix(PullLinks.scheme)
+        url.hasPrefix(Mentions.scheme) || url.hasPrefix(SessionMentions.scheme) || url.hasPrefix(PullLinks.scheme) || url.hasPrefix(ReviewLinks.scheme)
     }
     static let fill: CGFloat = 0.12
     static let border: CGFloat = 0.4

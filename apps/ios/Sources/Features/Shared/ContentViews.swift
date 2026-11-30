@@ -31,6 +31,10 @@ struct HostFiles: Sendable {
     var pullKnown: (@MainActor @Sendable (String, Set<Int>) -> Set<Int>?)? = nil
     /// Opens a pull request's review.
     var openPull: (@MainActor @Sendable (PullRef) -> Void)? = nil
+    /// The host's web address and its reviews' layers: a link to a review there is a chip named
+    /// for its stack and layer (`ReviewLinks`), which `openReview` opens.
+    var reviews: (@MainActor @Sendable () -> (origin: String, branches: [ReviewStateDTO.Branch])?)? = nil
+    var openReview: (@MainActor @Sendable (ReviewRoute) -> Void)? = nil
 }
 
 private struct HostFilesKey: EnvironmentKey {
@@ -96,7 +100,7 @@ struct MarkdownView: View {
     }
 
     var body: some View {
-        let blocks = linkingPulls(linkingSessions(linkingMentions(self.blocks)))
+        let blocks = linkingReviews(linkingPulls(linkingSessions(linkingMentions(self.blocks))))
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             if let textMenu {
                 // Selectable: prose that follows on is one text view, so a drag selects across it.
@@ -117,6 +121,11 @@ struct MarkdownView: View {
             if let target = PullLinks.target(fromLink: url.absoluteString) {
                 guard let open = hostFiles?.openPull else { return .systemAction(target.url) }
                 open(target.pull)
+                return .handled
+            }
+            // A review's chip: that review, here.
+            if let route = ReviewLinks.route(fromLink: url.absoluteString) {
+                hostFiles?.openReview?(route)
                 return .handled
             }
             if let uid = SessionMentions.uid(fromLink: url.absoluteString) {
@@ -168,6 +177,12 @@ extension MarkdownView {
     private func linkingSessions(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
         guard let map = hostFiles?.sessions?(), !map.isEmpty else { return blocks }
         return Markdown.linkingSessions(blocks, sessions: map)
+    }
+
+    /// A link to a review on the host: a chip named for its stack and layer, opening it.
+    private func linkingReviews(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        guard hostFiles?.openReview != nil, let here = hostFiles?.reviews?() else { return blocks }
+        return Markdown.linkingReviews(blocks, origin: here.origin, branches: here.branches)
     }
 
     /// A link to a pull request in a repository the host reviews: a chip that opens its review.

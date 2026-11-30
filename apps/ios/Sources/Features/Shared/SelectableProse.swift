@@ -133,6 +133,11 @@ struct SelectableProse: UIViewRepresentable {
                     UIAction(title: "Copy Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = address },
                 ]))
             }
+            if ReviewLinks.route(fromLink: url.absoluteString) != nil {
+                return .init(menu: UIMenu(children: [
+                    UIAction(title: "Open in Review", image: UIImage(systemName: "square.stack.3d.up")) { [openURL] _ in openURL?(url) },
+                ]))
+            }
             if let uid = SessionMentions.uid(fromLink: raw) {
                 let ref = "#\(uid)"
                 return .init(menu: UIMenu(title: ref, children: [

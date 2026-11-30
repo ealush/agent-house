@@ -179,6 +179,7 @@ struct ReviewHomeView: View {
                         if canMerge(stack) {
                             Button("Merge…", systemImage: "arrow.triangle.merge") { startMerge(stack) }
                         }
+                        LinkButtons(place: Place(.review(ReviewRoute(stack: stack.id))), scene: scene)
                         Divider()
                         Button("Remove from Review", systemImage: "trash", role: .destructive) {
                             confirmRemove = stack
@@ -275,6 +276,7 @@ struct ReviewHomeView: View {
             if canMerge(stack) {
                 Button("Merge…", systemImage: "arrow.triangle.merge") { startMerge(stack) }
             }
+            LinkButtons(place: Place(.review(ReviewRoute(stack: stack.id))), scene: scene)
             Divider()
             Button("Remove from Review", systemImage: "trash", role: .destructive) {
                 confirmRemove = stack
@@ -763,7 +765,7 @@ struct StackCockpitView: View {
             if let stack = model.stack { StackMergeSheet(model: model, stack: stack) }
         }
         .sheet(isPresented: $managing) {
-            if let stack = model.stack { StackManageSheet(model: model, stack: stack) }
+            if let stack = model.stack { StackManageSheet(model: model, stack: stack, scene: scene) }
         }
         .sheet(isPresented: $showingReviewer) {
             ReviewerChatSheet(scene: scene, model: model) { text in
@@ -2371,6 +2373,10 @@ struct LayerView: View {
                         closingLayer = layer
                     }
                 }
+            }
+            // A link to this layer's review, to paste in a session's box or open on another device.
+            if let id = model.stack?.id {
+                Section { LinkButtons(place: Place(.review(ReviewRoute(stack: id, pr: layer.pr))), scene: scene) }
             }
             if let url = URL(string: layer.url) {
                 Section {

@@ -1184,9 +1184,10 @@ struct SuggestionList: View {
         .accessibilityIdentifier("suggestions")
     }
 
-    /// A slash command, a session mention, or a file by its kind.
+    /// A slash command, a session mention, a review, or a file by its kind.
     private func symbol(_ item: CompletionTrigger.Item) -> String {
         if item.label.hasPrefix("/") { return "command" }
+        if item.detail?.hasPrefix("Review ·") == true { return "square.stack.3d.up" }
         if item.value.hasPrefix("#") {
             return item.detail?.hasPrefix("Chief") == true ? "crown" : "number"
         }

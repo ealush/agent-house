@@ -1008,7 +1008,7 @@ final class SceneModel {
 
     /// A review from the session in front: on a phone, a layer is pushed over it (Back comes
     /// back to it); anywhere else, Review's page.
-    private func openReview(fromSession target: ReviewRoute) {
+    func openReview(fromSession target: ReviewRoute) {
         if narrow, target.pr != nil, case .session = route, workspace.layout == nil {
             reviewOverSession = target
         } else {

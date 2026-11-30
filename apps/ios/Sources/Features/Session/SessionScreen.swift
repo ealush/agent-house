@@ -117,7 +117,9 @@ struct SessionScreen: View {
             pulls: { [hub = session.hub] in hub.reviewableRepos() },
             pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
             pullKnown: { [hub = session.hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) },
-            openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } }))
+            openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } },
+            reviews: { [hub = session.hub] in hub.review.map { (origin: hub.api.origin.absoluteString, branches: $0.branches) } },
+            openReview: { [scene] route in scene.openReview(fromSession: route) }))
         .quickLook($previewURL, in: previewItems)
         .mediaPlayer($playing)
         // A phone renames as iOS does, in an alert with the name selected: a header of its own
