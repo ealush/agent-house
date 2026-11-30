@@ -31,7 +31,7 @@ test('a session’s message, its mail and the host’s event about it reach anot
     await until(async () => (await transcriptOf(ah, chief.uid))?.includes('</ah-message>'), 15000, 'typed in its tag');
     const raw = (await transcriptOf(ah, chief.uid))!;
     assert.match(raw, new RegExp(`<ah-message kind=\\\\"message\\\\" session=\\\\"${worker.uid}\\\\" title=\\\\"Chips padding\\\\" agent=\\\\"codex\\\\"`), 'the agent reads whom it is from');
-    assert.match(raw, new RegExp(`reply=\\\\"ah[^"]* mail send ${worker.uid}`), 'and how to answer');
+    assert.match(raw, new RegExp(`reply=\\\\"[^"]*\\bah(?:\\.js)? mail send ${worker.uid}`), 'and how to answer');
     const message = await until(async () => (await feed(chief.uid)).find((e) => e.from?.kind === 'message'), 15000, 'in the feed as the worker’s');
     assert.equal(text(message), 'Committed faa9f5ec on ah/chip-room.');
     assert.deepEqual({ session: message.from!.session, title: message.from!.title, agent: message.from!.agent }, { session: worker.uid, title: 'Chips padding', agent: 'codex' });
@@ -52,7 +52,7 @@ test('a session’s message, its mail and the host’s event about it reach anot
     assert.equal(note.from!.subject, 'Tests 03 and 26');
     assert.equal(note.from!.mail, mail.json().id);
     assert.equal(text(note), 'Both pass on main too.');
-    assert.match((await transcriptOf(ah, chief.uid))!, new RegExp(`kind=\\\\"mail\\\\"[^\\n]*subject=\\\\"Tests 03 and 26\\\\"[^\\n]*read=\\\\"ah[^"]* mail show ${mail.json().id}`), 'the agent reads its subject, and how to read it whole');
+    assert.match((await transcriptOf(ah, chief.uid))!, new RegExp(`kind=\\\\"mail\\\\"[^\\n]*subject=\\\\"Tests 03 and 26\\\\"[^\\n]*read=\\\\"[^"]*\\bah(?:\\.js)? mail show ${mail.json().id}`), 'the agent reads its subject, and how to read it whole');
 
     // 3. The host's event about the worker, from the Chief's own subscription.
     await until(async () => ['idle', 'attention'].includes((await windows(ah)).find((w) => w.uid === chief.uid)?.status), 15000, 'idle again');
