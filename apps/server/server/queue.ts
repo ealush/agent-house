@@ -174,21 +174,21 @@ export class QueueManager {
   }
 
   /**
-   * Queue an item; returns the new queue length. Two lanes in one list: yours first, then what
-   * ah typed for another session or the host (server/envelope.ts), so a worker's news never
-   * stands in front of what you asked next. A newer event about a session replaces one about
-   * it still waiting: by the time it goes in, only the latest is news.
+   * Queue an item; returns the new queue length. In the order they came, yours and what ah typed
+   * for another session or the host (server/envelope.ts) alike: one of theirs waits behind what you
+   * queued before it, and what you queue after it waits behind it, so nothing waits for ever. A
+   * newer event about a session takes the place of one about it still waiting: by the time it goes
+   * in, only the latest is news, and it keeps the turn the first one had.
    */
   enqueue(uid: string, item: QueueItem): number {
-    let items = this.items(uid);
+    const items = this.items(uid);
     const from = theirs(item);
-    if (from?.kind === 'event') {
-      const stale = items.filter((q) => sameEvent(theirs(q), from));
-      if (stale.length) devlog.event('queue', { action: 'superseded', uid, items: stale.map((q) => q.id), by: item.id });
-      items = items.filter((q) => !stale.includes(q));
-    }
-    const at = from ? items.length : items.findIndex((q) => theirs(q));
-    items.splice(at < 0 ? items.length : at, 0, item);
+    const stale = from?.kind === 'event' ? items.findIndex((q) => sameEvent(theirs(q), from)) : -1;
+    if (stale >= 0) {
+      devlog.event('queue', { action: 'superseded', uid, items: [items[stale].id], by: item.id });
+      items[stale] = item;
+      for (let i = items.length - 1; i > stale; i--) if (sameEvent(theirs(items[i]), from!)) items.splice(i, 1);
+    } else items.push(item);
     this.store(uid, items);
     devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.indexOf(item) + 1, ...(from ? { from: from.kind } : {}) });
     return items.length;
