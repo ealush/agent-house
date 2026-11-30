@@ -28,6 +28,24 @@ struct QueueItem: Codable, Equatable, Sendable, Identifiable {
     /// Typed in, but the agent's conversation never showed it: not queued. Send Now types it
     /// again; removing it lets it go. Only listed when asked for (`queueAndUnsent`).
     var unsent: Bool?
+    /// What the host typed for another session or about one (`messageFrom`): it waits behind
+    /// yours, in its own lane, and isn't yours to edit or move. Its `text` is its words.
+    var from: MessageFrom? = nil
+}
+
+extension QueueItem {
+    private enum CodingKeys: String, CodingKey { case id, text, enter, at, unsent, from }
+
+    /// A `from` this app can't read is ignored: the row is shown as before hosts said.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        enter = try c.decode(Bool.self, forKey: .enter)
+        at = try c.decode(Double.self, forKey: .at)
+        unsent = try c.decodeIfPresent(Bool.self, forKey: .unsent)
+        from = try? c.decodeIfPresent(MessageFrom.self, forKey: .from)
+    }
 }
 
 struct CreatedWindow: Codable, Equatable, Sendable {

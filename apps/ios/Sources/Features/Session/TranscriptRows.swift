@@ -395,11 +395,7 @@ struct FromCard: View {
         withAnimation(.snappy) { open = !isOpen }
     }
     private var name: String { from.title ?? from.session }
-    /// Folded, its first line. An event's first line says what happened, which the head says already: the next one.
-    private var peek: String {
-        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return (from.isEvent && lines.count > 1 ? lines[1] : lines.first) ?? ""
-    }
+    private var peek: String { from.peek(text) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

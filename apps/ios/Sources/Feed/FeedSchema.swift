@@ -115,6 +115,13 @@ struct MessageFrom: Codable, Equatable, Sendable {
         }
     }
 
+    /// Its words folded to one line: the first. An event's first says what happened, which `what`
+    /// says already: the next one ("Latest reply: …").
+    func peek(_ text: String) -> String {
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (isEvent && lines.count > 1 ? lines[1] : lines.first) ?? ""
+    }
+
     /// As one line names it: "Chips padding finished its turn", "Mail from Chips padding · Tests".
     var line: String {
         let who = title ?? session
