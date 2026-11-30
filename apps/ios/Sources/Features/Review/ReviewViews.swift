@@ -1016,6 +1016,27 @@ struct StackCockpitView: View {
 
 /// A layer pushed on a phone. A link or a restored window can land here with its stack still
 /// to load.
+extension EnvironmentValues {
+    /// The layer is pushed over the session it was opened from (`SceneModel.reviewOverSession`):
+    /// another layer opens in place, the Review tab's path isn't its own.
+    @Entry var reviewOverSession = false
+}
+
+/// A layer's review over the session it was opened from, on a phone (`ReviewOverController`).
+struct ReviewOverPage: View {
+    let scene: SceneModel
+    let model: ReviewModel
+    let route: ReviewRoute
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        LayerPage(scene: scene, model: model, route: route)
+            .environment(\.reviewOverSession, true)
+            .scrollContentBackground(.hidden)
+            .background(theme.background.ignoresSafeArea())
+    }
+}
+
 struct LayerPage: View {
     @Bindable var scene: SceneModel
     @Bindable var model: ReviewModel
@@ -1113,6 +1134,7 @@ struct LayerView: View {
     @Bindable var scene: SceneModel
     @Bindable var model: ReviewModel
     @Environment(\.theme) private var theme
+    @Environment(\.reviewOverSession) private var overSession
     @Environment(\.openURL) private var openURL
     @State private var selectedLines: (path: String, index: Int, lines: [DiffLine])?
     @State private var addingFinding = false
@@ -2370,7 +2392,7 @@ struct LayerView: View {
     /// On a phone, puts the path at the layer shown, without the stack's animation, so a link
     /// or a restored window lands where you are.
     private func followSelection() {
-        guard scene.narrow, let id = model.stack?.id, let pr = model.selectedPR, let last = scene.reviewPath.last, last.stack == id, last.pr != pr else { return }
+        guard scene.narrow, !overSession, let id = model.stack?.id, let pr = model.selectedPR, let last = scene.reviewPath.last, last.stack == id, last.pr != pr else { return }
         var quiet = Transaction()
         quiet.disablesAnimations = true
         withTransaction(quiet) { scene.reviewPath[scene.reviewPath.count - 1] = ReviewRoute(stack: id, pr: pr) }
@@ -2379,7 +2401,7 @@ struct LayerView: View {
     /// Another layer of the stack: in place beside the list, as its own page on a phone.
     private func go(to layer: Layer) {
         Haptics.selection()
-        if scene.narrow, let id = model.stack?.id, !scene.reviewPath.isEmpty {
+        if scene.narrow, !overSession, let id = model.stack?.id, !scene.reviewPath.isEmpty {
             scene.reviewPath[scene.reviewPath.count - 1] = ReviewRoute(stack: id, pr: layer.pr)
         } else {
             Task { await model.select(layer.pr) }

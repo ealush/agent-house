@@ -16,6 +16,8 @@ final class SceneModel {
     private(set) var accountOrigin: String?
     var route: SceneSnapshot.Route = .inbox {
         didSet {
+            // A review pushed over a session goes with it.
+            if route != oldValue { reviewOverSession = nil }
             guard case .review(let target) = route else { return }
             let path = Self.reviewPath(to: target)
             if path != reviewPath { reviewPath = path }
@@ -29,6 +31,11 @@ final class SceneModel {
             route = .review(reviewPath.last ?? ReviewRoute())
         }
     }
+    /// On a phone, a layer's review opened from the session in front (a pull request's link in
+    /// it, its header's Review button): pushed over that session, so Back comes back to it. Over
+    /// the Review tab's list instead, Back went to the list, and the tab was switched under the
+    /// closing Creating Review sheet.
+    var reviewOverSession: ReviewRoute?
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
     var narrow = false
     var search: SearchQuery?
@@ -999,6 +1006,16 @@ final class SceneModel {
 
     func openReview(_ target: ReviewRoute) { show(.review(target)) }
 
+    /// A review from the session in front: on a phone, a layer is pushed over it (Back comes
+    /// back to it); anywhere else, Review's page.
+    private func openReview(fromSession target: ReviewRoute) {
+        if narrow, target.pr != nil, case .session = route, workspace.layout == nil {
+            reviewOverSession = target
+        } else {
+            openReview(target)
+        }
+    }
+
     /// The session uid currently resolving or starting a review from its header/menu.
     var openingReviewForSession: String?
 
@@ -1007,7 +1024,7 @@ final class SceneModel {
     func openReview(forSession uid: String, branch: String?, project: String?) async -> Bool {
         guard let hub else { return false }
         if let match = hub.reviewLink(for: uid, branch: branch, project: project) {
-            openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
+            openReview(fromSession: ReviewRoute(stack: match.stackId, pr: match.pr))
             return true
         }
         guard openingReviewForSession != uid else { return false }
@@ -1015,7 +1032,7 @@ final class SceneModel {
         defer { if openingReviewForSession == uid { openingReviewForSession = nil } }
         do {
             let res = try await ReviewAPI(api: hub.api).openForSession(uid)
-            openReview(ReviewRoute(stack: res.stack.id, pr: res.pr))
+            openReview(fromSession: ReviewRoute(stack: res.stack.id, pr: res.pr))
             if res.created { toast("Started review for this session") }
             return true
         } catch {
@@ -1035,24 +1052,34 @@ final class SceneModel {
         guard let hub else { return }
         // A layer in review now: the live state says which stack, so it opens at once.
         if let known = hub.review?.branches.first(where: { $0.repo.lowercased() == pull.repo.lowercased() && $0.pr == pull.number }) {
-            openReview(ReviewRoute(stack: known.stackId, pr: known.pr))
+            openReview(fromSession: ReviewRoute(stack: known.stackId, pr: known.pr))
             return
         }
-        // Else the host finds or starts its review, which takes GitHub a few seconds: a sheet
-        // says so (`CreatingReviewSheet`), and opens the layer when it's ready. Back to the
-        // session meanwhile, a toast says when it is, with the way there.
+        // Else the host finds its review (one that's done, in a moment) or starts one, which
+        // takes GitHub a few seconds: only then a sheet says so (`CreatingReviewSheet`), and
+        // opens the layer when it's ready. Back to the session meanwhile, a toast says when it
+        // is, with the way there. Shown at once, it flashed up over every review already there.
         creatingReview = CreatingReview(pull: pull)
-        sheet = .creatingReview(pull)
+        let telling = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self, creatingReview?.pull == pull, sheet == nil else { return }
+            creatingReview?.told = true
+            sheet = .creatingReview(pull)
+        }
+        defer { telling.cancel() }
         do {
             let res = try await ReviewAPI(api: hub.api).openPull(repo: pull.repo, pr: pull.number, from: uid)
             let made = ReviewRoute(stack: res.stack.id, pr: res.pr)
-            guard creatingReview?.pull == pull else { return }
+            guard let creating = creatingReview, creating.pull == pull else { return }
             creatingReview = nil
             if sheet == .creatingReview(pull) {
                 sheet = nil
-                openReview(made)
+                openReview(fromSession: made)
+            } else if !creating.told {
+                // Answered before the sheet came up: straight there.
+                openReview(fromSession: made)
             } else {
-                toast("Review of \(pull.label) is ready", symbol: "checkmark.circle", duration: 12, undoTitle: "Open") { [weak self] in self?.openReview(made) }
+                toast("Review of \(pull.label) is ready", symbol: "checkmark.circle", duration: 12, undoTitle: "Open") { [weak self] in self?.openReview(fromSession: made) }
             }
         } catch {
             let message = APIError.wrap(error).message
@@ -1071,6 +1098,8 @@ final class SceneModel {
     struct CreatingReview: Equatable {
         let pull: PullRef
         var failure: String?
+        /// Its sheet came up (the host took a while).
+        var told = false
     }
     var creatingReview: CreatingReview?
 
