@@ -390,15 +390,19 @@ struct FromCard: View {
 
     private var isOpen: Bool { open ?? !from.isEvent }
 
+    /// Folded or open at once: only the list animates, its cell growing or folding over the card,
+    /// clipped. Animated here as well, the card's own layout moved under the cell's and the words
+    /// passed over the head on their way.
     private func toggle() {
         rowWillResize?()
-        withAnimation(.snappy) { open = !isOpen }
+        open = !isOpen
     }
     private var name: String { from.title ?? from.session }
     private var peek: String { from.peek(text) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // The head stays where it is; under it, the words or their one line.
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 AgentMark(agent: from.agent, size: 18)
                 Button {
@@ -417,27 +421,41 @@ struct FromCard: View {
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                Image(systemName: "chevron.down")
                     .font(.ah(.caption))
                     .foregroundStyle(theme.muted)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .animation(.snappy, value: isOpen)
                     .accessibilityHidden(true)
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+            // The head folds and unfolds it; the name is its own button, which opens the session.
+            .onTapGesture { toggle() }
             if isOpen {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
             } else {
                 Text(peek)
                     .font(.ah(.subheadline))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggle() }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        // What folds stays inside the card: unclipped, it slid over the head and past the edge.
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .background(theme.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onTapGesture { toggle() }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
         .accessibilityIdentifier("from-card")
