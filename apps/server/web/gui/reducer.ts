@@ -2,6 +2,9 @@
 // Entries are keyed by `seq` (the only ordering authority): overlapping deliveries
 // dedupe, older pages merge in front, and a snapshot replaces the projection.
 import type { Entry, FeedMessage, FeedPage, MessageFrom, Part, ToolCall, ToolResult } from '../../server/feed/schema.ts';
+import { fromLine } from '../messageFrom.ts';
+
+export { eventLabel, fromLine } from '../messageFrom.ts';
 
 export type FeedState = {
   status: 'connecting' | 'live' | 'unavailable';
@@ -190,21 +193,6 @@ export function transcriptProse(entries: Entry[]): string {
     else out.push(text);
   }
   return out.join('\n\n');
-}
-
-/** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
-export function fromLine(from: MessageFrom): string {
-  const who = from.title || from.session;
-  if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
-  if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;
-  return `Message from ${who}`;
-}
-
-/** What happened to a session, in words: an event's `event`. */
-export function eventLabel(event: string | undefined): string {
-  if (event === 'idle') return 'finished its turn';
-  if (event === 'waiting') return 'is waiting for input';
-  return event ? `· ${event}` : '· event';
 }
 
 /** Keep the end of a transcript so the newest turns survive a length cap. */

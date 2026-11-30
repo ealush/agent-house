@@ -1,4 +1,4 @@
-import type { FeedPage, FeedPrompt } from '../server/feed/schema.ts';
+import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
@@ -495,7 +495,8 @@ export type BranchList = { current: string | null; branches: BranchInfo[]; dirty
 /** `held`: queued because a screen in front of the agent's prompt, or a picker, is up; it goes in once that's answered. */
 export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; resumed: boolean; queued: number; starting?: boolean; queueId?: string; held?: Gate['kind'] | 'picker' };
 /** `unsent`: typed in, but the agent's conversation never showed it; not queued (Send now types it again). */
-export type QueueItem = { id: string; text: string; enter: boolean; at: number; unsent?: boolean };
+/** `from`: what ah typed for another session or the host (server/envelope.ts): it waits behind yours. */
+export type QueueItem = { id: string; text: string; enter: boolean; at: number; unsent?: boolean; from?: MessageFrom };
 
 /** A session's browser preview (server/preview.ts): its dev server's port, and ah's proxy port for it. */
 export type Preview = { uid: string; target: number; port: number; published: boolean };

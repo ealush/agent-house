@@ -7,6 +7,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
 import { placeOf } from './requeue.ts';
+import { fromPeek, fromWhat } from './messageFrom.ts';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
@@ -30,7 +31,10 @@ export const QueueTray = forwardRef<QueueTrayHandle, Props>(function QueueTray({
   const [listed, setItems] = useState<QueueItem[]>([]);
   // Not sent ones come first in the list; only the queued ones move, by their own places.
   const unsent = listed.filter((q) => q.unsent);
-  const items = listed.filter((q) => !q.unsent);
+  const items = listed.filter((q) => !q.unsent && !q.from);
+  // What ah typed for another session or the host waits behind yours (server/queue.ts): its own
+  // lane, never your "next", never yours to edit or move.
+  const theirs = listed.filter((q) => !q.unsent && q.from);
   const outbox = useOutbox(uid);
   const mine = outbox.filter((o) => o.state === 'queued');
   const waiting = mine.length > 0;
@@ -61,7 +65,7 @@ export const QueueTray = forwardRef<QueueTrayHandle, Props>(function QueueTray({
   }, []);
   // Rows on screen keep the poll going: the session list's count can lag a moment
   // behind the server, and the tray must not blink empty while it catches up.
-  const showing = items.length > 0;
+  const showing = items.length + theirs.length > 0;
   useEffect(() => {
     if (!queued && !waiting && !showing) return;
     void load();
@@ -242,6 +246,32 @@ export const QueueTray = forwardRef<QueueTrayHandle, Props>(function QueueTray({
           <span className="queue-grip-slot" />
           <span className="queue-text" title={o.text}>{uploadSummary(o.text)}</span>
           <span className="queue-state">Queuing…</span>
+        </li>
+      ))}
+      {theirs.length > 0 && (
+        <li className="queue-lane" aria-hidden="true">
+          After yours, from other sessions
+        </li>
+      )}
+      {theirs.map((q) => (
+        <li key={q.id} className="queue-row theirs">
+          <span className="queue-grip-slot" />
+          <span className="queue-body">
+            <span className="queue-from">
+              <b>{q.from!.title || q.from!.session}</b> {fromWhat(q.from!)}
+            </span>
+            <span className="queue-text" title={q.text}>{fromPeek(q.from!, q.text)}</span>
+          </span>
+          {sending.current.has(q.id) ? (
+            <span className="queue-state">Sending…</span>
+          ) : (
+            <button type="button" className="queue-steer" title="Stop the current turn and send this now" onClick={() => steer(q)}>
+              <Icon name="reply" size={14} /> Steer
+            </button>
+          )}
+          <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => act(() => client.clearQueue(uid, q.id), 'remove it')}>
+            <Icon name="trash" size={15} />
+          </button>
         </li>
       ))}
     </ul>

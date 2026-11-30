@@ -5038,6 +5038,35 @@ ul.queue-items {
   flex-direction: column;
 }
 
+/* What another session or the host sent waits behind yours (server/queue.ts): its own lane. */
+.queue-lane {
+  padding: 6px 10px 2px 34px;
+  font-size: 11px;
+  color: var(--faint);
+  list-style: none;
+}
+
+.queue-row.theirs {
+  padding-block: 4px;
+}
+
+.queue-row.theirs .queue-text {
+  color: var(--muted);
+}
+
+.queue-from {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.queue-from b {
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .queue-unsent {
   overflow: hidden;
   text-overflow: ellipsis;
