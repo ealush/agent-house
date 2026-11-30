@@ -10,6 +10,18 @@ Statuses: `unstarted`, `implemented` (code exists; its stated evidence is all th
 
 Evidence shorthand used below: **UT** = `swift test` (Linux, Swift 6.2); **IT** = `scripts/integration.sh` (Linux, disposable `ah` on branches `native/1-device-auth` + `native/2-apns`); **UI** = SwiftUI/UIKit source that compiles in Xcode 27.1 but hasn't been seen running.
 
+## Messages from other sessions (30 November 2026)
+
+Implemented: a user entry the host typed for another session or about one carries `from` (feature
+`messageFrom`, the host's `server/envelope.ts`), and the transcript draws it as that session's
+(`FeedBlock.from`, `FromCard`): on the left under its agent's mark and its name (a tap opens it),
+what it is ("finished its turn", "message", "mail · <subject>"), the host's events folded to their
+next line until tapped; never your bubble, your prompts or the "Edit & Send Again" menu. An older
+host sends no `from`, and one this app can't read is ignored: both draw as before. Evidence: UT
+FeedTests/aMessageFromAnotherSessionIsItsOwnBlockNotYours (`swift test` on the Mac, 601 tests);
+built for the iPhone 18 Pro simulator (iOS 27.0); walked there by TourUITests against the demo
+host with an event, a message and a mail from "Rotate API keys" sent into "Welcome flow".
+
 ## Review context, round 3 (29 November 2026)
 
 Implemented, awaiting compilation and simulator proof: `reviewContext` gates the PR context

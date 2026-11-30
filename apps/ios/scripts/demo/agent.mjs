@@ -243,6 +243,10 @@ async function turn(prompt) {
   if (n === 0) await sleep(4000, abort.signal);
   user(prompt, 20);
   process.stdout.write(`\n${accent('>')} ${prompt}\n\n`);
+  // One the host typed for another session (apps/server/server/envelope.ts) opens with its tag:
+  // what it asks is its words, as a real agent reads them.
+  const lines = prompt.split('\n');
+  const asked = /^<ah-message[\s>]/.test(lines[0]) ? lines.slice(1).find((l) => l.trim() && !l.startsWith('</ah-message'))?.trim() ?? '' : prompt;
   const frames = ['·', '✢', '✳', '✶', '✻', '✽'];
   const started = Date.now();
   const spinner = setInterval(() => {
@@ -252,17 +256,17 @@ async function turn(prompt) {
   const notes = join(cwd, 'NOTES.md');
   const pause = (base) => sleep(base + Math.random() * 800, abort.signal);
   const steps = [
-    async () => { await pause(1800); think(`The request: "${prompt}". Find where it belongs, make the smallest change that does it, and say what changed.`); },
+    async () => { await pause(1800); think(`The request: "${asked}". Find where it belongs, make the smallest change that does it, and say what changed.`); },
     async () => { await pause(2200); read(existsSync(notes) ? 'NOTES.md' : 'README.md'); },
     async () => {
       await pause(2400);
       const before = existsSync(notes) ? readFileSync(notes, 'utf8') : '# Notes\n';
-      writeFileSync(notes, `${before}\n- ${prompt}\n`);
-      tool('Edit', { file_path: notes, old_string: before.trimEnd(), new_string: `${before.trimEnd()}\n\n- ${prompt}` }, `The file ${notes} has been updated.`, { filePath: notes, structuredPatch: [{ oldStart: 1, oldLines: 0, newStart: before.split('\n').length, newLines: 1, lines: [`+- ${prompt}`] }] });
+      writeFileSync(notes, `${before}\n- ${asked}\n`);
+      tool('Edit', { file_path: notes, old_string: before.trimEnd(), new_string: `${before.trimEnd()}\n\n- ${asked}` }, `The file ${notes} has been updated.`, { filePath: notes, structuredPatch: [{ oldStart: 1, oldLines: 0, newStart: before.split('\n').length, newLines: 1, lines: [`+- ${asked}`] }] });
     },
     async () => {
-      await pause(1600 + Math.min(prompt.length * 20, 1500));
-      say(`Done: noted **${prompt}** in \`${relative(cwd, notes)}\`.\n\n${widget({ type: 'choices', prompt: 'Next?', options: [{ label: 'Keep going', reply: 'Keep going' }, 'Stop here'] })}`, 2);
+      await pause(1600 + Math.min(asked.length * 20, 1500));
+      say(`Done: noted **${asked}** in \`${relative(cwd, notes)}\`.\n\n${widget({ type: 'choices', prompt: 'Next?', options: [{ label: 'Keep going', reply: 'Keep going' }, 'Stop here'] })}`, 2);
     },
   ];
   for (const step of steps) {
