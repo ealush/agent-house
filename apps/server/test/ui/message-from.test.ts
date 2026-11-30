@@ -15,7 +15,8 @@ import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { chrome, shotsDir } from './reviewHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const skip = chrome ? false : 'no Chromium';
+// Sessions' credentials are read from their processes' environment (/proc), as test/cli.test.ts does.
+const skip = process.platform !== 'linux' ? 'reads /proc' : chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_MESSAGE_FROM_SHOTS');
 let ah: Awaited<ReturnType<typeof startBed>>;
 let browser: Browser;
