@@ -45,7 +45,8 @@ function sign(from: MessageFrom, body: string): string {
 }
 
 /** `body` in its tag, signed. `read`/`reply`: lines for the agent on reading the session, answering it. */
-export function wrapMessage(from: MessageFrom, body: string, hints: { read?: string; reply?: string } = {}): string {
+export function wrapMessage(from: MessageFrom, text: string, hints: { read?: string; reply?: string } = {}): string {
+  const body = defused(text);
   const clean = { ...from, ...Object.fromEntries(FIELDS.map((f) => [f, from[f] === undefined ? undefined : escape(String(from[f]))])) } as MessageFrom;
   const attrs = [
     ...FIELDS.filter((f) => clean[f]).map((f) => `${f}="${clean[f]}"`),
@@ -54,6 +55,12 @@ export function wrapMessage(from: MessageFrom, body: string, hints: { read?: str
   ];
   return `<ah-message ${attrs.join(' ')}>\n${body}\n</ah-message>`;
 }
+
+/**
+ * The words with any tag of ours in them made plain text: a session can't end its message early
+ * and start one that says it's from someone else. The agent reads `&lt;ah-message`, not a tag.
+ */
+const defused = (text: string) => text.replace(/<(\s*\/?\s*)(ah-message)/gi, '&lt;$1$2');
 
 /** Whether `line` is one of the tag's own lines (what's looked for in a transcript is the body). */
 export const isEnvelopeLine = (line: string) => /^<ah-message(\s[^>]*)?>$|^<\/ah-message>$/.test(line.trim());
