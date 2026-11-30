@@ -113,9 +113,9 @@ for (const [name, options] of [
   }
 }
 
-// Last: it leaves the Chief working with a queue. A worker's news that comes in then waits
-// in its own lane behind what you queued, even what you queue after it (server/queue.ts).
-test('desktop: a worker’s event queued while the Chief works waits behind yours, apart from them', { skip, timeout: 180_000 }, async () => {
+// Last: it leaves the Chief working with a queue. A worker's news that comes in then keeps its
+// place among what you queue (server/queue.ts), drawn as the worker's, not as yours.
+test('desktop: a worker’s event queued while the Chief works keeps its place among yours, as the worker’s', { skip, timeout: 180_000 }, async () => {
   const asChief = credentials(chief.id);
   assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'SLOW 60000 a long one' } })).status, 200);
   await until(async () => (await windows(ah)).find((w) => w.uid === chief.uid)?.status === 'busy', 20_000, 'working');
@@ -127,9 +127,10 @@ test('desktop: a worker’s event queued while the Chief works waits behind your
   await http(ah, 'POST', `/api/jobs/${job.json().id}/run`, { headers: asChief });
   await until(async () => ((await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as unknown[]).length === 1, 20_000, 'the event queued');
   assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'Then merge it' } })).json().outcome, 'queued');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'And update the notes' } })).json().outcome, 'queued');
   const queue = (await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as Array<{ text: string; from?: { session: string } }>;
   // In the order they came (server/queue.ts): the event first, then what you queued after it.
-  assert.deepEqual(queue.map((q) => [q.text.split('\n')[0], q.from?.session ?? null]), [['Finished its turn.', worker.uid], ['Then merge it', null]]);
+  assert.deepEqual(queue.map((q) => [q.text.split('\n')[0], q.from?.session ?? null]), [['Finished its turn.', worker.uid], ['Then merge it', null], ['And update the notes', null]]);
 
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   const page = await ctx.newPage();
@@ -142,8 +143,12 @@ test('desktop: a worker’s event queued while the Chief works waits behind your
   await page.goto(`http://localhost:${ah.port}/#${chief.uid}`, { waitUntil: 'domcontentloaded' });
   const theirs = page.locator('.queue-row.theirs');
   await theirs.waitFor({ timeout: 20_000 });
-  const rows = await page.locator('.queue-tray > li').evaluateAll((els) => els.map((el) => el.className));
-  assert.deepEqual(rows, ['queue-row ', 'queue-lane', 'queue-row theirs'], 'yours, then their lane');
+  await until(async () => (await page.locator('.queue-tray > li').count()) === 3, 10_000, 'three rows');
+  const rows = await page.locator('.queue-tray > li').evaluateAll((els) => els.map((el) => el.className.trim()));
+  assert.deepEqual(rows, ['queue-row theirs', 'queue-row', 'queue-row'], 'in the order they came, the worker’s drawn as its');
+  // Yours move past it; it has no grip of its own.
+  assert.equal(await theirs.locator('.queue-grip').count(), 0);
+  assert.equal(await page.locator('.queue-grip').count(), 2);
   assert.match((await theirs.locator('.queue-from').textContent()) ?? '', /^In-session chips padding finished its turn$/);
   assert.equal(await theirs.getByRole('button', { name: 'Edit' }).count(), 0, 'not yours to edit');
   if (shots) await page.locator('.queue-tray').screenshot({ path: join(shots, 'desktop-queue.png') });
