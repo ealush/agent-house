@@ -128,7 +128,8 @@ test('desktop: a worker’s event queued while the Chief works waits behind your
   await until(async () => ((await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as unknown[]).length === 1, 20_000, 'the event queued');
   assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'Then merge it' } })).json().outcome, 'queued');
   const queue = (await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as Array<{ text: string; from?: { session: string } }>;
-  assert.deepEqual(queue.map((q) => [q.text.split('\n')[0], q.from?.session ?? null]), [['Then merge it', null], ['Finished its turn.', worker.uid]]);
+  // In the order they came (server/queue.ts): the event first, then what you queued after it.
+  assert.deepEqual(queue.map((q) => [q.text.split('\n')[0], q.from?.session ?? null]), [['Finished its turn.', worker.uid], ['Then merge it', null]]);
 
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   const page = await ctx.newPage();
