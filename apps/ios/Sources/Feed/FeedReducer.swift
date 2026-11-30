@@ -318,6 +318,28 @@ enum FeedProjection {
         return out
     }
 
+    /// Where the conversation crosses into another day, on this device's calendar: each block
+    /// that starts a day the one before it didn't, with its time (its divider names that day).
+    /// Blocks with no time are passed over; the first one has nothing before it to differ from.
+    static func dayBreaks(_ blocks: [FeedBlock], calendar: Calendar = .current) -> [String: Double] {
+        var out: [String: Double] = [:]
+        var previous: Date?
+        for block in blocks where block.at > 0 {
+            let date = Date(timeIntervalSince1970: block.at / 1000)
+            if let previous, !calendar.isDate(date, inSameDayAs: previous) { out[block.id] = block.at }
+            previous = date
+        }
+        return out
+    }
+
+    /// A day divider's words: the weekday and date, with the year when it isn't this one.
+    static func dayLabel(_ at: Double, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let date = Date(timeIntervalSince1970: at / 1000)
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).month(.wide).day()
+        if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
+        return date.formatted(style)
+    }
+
     /// How long each answered turn took: from your message to the agent's last entry before
     /// your next one, and when that last entry came, keyed by the agent block that starts the
     /// answer (its first entry's seq). Turns without both ends (history cut mid-turn,
