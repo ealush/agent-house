@@ -5,6 +5,7 @@
 import { open, stat } from 'node:fs/promises';
 import type { Entry } from './schema.ts';
 import { withoutLinkHints } from '../sessionLinks.ts';
+import { unwrapMessage } from '../envelope.ts';
 import { claudeAwaitsImageSources, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
 import { parseCodexLine } from './adapters/codex.ts';
 import { parseGrokLine } from './adapters/grok.ts';
@@ -38,11 +39,15 @@ export const FOLDS: Record<string, Fold> = {
 
 /**
  * Your messages as you typed them: the line ah put after a session's link
- * (server/sessionLinks.ts) is the agent's to read, not part of what you said.
+ * (server/sessionLinks.ts) is the agent's to read, not part of what you said. One ah typed
+ * for another session or for the host (server/envelope.ts) is its body, `from` that session.
  */
 function asTypedEntry(e: Entry | null): Entry | null {
   if (!e || e.role !== 'user') return e;
-  let changed = false;
+  const texts = e.parts.filter((p) => p.type === 'text');
+  const wrapped = texts.length === 1 ? unwrapMessage(texts[0].text) : null;
+  if (wrapped) e = { ...e, from: wrapped.from, parts: e.parts.map((p) => (p === texts[0] ? { type: 'text', text: wrapped.body } : p)) };
+  let changed = !!wrapped;
   const parts = e.parts.map((p) => {
     if (p.type !== 'text') return p;
     const text = withoutLinkHints(p.text);

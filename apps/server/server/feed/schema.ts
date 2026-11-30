@@ -16,6 +16,9 @@ export type Entry = {
   step: 'message' | 'llm_call' | 'tool_execution' | 'observation';
   at: number;
   parts: Part[];
+  /** A user entry ah typed for something other than you (server/envelope.ts): the session
+   *  it's from or about. Its text is the message's body; absent on your own messages. */
+  from?: MessageFrom;
 };
 
 export type Part =
@@ -54,6 +57,32 @@ export type ToolResult = {
  * invented. See docs/gui.md for the vocabulary agents are told about.
  */
 export type Widget = { type: string; [key: string]: unknown };
+
+/**
+ * Who a message is from, as an entry carries it (`Entry.from`, written by server/envelope.ts):
+ * - `event`: the host, about `session` (it finished its turn, it's waiting);
+ * - `message`: `session` sent it (`session_send`, `ah send`, a job it scheduled);
+ * - `mail`: `session` left mail; this is its wake-up note.
+ */
+export type MessageFrom = {
+  kind: 'event' | 'message' | 'mail';
+  /** The session it's from (`message`, `mail`) or about (`event`). */
+  session: string;
+  /** That session's title when it was sent. */
+  title?: string;
+  /** Its agent (harness id: `claude`, `codex`, …). */
+  agent?: string;
+  /** Its role under supervision (`chief`, `worker`, `reviewer`). */
+  role?: string;
+  /** The Space it's in. */
+  space?: string;
+  /** What happened, for an `event`: `idle` (finished its turn), `waiting`, … */
+  event?: string;
+  /** A mail's subject. */
+  subject?: string;
+  /** A mail's id. */
+  mail?: string;
+};
 
 /** Server → client stream messages (SSE event name = `type`). */
 export type FeedMessage =

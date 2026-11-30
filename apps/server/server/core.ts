@@ -67,6 +67,7 @@ import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { DomainError } from './errors.ts';
+import { unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
 
 export type { LaunchChange, QueueItem } from './queue.ts';
 
@@ -267,6 +268,15 @@ const AH_BIN_PATH = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 
 const TICK_MS = 1500;
 const now = () => Math.floor(Date.now() / 1000);
+
+/** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
+export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail'>;
+
+/** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
+function shownItem(q: QueueItem): QueueItem {
+  const m = unwrapMessage(q.text);
+  return m ? { ...q, text: m.body, from: m.from } : q;
+}
 
 export class Core {
   readonly registry: Registry;
@@ -1258,7 +1268,7 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = uidOfRef(this.registry.all(), ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
@@ -1292,10 +1302,16 @@ export class Core {
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
-    if (o.remember !== false) this.remember(text);
+    // An agent session whose agent isn't up yet (just launched, its window still a shell) is one
+    // too: what's sent waits in its queue for the agent, and goes in as it was meant.
+    const toAgent = !!shown?.agent || (this.registry.get(target.uid)?.harness ?? 'shell') !== 'shell';
+    // Said by another session or by the host, not by you: it says so (server/envelope.ts).
+    const from = toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
+    if (o.remember !== false && !from) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
-    const toAgent = shown ? !!shown.agent : (this.registry.get(target.uid)?.harness ?? 'shell') !== 'shell';
     if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
+    const words = text;
+    if (from) text = wrapMessage(from, text, this.senderHints(from));
     return this.withInput<SendResult>(target.uid, async () => {
       const w = state.windows.find((w) => w.id === target.windowId);
       const queued = this.queues.items(target.uid);
@@ -1357,7 +1373,7 @@ export class Core {
         if (w.agent) {
           this.sentAt.set(w.uid, Date.now());
           // Snapshot before the prompt lands, so the turn starts from a known state (F39).
-          if (enter) await this.snapshots.turnStart(target.uid, text);
+          if (enter) await this.snapshots.turnStart(target.uid, words);
         }
         let exited = false;
         try {
@@ -1504,6 +1520,26 @@ export class Core {
     this.promptStore.clear();
   }
 
+  /** `sender`, with what this host knows of its session; null when it names none. */
+  private senderOf(sender: Sender | null | undefined, state: State): MessageFrom | null {
+    if (!sender?.session) return null;
+    const live = state.windows.find((w) => w.uid === sender.session);
+    const rec = this.registry.get(sender.session);
+    const title = live?.title ?? rec?.title;
+    const agent = live?.agent ?? rec?.harness;
+    const role = this.supervisionGraph().get(sender.session)?.role;
+    const space = this.spaceOf(sender.session);
+    return { ...sender, ...(title ? { title } : {}), ...(agent && agent !== 'shell' ? { agent } : {}), ...(role ? { role } : {}), ...(space ? { space } : {}) };
+  }
+
+  /** What the agent is told about the session a message is from: how to read it, how to answer. */
+  private senderHints(from: MessageFrom): { read: string; reply: string } {
+    const ah = this.ahCommand;
+    if (from.kind === 'mail' && from.mail) return { read: `${ah} mail show ${from.mail}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
+    if (from.kind === 'event') return { read: `${ah} conversation ${from.session}`, reply: `${ah} send ${from.session} "<message>"` };
+    return { read: `${ah} conversation ${from.session}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
+  }
+
   private remember(text: string) {
     // Prompts can hold pasted secrets; keep only as many as configured (0 = none).
     const keep = this.config.promptHistory;
@@ -1528,14 +1564,14 @@ export class Core {
    * lets it go, Send now types it again.
    */
   queue(uid: string, unsent = false): QueueItem[] {
-    return [...(unsent ? this.queues.unsent(uid) : []), ...this.queues.items(uid)];
+    return [...(unsent ? this.queues.unsent(uid) : []), ...this.queues.items(uid)].map(shownItem);
   }
 
   /** Reorder: one queued item to position `to`. 404 once it was delivered or dropped. */
   moveQueued(uid: string, itemId: string, to: number): QueueItem[] {
     const items = this.queues.move(uid, itemId, to);
     if (!items) throw new CoreError(404, 'that message is no longer queued', 'queue_item_gone');
-    return items;
+    return items.map(shownItem);
   }
 
   /** Put an item first in line (server/interruptions: the note goes before your prompts). */

@@ -27,6 +27,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
+import { setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
@@ -123,6 +124,8 @@ try {
   console.error(`Can't read ah's auth state: ${(err as Error).message}`);
   process.exit(1);
 }
+// What ah types for another session is signed with this host's key (server/envelope.ts).
+setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
 // Checkouts (server/checkouts, docs/spec/18-checkouts.md): automatic worktree isolation,
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
@@ -292,8 +295,8 @@ const scheduler = new Scheduler(getDb(), {
     await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
     await sessions.sendAs(o.uid, o.prompt, o.id);
   },
-  send: async (target, text, id, actor) => {
-    const out = await sessions.sendAs(target, text, id, actor);
+  send: async (target, text, id, actor, from) => {
+    const out = await sessions.sendAs(target, text, id, actor, from);
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -628,12 +631,15 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
   const owner = `system:chief:${uid}`;
   const existing = (await scheduler.list()).filter((j) => j.createdBy === owner && ['scheduled', 'waiting', 'paused'].includes(j.state));
   // Verify exact expected triggers (scope, excludeRoles: ['chief'], managedBy on idle) so upgrades
-  // from older subscriptions cleanly replace stale triggers that could cause Chief-to-Chief loops.
+  // from older subscriptions cleanly replace stale triggers that could cause Chief-to-Chief loops,
+  // and ones from before events said whom they're about (`about`) are made again.
   const wantSpace = space ?? null;
   const hasWaiting = existing.some(
     (j) =>
       j.trigger.kind === 'session' &&
       j.trigger.on === 'waiting' &&
+      j.action.kind === 'send' &&
+      !!j.action.about &&
       (j.trigger.space ?? null) === wantSpace &&
       Array.isArray(j.trigger.excludeRoles) &&
       j.trigger.excludeRoles.includes('chief'),
@@ -642,6 +648,8 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
     (j) =>
       j.trigger.kind === 'session' &&
       j.trigger.on === 'idle' &&
+      j.action.kind === 'send' &&
+      !!j.action.about &&
       (j.trigger.space ?? null) === wantSpace &&
       j.trigger.managedBy === uid &&
       Array.isArray(j.trigger.excludeRoles) &&
@@ -656,7 +664,9 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
     action: {
       kind: 'send',
       target: uid,
-      text: '[Space event] Session {{trigger.title}} ({{trigger.session}}, {{trigger.agent}}) is waiting for input:\n{{trigger.ask}}\n\nInspect with `session_read` / `ah show {{trigger.session}}`. Approve routine safe actions (`session_answer`) or escalate risky/sign-in/product decisions to the user (`session_forward`).',
+      text: 'Waiting for input:\n{{trigger.ask}}\n\nInspect with `session_read` / `ah show {{trigger.session}}`. Approve routine safe actions (`session_answer`) or escalate risky/sign-in/product decisions to the user (`session_forward`).',
+      about: '{{trigger.session}}',
+      event: 'waiting',
     },
     trigger: { kind: 'session', uid: '*', ...trigScope, on: 'waiting', repeat: true, exclude: [uid], excludeRoles: ['chief'] },
     policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
@@ -667,7 +677,9 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
     action: {
       kind: 'send',
       target: uid,
-      text: '[Space event] Worker {{trigger.title}} ({{trigger.session}}, {{trigger.agent}}) finished its turn.\nLatest reply: {{trigger.reply}}\n\nReview progress, update Space tasks/memory/artifacts if warranted, or assign the next step.',
+      text: 'Finished its turn.\nLatest reply: {{trigger.reply}}\n\nReview progress, update Space tasks/memory/artifacts if warranted, or assign the next step.',
+      about: '{{trigger.session}}',
+      event: 'idle',
     },
     trigger: { kind: 'session', uid: '*', ...trigScope, managedBy: uid, on: 'idle', repeat: true, exclude: [uid], excludeRoles: ['chief'] },
     policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
@@ -786,11 +798,11 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
     tasks: fleetTasks,
     graph: () => core.supervisionGraph(),
     spaceOf: (uid) => core.spaceOf(uid),
-    wake: async (uid, text, actor) => {
+    wake: async (uid, text, actor, from) => {
       // Never type a mail wake-up note directly into a session currently waiting on a prompt/gate.
       const live = (await core.current()).windows.find((w) => w.uid === uid);
       if (live?.status === 'waiting') return;
-      await core.send(uid, text, true, undefined, { actorUid: actor });
+      await core.send(uid, text, true, undefined, { actorUid: actor, from });
     },
     audit,
   });

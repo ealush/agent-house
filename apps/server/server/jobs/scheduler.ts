@@ -22,9 +22,15 @@ import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { DomainError } from '../errors.ts';
+import type { Sender } from '../core.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean };
-export type SendAction = { kind: 'send'; target: string; text: string };
+/**
+ * `about` (a session, templated like `text`): the session this message is news of, so the target
+ * is told it's the host's event about that one (server/envelope.ts), `event` what happened. Only
+ * the host's own jobs and a session's jobs on itself (its wake subscriptions) say it.
+ */
+export type SendAction = { kind: 'send'; target: string; text: string; about?: string; event?: string };
 export type DecideAction = { kind: 'decide'; title: string; body?: string; then?: LaunchAction | SendAction };
 export type Action = LaunchAction | SendAction | DecideAction;
 
@@ -83,7 +89,7 @@ export type SchedulerDeps = {
   /** Starts an agent session under `uid` and queues `prompt` with queue id `id`. */
   launch: (o: { preset: string; cwd: string; name: string; uid: string; prompt: string; id: string; model?: string; effort?: string; mode?: string; worktree?: boolean; meta: Record<string, unknown>; createdBy?: string }) => Promise<void>;
   /** Types (or queues, or resumes then queues) `text` into `target`; `id` names the queue item. */
-  send: (target: string, text: string, id: string, actorUid?: string | null) => Promise<{ outcome: string; uid: string }>;
+  send: (target: string, text: string, id: string, actorUid?: string | null, from?: Sender) => Promise<{ outcome: string; uid: string }>;
   /** A session's uid for a target the person named (uid or harness:harnessId), if it exists. */
   resolveTarget: (ref: string) => Promise<string | null>;
   checkLaunch: (preset: string, o: { model?: string; effort?: string; mode?: string }) => Promise<{ dangerous: boolean }>;
@@ -225,6 +231,8 @@ export class Scheduler {
       } else if (x.kind === 'send') {
         str(x.target, 'target', 120);
         str(x.text, 'text', 32 * 1024);
+        if (x.about !== undefined) str(x.about, 'about', 120);
+        if (x.event !== undefined) str(x.event, 'event', 40);
         if (!x.target.includes('{{') && !(await this.deps.resolveTarget(x.target))) bad('unknown_target', `no session ${x.target}`);
       } else bad('invalid_action', 'action.kind must be launch, send or decide');
     };
@@ -529,7 +537,12 @@ export class Scheduler {
       const before = await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null);
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), dispatchingAt: now(), mark: before?.size ?? 0, text: needle(text) }) });
       const jobActor = job.createdBy.startsWith('session:') ? job.createdBy.slice('session:'.length) : null;
-      const out = await this.deps.send(uid, text, run.id, jobActor);
+      // Who it's about, when the run can still say (a retry may not carry its trigger): without
+      // it the message still goes, as the host's plain text.
+      const about = action.about && (job.createdBy.startsWith('system:') || jobActor === uid) ? await this.fill(action.about, run).then((ref) => this.deps.resolveTarget(ref)).catch(() => null) : null;
+      const event = about && action.event ? await this.fill(action.event, run).catch(() => null) : null;
+      const from: Sender | undefined = about ? { kind: 'event', session: about, ...(event ? { event } : {}) } : undefined;
+      const out = await this.deps.send(uid, text, run.id, jobActor, from);
       await this.setDelivery(run, { acceptedAt: now(), outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
     }
   }

@@ -95,6 +95,8 @@ export const FEATURES: Record<string, number> = {
   sourceControl: 1,
   /** GET /api/system/version (the checkout's commit, branch, app releases) and POST /api/system/update: move the checkout to GitHub's main when it serves the client's `requires`, build, restart (server/update.ts). 2: the restart is watched, an update that doesn't come up is rolled back, and the version says how the last update went (`lastUpdate`). */
   serverUpdate: 2,
+  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). */
+  messageFrom: 1,
 };
 
 export function features(): Record<string, number> {

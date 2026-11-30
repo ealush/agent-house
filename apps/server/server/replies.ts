@@ -28,11 +28,11 @@ export function plain(text: string): string {
   return flat.length > MAX_CHARS ? flat.slice(0, MAX_CHARS - 1).trimEnd() + '…' : flat;
 }
 
-/** The newest message with words in it (the person's or the agent's), or null. */
+/** The newest message with words in it (the person's or the agent's), or null. Not one from another session: nobody here said it. */
 export function lastSaid(entries: Entry[]): LastReply | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e.role !== 'assistant' && e.role !== 'user') continue;
+    if ((e.role !== 'assistant' && e.role !== 'user') || e.from) continue;
     const words = e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
     if (!words || WRAPPER.test(words)) continue;
     const text = plain(words);

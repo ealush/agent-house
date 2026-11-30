@@ -230,10 +230,14 @@ export function formatAsk(ask: Ask | null | undefined, { askId = null, answerabl
 }
 
 /** Formats structured feed entries (`GET /api/sessions/:ref/feed`) into readable text. */
-export function formatFeedEntries(entries: Array<Pick<Entry, 'role' | 'at' | 'parts'>> | undefined): string {
+export function formatFeedEntries(entries: Array<Pick<Entry, 'role' | 'at' | 'parts' | 'from'>> | undefined): string {
   const out: string[] = [];
   for (const e of entries ?? []) {
-    const who = e.role === 'user' ? 'USER' : e.role === 'assistant' ? 'ASSISTANT' : String(e.role ?? 'ENTRY').toUpperCase();
+    // One ah typed for another session isn't the user's: it names that session.
+    const sender = e.from ? `${e.from.title ? `"${e.from.title}" ` : ''}(${e.from.session})` : '';
+    const who = e.from
+      ? e.from.kind === 'event' ? `HOST EVENT ABOUT ${sender}` : `${e.from.kind === 'mail' ? 'MAIL' : 'MESSAGE'} FROM ${sender}`
+      : e.role === 'user' ? 'USER' : e.role === 'assistant' ? 'ASSISTANT' : String(e.role ?? 'ENTRY').toUpperCase();
     const when = e.at ? ` (${new Date(e.at).toLocaleTimeString()})` : '';
     const chunks: string[] = [];
     for (const p of e.parts ?? []) {

@@ -269,6 +269,11 @@ export class Auth {
     return { cookie: setCookie(req, secret, this.config.maxDays * 86400), session };
   }
 
+  /** A key of this host's for `label`, from its kept secret: the same after a restart. */
+  hostKey(label: string): Buffer {
+    return createHmac('sha256', this.store.cacheSecret!).update(`host:${label}`).digest();
+  }
+
   /**
    * The key a browser encrypts its local conversation cache with. It is derived
    * from this sign-in, so it is gone once the device signs out, is revoked, or
