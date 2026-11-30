@@ -1267,13 +1267,18 @@ final class ComposerModel {
             case .session:
                 let rows = self.sessionsProvider?() ?? []
                 let space = self.currentSpace?()
-                self.suggestions = CompletionTrigger.sessions(rows, query: trigger.query, currentUid: uid, currentSpace: space)
+                let people = CompletionTrigger.sessions(rows, query: trigger.query, currentUid: uid, currentSpace: space)
+                let reviews = self.reviewsProvider?(trigger.query) ?? []
+                // "#1355" is a layer's number far more often than a session's id.
+                self.suggestions = trigger.query.first?.isNumber == true ? reviews + people : people + reviews
             }
         }
     }
 
     /// Live sessions on this host for `#` session autocomplete.
     @ObservationIgnored var sessionsProvider: (@MainActor () -> [SessionRow])?
+    /// The reviews on this host for `#` autocomplete, matching a query: picking one puts its link in (`ReviewLinks`).
+    @ObservationIgnored var reviewsProvider: (@MainActor (String) -> [CompletionTrigger.Item])?
     /// Current session's Space name, used to prioritize same-Space sessions in `#` autocomplete.
     @ObservationIgnored var currentSpace: (@MainActor () -> String?)?
 

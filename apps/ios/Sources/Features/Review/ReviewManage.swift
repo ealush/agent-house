@@ -5,6 +5,8 @@ import SwiftUI
 struct StackManageSheet: View {
     @Bindable var model: ReviewModel
     let stack: ReviewStack
+    /// For Copy Link and Share Link (none where a sheet has no scene to say it copied).
+    var scene: SceneModel? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @State private var title: String
@@ -14,9 +16,10 @@ struct StackManageSheet: View {
     @State private var order: [Int]
     @State private var confirmDelete = false
 
-    init(model: ReviewModel, stack: ReviewStack) {
+    init(model: ReviewModel, stack: ReviewStack, scene: SceneModel? = nil) {
         self.model = model
         self.stack = stack
+        self.scene = scene
         _title = State(initialValue: stack.title)
         _planPath = State(initialValue: stack.planPath ?? "")
         _order = State(initialValue: stack.layers.map(\.pr))
@@ -36,6 +39,14 @@ struct StackManageSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit { Task { await model.update(StackPatch(planPath: .some(planPath.isEmpty ? nil : planPath))) } }
+                }
+                if let scene, let url = scene.link(to: Place(.review(ReviewRoute(stack: stack.id)))) {
+                    Section {
+                        Button("Copy Link", systemImage: "link") { scene.copyLink(to: Place(.review(ReviewRoute(stack: stack.id)))) }
+                        ShareLink(item: url) { Label("Share Link…", systemImage: "square.and.arrow.up") }
+                    } footer: {
+                        Text("A link to this review, to paste in a session's box (it's a chip there) or open on another device.")
+                    }
                 }
                 Section {
                     Picker("Fixes go to", selection: Binding(get: { stack.owner?.uid }, set: { uid in Task { await model.update(StackPatch(ownerUid: .some(uid))) } })) {

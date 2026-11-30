@@ -94,6 +94,27 @@ extension Markdown {
         return map(blocks, inlines)
     }
 
+    /// Turns each link to a review on the host at `origin` into its chip's link
+    /// (`ReviewLinks.scheme`), named for the stack and layer (`branches`, the live review state);
+    /// words someone gave the link keep theirs.
+    static func linkingReviews(_ blocks: [MarkdownBlock], origin: String, branches: [ReviewStateDTO.Branch]) -> [MarkdownBlock] {
+        func inlines(_ list: [MarkdownInline]) -> [MarkdownInline] {
+            list.map { inline -> MarkdownInline in
+                switch inline {
+                case .link(let label, let url):
+                    guard let route = ReviewLinks.review(of: url, origin: origin) else { return inline }
+                    let bare = label.map(\.plain).joined() == url
+                    return .link(text: bare ? [.text(ReviewLinks.label(route, branches: branches))] : label, url: ReviewLinks.link(route))
+                case .emphasis(let c): return .emphasis(inlines(c))
+                case .strong(let c): return .strong(inlines(c))
+                case .strike(let c): return .strike(inlines(c))
+                case .text, .code, .image, .lineBreak: return inline
+                }
+            }
+        }
+        return map(blocks, inlines)
+    }
+
     /// Every "#<n>" in the prose (not code or a link's words), to ask the host which are pull requests.
     static func barePullNumbers(_ blocks: [MarkdownBlock]) -> Set<Int> {
         var numbers = Set<Int>()
