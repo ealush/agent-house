@@ -53,6 +53,16 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   Digits pick, arrows move, Space toggles, Enter submits. The server types the
   keys (`server/choices.ts`) only after re-checking that the same picker is still
   on screen and untouched, so a stale click never lands in a live agent.
+- **Another session's words are theirs.** What ah types into a session for
+  something other than you (a Chief's event about a worker, one session's
+  `ah send` / `session_send` to another, a mail's wake-up note) goes in wrapped
+  in a signed `<ah-message kind="event|message|mail" session="…" title="…" …>`
+  tag (`server/envelope.ts`), so the agent reads whom it's from and how to answer
+  (`read`, `reply`). The feed takes the tag off and gives the entry `from`
+  (feature `messageFrom`): the GUI draws it on the left under that session's
+  agent mark and name (a chip that opens it), events folded to a line, never as
+  your bubble, your prompts' rail or your recent prompts. Only a tag carrying
+  this host's HMAC counts; one typed by hand stays your message, as typed.
 - **Some things exist only in the terminal**: other pickers the agent draws
   (`/model`) and raw keys. The GUI offers "Answer in terminal" for those.
 
