@@ -137,6 +137,20 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
   if (q.includes('isInMergeQueue')) out({ data: { repository: { pullRequest: { isInMergeQueue: (st.queued || []).includes(Number(a.find((x) => x.startsWith('n=')).slice(2))) } } } });
   // A PR's context: st.context[n] holds its fields and timeline nodes; its threads are st.threads.
   else if (q.includes('timelineItems')) { const n = Number(a.find((x) => x.startsWith('n=')).slice(2)); const c = (st.context || {})[n]; if (!c) out({ data: { repository: { pullRequest: null } } }); out({ data: { repository: { pullRequest: { number: n, title: pr(n).title, url: pr(n).url, body: pr(n).body, isDraft: pr(n).isDraft, state: pr(n).state, labels: { nodes: [] }, closingIssuesReferences: { nodes: [] }, latestReviews: { nodes: [] }, commits: { totalCount: 1 }, comments: { totalCount: 0 }, ...c, reviewThreads: { totalCount: (st.threads || []).length, nodes: st.threads || [] }, timelineItems: { totalCount: (c.timeline || []).length + (c.earlier || 0), nodes: c.timeline || [] } } } } }); }
+  // Which numbers are pull requests (k<n> aliases), as GitHub answers: a number that's neither is
+  // null with a NOT_FOUND error beside the rest, and gh exits 1 with that on stdout.
+  // st.githubDown: GitHub can't say at all.
+  else if (/k\\d+:issueOrPullRequest/.test(q)) {
+    if (st.githubDown) { out({ data: null, errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }); process.exit(1); }
+    const r = {}; const errors = [];
+    for (const m of q.matchAll(/k(\\d+):issueOrPullRequest/g)) {
+      const n = Number(m[1]);
+      r['k' + n] = pr(n) ? { __typename: 'PullRequest' } : (st.issues || {})[n] ? { __typename: 'Issue' } : null;
+      if (!r['k' + n]) errors.push({ type: 'NOT_FOUND', path: ['repository', 'k' + n], message: 'Could not resolve to an issue or pull request with the number of ' + n + '.' });
+    }
+    out(errors.length ? { data: { repository: r }, errors } : { data: { repository: r } });
+    if (errors.length) process.exit(1);
+  }
   // What a description names: aliased issueOrPullRequest reads, answered from st.issues.
   else if (q.includes('issueOrPullRequest')) { const r = {}; for (const m of q.matchAll(/n(\\d+):issueOrPullRequest/g)) r['n' + m[1]] = (st.issues || {})[m[1]] || null; out({ data: { repository: r } }); }
   else if (q.includes('reviewThreads')) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: st.threads || [] } } } } });

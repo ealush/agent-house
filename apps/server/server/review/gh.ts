@@ -645,6 +645,36 @@ export async function prContext(root: string, repo: string, n: number): Promise<
   };
 }
 
+/** The most numbers one read asks GitHub about (an alias each). */
+export const KNOWN_PULLS_MAX = 50;
+
+/**
+ * Which of `numbers` are pull requests in `repo` (any state): one aliased read. GitHub answers a
+ * number that's neither a PR nor an issue with NOT_FOUND beside the rest, and gh then exits 1 with
+ * the answer still on stdout, so that's read too. null when GitHub can't say (another error).
+ */
+export async function pullNumbers(root: string, repo: string, numbers: number[]): Promise<Set<number> | null> {
+  const [owner, name] = repo.split('/');
+  const ns = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0 && n < 10_000_000).slice(0, KNOWN_PULLS_MAX);
+  if (!owner || !name || !ns.length) return ns.length ? null : new Set();
+  const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${ns.map((n) => `k${n}:issueOrPullRequest(number:${n}){__typename}`).join(' ')}}}`;
+  let out: string;
+  try {
+    out = (await exec('gh', ['api', 'graphql', '-f', `query=${q}`, '-F', `owner=${owner}`, '-F', `name=${name}`], opts(root, GH_TIMEOUT_MS))).stdout;
+  } catch (err) {
+    out = (err as { stdout?: string }).stdout ?? '';
+  }
+  let v: { data?: { repository?: Record<string, { __typename?: string } | null> | null }; errors?: { type?: string }[] };
+  try {
+    v = JSON.parse(out);
+  } catch {
+    return null;
+  }
+  const repoData = v.data?.repository;
+  if (!repoData || (v.errors ?? []).some((e) => e.type !== 'NOT_FOUND')) return null;
+  return new Set(ns.filter((n) => repoData[`k${n}`]?.__typename === 'PullRequest'));
+}
+
 export type ReviewComment = { path: string; line: number; startLine: number | null; body: string };
 
 const viewers = new Map<string, string | null>();

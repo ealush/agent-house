@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readJson, send, str } from '../http.ts';
 
+import { KNOWN_PULLS_MAX } from './gh.ts';
 import { type AskContext, type ReviewService } from './service.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
@@ -68,6 +69,17 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     const out = await svc.openPull(repo, int(body.pr, 'pr'), opt(body.from, (x) => str(x, 'from', 80)));
     if (out.created) audit(req, 'review.stack', { stack: out.stack.id, repo: out.stack.repo, source: out.stack.source, prs: out.stack.layers.map((l) => l.pr), link: out.pr });
     return send(res, 200, out);
+  }
+
+  // Which "#<n>" in a session's words are pull requests in its repository: …/pulls/known?repo=owner/name&n=1,2,3.
+  if (route('GET', '/pulls/known')) {
+    const repo = str(url.searchParams.get('repo') ?? '', 'repo', 200);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new HttpError(400, 'repo must be owner/name');
+    const raw = (url.searchParams.get('n') ?? '').split(',').filter(Boolean);
+    if (!raw.length || raw.length > KNOWN_PULLS_MAX) throw new HttpError(400, `n must list 1 to ${KNOWN_PULLS_MAX} numbers`);
+    const numbers = raw.map((x) => int(x, 'n'));
+    if (numbers.some((n) => n > 9_999_999)) throw new HttpError(400, 'invalid n');
+    return send(res, 200, await svc.knownPulls(repo, numbers));
   }
 
   if (route('GET', '/settings')) return send(res, 200, await svc.settings());
