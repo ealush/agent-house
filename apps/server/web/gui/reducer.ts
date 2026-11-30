@@ -1,7 +1,7 @@
 // The GUI is a reducer over an ordered event log, not a terminal emulator.
 // Entries are keyed by `seq` (the only ordering authority): overlapping deliveries
 // dedupe, older pages merge in front, and a snapshot replaces the projection.
-import type { Entry, FeedMessage, FeedPage, Part, ToolCall, ToolResult } from '../../server/feed/schema.ts';
+import type { Entry, FeedMessage, FeedPage, MessageFrom, Part, ToolCall, ToolResult } from '../../server/feed/schema.ts';
 
 export type FeedState = {
   status: 'connecting' | 'live' | 'unavailable';
@@ -83,7 +83,7 @@ export type Item = { kind: 'part'; key: string; part: Part } | { kind: 'tools'; 
  */
 export function blockText(block: Block): string {
   if (block.kind === 'notice') return block.part.text;
-  if (block.kind === 'user') return block.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+  if (block.kind === 'user' || block.kind === 'from') return block.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
   const out: string[] = [];
   for (const item of block.items) {
     if (item.kind === 'part' && item.part.type === 'text') out.push(item.part.text);
@@ -93,6 +93,8 @@ export function blockText(block: Block): string {
 
 export type Block =
   | { kind: 'user'; key: string; at: number; parts: Part[] }
+  /** What ah typed for another session or for the host (server/envelope.ts): theirs, not yours. */
+  | { kind: 'from'; key: string; at: number; parts: Part[]; from: MessageFrom }
   | { kind: 'agent'; key: string; at: number; items: Item[] }
   | { kind: 'notice'; key: string; at: number; part: Extract<Part, { type: 'notice' }> };
 
@@ -114,7 +116,7 @@ export function project(entries: Entry[]): Block[] {
     if (!rest.length) continue;
     if (e.role === 'user') {
       turn = null;
-      blocks.push({ kind: 'user', key: String(e.seq), at: e.at, parts: rest });
+      blocks.push(e.from ? { kind: 'from', key: String(e.seq), at: e.at, parts: rest, from: e.from } : { kind: 'user', key: String(e.seq), at: e.at, parts: rest });
       continue;
     }
     if (!turn) {
@@ -165,7 +167,7 @@ export function assistantTurnCutOff(entries: Entry[]): boolean {
   }
   if (lastAgent < 0) return false;
   for (let i = 0; i < lastAgent; i++) {
-    if (blocks[i].kind === 'user' || blocks[i].kind === 'notice') return false;
+    if (blocks[i].kind === 'user' || blocks[i].kind === 'from' || blocks[i].kind === 'notice') return false;
   }
   return true;
 }
@@ -183,10 +185,26 @@ export function transcriptProse(entries: Entry[]): string {
     const text = blockText(block).trim();
     if (!text) continue;
     if (block.kind === 'user') out.push(`User:\n${text}`);
+    else if (block.kind === 'from') out.push(`${fromLine(block.from)}:\n${text}`);
     else if (block.kind === 'agent') out.push(`Assistant:\n${text}`);
     else out.push(text);
   }
   return out.join('\n\n');
+}
+
+/** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
+export function fromLine(from: MessageFrom): string {
+  const who = from.title || from.session;
+  if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
+  if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;
+  return `Message from ${who}`;
+}
+
+/** What happened to a session, in words: an event's `event`. */
+export function eventLabel(event: string | undefined): string {
+  if (event === 'idle') return 'finished its turn';
+  if (event === 'waiting') return 'is waiting for input';
+  return event ? `· ${event}` : '· event';
 }
 
 /** Keep the end of a transcript so the newest turns survive a length cap. */

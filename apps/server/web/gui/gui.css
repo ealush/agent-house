@@ -101,6 +101,99 @@
   overflow-wrap: anywhere;
 }
 
+/* What another session said, or the host about one (server/envelope.ts): theirs, on the left,
+   a card under its agent's mark and its name, not your bubble on the right. */
+.gui .msg.from .chip {
+  margin-top: 4px;
+}
+
+.gui .from-card {
+  flex: 1;
+  min-width: 0;
+  max-width: 640px;
+  padding: 7px 11px 8px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-2);
+  background: color-mix(in srgb, var(--raised) 45%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.gui .from-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.gui .from-head .session-chip {
+  display: block;
+  min-width: 0;
+  padding: 0 5px;
+  box-shadow: none;
+  outline-offset: 0;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gui .from-head .session-chip > span {
+  display: inline;
+}
+
+.gui .from-what {
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gui .from-head .msg-time {
+  margin-left: auto;
+  flex: none;
+}
+
+.gui .from-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .gui .from-toggle:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.gui .from-body {
+  margin-top: 6px;
+}
+
+.gui .from-peek {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .gui .user-images {
   display: flex;
   flex-wrap: wrap;
@@ -1341,7 +1434,8 @@
   bottom: calc(var(--mobile-composer-height, 112px) + 12px);
 }
 
-.narrow .gui .msg.agent .chip {
+.narrow .gui .msg.agent .chip,
+.narrow .gui .msg.from .chip {
   display: none;
 }
 

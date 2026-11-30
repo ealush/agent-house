@@ -13,7 +13,7 @@ import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
 import { removeOutgoing, sameText, useOutbox } from '../outbox.ts';
-import { blockText } from './reducer.ts';
+import { blockText, eventLabel } from './reducer.ts';
 import { useFeed } from './useFeed.ts';
 import { project, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
@@ -89,6 +89,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: B
         <PartView part={block.part} />
       </div>
     );
+  if (block.kind === 'from') return <FromView block={block} seq={seq} />;
   if (block.kind === 'user') {
     return (
       <div className="msg user" data-seq={seq} tabIndex={-1}>
@@ -117,6 +118,61 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: B
           <div key={item.key} data-seq={parseInt(item.key, 10)} className={parseInt(item.key, 10) > freshAfter ? 'fresh' : undefined}><ItemView item={item} results={results} /></div>
         ))}
         <MsgCopy text={blockText(block)} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A message ah typed for another session or for the host (server/envelope.ts): drawn as that
+ * session's, on the left, under its agent and its name (a chip that opens it), never as your
+ * bubble. The host's events about a session ("finished its turn") start folded to their first
+ * line: a Chief gets one each time a worker stops.
+ */
+function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq: number }) {
+  const gui = useContext(GuiContext);
+  const { from } = block;
+  const [open, setOpen] = useState(from.kind !== 'event');
+  const text = blockText(block);
+  const live = gui.sessions?.lookup.get(from.session);
+  const name = live?.title || from.title || from.session;
+  const what = from.kind === 'event' ? eventLabel(from.event) : from.kind === 'mail' ? `mail${from.subject ? ` · ${from.subject}` : ''}` : 'message';
+  // Folded, its first line. An event's first line says what happened, which the head says already: the next one.
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const peek = (from.kind === 'event' && lines.length > 1 ? lines[1] : lines[0]) ?? '';
+  return (
+    <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
+      <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
+        <AgentLogo id={from.agent ?? null} size={13} />
+      </span>
+      <div className="from-card">
+        <div className="from-head">
+          <a
+            className="mention-chip session-chip"
+            href={`#${encodeURIComponent(from.session)}`}
+            title={`Open session ${name} (${from.session})`}
+            onClick={(e) => {
+              if (!gui.sessions || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              gui.sessions.open(from.session);
+            }}
+          >
+            <span>{(live?.role ?? from.role) === 'chief' ? '♛ ' : '#'}{name}</span>
+          </a>
+          <span className="from-what">{what}</span>
+          <span className="msg-time">{time(block.at)}</span>
+          <button className="from-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? 'Fold' : 'Show all of it'} title={open ? 'Fold' : 'Show all of it'}>
+            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={12} />
+          </button>
+        </div>
+        {open ? (
+          <div className="from-body">
+            <UserParts parts={block.parts} />
+          </div>
+        ) : (
+          <button className="from-peek" onClick={() => setOpen(true)}>{peek}</button>
+        )}
+        {open && <MsgCopy text={text} />}
       </div>
     </div>
   );
@@ -465,7 +521,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!waiting || !w.ask || w.ask.kind === 'screen') return null;
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
-      if (b.kind === 'user') return null;
+      if (b.kind === 'user' || b.kind === 'from') return null;
       if (b.kind !== 'agent') continue;
       for (let j = b.items.length - 1; j >= 0; j--) {
         const it = b.items[j];

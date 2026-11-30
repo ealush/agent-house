@@ -68,6 +68,17 @@ test('projection: agent turns group text and consecutive tool calls; results nev
   );
 });
 
+test('a message from another session, or the host’s event about one, is its own block, not yours', () => {
+  const event: Entry = { ...user(2, 'Finished its turn.\nLatest reply: pushed.'), from: { kind: 'event', event: 'idle', session: 'ef4a94b9', title: 'Chips padding', agent: 'claude' } };
+  const mail: Entry = { ...user(4, 'Tests 03 and 26'), from: { kind: 'mail', session: 'ef4a94b9', title: 'Chips padding', subject: 'Tests' } };
+  const blocks = project([say(1, 'merging'), event, say(3, 'left it alone'), mail]);
+  assert.deepEqual(blocks.map((b) => b.kind), ['agent', 'from', 'agent', 'from']);
+  assert.equal(blockText(blocks[1]), 'Finished its turn.\nLatest reply: pushed.');
+  // A turn after one is whole, as after yours.
+  assert.equal(assistantTurnCutOff([event, say(3, 'x')]), false);
+  assert.match(transcriptProse([event, mail]), /^Chips padding finished its turn:\nFinished its turn\.[\s\S]*\n\nMail from Chips padding · Tests:\nTests 03 and 26$/);
+});
+
 test('blockText copies message prose, never tool calls, results, or reasoning', () => {
   const [u, a] = project([
     user(1, 'go'),
