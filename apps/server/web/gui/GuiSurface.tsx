@@ -13,7 +13,8 @@ import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
 import { removeOutgoing, sameText, useOutbox } from '../outbox.ts';
-import { blockText, eventLabel } from './reducer.ts';
+import { blockText } from './reducer.ts';
+import { fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
 import { project, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
@@ -136,10 +137,8 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   const text = blockText(block);
   const live = gui.sessions?.lookup.get(from.session);
   const name = live?.title || from.title || from.session;
-  const what = from.kind === 'event' ? eventLabel(from.event) : from.kind === 'mail' ? `mail${from.subject ? ` · ${from.subject}` : ''}` : 'message';
-  // Folded, its first line. An event's first line says what happened, which the head says already: the next one.
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const peek = (from.kind === 'event' && lines.length > 1 ? lines[1] : lines[0]) ?? '';
+  const what = fromWhat(from);
+  const peek = fromPeek(from, text);
   return (
     <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>

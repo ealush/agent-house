@@ -112,3 +112,41 @@ for (const [name, options] of [
     });
   }
 }
+
+// Last: it leaves the Chief working with a queue. A worker's news that comes in then waits
+// in its own lane behind what you queued, even what you queue after it (server/queue.ts).
+test('desktop: a worker’s event queued while the Chief works waits behind yours, apart from them', { skip, timeout: 180_000 }, async () => {
+  const asChief = credentials(chief.id);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'SLOW 60000 a long one' } })).status, 200);
+  await until(async () => (await windows(ah)).find((w) => w.uid === chief.uid)?.status === 'busy', 20_000, 'working');
+  await sleep(1000);
+  const job = await http(ah, 'POST', '/api/jobs', {
+    headers: asChief,
+    body: { name: 'watch again', action: { kind: 'send', target: chief.uid, text: 'Finished its turn.\nLatest reply: PR is up.', about: worker.uid, event: 'idle' }, trigger: { kind: 'manual' } },
+  });
+  await http(ah, 'POST', `/api/jobs/${job.json().id}/run`, { headers: asChief });
+  await until(async () => ((await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as unknown[]).length === 1, 20_000, 'the event queued');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${chief.uid}/send`, { body: { text: 'Then merge it' } })).json().outcome, 'queued');
+  const queue = (await http(ah, 'GET', `/api/sessions/${chief.uid}/queue`)).json() as Array<{ text: string; from?: { session: string } }>;
+  assert.deepEqual(queue.map((q) => [q.text.split('\n')[0], q.from?.session ?? null]), [['Then merge it', null], ['Finished its turn.', worker.uid]]);
+
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('ah.view', 'gui');
+    localStorage.setItem('ah.theme', 'dark');
+  });
+  await page.goto(`http://localhost:${ah.port}/#${chief.uid}`, { waitUntil: 'domcontentloaded' });
+  const theirs = page.locator('.queue-row.theirs');
+  await theirs.waitFor({ timeout: 20_000 });
+  const rows = await page.locator('.queue-tray > li').evaluateAll((els) => els.map((el) => el.className));
+  assert.deepEqual(rows, ['queue-row ', 'queue-lane', 'queue-row theirs'], 'yours, then their lane');
+  assert.match((await theirs.locator('.queue-from').textContent()) ?? '', /^In-session chips padding finished its turn$/);
+  assert.equal(await theirs.getByRole('button', { name: 'Edit' }).count(), 0, 'not yours to edit');
+  if (shots) await page.locator('.queue-tray').screenshot({ path: join(shots, 'desktop-queue.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  await http(ah, 'POST', `/api/sessions/${chief.uid}/interrupt`).catch(() => {});
+});
