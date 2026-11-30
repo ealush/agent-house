@@ -2100,7 +2100,12 @@ struct QueueTrayView: View {
     static let motion = Animation.snappy(duration: 0.25)
     private var expanded: Bool { queue.expanded }
     /// Nothing queued, only what never went in: the line says that instead of what's next.
-    private var onlyUnsent: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty }
+    private var onlyUnsent: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty && !queue.unsent.isEmpty }
+    /// Nothing of yours, only what other sessions sent: the line says that.
+    private var onlyTheirs: Bool { queue.items.isEmpty && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
+    /// What the line counts: yours, else what never went in, else theirs.
+    private var lineCount: Int { onlyUnsent ? queue.unsent.count : onlyTheirs ? queue.theirs.count : queue.items.count + queue.pendingRows.count }
+    private var lineTitle: String { onlyUnsent ? "Not sent" : onlyTheirs ? "From other sessions" : "Up next" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2119,8 +2124,8 @@ struct QueueTrayView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(spacing: 5) {
                                     // The count rolls as messages join and leave, as the tray already moves.
-                                    Text(onlyUnsent ? "Not sent · \(queue.unsent.count)" : "Up next · \(queue.items.count + queue.pendingRows.count)").font(.ah(.footnote).weight(.semibold))
-                                        .contentTransition(.numericText(value: Double(onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count)))
+                                    Text("\(lineTitle) · \(lineCount)").font(.ah(.footnote).weight(.semibold))
+                                        .contentTransition(.numericText(value: Double(lineCount)))
                                     Image(systemName: "chevron.down")
                                         .font(.ah(.caption2).weight(.bold))
                                         .foregroundStyle(theme.faint)
@@ -2128,6 +2133,7 @@ struct QueueTrayView: View {
                                 }
                                 // Folded, it still says what goes next.
                                 Text(onlyUnsent ? (shut ? queue.unsent.first.map { Uploads.summary($0.text) } ?? "" : "Typed in, but the agent never took it")
+                                     : onlyTheirs ? (shut ? queue.theirs.first.map { theirLine($0) } ?? "" : working ? "Sent when this turn ends" : "Sending…")
                                      : shut ? (queue.items.first.map { Uploads.summary($0.text) } ?? "Sending…") : held ? "Sent once you answer above" : working ? "Sent one by one when this turn ends" : "Sending…")
                                     .font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(1)
                             }
@@ -2135,7 +2141,7 @@ struct QueueTrayView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(onlyUnsent ? "Not sent, \(queue.unsent.count)" : "Up next, \(queue.items.count + queue.pendingRows.count) queued")
+                    .accessibilityLabel("\(lineTitle), \(lineCount)\(onlyUnsent || onlyTheirs ? "" : " queued")")
                     .accessibilityValue(shut ? "Folded" : "Open")
                     .accessibilityHint(shut ? "Shows the queued messages" : "Folds the queue to one line")
                     Spacer()
@@ -2200,6 +2206,16 @@ struct QueueTrayView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                             }
+                            // What the host typed for other sessions waits behind yours: its own lane.
+                            if !queue.theirs.isEmpty {
+                                if !onlyTheirs {
+                                    Text("After yours, from other sessions")
+                                        .font(.ah(.caption2)).foregroundStyle(theme.faint)
+                                        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                                ForEach(queue.theirs) { theirRow($0) }
+                            }
                             if let error = queue.error {
                                 HStack(alignment: .firstTextBaseline) {
                                     Label(error, systemImage: "exclamationmark.triangle.fill").font(.ah(.caption)).foregroundStyle(theme.danger)
@@ -2218,7 +2234,7 @@ struct QueueTrayView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(listHeight > room ? .automatic : .hidden)
-                    .frame(height: min(listHeight > 0 ? listHeight : rowHeight * CGFloat(queue.unsent.count + shown.count + queue.pendingRows.count), room))
+                    .frame(height: min(listHeight > 0 ? listHeight : rowHeight * CGFloat(queue.unsent.count + shown.count + queue.pendingRows.count + queue.theirs.count), room))
                     if folds {
                         Button {
                             withAnimation(reduceMotion ? nil : Self.motion) { queue.expanded.toggle() }
@@ -2251,6 +2267,7 @@ struct QueueTrayView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.items.map(\.id))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.unsent.map(\.id))
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.theirs.map(\.id))
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: queue.sending)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Queued messages")
@@ -2267,6 +2284,52 @@ struct QueueTrayView: View {
 
     private func queueGlyph(_ symbol: String) -> some View {
         Image(systemName: symbol).frame(width: 34, height: 34).contentShape(Rectangle())
+    }
+
+    /// "Chips padding finished its turn": whom a row of theirs is from.
+    private func theirLine(_ item: QueueItem) -> String {
+        guard let from = item.from else { return Uploads.summary(item.text) }
+        return "\(from.title ?? from.session) \(from.what)"
+    }
+
+    /// What another session sent, or the host about one, waiting behind yours: whom it's from and
+    /// its line. Send Now or Remove; never Edit or a place among yours.
+    private func theirRow(_ item: QueueItem) -> some View {
+        HStack(spacing: 10) {
+            AgentMark(agent: item.from?.agent, size: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if queue.sending.contains(item.id) {
+                ProgressView().controlSize(.small)
+            } else {
+                HStack(spacing: 10) {
+                    if !held {
+                        Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt") }
+                            .accessibilityLabel("Send Now")
+                            .accessibilityHint("Stops the current turn and sends it now")
+                    }
+                    Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
+                        .accessibilityLabel("Remove")
+                }
+                .buttonStyle(.ahPress)
+                .font(.ah(.callout))
+                .foregroundStyle(theme.muted)
+            }
+        }
+        .frame(minHeight: 34)
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if !held { Button("Send Now", systemImage: "bolt") { Task { await queue.steer(item) } } }
+            Divider()
+            Button("Remove", systemImage: "xmark", role: .destructive) { Task { await queue.cancel(item) } }
+        }
+        .accessibilityIdentifier("queue-their-row")
     }
 
     /// One the agent never took: it may still sit in the terminal's box, so it isn't typed again
