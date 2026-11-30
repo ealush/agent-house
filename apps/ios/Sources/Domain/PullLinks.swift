@@ -48,6 +48,30 @@ enum PullLinks {
         }
     }
 
+    /// "#286" in a session's words: a pull request in the session's own repository, as GitHub
+    /// links it. On its own: not inside a word, an address or "a/#5". Matches `findBarePulls`.
+    private static let bare = try! NSRegularExpression(pattern: "(?<=^|[\\s(\\[{])#(\\d{1,7})(?=$|[\\s.,;:!?)\\]}])")
+
+    /// Every "#<n>" in a text, as pull requests of `repo` ("owner/name").
+    static func findBare(_ text: String, repo: String) -> [PullLink] {
+        let ns = text as NSString
+        return bare.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            guard let number = Int(ns.substring(with: m.range(at: 1))), number > 0 else { return nil }
+            return PullLink(range: m.range, url: "https://github.com/\(repo)/pull/\(number)", pull: PullRef(repo: repo, number: number))
+        }
+    }
+
+    /// The repository a session's "#<n>" names: the one reviewed here whose checkout is the
+    /// session's project (its main checkout's folder), else whose name is, when just one is.
+    static func homeRepo(_ repos: [(repo: String, root: String)], project: String?) -> String? {
+        guard let project, !project.isEmpty else { return nil }
+        let name = project.lowercased()
+        func one(_ found: [String]) -> String? { Set(found).count == 1 ? found.first : nil }
+        let byFolder = repos.filter { ($0.root as NSString).lastPathComponent.lowercased() == name }.map { $0.repo.lowercased() }
+        let byName = repos.map { $0.repo.lowercased() }.filter { $0.split(separator: "/").last.map(String.init) == name }
+        return one(byFolder) ?? one(byName)
+    }
+
     /// Whether a pull request is in one of `repos` (lowercased "owner/name").
     static func reviewable(_ pull: PullRef?, in repos: Set<String>) -> Bool {
         guard let pull else { return false }

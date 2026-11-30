@@ -347,6 +347,8 @@ final class HubStore {
     /// is a chip that opens its review (`reviewLinks`). Asked for as a view draws and kept a few
     /// minutes; empty until the host answers, and on a host that can't.
     private(set) var reviewRepos: Set<String> = []
+    /// The same, with their checkouts: which one a session's "#286" names (`homeRepo`).
+    private(set) var reviewRepoList: [ReviewRepo] = []
     @ObservationIgnored private var reviewReposAsked: Date?
 
     func reviewableRepos(now: Date = Date()) -> Set<String> {
@@ -357,9 +359,17 @@ final class HubStore {
                 guard let repos = try? await ReviewAPI(api: api).repos() else { return }
                 let names = Set(repos.map { $0.repo.lowercased() })
                 if let self, names != self.reviewRepos { self.reviewRepos = names }
+                if let self, repos != self.reviewRepoList { self.reviewRepoList = repos }
             }
         }
         return reviewRepos
+    }
+
+    /// A session's own repository (`PullLinks.homeRepo`), where "#286" names a pull request.
+    func homeRepo(project: String?) -> String? {
+        let repos = reviewRepoList.map { (repo: $0.repo, root: $0.root) }
+        _ = reviewableRepos()
+        return PullLinks.homeRepo(repos, project: project)
     }
 
     /// Finds the linked review for a session on the hub (fixing, exact repo+branch, owner, or origin).

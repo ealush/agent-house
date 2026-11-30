@@ -43,3 +43,54 @@ import Testing
     #expect(target.url.absoluteString == "https://github.com/Ealush/Agent-House/pull/224/files")
     #expect(Markdown.linkingPulls(Markdown.parse(text), repos: []) == Markdown.parse(text))
 }
+
+@Test func hashNumberNamesAPullRequestOfTheSessionsRepositoryAsGitHubLinksIt() {
+    let text = "#286 is merged; (#12), and #7. Not abc#3, #0, #12a, a/#5, \"#x\" or https://github.com/o/r/pull/9#4."
+    let ns = text as NSString
+    #expect(PullLinks.findBare(text, repo: "ealush/agent-house").map { [ns.substring(with: $0.range), "\($0.pull.number)", $0.url] } == [
+        ["#286", "286", "https://github.com/ealush/agent-house/pull/286"],
+        ["#12", "12", "https://github.com/ealush/agent-house/pull/12"],
+        ["#7", "7", "https://github.com/ealush/agent-house/pull/7"],
+    ])
+}
+
+@Test func aSessionsRepositoryIsTheOneFromItsCheckoutElseByItsNameWhenJustOneIs() {
+    let repos = [
+        (repo: "ealush/agent-house", root: "/home/me/code/agent-house"),
+        (repo: "me/proj", root: "/tmp/world/local"),
+        (repo: "ealush/vest", root: "/home/me/code/vest"),
+        (repo: "someone/vest", root: "/home/me/forks/vest"),
+    ]
+    #expect(PullLinks.homeRepo(repos, project: "agent-house") == "ealush/agent-house")
+    #expect(PullLinks.homeRepo(repos, project: "Agent-House") == "ealush/agent-house")
+    #expect(PullLinks.homeRepo(repos, project: "local") == "me/proj")
+    #expect(PullLinks.homeRepo(repos, project: "proj") == "me/proj")
+    // Two repositories there: "#3" could be either, so it's neither.
+    #expect(PullLinks.homeRepo(repos, project: "vest") == nil)
+    #expect(PullLinks.homeRepo(repos, project: "other") == nil)
+    #expect(PullLinks.homeRepo(repos, project: nil) == nil)
+}
+
+@Test func hashNumberInProseIsAChipAsWrittenNotInCodeOrALink() {
+    let text = "#286 is merged, see `#287` and [the fix](https://example.com/#3) or **#288**."
+    let linked = Markdown.linkingPulls(Markdown.parse(text), repos: ["ealush/agent-house"], home: "ealush/agent-house")
+    var links: [[String]] = []
+    func walk(_ list: [MarkdownInline]) {
+        for inline in list {
+            switch inline {
+            case .link(let label, let url): links.append([label.map(\.plain).joined(), url])
+            case .strong(let c), .emphasis(let c), .strike(let c): walk(c)
+            default: break
+            }
+        }
+    }
+    guard case .paragraph(let inlines) = linked.first else { Issue.record("not a paragraph"); return }
+    walk(inlines)
+    #expect(links == [
+        ["#286", "ah-pull:https://github.com/ealush/agent-house/pull/286"],
+        ["the fix", "https://example.com/#3"],
+        ["#288", "ah-pull:https://github.com/ealush/agent-house/pull/288"],
+    ])
+    // No repository of the session's reviewed here: "#286" stays words.
+    #expect(Markdown.linkingPulls(Markdown.parse(text), repos: ["ealush/vest"], home: "ealush/agent-house") == Markdown.parse(text))
+}

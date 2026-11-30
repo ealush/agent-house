@@ -115,6 +115,7 @@ struct SessionScreen: View {
                 scene.open(session.sessionKey(for: uid))
             },
             pulls: { [hub = session.hub] in hub.reviewableRepos() },
+            pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
             openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } }))
         .quickLook($previewURL, in: previewItems)
         .mediaPlayer($playing)
