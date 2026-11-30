@@ -569,6 +569,18 @@ core.afterTick.add(() => {
     .finally(() => (reviving = null));
 });
 core.afterTick.add((state) => recovery.tick(state.windows));
+// A Chief running when ah starts kept the wake subscriptions an older ah made it (they're made
+// when a Chief starts, resumes or is promoted): brought up to date once, on the first look.
+let chiefsChecked = false;
+core.afterTick.add((state) => {
+  if (chiefsChecked) return;
+  chiefsChecked = true;
+  const graph = core.supervisionGraph();
+  for (const w of state.windows) {
+    const sup = graph.get(w.uid);
+    if (sup?.role === 'chief') void ensureChiefSubscriptions({ uid: w.uid, space: sup.space ?? core.spaceOf(w.uid) }).catch((err) => console.warn(`chief subscriptions for ${w.uid}: ${(err as Error).message}`));
+  }
+});
 core.afterTick.add((state) => scheduler.tick(state.windows));
 core.afterTick.add(() => checkouts.tick());
 
