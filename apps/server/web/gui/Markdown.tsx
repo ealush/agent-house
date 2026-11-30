@@ -6,7 +6,7 @@ import { CodeBlock } from './CodeBlock.tsx';
 import { useGui } from './context.ts';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
-import { pullLabel, pullOf, remarkBarePulls, reviewable } from '../pullLinks.ts';
+import { findBarePulls, pullLabel, pullOf, remarkBarePulls, reviewable, useKnownPulls } from '../pullLinks.ts';
 import { Icon } from '../icons.tsx';
 
 /**
@@ -27,6 +27,10 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
   for (const [token, at] of onPicture ? (pictures ?? []) : []) files.set(token, `${PICTURE}${at}`);
   const sessionLookup = gui.sessions?.lookup;
   const home = gui.pulls?.home ?? null;
+  // "#286" is a chip once the host says #286 is a pull request there (an older host can't: all are).
+  const bare = useMemo(() => (home ? [...new Set(findBarePulls(text, home).map((p) => p.number))] : []), [home, text]);
+  const knownPulls = useKnownPulls(home, bare, !!gui.pulls?.known);
+  const knownKey = knownPulls ? [...knownPulls].join(',') : null;
   const key = [...files].map(([k, v]) => `${k}\t${v}`).sort().join('\n');
   const sessionKey = sessionLookup ? [...sessionLookup.values()].map((s) => `${s.uid}\t${s.title}`).sort().join('\n') : '';
   const plugins = useMemo(() => {
@@ -35,9 +39,9 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
     if (key) out.push(remarkMentions(new Map(key.split('\n').map((l) => l.split('\t') as [string, string]))));
     if (sessionLookup && sessionLookup.size > 0) out.push(remarkSessionChips(sessionLookup));
     // "#286": the session's repository's pull request, as GitHub links it (after the sessions' own "#<uid>").
-    if (home) out.push(remarkBarePulls(home));
+    if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
     return out;
-  }, [key, sessionKey, home]);
+  }, [key, sessionKey, home, knownKey]);
   return (
     <SharedMarkdown
       text={text}

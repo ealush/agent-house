@@ -13,7 +13,7 @@ const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_PULL_LINK_SHOTS');
 let host: ReviewHost;
 
-const SAYS = 'The confirmation fix is up as PR #2 (https://github.com/me/proj/pull/2). On the simulator, your message now turns into the host’s copy without moving. Upstream it is https://github.com/someone/else/pull/5.';
+const SAYS = 'The confirmation fix is up as PR #2 (https://github.com/me/proj/pull/2). On the simulator, your message now turns into the host’s copy without moving. Upstream it is https://github.com/someone/else/pull/5, as vest’s #77 was.';
 
 before(async () => {
   if (skip) return;
@@ -35,10 +35,14 @@ for (const [name, options] of [
     await chip.waitFor({ timeout: 20_000 });
     assert.equal((await chip.textContent())?.trim(), 'proj#2');
     assert.equal(await chip.getAttribute('href'), 'https://github.com/me/proj/pull/2');
-    // "PR #2", as GitHub links it: the session's own repository's, a chip as it's written.
-    const bare = answer.locator('a.pull-chip').first();
-    assert.equal((await bare.textContent())?.trim(), '#2');
+    // "PR #2", as GitHub links it: the session's own repository's, a chip as it's written, once
+    // the host says #2 is a pull request there.
+    const bare = answer.locator('a.pull-chip', { hasText: /^#2$/ });
+    await bare.waitFor({ timeout: 20_000 });
     assert.equal(await bare.getAttribute('href'), 'https://github.com/me/proj/pull/2');
+    // "#77" is no pull request of me/proj (it meant another repository's): words, not a chip.
+    assert.match((await answer.textContent()) ?? '', /vest’s #77 was/);
+    assert.equal(await answer.locator('a', { hasText: '#77' }).count(), 0);
     // Not a repository this host works in: a plain link to GitHub.
     const other = answer.locator('a[href="https://github.com/someone/else/pull/5"]');
     assert.equal(await other.getAttribute('class'), null);

@@ -44,6 +44,83 @@ export function findBarePulls(text: string, repo: string): PullLink[] {
   return out;
 }
 
+// Which "#<n>" are pull requests in a repository, as the host says (GET …/pulls/known): a chip
+// only for one, so "#1324" meant for another repository stays words. Asked in batches as
+// messages draw, kept for the page's life (a "not one" asked again after a while).
+const KNOWN_ASK_MAX = 50;
+const NOT_PULL_KEEP_MS = 10 * 60_000;
+const known = new Map<string, { yes: Set<number>; asked: Map<number, number> }>();
+const knownWaiting = new Map<string, Set<number>>();
+const knownWatchers = new Set<() => void>();
+let knownVersion = 0;
+let knownTimer: ReturnType<typeof setTimeout> | null = null;
+
+function repoKnown(repo: string) {
+  const key = repo.toLowerCase();
+  let k = known.get(key);
+  if (!k) known.set(key, (k = { yes: new Set(), asked: new Map() }));
+  return k;
+}
+
+function askKnown(repo: string, numbers: number[]) {
+  const k = repoKnown(repo);
+  const now = Date.now();
+  const fresh = numbers.filter((n) => !k.yes.has(n) && now - (k.asked.get(n) ?? -Infinity) > NOT_PULL_KEEP_MS);
+  if (!fresh.length) return;
+  for (const n of fresh) k.asked.set(n, now);
+  const waiting = knownWaiting.get(repo) ?? new Set<number>();
+  for (const n of fresh) waiting.add(n);
+  knownWaiting.set(repo, waiting);
+  // One request for what a page draws at once, not one per message.
+  knownTimer ??= setTimeout(() => {
+    knownTimer = null;
+    for (const [r, ns] of knownWaiting) {
+      const all = [...ns];
+      for (let i = 0; i < all.length; i += KNOWN_ASK_MAX) {
+        const batch = all.slice(i, i + KNOWN_ASK_MAX);
+        void reviewApi()
+          .knownPulls(r, batch)
+          .then(({ pulls }) => {
+            const kk = repoKnown(r);
+            for (const n of pulls) kk.yes.add(n);
+            if (pulls.length) {
+              knownVersion++;
+              for (const w of knownWatchers) w();
+            }
+          })
+          // Unanswered: asked again on the next draw.
+          .catch(() => batch.forEach((n) => repoKnown(r).asked.delete(n)));
+      }
+    }
+    knownWaiting.clear();
+  }, 30);
+}
+
+/**
+ * The "#<n>" of `numbers` the host knows are pull requests in `repo`, asking for the rest; null
+ * when it can't say (`on` false: an older host), where every "#<n>" is a chip as before.
+ */
+export function useKnownPulls(repo: string | null, numbers: number[], on: boolean): Set<number> | null {
+  const version = useSyncExternalStore(
+    (w) => {
+      knownWatchers.add(w);
+      return () => knownWatchers.delete(w);
+    },
+    () => knownVersion,
+  );
+  const key = numbers.join(',');
+  useEffect(() => {
+    if (on && repo && numbers.length) askKnown(repo, numbers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, repo, key]);
+  return useMemo(() => {
+    if (!on || !repo) return null;
+    const yes = repoKnown(repo).yes;
+    return new Set(numbers.filter((n) => yes.has(n)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, repo, key, version]);
+}
+
 /**
  * The repository a session's "#<n>" names: the one reviewed here whose checkout is the session's
  * project (its main checkout's folder), else whose name is, when just one is.
@@ -63,8 +140,9 @@ type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] 
 /**
  * A remark plugin: each "#<n>" in the prose becomes a link to that pull request of `repo`, which
  * the page draws as its chip. Code holds no text nodes, and a link's own words stay as they are.
+ * With `only` (what the host knows are pull requests there), any other "#<n>" stays words.
  */
-export function remarkBarePulls(repo: string) {
+export function remarkBarePulls(repo: string, only: Set<number> | null = null) {
   const walk = (node: MdNode) => {
     if (!node.children || node.type === 'link') return;
     node.children = node.children.flatMap((child): MdNode[] => {
@@ -73,7 +151,7 @@ export function remarkBarePulls(repo: string) {
         return [child];
       }
       const text = child.value;
-      const found = findBarePulls(text, repo);
+      const found = findBarePulls(text, repo).filter((p) => !only || only.has(p.number));
       if (!found.length) return [child];
       const out: MdNode[] = [];
       let at = 0;
