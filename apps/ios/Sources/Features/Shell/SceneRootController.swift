@@ -918,6 +918,23 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
                 }
                 return
             }
+            // A layer's review opened from the session (a link in it): pushed over it, so Back
+            // comes back to it. Gone from the scene (another session, a page), the session's
+            // own handling below pops it.
+            if let target = scene.reviewOverSession {
+                if let over = nav.topViewController as? ReviewOverController, over.sessionKey == key {
+                    if over.route != target, let next = ReviewOverController(root: root, sessionKey: key, route: target) {
+                        nav.setViewControllers(nav.viewControllers.dropLast() + [next], animated: false)
+                    }
+                    return
+                }
+                if let top = nav.topViewController as? SessionHostController, top.key == key,
+                   let over = ReviewOverController(root: root, sessionKey: key, route: target) {
+                    nav.pushViewController(over, animated: true)
+                    trailChanged(nav)
+                    return
+                }
+            }
             if let top = nav.topViewController as? SessionHostController, top.key == key { return }
             // Up from a subagent to a session already under it: back to it, as Back would.
             if let below = nav.viewControllers.dropLast().last(where: { ($0 as? SessionHostController)?.key == key }) {
@@ -1037,6 +1054,10 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         let nav = nav(for: id ?? "", route: route)
         if let top = nav.topViewController as? SessionHostController {
             scene.open(top.key)
+        } else if let over = nav.topViewController as? ReviewOverController {
+            // Back on a tab left on a review over a session: both stay.
+            scene.open(over.sessionKey)
+            scene.reviewOverSession = over.route
         } else if scene.route != scene.tabRoute(route) {
             scene.show(scene.tabRoute(route))
         }
@@ -1059,6 +1080,36 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
             scene.closeSession()
             if let route = Self.route(ofTab: Self.id(of: tabBar.selectedTab)) { scene.show(scene.tabRoute(route)) }
         }
+    }
+}
+
+/// A layer's review pushed over the session it was opened from, on a phone
+/// (`SceneModel.reviewOverSession`): Back comes back to the session. Its own model, so the
+/// Review tab stays on what it showed.
+@MainActor
+final class ReviewOverController: UIHostingController<Themed<ReviewOverPage>> {
+    let sessionKey: String
+    let route: ReviewRoute
+    private unowned let scene: SceneModel
+
+    init?(root: SceneRootController, sessionKey: String, route: ReviewRoute) {
+        guard let hub = root.scene.hub else { return nil }
+        self.sessionKey = sessionKey
+        self.route = route
+        self.scene = root.scene
+        let model = ReviewModel(api: hub.api)
+        super.init(rootView: Themed(app: root.scene.app, theme: root.theme) { ReviewOverPage(scene: root.scene, model: model, route: route) })
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.backButtonDisplayMode = .minimal
+        hidesBottomBarWhenPushed = true
+    }
+
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+
+    /// Back (its button or the edge swipe): the scene is on the session again.
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent, scene.reviewOverSession == route { scene.reviewOverSession = nil }
     }
 }
 
