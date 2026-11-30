@@ -2132,9 +2132,7 @@ struct QueueTrayView: View {
                                         .rotationEffect(.degrees(shut ? -90 : 0))
                                 }
                                 // Folded, it still says what goes next.
-                                Text(onlyUnsent ? (shut ? queue.unsent.first.map { Uploads.summary($0.text) } ?? "" : "Typed in, but the agent never took it")
-                                     : onlyTheirs ? (shut ? queue.items.first.map { theirLine($0) } ?? "" : working ? "Sent when this turn ends" : "Sending…")
-                                     : shut ? (queue.items.first.map { $0.from == nil ? Uploads.summary($0.text) : theirLine($0) } ?? "Sending…") : held ? "Sent once you answer above" : working ? "Sent one by one when this turn ends" : "Sending…")
+                                Text(lineDetail(shut: shut))
                                     .font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(1)
                             }
                         }
@@ -2276,6 +2274,22 @@ struct QueueTrayView: View {
 
     private func queueGlyph(_ symbol: String) -> some View {
         Image(systemName: symbol).frame(width: 34, height: 34).contentShape(Rectangle())
+    }
+
+    /// The line's second line: folded, what goes next; open, when it goes. (One expression of
+    /// nested choices here took Xcode's type checker past its limit on CI.)
+    private func lineDetail(shut: Bool) -> String {
+        if onlyUnsent {
+            if shut { return queue.unsent.first.map { Uploads.summary($0.text) } ?? "" }
+            return "Typed in, but the agent never took it"
+        }
+        if shut {
+            guard let next = queue.items.first else { return onlyTheirs ? "" : "Sending…" }
+            return next.from == nil ? Uploads.summary(next.text) : theirLine(next)
+        }
+        if onlyTheirs { return working ? "Sent when this turn ends" : "Sending…" }
+        if held { return "Sent once you answer above" }
+        return working ? "Sent one by one when this turn ends" : "Sending…"
     }
 
     /// "Chips padding finished its turn": whom a row of theirs is from.
