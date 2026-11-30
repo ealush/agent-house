@@ -26,8 +26,9 @@ export type GuiActions = {
   media?: { url: (path: string) => string; open: (path: string) => void };
   /** Session chips (`#<uid>`, `<uid>`, or session URL): resolves live session name and opens it. */
   sessions?: { lookup: Map<string, SessionChipInfo>; open: (uid: string) => void };
-  /** A link to a pull request in a repository this host reviews: a chip that opens its review (web/pullLinks.ts). */
-  pulls?: { repos: Set<string>; open: (pull: PullRef) => void };
+  /** A link to a pull request in a repository this host reviews: a chip that opens its review (web/pullLinks.ts).
+   *  `home`: the session's own repository, where a bare "#<n>" names a pull request, as on GitHub. */
+  pulls?: { repos: Set<string>; open: (pull: PullRef) => void; home?: string | null };
 };
 
 export const GuiContext = createContext<GuiActions>({ reply: () => {}, fileUrl: () => '#', resolvePath: (p) => p, displayPath: (p) => p });

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReviewState } from './api.ts';
 import { reviewApi } from './reviewApi.ts';
 
@@ -29,37 +29,103 @@ export function findPulls(text: string): PullLink[] {
   return out;
 }
 
+// "#286" in a session's words names a pull request in the session's own repository, as GitHub
+// links it in a pull request or an issue: on its own, not inside a word, an address or code.
+const BARE = /(?<=^|[\s([{])#(\d{1,7})(?=$|[\s.,;:!?)\]}])/g;
+
+/** Every "#<n>" in a text, as pull requests of `repo` ("owner/name"). */
+export function findBarePulls(text: string, repo: string): PullLink[] {
+  const out: PullLink[] = [];
+  for (const m of text.matchAll(BARE)) {
+    const number = Number(m[1]);
+    if (number > 0) out.push({ start: m.index, end: m.index + m[0].length, url: `https://github.com/${repo}/pull/${number}`, repo, number });
+  }
+  return out;
+}
+
+/**
+ * The repository a session's "#<n>" names: the one reviewed here whose checkout is the session's
+ * project (its main checkout's folder), else whose name is, when just one is.
+ */
+export function homeRepo(repos: { repo: string; root: string }[] | null, project: string | null | undefined): string | null {
+  if (!repos || !project) return null;
+  const name = project.toLowerCase();
+  const one = (found: string[]) => (new Set(found).size === 1 ? found[0] : null);
+  return (
+    one(repos.filter((r) => r.root.replace(/\/+$/, '').split('/').pop()?.toLowerCase() === name).map((r) => r.repo.toLowerCase())) ??
+    one(repos.map((r) => r.repo.toLowerCase()).filter((r) => r.slice(r.indexOf('/') + 1) === name))
+  );
+}
+
+type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] };
+
+/**
+ * A remark plugin: each "#<n>" in the prose becomes a link to that pull request of `repo`, which
+ * the page draws as its chip. Code holds no text nodes, and a link's own words stay as they are.
+ */
+export function remarkBarePulls(repo: string) {
+  const walk = (node: MdNode) => {
+    if (!node.children || node.type === 'link') return;
+    node.children = node.children.flatMap((child): MdNode[] => {
+      if (child.type !== 'text' || !child.value) {
+        walk(child);
+        return [child];
+      }
+      const text = child.value;
+      const found = findBarePulls(text, repo);
+      if (!found.length) return [child];
+      const out: MdNode[] = [];
+      let at = 0;
+      for (const p of found) {
+        if (p.start > at) out.push({ type: 'text', value: text.slice(at, p.start) });
+        out.push({ type: 'link', url: p.url, children: [{ type: 'text', value: text.slice(p.start, p.end) }] });
+        at = p.end;
+      }
+      if (at < text.length) out.push({ type: 'text', value: text.slice(at) });
+      return out;
+    });
+  };
+  return () => (tree: MdNode) => walk(tree);
+}
+
 /** What a chip says for a pull request: its repository's name and number, as GitHub writes one. */
 export function pullLabel(p: PullRef): string {
   return `${p.repo.slice(p.repo.indexOf('/') + 1)}#${p.number}`;
 }
 
-let repos: { at: number; names: Promise<Set<string>> } | null = null;
+type ReviewRepo = { repo: string; root: string };
+let repos: { at: number; list: Promise<ReviewRepo[]> } | null = null;
 const REPOS_KEEP_MS = 5 * 60_000;
 
-function reviewRepos(): Promise<Set<string>> {
+function reviewRepos(): Promise<ReviewRepo[]> {
   if (!repos || Date.now() - repos.at > REPOS_KEEP_MS) {
-    const names = reviewApi()
+    const list = reviewApi()
       .repos()
-      .then((list) => new Set(list.map((r) => r.repo.toLowerCase())))
-      .catch(() => new Set<string>());
-    repos = { at: Date.now(), names };
+      .then((all) => all.map((r) => ({ repo: r.repo, root: r.root })))
+      .catch(() => []);
+    repos = { at: Date.now(), list };
   }
-  return repos.names;
+  return repos.list;
 }
 
-/** Whether a pull request's repository is one this host reviews: null until it's known. */
-export function useReviewRepos(on = true): Set<string> | null {
-  const [names, setNames] = useState<Set<string> | null>(null);
+/** The repositories this host reviews, with their checkouts: null until they're known. */
+export function useReviewRepoList(on = true): ReviewRepo[] | null {
+  const [list, setList] = useState<ReviewRepo[] | null>(null);
   useEffect(() => {
     if (!on) return;
     let live = true;
-    void reviewRepos().then((n) => live && setNames(n));
+    void reviewRepos().then((l) => live && setList(l));
     return () => {
       live = false;
     };
   }, [on]);
-  return names;
+  return list;
+}
+
+/** Whether a pull request's repository is one this host reviews: null until it's known. */
+export function useReviewRepos(on = true): Set<string> | null {
+  const list = useReviewRepoList(on);
+  return useMemo(() => (list ? new Set(list.map((r) => r.repo.toLowerCase())) : null), [list]);
 }
 
 export function reviewable(names: Set<string> | null, p: PullRef | null): p is PullRef {
