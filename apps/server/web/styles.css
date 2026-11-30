@@ -5038,14 +5038,7 @@ ul.queue-items {
   flex-direction: column;
 }
 
-/* What another session or the host sent waits behind yours (server/queue.ts): its own lane. */
-.queue-lane {
-  padding: 6px 10px 2px 34px;
-  font-size: 11px;
-  color: var(--faint);
-  list-style: none;
-}
-
+/* What another session or the host sent, in its place in the queue (server/queue.ts). */
 .queue-row.theirs {
   padding-block: 4px;
 }
