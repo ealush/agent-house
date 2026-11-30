@@ -141,6 +141,18 @@ else if (a[0] === 'api' && a[1] === '--include') {
 else if (a[0] === 'api' && a[1] === 'graphql') {
   const q = a.find((x) => x.startsWith('query=')) ?? '';
   if (q.includes('isInMergeQueue')) out({ data: { repository: { pullRequest: { isInMergeQueue: false } } } });
+  // Which numbers are pull requests (GET /api/review/pulls/known): as GitHub, one that isn't is
+  // null beside a NOT_FOUND error, and gh exits 1 with that on stdout.
+  else if (/k\d+:issueOrPullRequest/.test(q)) {
+    const r = {};
+    const errors = [];
+    for (const m of q.matchAll(/k(\d+):issueOrPullRequest/g)) {
+      r[`k${m[1]}`] = pr(m[1]) ? { __typename: 'PullRequest' } : null;
+      if (!r[`k${m[1]}`]) errors.push({ type: 'NOT_FOUND', path: ['repository', `k${m[1]}`], message: `Could not resolve to an issue or pull request with the number of ${m[1]}.` });
+    }
+    process.stdout.write(JSON.stringify(errors.length ? { data: { repository: r }, errors } : { data: { repository: r } }));
+    if (errors.length) process.exit(1);
+  }
   else if (q.includes('reviewThreads')) {
     const n = Number(a.find((x) => x.startsWith('n='))?.slice(2));
     out({ data: { repository: { pullRequest: { reviewThreads: { nodes: (st.threads ?? {})[n] ?? [] } } } } });

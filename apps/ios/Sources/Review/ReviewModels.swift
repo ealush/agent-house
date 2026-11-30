@@ -446,6 +446,9 @@ struct Candidates: Codable, Equatable, Sendable {
 
 struct ReviewRepo: Codable, Equatable, Sendable, Hashable { let root: String; let repo: String; let trunk: String }
 
+/// `GET /api/review/pulls/known`: which of the asked numbers are pull requests in `repo`.
+struct KnownPulls: Codable, Equatable, Sendable { let repo: String; let pulls: [Int] }
+
 struct SessionStack: Codable, Equatable, Sendable {
     struct PR: Codable, Equatable, Sendable, Hashable {
         let number: Int

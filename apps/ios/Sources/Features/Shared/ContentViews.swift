@@ -26,6 +26,9 @@ struct HostFiles: Sendable {
     var pulls: (@MainActor @Sendable () -> Set<String>)? = nil
     /// The session's own repository ("owner/name"), where "#286" names a pull request, as on GitHub.
     var pullHome: (@MainActor @Sendable () -> String?)? = nil
+    /// Which of these "#<n>" are pull requests in that repository, as the host says (asking about
+    /// the rest); nil where it can't say, and then every "#<n>" is a chip.
+    var pullKnown: (@MainActor @Sendable (String, Set<Int>) -> Set<Int>?)? = nil
     /// Opens a pull request's review.
     var openPull: (@MainActor @Sendable (PullRef) -> Void)? = nil
 }
@@ -170,7 +173,11 @@ extension MarkdownView {
     /// A link to a pull request in a repository the host reviews: a chip that opens its review.
     private func linkingPulls(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
         guard hostFiles?.openPull != nil, let repos = hostFiles?.pulls?(), !repos.isEmpty else { return blocks }
-        return Markdown.linkingPulls(blocks, repos: repos, home: hostFiles?.pullHome?())
+        let home = hostFiles?.pullHome?()
+        // "#286" is a chip once the host says #286 is a pull request there.
+        let numbers = home == nil ? [] : Markdown.barePullNumbers(blocks)
+        let known = home.flatMap { repo in numbers.isEmpty ? Set<Int>() : hostFiles?.pullKnown?(repo, numbers) }
+        return Markdown.linkingPulls(blocks, repos: repos, home: home, known: known)
     }
 }
 

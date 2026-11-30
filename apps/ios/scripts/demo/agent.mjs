@@ -502,12 +502,12 @@ function recording() {
 /**
  * `/pull`: a reply that links a pull request the demo host reviews (orbit/orbit-api #102, in the
  * demo stack) and one it doesn't, as agents link a PR they opened: the first is a chip that opens
- * its review.
+ * its review. "#1324" is another repository's, which orbit-api has no pull request by: words.
  */
 function pullLink() {
   clock = Math.max(clock, Date.now());
   user('/pull', 1);
-  say('The invalidation fix is up as PR #102 (https://github.com/orbit/orbit-api/pull/102). Its tests pass, and it sits on the cache PR. The upstream issue is https://github.com/nodejs/node/pull/51234.\n\n- Cache: https://github.com/orbit/orbit-api/pull/101\n- Invalidation: https://github.com/orbit/orbit-api/pull/102', 2);
+  say('The invalidation fix is up as PR #102 (https://github.com/orbit/orbit-api/pull/102). Its tests pass, and it sits on the cache PR. The upstream issue is https://github.com/nodejs/node/pull/51234, the same race as the SDK’s #1324.\n\n- Cache: https://github.com/orbit/orbit-api/pull/101\n- Invalidation: https://github.com/orbit/orbit-api/pull/102', 2);
   box();
   next();
 }

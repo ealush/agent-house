@@ -23,6 +23,11 @@ struct ReviewAPI: Sendable {
         // Starting one reads the PR from GitHub: seconds, and on an older host half a minute.
         try await api.call("POST", "/api/review/pulls/open", json: OpenPullBody(repo: repo, pr: pr, from: from), timeout: 120)
     }
+    /// Which of `numbers` (at most 50) are pull requests in `repo`, any state (`features.reviewKnownPulls`):
+    /// a session's "#286" is a chip only when it names one there.
+    func knownPulls(repo: String, numbers: [Int]) async throws -> KnownPulls {
+        try await api.call("GET", "/api/review/pulls/known", query: [URLQueryItem(name: "repo", value: repo), URLQueryItem(name: "n", value: numbers.map(String.init).joined(separator: ","))])
+    }
     func settings() async throws -> ReviewSettings { try await api.call("GET", "/api/review/settings") }
     func setSummaryModel(_ id: String?) async throws -> ReviewSettings { try await api.call("PUT", "/api/review/settings", json: SummaryID(summaryId: id)) }
 

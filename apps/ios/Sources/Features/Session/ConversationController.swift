@@ -115,6 +115,7 @@ final class ConversationController: UIViewController {
             openSession: { [scene, session] uid in scene.open(session.sessionKey(for: uid)) },
             pulls: { [hub = session.hub] in hub.reviewableRepos() },
             pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
+            pullKnown: { [hub = session.hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) },
             openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } })
         room.launchFlight = { [weak self] text, globalFrame in
             self?.armSendFlight(text: text, fromGlobalFrame: globalFrame)

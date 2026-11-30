@@ -27,6 +27,7 @@ enum AppProtocol {
         "resumeInPlace": 1,
         "reviewChecks": 1,
         "reviewContext": 1,
+        "reviewKnownPulls": 1,
         "reviewLinks": 1,
         "reviewPost": 1,
         "reviewPulls": 1,
