@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findBarePulls, findPulls, homeRepo, pullLabel, pullOf, reviewable } from '../web/pullLinks.ts';
+import { findBarePulls, findPulls, homeRepo, pullLabel, pullOf, remarkBarePulls, reviewable } from '../web/pullLinks.ts';
 
 test('pullOf reads a pull request from any page of it on GitHub, and nothing else', () => {
   assert.deepEqual(pullOf('https://github.com/ealush/agent-house/pull/223'), { repo: 'ealush/agent-house', number: 223 });
@@ -68,4 +68,18 @@ test("a session's repository is the one reviewed here from its checkout, else by
   assert.equal(homeRepo(repos, 'other'), null);
   assert.equal(homeRepo(null, 'agent-house'), null);
   assert.equal(homeRepo(repos, ''), null);
+});
+
+test('with what the host knows are pull requests, any other "#<n>" stays words; without (an older host), all are chips', () => {
+  type Node = { type: string; value?: string; url?: string; children?: Node[] };
+  const tree = (): Node => ({ type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Fixed in #308; vest#1324 is another repo, as is #1324.' }] }] });
+  const links = (t: Node): string[] => (t.children ?? []).flatMap((c) => (c.type === 'link' ? [c.url!] : links(c)));
+  const run = (only: Set<number> | null) => {
+    const t = tree();
+    remarkBarePulls('ealush/agent-house', only)()(t);
+    return links(t);
+  };
+  assert.deepEqual(run(new Set([308])), ['https://github.com/ealush/agent-house/pull/308']);
+  assert.deepEqual(run(new Set()), []);
+  assert.deepEqual(run(null), ['https://github.com/ealush/agent-house/pull/308', 'https://github.com/ealush/agent-house/pull/1324']);
 });

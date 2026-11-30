@@ -387,12 +387,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const review = useContext(ReviewContext);
   const repoList = useReviewRepoList(!!review);
   const reviewRepos = useReviewRepos(!!review);
+  const reviewFeatures = useContext(HostFeaturesContext)(review?.host ?? '');
+  const knownPulls = (reviewFeatures?.reviewKnownPulls ?? 0) >= 1;
   const pulls = useMemo(
     () =>
       reviewRepos?.size && review
-        ? { repos: reviewRepos, home: homeRepo(repoList, w.project), open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
+        ? { repos: reviewRepos, home: homeRepo(repoList, w.project), known: knownPulls, open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
         : undefined,
-    [reviewRepos, repoList, review, w.host, w.uid, w.project],
+    [reviewRepos, repoList, review, w.host, w.uid, w.project, knownPulls],
   );
   const actions = useMemo<GuiActions>(
     () => ({
