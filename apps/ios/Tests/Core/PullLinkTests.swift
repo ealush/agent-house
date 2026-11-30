@@ -99,3 +99,29 @@ import Testing
     // No repository of the session's reviewed here: "#286" stays words.
     #expect(Markdown.linkingPulls(Markdown.parse(text), repos: ["ealush/vest"], home: "ealush/agent-house") == Markdown.parse(text))
 }
+
+@Test func onlyTheHashNumbersTheHostKnowsArePullRequestsAreChips() {
+    // "#1324" meant vest's: agent-house has no such pull request, so it stays words.
+    let text = "Fixed in #308, see `#309`; vest#1324 and **#1324** are another repository's."
+    let blocks = Markdown.parse(text)
+    #expect(Markdown.barePullNumbers(blocks) == [308, 1324], "prose only: not code, not inside a word")
+    func links(_ known: Set<Int>?) -> [String] {
+        var out: [String] = []
+        func walk(_ list: [MarkdownInline]) {
+            for inline in list {
+                switch inline {
+                case .link(_, let url): out.append(url)
+                case .strong(let c), .emphasis(let c), .strike(let c): walk(c)
+                default: break
+                }
+            }
+        }
+        guard case .paragraph(let inlines) = Markdown.linkingPulls(blocks, repos: ["ealush/agent-house"], home: "ealush/agent-house", known: known).first else { return [] }
+        walk(inlines)
+        return out
+    }
+    #expect(links([308]) == ["ah-pull:https://github.com/ealush/agent-house/pull/308"])
+    #expect(links([]) == [])
+    // A host that can't say: every "#<n>" is a chip, as before.
+    #expect(links(nil) == ["ah-pull:https://github.com/ealush/agent-house/pull/308", "ah-pull:https://github.com/ealush/agent-house/pull/1324"])
+}

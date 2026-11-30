@@ -365,6 +365,37 @@ final class HubStore {
         return reviewRepos
     }
 
+    /// What the host said are pull requests, per repository (lowercased "owner/name"): a "#286" is
+    /// a chip only for one of these (`reviewKnownPulls`). Kept while the app runs.
+    private(set) var knownPullNumbers: [String: Set<Int>] = [:]
+    /// When each number was asked about, so one that isn't a pull request is asked again only after a while.
+    @ObservationIgnored private var pullsAsked: [String: [Int: Date]] = [:]
+
+    /// The "#<n>" of `numbers` the host knows are pull requests in `repo`, asking about the rest
+    /// (drawn again once it answers); nil on a host that can't say, where every "#<n>" is a chip.
+    func knownPulls(repo: String, numbers: Set<Int>, now: Date = Date()) -> Set<Int>? {
+        guard hub.state?.supports("reviewKnownPulls") == true else { return nil }
+        let key = repo.lowercased()
+        let yes = knownPullNumbers[key] ?? []
+        let ask = numbers.subtracting(yes).filter { n in pullsAsked[key]?[n].map { now.timeIntervalSince($0) > 600 } ?? true }.sorted()
+        if !ask.isEmpty {
+            for n in ask { pullsAsked[key, default: [:]][n] = now }
+            for batch in stride(from: 0, to: ask.count, by: 50).map({ Array(ask[$0..<min($0 + 50, ask.count)]) }) {
+                Task { [api, weak self] in
+                    do {
+                        let found = try await ReviewAPI(api: api).knownPulls(repo: repo, numbers: batch)
+                        guard let self, !found.pulls.isEmpty else { return }
+                        self.knownPullNumbers[key, default: []].formUnion(found.pulls)
+                    } catch {
+                        // Unanswered: asked again the next time it draws.
+                        for n in batch { self?.pullsAsked[key]?[n] = nil }
+                    }
+                }
+            }
+        }
+        return yes.intersection(numbers)
+    }
+
     /// A session's own repository (`PullLinks.homeRepo`), where "#286" names a pull request.
     func homeRepo(project: String?) -> String? {
         let repos = reviewRepoList.map { (repo: $0.repo, root: $0.root) }

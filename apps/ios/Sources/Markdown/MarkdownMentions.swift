@@ -68,8 +68,9 @@ extension Markdown {
     /// chip's link (`PullLinks.scheme`), which opens its review. A bare address reads as the
     /// chip's label ("agent-house#223"); words someone gave the link keep theirs. With `home`
     /// (the session's own repository), "#286" in the prose is that repository's pull request, as
-    /// GitHub links it: a chip as it's written.
-    static func linkingPulls(_ blocks: [MarkdownBlock], repos: Set<String>, home: String? = nil) -> [MarkdownBlock] {
+    /// GitHub links it: a chip as it's written. With `known` (what the host says are pull
+    /// requests there, `reviewKnownPulls`), any other "#286" stays words; nil (an older host): all are chips.
+    static func linkingPulls(_ blocks: [MarkdownBlock], repos: Set<String>, home: String? = nil, known: Set<Int>? = nil) -> [MarkdownBlock] {
         guard !repos.isEmpty else { return blocks }
         let home = home.flatMap { repos.contains($0.lowercased()) ? $0 : nil }
         func inlines(_ list: [MarkdownInline]) -> [MarkdownInline] {
@@ -82,7 +83,7 @@ extension Markdown {
                     return [.link(text: bare ? [.text(pull.label.replacingOccurrences(of: "-", with: "\u{2011}"))] : label, url: PullLinks.link(url))]
                 case .text(let s):
                     guard let home else { return [inline] }
-                    return splitPulls(s, home)
+                    return splitPulls(s, home, known: known)
                 case .emphasis(let c): return [.emphasis(inlines(c))]
                 case .strong(let c): return [.strong(inlines(c))]
                 case .strike(let c): return [.strike(inlines(c))]
@@ -93,8 +94,24 @@ extension Markdown {
         return map(blocks, inlines)
     }
 
-    private static func splitPulls(_ text: String, _ repo: String) -> [MarkdownInline] {
-        let found = PullLinks.findBare(text, repo: repo)
+    /// Every "#<n>" in the prose (not code or a link's words), to ask the host which are pull requests.
+    static func barePullNumbers(_ blocks: [MarkdownBlock]) -> Set<Int> {
+        var numbers = Set<Int>()
+        func inlines(_ list: [MarkdownInline]) {
+            for inline in list {
+                switch inline {
+                case .text(let s): numbers.formUnion(PullLinks.findBare(s, repo: "o/r").map(\.pull.number))
+                case .emphasis(let c), .strong(let c), .strike(let c): inlines(c)
+                case .code, .link, .image, .lineBreak: break
+                }
+            }
+        }
+        visit(blocks, inlines)
+        return numbers
+    }
+
+    private static func splitPulls(_ text: String, _ repo: String, known: Set<Int>?) -> [MarkdownInline] {
+        let found = PullLinks.findBare(text, repo: repo).filter { known?.contains($0.pull.number) ?? true }
         guard !found.isEmpty else { return [.text(text)] }
         let ns = text as NSString
         var out: [MarkdownInline] = []
