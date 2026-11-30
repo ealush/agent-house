@@ -49,8 +49,9 @@ enum PullLinks {
     }
 
     /// "#286" in a session's words: a pull request in the session's own repository, as GitHub
-    /// links it. On its own: not inside a word, an address or "a/#5". Matches `findBarePulls`.
-    private static let bare = try! NSRegularExpression(pattern: "(?<=^|[\\s(\\[{])#(\\d{1,7})(?=$|[\\s.,;:!?)\\]}])")
+    /// links it. Not inside a word, an address or "a/#5", but beside any other mark, so both ends
+    /// of "#249–#255" are chips. Matches `findBarePulls`.
+    private static let bare = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_/#&])#(\\d{1,7})(?![\\p{L}\\p{N}_])")
 
     /// Every "#<n>" in a text, as pull requests of `repo` ("owner/name").
     static func findBare(_ text: String, repo: String) -> [PullLink] {
