@@ -31,10 +31,14 @@ for (const [name, options] of [
   test(`${name}: a pull request's link in an answer is a chip that opens its review; another repository's stays GitHub's`, { skip, timeout: 120_000 }, async () => {
     const { ctx, page, errors } = await host.open(options, host.agentUid!, 'dark');
     const answer = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last();
-    const chip = answer.locator('a.pull-chip');
+    const chip = answer.locator('a.pull-chip', { hasText: 'proj#2' });
     await chip.waitFor({ timeout: 20_000 });
     assert.equal((await chip.textContent())?.trim(), 'proj#2');
     assert.equal(await chip.getAttribute('href'), 'https://github.com/me/proj/pull/2');
+    // "PR #2", as GitHub links it: the session's own repository's, a chip as it's written.
+    const bare = answer.locator('a.pull-chip').first();
+    assert.equal((await bare.textContent())?.trim(), '#2');
+    assert.equal(await bare.getAttribute('href'), 'https://github.com/me/proj/pull/2');
     // Not a repository this host works in: a plain link to GitHub.
     const other = answer.locator('a[href="https://github.com/someone/else/pull/5"]');
     assert.equal(await other.getAttribute('class'), null);
@@ -89,7 +93,7 @@ async function holdAnswer(page: import('playwright-core').Page) {
 test('a pull request not in review says its review is being created, then opens it', { skip, timeout: 120_000 }, async () => {
   await outOfReview();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
-  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
   await chip.waitFor({ timeout: 20_000 });
   const release = await holdAnswer(page);
   await chip.click();
@@ -112,7 +116,7 @@ test('a pull request not in review says its review is being created, then opens 
 test('back to the session while it is created: a notice says when it is ready, and opens it', { skip, timeout: 120_000 }, async () => {
   await outOfReview();
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
-  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip');
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
   await chip.waitFor({ timeout: 20_000 });
   const release = await holdAnswer(page);
   await chip.click();

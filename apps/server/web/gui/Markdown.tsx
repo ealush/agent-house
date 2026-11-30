@@ -6,7 +6,7 @@ import { CodeBlock } from './CodeBlock.tsx';
 import { useGui } from './context.ts';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
-import { pullLabel, pullOf, reviewable } from '../pullLinks.ts';
+import { pullLabel, pullOf, remarkBarePulls, reviewable } from '../pullLinks.ts';
 import { Icon } from '../icons.tsx';
 
 /**
@@ -26,6 +26,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
   for (const [token, path] of uploads ?? []) files.set(token, path);
   for (const [token, at] of onPicture ? (pictures ?? []) : []) files.set(token, `${PICTURE}${at}`);
   const sessionLookup = gui.sessions?.lookup;
+  const home = gui.pulls?.home ?? null;
   const key = [...files].map(([k, v]) => `${k}\t${v}`).sort().join('\n');
   const sessionKey = sessionLookup ? [...sessionLookup.values()].map((s) => `${s.uid}\t${s.title}`).sort().join('\n') : '';
   const plugins = useMemo(() => {
@@ -33,8 +34,10 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
     const out: NonNullable<Parameters<typeof SharedMarkdown>[0]['plugins']> = [remarkCodedPictures()];
     if (key) out.push(remarkMentions(new Map(key.split('\n').map((l) => l.split('\t') as [string, string]))));
     if (sessionLookup && sessionLookup.size > 0) out.push(remarkSessionChips(sessionLookup));
+    // "#286": the session's repository's pull request, as GitHub links it (after the sessions' own "#<uid>").
+    if (home) out.push(remarkBarePulls(home));
     return out;
-  }, [key, sessionKey]);
+  }, [key, sessionKey, home]);
   return (
     <SharedMarkdown
       text={text}

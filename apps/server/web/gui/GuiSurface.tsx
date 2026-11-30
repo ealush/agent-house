@@ -25,7 +25,7 @@ import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';
 import { ReviewContext } from '../reviewContext.ts';
-import { openPullReview, useReviewRepos } from '../pullLinks.ts';
+import { homeRepo, openPullReview, useReviewRepoList, useReviewRepos } from '../pullLinks.ts';
 
 const UNAVAILABLE: Record<string, string> = {
   'no-transcript': 'The conversation will appear here once the agent starts writing it.',
@@ -330,13 +330,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   }, [hostSessions]);
   // A pull request's link opens its review, on the host this page is on (it reviews for its peers too).
   const review = useContext(ReviewContext);
+  const repoList = useReviewRepoList(!!review);
   const reviewRepos = useReviewRepos(!!review);
   const pulls = useMemo(
     () =>
       reviewRepos?.size && review
-        ? { repos: reviewRepos, open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
+        ? { repos: reviewRepos, home: homeRepo(repoList, w.project), open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
         : undefined,
-    [reviewRepos, review, w.host, w.uid],
+    [reviewRepos, repoList, review, w.host, w.uid, w.project],
   );
   const actions = useMemo<GuiActions>(
     () => ({
