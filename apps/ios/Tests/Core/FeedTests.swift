@@ -502,3 +502,47 @@ private struct UnsavedDrafts: HTTPTransport {
     guard case .agent(_, _, _, let items) = shown.first, case .tools(_, let calls) = items.first else { Issue.record("no run"); return }
     #expect(items.count == 1 && calls.map(\.id) == ["c2"])
 }
+
+// Port of gui.test.ts "a message from another session, or the host's event about one, is its own block, not yours".
+@Test func aMessageFromAnotherSessionIsItsOwnBlockNotYours() throws {
+    let json = """
+    [{"seq":1,"id":"a","role":"assistant","step":"llm_call","at":1000,"parts":[{"type":"text","text":"merging"}]},
+     {"seq":2,"id":"b","role":"user","step":"message","at":2000,"parts":[{"type":"text","text":"Finished its turn.\\nLatest reply: pushed."}],
+      "from":{"kind":"event","event":"idle","session":"ef4a94b9","title":"Chips padding","agent":"claude","role":"worker","space":"Ah"}},
+     {"seq":3,"id":"c","role":"assistant","step":"llm_call","at":3000,"parts":[{"type":"text","text":"left it alone"}]},
+     {"seq":4,"id":"d","role":"user","step":"message","at":4000,"parts":[{"type":"text","text":"Tests 03 and 26"}],
+      "from":{"kind":"mail","session":"ef4a94b9","title":"Chips padding","subject":"Tests","mail":"m1","later":"a field this app doesn't know"}},
+     {"seq":5,"id":"e","role":"user","step":"message","at":5000,"parts":[{"type":"text","text":"a kind from a later host"}],"from":{"kind":"handoff","session":"ef4a94b9"}},
+     {"seq":6,"id":"f","role":"user","step":"message","at":6000,"parts":[{"type":"text","text":"unreadable"}],"from":{"kind":3}}]
+    """
+    let entries = try JSONDecoder().decode([FeedEntry].self, from: Data(json.utf8))
+    #expect(entries[1].from == MessageFrom(kind: "event", session: "ef4a94b9", title: "Chips padding", agent: "claude", role: "worker", space: "Ah", event: "idle"))
+    #expect(entries[3].from?.subject == "Tests")
+    // One this app can't read is a message like yours, as before hosts said.
+    #expect(entries[5].from == nil)
+    let blocks = FeedProjection.project(entries)
+    let kinds = blocks.map { block -> String in
+        switch block {
+        case .user: "user"
+        case .from: "from"
+        case .agent: "agent"
+        case .notice: "notice"
+        }
+    }
+    #expect(kinds == ["agent", "from", "agent", "from", "from", "user"])
+    #expect(blocks[1].text == "Finished its turn.\nLatest reply: pushed.")
+    #expect(!blocks[1].isUser && blocks[1].isPrompt)
+    guard case .from(_, _, _, _, let event) = blocks[1], case .from(_, _, _, _, let mail) = blocks[3], case .from(_, _, _, _, let later) = blocks[4] else {
+        Issue.record("not from blocks")
+        return
+    }
+    #expect(event.what == "finished its turn")
+    #expect(mail.what == "mail · Tests")
+    #expect(later.what == "message")
+    #expect(FeedProjection.transcriptProse(Array(entries[1...3])) == "Chips padding finished its turn:\nFinished its turn.\nLatest reply: pushed.\n\nAssistant:\nleft it alone\n\nMail from Chips padding · Tests:\nTests 03 and 26")
+    // The agent's answer to it is a turn of its own, as one to your message is.
+    #expect(FeedProjection.turnEnds(blocks, durations: ["1": 1, "3": 2], working: false) == ["1": 1, "3": 2])
+    // It survives the sealed cache: encoded and read back, still theirs.
+    let again = try JSONDecoder().decode([FeedEntry].self, from: JSONEncoder().encode(entries))
+    #expect(again == entries)
+}

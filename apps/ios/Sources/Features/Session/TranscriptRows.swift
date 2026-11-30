@@ -171,6 +171,16 @@ struct BlockRow: View {
                         }
                     }
                 }
+        case .from(_, _, let at, let parts, let from):
+            let text = parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }.joined(separator: "\n")
+            FromCard(from: from, text: text, at: at, session: session, scene: scene)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
+                    Button("Open \(from.title ?? "Session")", systemImage: "arrow.up.right.square") {
+                        scene.open(session.sessionKey(for: from.session))
+                    }
+                    LinkButtons(place: messagePlace, scene: scene)
+                }
         case .agent(_, _, _, let items):
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(items) { item in
@@ -363,6 +373,81 @@ struct RadialTransferRing: View {
 
 /// Your message: right-aligned, what you attached over your words as tiles that open (a
 /// picture pasted into the agent's own terminal among them).
+/// What the host typed into this session for another session, or about one (`FeedBlock.from`,
+/// the host's `server/envelope.ts`): theirs, on the left, under its agent's mark and its name,
+/// which opens it. Never your bubble. The host's events about a session ("finished its turn")
+/// start folded to a line: a Chief gets one each time a worker stops.
+struct FromCard: View {
+    let from: MessageFrom
+    let text: String
+    let at: Double
+    let session: SessionModel
+    let scene: SceneModel
+    /// Nil until you fold or unfold it: then events are folded, messages and mail open.
+    @State private var open: Bool?
+    @Environment(\.theme) private var theme
+    @Environment(\.rowWillResize) private var rowWillResize
+
+    private var isOpen: Bool { open ?? !from.isEvent }
+
+    private func toggle() {
+        rowWillResize?()
+        withAnimation(.snappy) { open = !isOpen }
+    }
+    private var name: String { from.title ?? from.session }
+    /// Folded, its first line. An event's first line says what happened, which the head says already: the next one.
+    private var peek: String {
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (from.isEvent && lines.count > 1 ? lines[1] : lines.first) ?? ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                AgentMark(agent: from.agent, size: 18)
+                Button {
+                    scene.open(session.sessionKey(for: from.session))
+                } label: {
+                    Text((from.role == "chief" ? "♛ " : "#") + name)
+                        .font(.ah(.subheadline).weight(.semibold))
+                        .foregroundStyle(theme.accent)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+                .accessibilityHint("Opens that session")
+                Text(from.what)
+                    .font(.ah(.footnote))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                    .font(.ah(.caption))
+                    .foregroundStyle(theme.muted)
+                    .accessibilityHidden(true)
+            }
+            if isOpen {
+                MarkdownView(text, compact: true, keepingLineBreaks: true)
+            } else {
+                Text(peek)
+                    .font(.ah(.subheadline))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onTapGesture { toggle() }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
+        .accessibilityIdentifier("from-card")
+    }
+}
+
 struct UserBubble: View {
     let text: String
     var at: Double? = nil

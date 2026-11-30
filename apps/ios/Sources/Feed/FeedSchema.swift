@@ -14,17 +14,22 @@ struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
     /// Milliseconds since the epoch as the adapter reported it.
     let at: Double
     let parts: [FeedPart]
+    /// A user entry the host typed for another session or for itself (an event about a worker,
+    /// a session's message, its mail): who it's from. Nil on your own messages, and from a host
+    /// that doesn't say (feature `messageFrom`).
+    let from: MessageFrom?
 
-    init(seq: Int, id: String, role: Role, step: String, at: Double, parts: [FeedPart]) {
+    init(seq: Int, id: String, role: Role, step: String, at: Double, parts: [FeedPart], from: MessageFrom? = nil) {
         self.seq = seq
         self.id = id
         self.role = role
         self.step = step
         self.at = at
         self.parts = parts
+        self.from = from
     }
 
-    private enum CodingKeys: String, CodingKey { case seq, id, role, step, at, parts }
+    private enum CodingKeys: String, CodingKey { case seq, id, role, step, at, parts, from }
 
     /// A part this app can't read (a malformed widget, a field of the wrong type) becomes an
     /// unknown part, not a failed entry: one odd part mustn't keep a whole transcript away.
@@ -36,6 +41,8 @@ struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
         step = try c.decode(String.self, forKey: .step)
         at = try c.decode(Double.self, forKey: .at)
         parts = try c.decode([Lossy].self, forKey: .parts).map(\.part)
+        // One this app can't read is shown as it was before hosts said: a message like yours.
+        from = try? c.decodeIfPresent(MessageFrom.self, forKey: .from)
     }
 
     private struct Lossy: Decodable {
@@ -56,6 +63,66 @@ struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
         init(_ value: String) { stringValue = value }
         init?(stringValue: String) { self.stringValue = stringValue }
         init?(intValue: Int) { nil }
+    }
+}
+
+/// Who a message the host typed into a session is from (`server/envelope.ts`): a session's
+/// message or mail (`session` sent it), or the host's event about a session (`session` is
+/// what it's about). Only the host's signed ones come with this; everything else is yours.
+struct MessageFrom: Codable, Equatable, Sendable {
+    /// `event`, `message` or `mail`; a later host may say more.
+    let kind: String
+    let session: String
+    /// The session's title when it was sent.
+    let title: String?
+    /// Its agent (`claude`, `codex`, …).
+    let agent: String?
+    /// Its role under supervision (`chief`, `worker`, `reviewer`).
+    let role: String?
+    let space: String?
+    /// What happened, for an event: `idle` (finished its turn), `waiting`, …
+    let event: String?
+    /// A mail's subject and id.
+    let subject: String?
+    let mail: String?
+
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil) {
+        self.kind = kind
+        self.session = session
+        self.title = title
+        self.agent = agent
+        self.role = role
+        self.space = space
+        self.event = event
+        self.subject = subject
+        self.mail = mail
+    }
+
+    var isEvent: Bool { kind == "event" }
+
+    /// What it is, after the session's name: "finished its turn", "mail · Tests", "message".
+    var what: String {
+        switch kind {
+        case "event":
+            switch event {
+            case "idle": return "finished its turn"
+            case "waiting": return "is waiting for input"
+            case let event?: return event
+            case nil: return "event"
+            }
+        case "mail": return subject.map { "mail · \($0)" } ?? "mail"
+        default: return "message"
+        }
+    }
+
+    /// As one line names it: "Chips padding finished its turn", "Mail from Chips padding · Tests".
+    var line: String {
+        let who = title ?? session
+        switch kind {
+        case "event": return "\(who) \(what)"
+        case "mail": return "Mail from \(who)" + (subject.map { " · \($0)" } ?? "")
+        default: return "Message from \(who)"
+        }
     }
 }
 

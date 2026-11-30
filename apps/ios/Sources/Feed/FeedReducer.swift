@@ -143,30 +143,40 @@ enum FeedItem: Equatable, Sendable, Identifiable {
 
 enum FeedBlock: Equatable, Sendable, Identifiable {
     case user(key: String, seq: Int, at: Double, parts: [FeedPart])
+    /// What the host typed for another session or about one (`FeedEntry.from`): theirs, not yours.
+    case from(key: String, seq: Int, at: Double, parts: [FeedPart], from: MessageFrom)
     case agent(key: String, seq: Int, at: Double, items: [FeedItem])
     case notice(key: String, seq: Int, at: Double, kind: FeedPart.NoticeKind, text: String)
 
     var id: String {
         switch self {
-        case .user(let key, _, _, _), .agent(let key, _, _, _), .notice(let key, _, _, _, _): return key
+        case .user(let key, _, _, _), .from(let key, _, _, _, _), .agent(let key, _, _, _), .notice(let key, _, _, _, _): return key
         }
     }
 
     var seq: Int {
         switch self {
-        case .user(_, let seq, _, _), .agent(_, let seq, _, _), .notice(_, let seq, _, _, _): return seq
+        case .user(_, let seq, _, _), .from(_, let seq, _, _, _), .agent(_, let seq, _, _), .notice(_, let seq, _, _, _): return seq
         }
     }
 
     var at: Double {
         switch self {
-        case .user(_, _, let at, _), .agent(_, _, let at, _), .notice(_, _, let at, _, _): return at
+        case .user(_, _, let at, _), .from(_, _, let at, _, _), .agent(_, _, let at, _), .notice(_, _, let at, _, _): return at
         }
     }
 
     var isUser: Bool {
         if case .user = self { return true }
         return false
+    }
+
+    /// What the agent answers next: your message, or one from another session.
+    var isPrompt: Bool {
+        switch self {
+        case .user, .from: return true
+        default: return false
+        }
     }
 
     var isAgent: Bool {
@@ -178,7 +188,7 @@ enum FeedBlock: Equatable, Sendable, Identifiable {
     var text: String {
         switch self {
         case .notice(_, _, _, _, let text): return text
-        case .user(_, _, _, let parts):
+        case .user(_, _, _, let parts), .from(_, _, _, let parts, _):
             return parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }.joined(separator: "\n")
         case .agent(_, _, _, let items):
             return items.compactMap { item -> String? in
@@ -192,7 +202,7 @@ enum FeedBlock: Equatable, Sendable, Identifiable {
     var hasText: Bool {
         switch self {
         case .notice(_, _, _, _, let text): return !text.isEmpty
-        case .user(_, _, _, let parts): return parts.contains { if case .text(let t) = $0 { !t.isEmpty } else { false } }
+        case .user(_, _, _, let parts), .from(_, _, _, let parts, _): return parts.contains { if case .text(let t) = $0 { !t.isEmpty } else { false } }
         case .agent(_, _, _, let items): return items.contains { if case .part(_, .text(let t)) = $0 { !t.isEmpty } else { false } }
         }
     }
@@ -248,7 +258,11 @@ enum FeedProjection {
             guard !rest.isEmpty else { continue }
             if entry.role == .user {
                 closeTurn()
-                blocks.append(.user(key: String(entry.seq), seq: entry.seq, at: entry.at, parts: rest))
+                if let from = entry.from {
+                    blocks.append(.from(key: String(entry.seq), seq: entry.seq, at: entry.at, parts: rest, from: from))
+                } else {
+                    blocks.append(.user(key: String(entry.seq), seq: entry.seq, at: entry.at, parts: rest))
+                }
                 continue
             }
             if turn == nil {
@@ -277,10 +291,10 @@ enum FeedProjection {
         var out: [String: Double] = [:]
         var start: String?
         for (index, block) in blocks.enumerated() {
-            if block.isUser { start = nil; continue }
+            if block.isPrompt { start = nil; continue }
             if block.isAgent && start == nil { start = block.id }
             let next = index + 1 < blocks.count ? blocks[index + 1] : nil
-            let ends = next.map(\.isUser) ?? !working
+            let ends = next.map(\.isPrompt) ?? !working
             if ends, let start, let seconds = durations[start] { out[block.id] = seconds }
         }
         return out
@@ -340,6 +354,7 @@ enum FeedProjection {
             guard !text.isEmpty else { return nil }
             switch block {
             case .user: return "User:\n\(text)"
+            case .from(_, _, _, _, let from): return "\(from.line):\n\(text)"
             case .agent: return "Assistant:\n\(text)"
             case .notice: return text
             }
