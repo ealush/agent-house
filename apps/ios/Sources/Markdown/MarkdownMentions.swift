@@ -66,25 +66,46 @@ extension Markdown {
 
     /// Turns each link to a pull request in one of `repos` (lowercased "owner/name") into its
     /// chip's link (`PullLinks.scheme`), which opens its review. A bare address reads as the
-    /// chip's label ("agent-house#223"); words someone gave the link keep theirs.
-    static func linkingPulls(_ blocks: [MarkdownBlock], repos: Set<String>) -> [MarkdownBlock] {
+    /// chip's label ("agent-house#223"); words someone gave the link keep theirs. With `home`
+    /// (the session's own repository), "#286" in the prose is that repository's pull request, as
+    /// GitHub links it: a chip as it's written.
+    static func linkingPulls(_ blocks: [MarkdownBlock], repos: Set<String>, home: String? = nil) -> [MarkdownBlock] {
         guard !repos.isEmpty else { return blocks }
+        let home = home.flatMap { repos.contains($0.lowercased()) ? $0 : nil }
         func inlines(_ list: [MarkdownInline]) -> [MarkdownInline] {
-            list.map { inline -> MarkdownInline in
+            list.flatMap { inline -> [MarkdownInline] in
                 switch inline {
                 case .link(let label, let url):
-                    guard let pull = PullLinks.pull(of: url), PullLinks.reviewable(pull, in: repos) else { return inline }
+                    guard let pull = PullLinks.pull(of: url), PullLinks.reviewable(pull, in: repos) else { return [inline] }
                     let bare = label.map(\.plain).joined() == url
                     // A non-breaking hyphen: "orbit-api#102" is one chip, never two halves on two lines.
-                    return .link(text: bare ? [.text(pull.label.replacingOccurrences(of: "-", with: "\u{2011}"))] : label, url: PullLinks.link(url))
-                case .emphasis(let c): return .emphasis(inlines(c))
-                case .strong(let c): return .strong(inlines(c))
-                case .strike(let c): return .strike(inlines(c))
-                case .text, .code, .image, .lineBreak: return inline
+                    return [.link(text: bare ? [.text(pull.label.replacingOccurrences(of: "-", with: "\u{2011}"))] : label, url: PullLinks.link(url))]
+                case .text(let s):
+                    guard let home else { return [inline] }
+                    return splitPulls(s, home)
+                case .emphasis(let c): return [.emphasis(inlines(c))]
+                case .strong(let c): return [.strong(inlines(c))]
+                case .strike(let c): return [.strike(inlines(c))]
+                case .code, .image, .lineBreak: return [inline]
                 }
             }
         }
         return map(blocks, inlines)
+    }
+
+    private static func splitPulls(_ text: String, _ repo: String) -> [MarkdownInline] {
+        let found = PullLinks.findBare(text, repo: repo)
+        guard !found.isEmpty else { return [.text(text)] }
+        let ns = text as NSString
+        var out: [MarkdownInline] = []
+        var at = 0
+        for p in found {
+            if p.range.location > at { out.append(.text(ns.substring(with: NSRange(location: at, length: p.range.location - at)))) }
+            out.append(.link(text: [.text(ns.substring(with: p.range))], url: PullLinks.link(p.url)))
+            at = p.range.location + p.range.length
+        }
+        if at < ns.length { out.append(.text(ns.substring(from: at))) }
+        return out
     }
 
     private static func splitSessions(_ text: String, _ sessions: [String: String]) -> [MarkdownInline] {
