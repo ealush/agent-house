@@ -850,6 +850,13 @@ private struct QueuePanel: View {
             }
             ForEach(session.queue.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
+                    // Another session's, in its place: whom it's from; it isn't yours to edit or move.
+                    if let from = item.from {
+                        HStack(spacing: 5) {
+                            AgentMark(agent: from.agent, size: 14)
+                            Text("\(from.title ?? from.session) \(from.what)").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                        }
+                    }
                     Text(Uploads.summary(item.text)).lineLimit(4)
                     Elapsed(seconds: item.at).font(.ah(.caption)).foregroundStyle(theme.faint)
                 }
@@ -861,19 +868,24 @@ private struct QueuePanel: View {
                     // Red by tint, not role: the row is still there until the host says it's
                     // cancelled, and a list aborts when a row swiped away as deleted is not gone.
                     Button { Task { await session.queue.cancel(item) } } label: { Image(systemName: "xmark") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
-                    Button {
-                        Task { await session.queue.edit(item, into: session.composer) }
-                    } label: {
-                        Image(systemName: "pencil")
+                    if item.from == nil {
+                        Button {
+                            Task { await session.queue.edit(item, into: session.composer) }
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .accessibilityLabel("Edit")
                     }
-                    .accessibilityLabel("Edit")
                 }
+                .moveDisabled(item.from != nil)
                 // Always reorderable, so always in edit mode, where a list offers no swipes:
                 // the same actions on a press, as the composer's queue rows have them.
                 .contextMenu {
                     Button("Send Now", systemImage: "bolt.fill") { Task { await session.queue.steer(item) } }
-                    Button("Edit", systemImage: "pencil") {
-                        Task { await session.queue.edit(item, into: session.composer) }
+                    if item.from == nil {
+                        Button("Edit", systemImage: "pencil") {
+                            Task { await session.queue.edit(item, into: session.composer) }
+                        }
                     }
                     Button("Remove", systemImage: "xmark", role: .destructive) { Task { await session.queue.cancel(item) } }
                 }
