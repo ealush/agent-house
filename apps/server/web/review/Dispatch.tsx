@@ -16,13 +16,16 @@ import { clipboardFiles } from '../clipboard.ts';
 import { AttachmentTiles, uploadAttachments, type Attachment } from '../attachments.tsx';
 import { appendSaid, useDictation } from '../dictation.ts';
 
-/** Whether what you send also goes on the PR: on until you turn it off, then remembered. */
+/**
+ * Whether what you send also goes on the PR: off until you turn it on, then remembered on this
+ * host (each host is its own origin). A post is public and can't be taken back from here.
+ */
 const POST_KEY = 'ah.review.postToGitHub';
 const postDefault = () => {
   try {
-    return localStorage.getItem(POST_KEY) !== '0';
+    return localStorage.getItem(POST_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 };
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
@@ -174,7 +177,7 @@ export function DispatchDialog({
               <optgroup label="Sessions">
                 {owners.map((o) => (
                   <option key={o.uid} value={o.uid}>
-                    {o.title} · {look(o.agent).name} · {o.origin ? 'made this stack' : o.reason === 'branch' ? `on ${o.branch}` : 'same repo'} · {STATUS[o.status] ?? o.status}
+                    {o.title} · {look(o.agent).name} · {o.origin ? 'the review was opened from it' : o.reason === 'branch' ? `on ${o.branch}` : 'same repo'} · {STATUS[o.status] ?? o.status}
                   </option>
                 ))}
               </optgroup>
@@ -265,7 +268,7 @@ export function DispatchDialog({
             Cancel
           </button>
           <ConfirmButton type="submit" className="btn primary" disabled={busy || loading || uploading || !text.trim() || !target}>
-            {busy ? (fresh ? 'Starting…' : 'Sending…') : uploading ? 'Attaching…' : fresh ? 'Start and send' : 'Send'}
+            {busy ? (fresh ? 'Starting…' : 'Sending…') : uploading ? 'Attaching…' : `${fresh ? 'Start and send' : 'Send'}${reviewing && post ? ' and post on GitHub' : ''}`}
           </ConfirmButton>
         </div>
       </form>
