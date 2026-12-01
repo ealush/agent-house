@@ -246,6 +246,12 @@ test('static files are read-only', async () => {
   assert.equal(page.headers['x-frame-options'], 'DENY');
 });
 
+test("the page may use its own microphone (dictation), and nothing else's, nor the camera", async () => {
+  const policy = String((await http(ah, 'GET', '/')).headers['permissions-policy']);
+  assert.match(policy, /(^|, )microphone=\(self\)(,|$)/);
+  for (const off of ['camera', 'geolocation', 'payment', 'usb', 'serial', 'bluetooth']) assert.match(policy, new RegExp(`(^|, )${off}=\\(\\)(,|$)`), off);
+});
+
 test('the server refuses to listen anywhere but loopback', () => {
   const main = fileURLToPath(new URL('../../server/main.ts', import.meta.url));
   for (const host of ['0.0.0.0', '::', '100.64.0.1', '192.168.1.10']) {
