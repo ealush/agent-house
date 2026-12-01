@@ -616,10 +616,10 @@ final class ConversationLayoutUITests: XCTestCase {
         chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
     }
 
-    /// 28. A reply swiped to quote it quotes the block under the finger, not all of it: a swipe on
+    /// 30. A reply swiped to quote it quotes the block under the finger, not all of it: a swipe on
     /// the last item of one of the demo's lists ("### After step …", then "- Point …") puts that
     /// item alone in the box, lit while the finger is down.
-    func test28SwipeQuotesTheBlockUnderTheFinger() async throws {
+    func test30SwipeQuotesTheBlockUnderTheFinger() async throws {
         try await host.send(Self.main, ["/long 2"])
         open(Self.main)
         settle(1.5)
