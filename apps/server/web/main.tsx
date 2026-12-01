@@ -105,7 +105,7 @@ openStateEarly();
 
 // The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
 // so opening one doesn't wait.
-whenIdle(() => void loadMarkdown());
+whenIdle(() => void loadMarkdown().catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>
