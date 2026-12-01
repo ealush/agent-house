@@ -1032,7 +1032,8 @@ export class ReviewService {
   }
 
   private layerRow(stackId: string, p: GhPr, position: number) {
-    return { stackId, pr: p.number, position, title: p.title, url: p.url, headRef: p.headRefName, baseRef: p.baseRefName, headSha: p.headRefOid, draft: p.isDraft, author: p.author };
+    // Its checks too, from the same read: without them a new review said "No CI" until its first sync.
+    return { stackId, pr: p.number, position, title: p.title, url: p.url, headRef: p.headRefName, baseRef: p.baseRefName, headSha: p.headRefOid, draft: p.isDraft, author: p.author, mergeable: p.mergeable, checksJson: JSON.stringify(p.checks) };
   }
 
   /** More PRs at the end of a stack, in the order given. */

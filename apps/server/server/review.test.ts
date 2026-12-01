@@ -1774,3 +1774,12 @@ test('review: only reads are tried again; a write may have landed', () => {
   assert.equal(isRead(['pr', 'merge', '1']), false);
   assert.equal(isRead(['run', 'rerun', '5', '--failed']), false);
 });
+
+test('review: a new review has each layer’s checks from the start, not "No CI" until its first sync', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.deepEqual(v.layers.map((l) => [l.pr, l.checks.pass, l.checks.fail]), v.layers.map((l) => [l.pr, 1, 0]));
+    await t.svc.sync(v.id, true);
+  });
+});
