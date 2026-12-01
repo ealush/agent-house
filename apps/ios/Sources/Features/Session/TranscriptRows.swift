@@ -190,15 +190,21 @@ struct BlockRow: View {
                             // The reply's words select under a finger (press, hold, drag); the
                             // message's actions join their edit menu instead of a context menu,
                             // which would take the press first. VoiceOver keeps them as actions.
+                            // A swipe on a paragraph, a list's item or a code block quotes
+                            // that alone (`TranscriptCell`).
                             PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
                                 .environment(\.textMenu, wordsMenu)
+                                .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
+                            // Not words (thinking, a picture, a widget): nothing a swipe quotes.
                             PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                                .background { QuoteMark(source: "") }
                                 .contextMenu { agentMenu }
                         }
                     case .tools(_, let calls):
                         ToolGroupView(calls: calls, session: session, stepsHidden: stepsHidden)
+                            .background { QuoteMark(source: "") }
                             .contextMenu { agentMenu }
                     }
                 }

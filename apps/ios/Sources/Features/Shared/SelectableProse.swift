@@ -21,12 +21,49 @@ extension EnvironmentValues {
     }
 }
 
+extension NSAttributedString.Key {
+    /// The Markdown a stretch of prose was drawn from: its block's, or its list item's
+    /// (`MarkdownSource`), which a swipe on it quotes. A `QuoteSource`: one for each block, so
+    /// two blocks with the same words stay two.
+    static let quoteSource = NSAttributedString.Key("ah.quoteSource")
+}
+
+/// A block's Markdown on its prose (`.quoteSource`): equal only to itself.
+final class QuoteSource: NSObject {
+    let text: String
+    init(_ text: String) { self.text = text }
+}
+
+/// A block drawn in SwiftUI, marked with the Markdown it was drawn from, which a swipe on it
+/// quotes (`TranscriptCell`): what `.quoteSource` is to selectable prose. With no source, what
+/// it's behind has nothing to quote (a tool's step), and a swipe there quotes nothing.
+struct QuoteMark: UIViewRepresentable {
+    let source: String
+
+    func makeUIView(context: Context) -> QuoteMarkView {
+        let view = QuoteMarkView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: QuoteMarkView, context: Context) {
+        view.source = source
+    }
+}
+
+final class QuoteMarkView: UIView {
+    var source = ""
+}
+
 /// A run of paragraphs, headings and lists (`Markdown.runs`) as one text view, so a selection
 /// can cross them, drawn in the faces, colors and spacing of MarkdownView's SwiftUI text.
 struct SelectableProse: UIViewRepresentable {
     let blocks: [MarkdownBlock]
     var compact = false
     let menu: TextMenu
+    /// Each block's own Markdown, kept on its words (`.quoteSource`).
+    var sources: [MarkdownSource]? = nil
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
@@ -66,9 +103,9 @@ struct SelectableProse: UIViewRepresentable {
         context.coordinator.messageTapped = messageTapped
         // Only new words or a new look replace the text: replacing it drops a selection.
         let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize)
-        guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look else { return }
-        context.coordinator.shown = (blocks, look)
-        view.attributedText = ProseText(theme: theme, compact: compact).text(blocks)
+        guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
+        context.coordinator.shown = (blocks, look, sources)
+        view.attributedText = ProseText(theme: theme, compact: compact).text(blocks, sources: sources)
         view.invalidateIntrinsicContentSize()
     }
 
@@ -92,7 +129,7 @@ struct SelectableProse: UIViewRepresentable {
         var menu: TextMenu?
         var openURL: OpenURLAction?
         var messageTapped: (@MainActor @Sendable () -> Void)?
-        var shown: (blocks: [MarkdownBlock], look: Look)?
+        var shown: (blocks: [MarkdownBlock], look: Look, sources: [MarkdownSource]?)?
 
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let messageTapped, let view = tap.view as? ProseTextView, let text = view.attributedText else { return }
@@ -220,6 +257,21 @@ final class ProseTextView: UITextView {
         chipsFor = measured ? (text, bounds.width) : nil
     }
 
+    /// The Markdown of the block or list item at a point (`.quoteSource`), and where its lines
+    /// are, the view's width across.
+    func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect)? {
+        guard let text = attributedText, text.length > 0, let position = closestPosition(to: point) else { return nil }
+        let index = min(max(0, offset(from: beginningOfDocument, to: position)), text.length - 1)
+        var range = NSRange()
+        guard let source = (text.attribute(.quoteSource, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? QuoteSource)?.text else { return nil }
+        guard let start = self.position(from: beginningOfDocument, offset: range.location),
+              let end = self.position(from: start, offset: range.length),
+              let span = textRange(from: start, to: end) else { return (source, bounds) }
+        let lines = selectionRects(for: span).map(\.rect).filter { !$0.isEmpty && $0.minY.isFinite }.reduce(CGRect.null) { $0.union($1) }
+        guard !lines.isNull else { return (source, bounds) }
+        return (source, CGRect(x: 0, y: lines.minY, width: bounds.width, height: lines.height))
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         selectedAtTouch = selectedRange.length > 0
         super.touchesBegan(touches, with: event)
@@ -251,10 +303,14 @@ struct ProseText {
     /// Between a list marker and its text (BlockView's HStack spacing).
     private let markerGap: CGFloat = 8
 
-    func text(_ blocks: [MarkdownBlock]) -> NSAttributedString {
+    /// `sources`: each block's own Markdown, kept on its lines (`.quoteSource`).
+    func text(_ blocks: [MarkdownBlock], sources: [MarkdownSource]? = nil) -> NSAttributedString {
         var lines: [NSAttributedString] = []
         for (i, block) in blocks.enumerated() {
-            append(block, to: &lines, before: i == 0 ? 0 : (compact ? 6 : 10), indent: 0)
+            let from = lines.count
+            let source = sources.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+            append(block, to: &lines, before: i == 0 ? 0 : (compact ? 6 : 10), indent: 0, items: source?.items)
+            if let source, source.items.isEmpty { mark(&lines, from: from, source.text) }
         }
         // One paragraph per line: each ends in a newline that keeps its own paragraph's style.
         let out = NSMutableAttributedString()
@@ -283,7 +339,18 @@ struct ProseText {
         return out
     }
 
-    private func append(_ block: MarkdownBlock, to lines: inout [NSAttributedString], before: CGFloat, indent: CGFloat) {
+    /// Marks the lines from `from` on as drawn from `source`.
+    private func mark(_ lines: inout [NSAttributedString], from: Int, _ text: String) {
+        let source = QuoteSource(text)
+        for k in from..<lines.count {
+            let line = NSMutableAttributedString(attributedString: lines[k])
+            line.addAttribute(.quoteSource, value: source, range: NSRange(location: 0, length: line.length))
+            lines[k] = line
+        }
+    }
+
+    /// `items`: a list's items' own Markdown, kept on each item's lines.
+    private func append(_ block: MarkdownBlock, to lines: inout [NSAttributedString], before: CGFloat, indent: CGFloat, items sources: [String]? = nil) {
         switch block {
         case .heading(let level, let inlines):
             let style: Font.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
@@ -306,6 +373,8 @@ struct ProseText {
                 // The text starts a gap after this item's own marker, as BlockView's HStack has it.
                 let textIndent = indent + ceil(marker.size().width) + markerGap
                 let itemBefore = index == 0 ? before : itemGap
+                let from = lines.count
+                defer { if let sources, sources.indices.contains(index) { mark(&lines, from: from, sources[index]) } }
                 var first = true
                 for inner in item.blocks.isEmpty ? [.paragraph([])] : item.blocks {
                     if first, case .paragraph(let inlines) = inner {

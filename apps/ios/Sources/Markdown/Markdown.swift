@@ -42,6 +42,12 @@ enum MarkdownBlock: Equatable, Sendable {
     }
 }
 
+/// A block as it was written (`Markdown.sources`): its lines, and a list's items' lines each.
+struct MarkdownSource: Equatable, Sendable {
+    var text: String
+    var items: [String] = []
+}
+
 /// A stretch of blocks as selectable text draws it (`Markdown.runs`).
 enum MarkdownRun: Equatable, Sendable {
     case prose([MarkdownBlock])
@@ -94,10 +100,47 @@ enum Markdown {
     }
 
     static func parse(_ source: String) -> [MarkdownBlock] {
+        var parser = BlockParser(lines: lines(source))
+        return parser.blocks()
+    }
+
+    /// Each block's own lines of the source, and each of a list's items': what a swipe on one
+    /// quotes. One for each block `parse` reads, in order.
+    static func sources(_ source: String) -> [MarkdownSource] {
+        let lines = lines(source)
+        var parser = BlockParser(lines: lines)
+        _ = parser.blocks()
+        func text(_ from: Int, _ to: Int) -> String {
+            var end = to
+            while end > from, BlockParser.isBlank(lines[end - 1]) { end -= 1 }
+            return lines[from..<end].joined(separator: "\n")
+        }
+        let starts = parser.starts
+        return starts.indices.map { k in
+            let end = k + 1 < starts.count ? starts[k + 1].line : lines.count
+            let items = starts[k].items
+            return MarkdownSource(text: text(starts[k].line, end), items: items.indices.map { j in
+                text(items[j], j + 1 < items.count ? items[j + 1] : end)
+            })
+        }
+    }
+
+    /// As `sources`, remembered, as `remembered` remembers the blocks.
+    @MainActor
+    static func rememberedSources(_ source: String) -> [MarkdownSource] {
+        if let known = rememberedSources[source] { return known }
+        if rememberedSources.count >= 400 { rememberedSources.removeAll(keepingCapacity: true) }
+        let found = sources(source)
+        rememberedSources[source] = found
+        return found
+    }
+
+    @MainActor private static var rememberedSources: [String: [MarkdownSource]] = [:]
+
+    private static func lines(_ source: String) -> [String] {
         var lines = source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
         if lines.last == "" { lines.removeLast() }
-        var parser = BlockParser(lines: lines)
-        return parser.blocks()
+        return lines
     }
 
     /// As `parse`, with every line break kept as written (GitHub's comments do this): for words
@@ -220,6 +263,9 @@ enum Markdown {
 private struct BlockParser {
     let lines: [String]
     var i = 0
+    /// The line each block starts on, and each list's items (empty for any other block).
+    var starts: [(line: Int, items: [Int])] = []
+    private var itemStarts: [Int] = []
 
     init(lines: [String]) { self.lines = lines }
 
@@ -329,6 +375,8 @@ private struct BlockParser {
         while i < lines.count {
             let line = lines[i]
             if Self.isBlank(line) { i += 1; continue }
+            // Every pass from here adds one block.
+            starts.append((i, []))
             if let (marker, info) = Self.fence(line) {
                 let pad = Self.indent(line)
                 i += 1
@@ -370,6 +418,7 @@ private struct BlockParser {
             }
             if let marker = Self.listMarker(line) {
                 out.append(list(ordered: marker.ordered, start: marker.start))
+                starts[starts.count - 1].items = itemStarts
                 continue
             }
             if i + 1 < lines.count, let header = Self.tableCells(line), let aligns = Self.alignments(lines[i + 1]), header.count == aligns.count {
@@ -413,7 +462,9 @@ private struct BlockParser {
     mutating func list(ordered: Bool, start: Int) -> MarkdownBlock {
         var items: [MarkdownBlock.ListItem] = []
         var loose = false
+        itemStarts = []
         while i < lines.count, let marker = Self.listMarker(lines[i]), marker.ordered == ordered {
+            itemStarts.append(i)
             var body = [marker.content]
             i += 1
             var sawBlank = false

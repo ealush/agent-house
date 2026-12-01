@@ -503,11 +503,11 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.send(Self.main, ["/long 12"])
         open(Self.main)
         settle(1.5)
-        // A message halfway between the top bar and the box: the transcript runs on under both.
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        let y = (topEdge + dock.frame.minY) / 2
-        let start = origin.withOffset(CGVector(dx: window.width * 0.8, dy: y))
-        let end = origin.withOffset(CGVector(dx: window.width * 0.35, dy: y))
+        // Words between the top bar and the box (the transcript runs on under both); a tool's
+        // step has none to quote, and doesn't swipe.
+        let words = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
+        let start = words.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: -window.width * 0.45, dy: 0))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.6)
         settle(1)
         let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
@@ -616,6 +616,74 @@ final class ConversationLayoutUITests: XCTestCase {
         chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
     }
 
+    /// 30. A reply swiped to quote it quotes the block under the finger, not all of it: a swipe on
+    /// the last item of one of the demo's lists ("### After step …", then "- Point …") puts that
+    /// item alone in the box, lit while the finger is down. A swipe on a tool's step, a few points
+    /// under the words before it, quotes nothing.
+    func test30SwipeQuotesTheBlockUnderTheFinger() async throws {
+        try await host.send(Self.main, ["/long 2"])
+        open(Self.main)
+        settle(1.5)
+        let shown = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
+        let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.93))
+        let end = start.withOffset(CGVector(dx: -window.width * 0.45, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.6)
+        settle(1)
+        let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
+        let quoted = swipe?["quoted"] as? Int ?? 0, whole = swipe?["whole"] as? Int ?? 0
+        XCTAssertGreaterThan(quoted, 0, "the swipe quoted nothing (\(swipe ?? [:]))")
+        XCTAssertLessThan(quoted, whole / 4, "the swipe quoted \(quoted) of the reply's \(whole) characters, not one block (\(swipe ?? [:]))")
+        let chip = app.descendants(matching: .any)["snippet-chip-quote"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "letting go past the mark put no quote in the box")
+        XCTAssertTrue(chip.label.contains("- Point "), "the quote isn't the list's item: \(chip.label)")
+        XCTAssertFalse(chip.label.contains("After step"), "the quote took the list's heading too: \(chip.label)")
+        keep("swiped-a-block")
+        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        XCTAssertTrue(chip.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
+        // The quote raised the keyboard, and the steps above the list went under the top bar.
+        transcript.swipeDown()
+        settle(1.5)
+
+        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH ', Completed'")).allElementsBoundByIndex
+        let step = steps.last { $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.width > 0 }
+        let tool = try XCTUnwrap(step, "no tool's step on screen to swipe: \(steps.map { "\($0.elementType.rawValue) \($0.frame) \($0.label)" })")
+        let from = tool.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.2))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        settle(1)
+        XCTAssertFalse(chip.exists, "a swipe on a tool's step quoted something: \(chip.exists ? chip.label : "")")
+    }
+
+    /// 31. A code block wider than the message scrolls under a swipe while it has more to show;
+    /// at its end, the swipe quotes it, fence and all (the demo agent's `/wide`).
+    func test31SwipeOnAWideBlockScrollsThenQuotes() async throws {
+        try await host.send(Self.main, ["/wide"])
+        open(Self.main)
+        settle(2)
+        let code = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SELECT users.id'")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 15), "no wide code block in the reply")
+        let y = code.frame.midY
+        XCTAssertTrue(y > topEdge && y < dock.frame.minY, "the code block isn't on screen (\(y))")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let chip = app.descendants(matching: .any)["snippet-chip-quote"]
+        func swipe() {
+            let start = origin.withOffset(CGVector(dx: window.width * 0.75, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -window.width * 0.5, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
+            settle(1)
+        }
+        swipe()
+        XCTAssertFalse(chip.exists, "the first swipe quoted the block instead of scrolling it")
+        var swipes = 1
+        while !chip.exists && swipes < 8 {
+            swipe()
+            swipes += 1
+        }
+        XCTAssertTrue(chip.waitForExistence(timeout: 3), "\(swipes) swipes never quoted the code block at its end")
+        XCTAssertTrue(chip.label.contains("```sql") && chip.label.contains("SELECT"), "the quote isn't the code block: \(chip.label)")
+        XCTAssertFalse(chip.label.contains("slow query"), "the quote took the paragraph before it too: \(chip.label)")
+        keep("swiped-a-wide-block")
+        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+    }
+
     /// 18. Subagents: the chip is one of the setting chips over the box, its count changing in place
     /// (the box and the dock don't move, and the other chips stay whole beside it); its browser
     /// lists the tree, nested ones too; a child opens read-only (no box, its bar instead) and its bar
@@ -702,6 +770,13 @@ final class ConversationLayoutUITests: XCTestCase {
     }
 
     private var composer: XCUIElement { app.textViews["composer"] }
+    /// The lowest of the demo's lists of points ("### After step …", "- Point 1: …") wholly
+    /// between the top bar and the box.
+    private func pointsOnScreen() -> XCUIElement? {
+        app.textViews.matching(NSPredicate(format: "value CONTAINS 'Point 1: the users query'")).allElementsBoundByIndex
+            .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+    }
+
     private var dock: XCUIElement { app.descendants(matching: .any)["composer-dock"] }
     private var tray: XCUIElement { app.descendants(matching: .any)["queue-tray"] }
     private var transcript: XCUIElement { app.collectionViews["transcript"] }

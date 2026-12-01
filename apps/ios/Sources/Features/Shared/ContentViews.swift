@@ -71,6 +71,19 @@ extension EnvironmentValues {
     }
 }
 
+private struct QuotesBlocksKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set, Markdown drawn from its text marks each block and list item with its own source
+    /// (`MarkdownSource`), so a swipe on one quotes it alone (`TranscriptCell`).
+    var quotesBlocks: Bool {
+        get { self[QuotesBlocksKey.self] }
+        set { self[QuotesBlocksKey.self] = newValue }
+    }
+}
+
 /// Parsed GFM drawn natively. Links go through `LinkPolicy`: web links open in the browser,
 /// host paths open through the file API, anything else is refused.
 struct MarkdownView: View {
@@ -79,6 +92,9 @@ struct MarkdownView: View {
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.textMenu) private var textMenu
+    @Environment(\.quotesBlocks) private var quotesBlocks
+    /// The text it was parsed from, when it was (not a quote's or a list item's blocks).
+    private var source: String?
 
     /// Your attachments where you put them: token → its path on the host, or a picture's
     /// place in `gallery` (`Attachment.placed`).
@@ -89,6 +105,7 @@ struct MarkdownView: View {
     /// `keepingLineBreaks`: each new line in the text is one (your own words), not a space.
     init(_ text: String, compact: Bool = false, keepingLineBreaks: Bool = false, uploads: [String: String] = [:], gallery: [String] = []) {
         blocks = Markdown.remembered(text, keepingLineBreaks: keepingLineBreaks)
+        source = text
         self.compact = compact
         self.uploads = uploads
         self.gallery = gallery
@@ -101,18 +118,20 @@ struct MarkdownView: View {
 
     var body: some View {
         let blocks = linkingReviews(linkingPulls(linkingSessions(linkingMentions(self.blocks))))
+        // The linking changes words, never which blocks there are.
+        let sources = quotesBlocks ? source.map(Markdown.rememberedSources).flatMap { $0.count == blocks.count ? $0 : nil } : nil
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             if let textMenu {
                 // Selectable: prose that follows on is one text view, so a drag selects across it.
-                ForEach(Array(Markdown.runs(blocks).enumerated()), id: \.offset) { _, run in
-                    switch run {
-                    case .prose(let prose): SelectableProse(blocks: prose, compact: compact, menu: textMenu)
-                    case .block(let block): BlockView(block: block)
+                ForEach(Array(Self.runs(blocks).enumerated()), id: \.offset) { _, entry in
+                    switch entry.run {
+                    case .prose(let prose): SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
+                    case .block(let block): BlockView(block: block, source: sources?[entry.at])
                     }
                 }
             } else {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    BlockView(block: block)
+                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                    BlockView(block: block, source: sources?[index])
                 }
             }
         }
@@ -159,6 +178,15 @@ struct MarkdownView: View {
 }
 
 extension MarkdownView {
+    /// `Markdown.runs`, each with the place of its first block among `blocks`.
+    private static func runs(_ blocks: [MarkdownBlock]) -> [(run: MarkdownRun, at: Int)] {
+        var at = 0
+        return Markdown.runs(blocks).map { run in
+            defer { if case .prose(let prose) = run { at += prose.count } else { at += 1 } }
+            return (run, at)
+        }
+    }
+
     /// "@path" naming a file that's there: a link that opens it (looked up as it's drawn, drawn
     /// again once known).
     private func linkingMentions(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
@@ -198,9 +226,18 @@ extension MarkdownView {
 
 private struct BlockView: View {
     let block: MarkdownBlock
+    /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
+    var source: MarkdownSource?
     @Environment(\.theme) private var theme
 
     var body: some View {
+        content.background {
+            if let source, source.items.isEmpty, block != .rule { QuoteMark(source: source.text) }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch block {
         case .heading(let level, let inlines):
             let style: Font.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
@@ -235,6 +272,9 @@ private struct BlockView: View {
                             Text(ordered ? "\(start + index)." : "•").foregroundStyle(theme.muted).monospacedDigit()
                         }
                         MarkdownView(blocks: item.blocks, compact: true)
+                    }
+                    .background {
+                        if let items = source?.items, items.indices.contains(index) { QuoteMark(source: items[index]) }
                     }
                 }
             }
