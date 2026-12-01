@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -15,6 +15,15 @@ const urlTransform = (url: string) => (FILE.test(url) ? url : defaultUrlTransfor
  * Pass resolveHref to route links somewhere custom (the GUI opens repo paths
  * through the files API); returning null renders the text without a link.
  */
+/** Module-level: a renderer made in render is a new element type each time, and React remounts
+ *  every table and picture under it. */
+const table: Components['table'] = ({ children }) => (
+  <div className="md-table">
+    <table>{children}</table>
+  </div>
+);
+const img: Components['img'] = ({ alt }) => <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
+
 export const Markdown = memo(function Markdown({
   text,
   resolveHref,
@@ -28,28 +37,28 @@ export const Markdown = memo(function Markdown({
   /** More remark plugins, after GFM (the GUI's @mentions). */
   plugins?: Options['remarkPlugins'];
 }) {
-  const components: Components = {
-    a: ({ href = '', children }: { href?: string; children?: ReactNode }) => {
-      // A `file:` link means a file on the host; without a renderer that knows the host, it's text.
-      const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
-      if (to === null || !to) return <>{children}</>;
-      return (
-        <a href={to} target="_blank" rel="noreferrer noopener">
-          {children}
-        </a>
-      );
-    },
-    table: ({ children }) => (
-      <div className="md-table">
-        <table>{children}</table>
-      </div>
-    ),
-    img: ({ alt }) => <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>,
-    ...extra,
-  };
+  const components = useMemo<Components>(
+    () => ({
+      a: ({ href = '', children }: { href?: string; children?: ReactNode }) => {
+        // A `file:` link means a file on the host; without a renderer that knows the host, it's text.
+        const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
+        if (to === null || !to) return <>{children}</>;
+        return (
+          <a href={to} target="_blank" rel="noreferrer noopener">
+            {children}
+          </a>
+        );
+      },
+      table,
+      img,
+      ...extra,
+    }),
+    [resolveHref, extra],
+  );
+  const remarkPlugins = useMemo(() => (plugins ? [...PLUGINS, ...plugins] : PLUGINS), [plugins]);
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins ? [...PLUGINS, ...plugins] : PLUGINS} components={components} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

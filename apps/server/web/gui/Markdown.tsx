@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import type { Components } from 'react-markdown';
 import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips, resolveMention, useFileMentions } from '../mentions.ts';
 import { Markdown as SharedMarkdown } from '../Markdown.tsx';
 import { runsLanguage } from '../runInShell.ts';
@@ -16,6 +17,13 @@ import { reviewOf } from '../reviewLinks.ts';
  */
 /** A picture's chip: its place among the message's pictures (`pictures`), not a path. */
 const PICTURE = 'ah-picture:';
+
+/** A fenced block: copyable (runnable in a live session), or a mermaid diagram. */
+const pre: Components['pre'] = ({ children, node }) => {
+  const fence = fenceOf(node);
+  const block = <CodeBlock runnable={runsLanguage(fence.language)}>{children}</CodeBlock>;
+  return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
+};
 
 export const Markdown = memo(function Markdown({ text, uploads, pictures, onPicture }: { text: string; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
@@ -43,153 +51,149 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
     if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
     return out;
   }, [key, sessionKey, home, knownKey]);
-  return (
-    <SharedMarkdown
-      text={text}
-      plugins={plugins}
-      components={{
-        // A picture on the host draws (a relative one from the session's folder), and opens in
-        // the viewer; one on the web stays its name, as the shared renderer has it.
-        img: ({ src = '', alt }) => {
-          const local = typeof src === 'string' ? (linkedPath(src) ?? (/^([a-z][\w+.-]*:|\/\/|#)/i.test(src) || !src ? null : decodedHref(src.replace(/[?#].*$/, '')))) : null;
-          const path = local && gui.resolvePath(local);
-          if (!path || mediaKind(path) !== 'image') return <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
-          const url = gui.media ? gui.media.url(path) : gui.fileUrl(path);
-          const open = gui.media?.open ?? m?.open;
+  // Made once per context and message: a renderer made in render is a new element type each time,
+  // and React remounts every link and code block under it (and a code block's "copied" with them).
+  const components = useMemo<Components>(
+    () => ({
+      // A picture on the host draws (a relative one from the session's folder), and opens in
+      // the viewer; one on the web stays its name, as the shared renderer has it.
+      img: ({ src = '', alt }) => {
+        const local = typeof src === 'string' ? (linkedPath(src) ?? (/^([a-z][\w+.-]*:|\/\/|#)/i.test(src) || !src ? null : decodedHref(src.replace(/[?#].*$/, '')))) : null;
+        const path = local && gui.resolvePath(local);
+        if (!path || mediaKind(path) !== 'image') return <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
+        const url = gui.media ? gui.media.url(path) : gui.fileUrl(path);
+        const open = gui.media?.open ?? m?.open;
+        return (
+          <a className="md-picture-link" href={url} title={path} onClick={(e) => {
+            if (!open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            open(path);
+          }}>
+            <img className="md-picture" src={url} alt={alt ?? ''} loading="lazy" />
+          </a>
+        );
+      },
+      pre,
+      a: ({ href = '', children }) => {
+        if (gui.sessions && href.startsWith(SESSION_HREF)) {
+          const uid = decodeURIComponent(href.slice(SESSION_HREF.length));
+          const info = gui.sessions.lookup.get(uid);
           return (
-            <a className="md-picture-link" href={url} title={path} onClick={(e) => {
-              if (!open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-              e.preventDefault();
-              open(path);
-            }}>
-              <img className="md-picture" src={url} alt={alt ?? ''} loading="lazy" />
+            <a
+              className="mention-chip session-chip"
+              href={`#${encodeURIComponent(uid)}`}
+              title={`Open session ${info?.title ?? uid} (${uid})`}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                gui.sessions!.open(uid);
+              }}
+            >
+              {info?.status && <span className={`dot ${info.status}`} />}
+              <span>{info?.role === 'chief' ? '♛ ' : '#'}{children}</span>
             </a>
           );
-        },
-        pre: ({ children, node }) => {
-          const fence = fenceOf(node);
-          const block = <CodeBlock runnable={runsLanguage(fence.language)}>{children}</CodeBlock>;
-          return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
-        },
-        a: ({ href = '', children }) => {
-          if (gui.sessions && href.startsWith(SESSION_HREF)) {
-            const uid = decodeURIComponent(href.slice(SESSION_HREF.length));
-            const info = gui.sessions.lookup.get(uid);
-            return (
-              <a
-                className="mention-chip session-chip"
-                href={`#${encodeURIComponent(uid)}`}
-                title={`Open session ${info?.title ?? uid} (${uid})`}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                  e.preventDefault();
-                  gui.sessions!.open(uid);
-                }}
-              >
-                {info?.status && <span className={`dot ${info.status}`} />}
-                <span>{info?.role === 'chief' ? '♛ ' : '#'}{children}</span>
-              </a>
-            );
-          }
-          // A review on this page's host: a chip with its title that opens it here.
-          const rev = gui.reviews ? reviewOf(href, gui.reviews.origin) : null;
-          if (gui.reviews && rev) {
-            const label = gui.reviews.label(rev);
-            const go = gui.reviews.open;
-            const bare = [children].flat().join('') === href;
-            return (
-              <a className="mention-chip review-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                go(rev);
-              }}>
-                <Icon name="stack" size={13} />
-                <span>{bare ? label : children}</span>
-              </a>
-            );
-          }
-          // A pull request in a repository this host reviews: its review, here. The link is still
-          // GitHub's, for a new tab with a modifier (and the review has it too).
-          const pull = pullOf(href);
-          if (gui.pulls && reviewable(gui.pulls.repos, pull)) {
-            const label = pullLabel(pull);
-            const open = gui.pulls.open;
-            const bare = [children].flat().join('') === href;
-            return (
-              <a className="mention-chip pull-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                open(pull);
-              }}>
-                <Icon name="pull" size={13} />
-                <span>{bare ? label : children}</span>
-              </a>
-            );
-          }
-          const named = href.startsWith(MENTION_HREF) ? decodeURIComponent(href.slice(MENTION_HREF.length)) : null;
-          if (named?.startsWith(PICTURE) && onPicture) {
-            const at = Number(named.slice(PICTURE.length));
-            return (
-              // The picture, in the gallery with the message's others.
-              <a className="mention-chip" href={href} role="button" onClick={(e) => {
-                e.preventDefault();
-                onPicture(at);
-              }}>
-                {children}
-              </a>
-            );
-          }
-          if (m && href.startsWith(MENTION_HREF)) {
-            const path = decodeURIComponent(href.slice(MENTION_HREF.length));
-            return (
-              // A link still: a new tab with a modifier, the preview with a plain click or tap.
-              <a className="mention-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                m.open(path);
-              }}>
-                {children}
-              </a>
-            );
-          }
-          // Files on the host (`/home/…`, `~/…`, `file://…`) open through the files API instead
-          // of the web; pictures, video and sound in the media viewer, like a chip.
-          const local = linkedPath(href);
-          const path = local && gui.resolvePath(local);
-          if (path && gui.media && mediaKind(path)) {
-            const media = gui.media;
-            return (
-              <a href={media.url(path)} title={path} onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                media.open(path);
-              }}>
-                {children}
-              </a>
-            );
-          }
-          // Any other file opens in the viewer too (a Markdown document read as it's meant to be).
-          if (path && m) {
-            return (
-              <a href={gui.fileUrl(path)} title={path} onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                m.open(path);
-              }}>
-                {children}
-              </a>
-            );
-          }
-          const to = path ? gui.fileUrl(path) : href;
-          if (!to) return <>{children}</>;
+        }
+        // A review on this page's host: a chip with its title that opens it here.
+        const rev = gui.reviews ? reviewOf(href, gui.reviews.origin) : null;
+        if (gui.reviews && rev) {
+          const label = gui.reviews.label(rev);
+          const go = gui.reviews.open;
+          const bare = [children].flat().join('') === href;
           return (
-            <a href={to} target="_blank" rel="noreferrer noopener">
+            <a className="mention-chip review-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              go(rev);
+            }}>
+              <Icon name="stack" size={13} />
+              <span>{bare ? label : children}</span>
+            </a>
+          );
+        }
+        // A pull request in a repository this host reviews: its review, here. The link is still
+        // GitHub's, for a new tab with a modifier (and the review has it too).
+        const pull = pullOf(href);
+        if (gui.pulls && reviewable(gui.pulls.repos, pull)) {
+          const label = pullLabel(pull);
+          const open = gui.pulls.open;
+          const bare = [children].flat().join('') === href;
+          return (
+            <a className="mention-chip pull-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              open(pull);
+            }}>
+              <Icon name="pull" size={13} />
+              <span>{bare ? label : children}</span>
+            </a>
+          );
+        }
+        const named = href.startsWith(MENTION_HREF) ? decodeURIComponent(href.slice(MENTION_HREF.length)) : null;
+        if (named?.startsWith(PICTURE) && onPicture) {
+          const at = Number(named.slice(PICTURE.length));
+          return (
+            // The picture, in the gallery with the message's others.
+            <a className="mention-chip" href={href} role="button" onClick={(e) => {
+              e.preventDefault();
+              onPicture(at);
+            }}>
               {children}
             </a>
           );
-        },
-      }}
-    />
+        }
+        if (m && href.startsWith(MENTION_HREF)) {
+          const path = decodeURIComponent(href.slice(MENTION_HREF.length));
+          return (
+            // A link still: a new tab with a modifier, the preview with a plain click or tap.
+            <a className="mention-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              m.open(path);
+            }}>
+              {children}
+            </a>
+          );
+        }
+        // Files on the host (`/home/…`, `~/…`, `file://…`) open through the files API instead
+        // of the web; pictures, video and sound in the media viewer, like a chip.
+        const local = linkedPath(href);
+        const path = local && gui.resolvePath(local);
+        if (path && gui.media && mediaKind(path)) {
+          const media = gui.media;
+          return (
+            <a href={media.url(path)} title={path} onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              media.open(path);
+            }}>
+              {children}
+            </a>
+          );
+        }
+        // Any other file opens in the viewer too (a Markdown document read as it's meant to be).
+        if (path && m) {
+          return (
+            <a href={gui.fileUrl(path)} title={path} onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              m.open(path);
+            }}>
+              {children}
+            </a>
+          );
+        }
+        const to = path ? gui.fileUrl(path) : href;
+        if (!to) return <>{children}</>;
+        return (
+          <a href={to} target="_blank" rel="noreferrer noopener">
+            {children}
+          </a>
+        );
+      },
+    }),
+    [gui, onPicture],
   );
+  return <SharedMarkdown text={text} plugins={plugins} components={components} />;
 });
 
