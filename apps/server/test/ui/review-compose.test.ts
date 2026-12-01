@@ -33,14 +33,17 @@ test('desktop: a finding goes with a file to the agent, and on the PR as a revie
   const session = dialog.getByRole('combobox', { name: 'Session to send to' });
   await session.selectOption((await session.locator('option', { hasText: 'Fixer' }).first().getAttribute('value'))!);
   const post = dialog.getByRole('checkbox', { name: 'Also post on GitHub' });
-  assert.equal(await post.isChecked(), true, 'on, until you turn it off');
+  assert.equal(await post.isChecked(), false, 'off, until you turn it on: a post is public');
+  assert.equal(await dialog.getByRole('button', { name: 'Send', exact: true }).count(), 1);
+  await post.check();
   await dialog.locator('input[type=file]').setInputFiles({ name: 'repro.log', mimeType: 'text/plain', buffer: Buffer.from('c() returned 1\n') });
   await dialog.locator('.composer-file:not(.uploading)').waitFor({ timeout: 20_000 });
   const message = dialog.getByRole('textbox', { name: 'Message' });
   await message.press('End');
   await message.pressSequentially('\nThe log shows it.');
   if (shots) await dialog.screenshot({ path: join(shots, 'desktop-compose.png') });
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  // The button says where it goes.
+  await dialog.getByRole('button', { name: 'Send and post on GitHub', exact: true }).click();
   await dialog.waitFor({ state: 'detached', timeout: 20_000 });
 
   await until(async () => /Attached: '/.test(host.agentInput()), 20_000, 'the agent got it');
@@ -55,7 +58,7 @@ test('desktop: a finding goes with a file to the agent, and on the PR as a revie
   await ctx.close();
 });
 
-test('phone: turned off, it stays off, and nothing more goes on GitHub', { skip, timeout: 120_000 }, async () => {
+test('phone: off at first, nothing more goes on GitHub, and turned on it stays on', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   // The layer's bar, once the layer is in: its menu has the send.
   await page.getByRole('button', { name: 'Next layer, #3' }).waitFor({ timeout: 20_000 });
@@ -64,7 +67,7 @@ test('phone: turned off, it stays off, and nothing more goes on GitHub', { skip,
   const dialog = page.locator('dialog.review-dispatch');
   const message = dialog.getByRole('textbox', { name: 'Message' });
   await message.waitFor({ timeout: 20_000 });
-  await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).uncheck();
+  assert.equal(await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).isChecked(), false, 'off on this device too');
   await message.fill('Rename the helper.');
   if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'phone-compose.png') }));
   await dialog.getByRole('button', { name: 'Send', exact: true }).tap();
@@ -75,7 +78,14 @@ test('phone: turned off, it stays off, and nothing more goes on GitHub', { skip,
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
   await page.getByRole('button', { name: /^Send feedback to / }).tap();
   await dialog.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 20_000 });
-  assert.equal(await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).isChecked(), false, 'remembered');
+  await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).check();
+  await dialog.getByRole('button', { name: 'Close' }).tap();
+  await dialog.waitFor({ state: 'detached', timeout: 20_000 });
+  await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
+  await page.getByRole('button', { name: /^Send feedback to / }).tap();
+  await dialog.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 20_000 });
+  assert.equal(await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).isChecked(), true, 'remembered');
+  assert.equal(host.reviews().length, 1, 'turning it on posts nothing by itself');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
