@@ -237,3 +237,32 @@ test('desktop: a PR no session here made gets its review on GitHub: changes requ
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("desktop: moving to another layer never shows the last one's diff under it", { skip, timeout: 120_000 }, async () => {
+  await until(async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.filter((l: { pr: number; current?: unknown }) => [1, 2].includes(l.pr) && l.current).length === 2, 20_000, '#1 and #2 fetched');
+  const patch = (file: string) => `diff --git a/${file} b/${file}\nnew file mode 100644\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1 @@\n+export const x = 1;\n`;
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/1`);
+  await page.route('**/layers/1/diff?*', (route) => route.fulfill({ json: { kind: 'patch', text: patch('only-in-one.ts'), truncated: false, from: 'a', to: 'b' } }));
+  // #2's diff is slow to come.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/layers/2/diff?*', async (route) => {
+    await held;
+    await route.fulfill({ json: { kind: 'patch', text: patch('only-in-two.ts'), truncated: false, from: 'c', to: 'd' } });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const files = page.locator('.layer-diff .diff-file');
+  await files.filter({ hasText: 'only-in-one.ts' }).waitFor({ timeout: 20_000 });
+  await page.evaluate((id) => (location.hash = `#review/${id}/2`), host.stackId);
+  await page.locator('.layer-diff.is-loading, .layer-diff .panel-msg', { hasText: /Loading diff/ }).first().waitFor({ timeout: 10_000 });
+  // While #2's comes, nothing of #1's is there to read, or to file a finding on as #2's.
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await files.filter({ hasText: 'only-in-one.ts' }).count(), 0, "#1's diff under #2");
+    await page.waitForTimeout(200);
+  }
+  release();
+  await files.filter({ hasText: 'only-in-two.ts' }).waitFor({ timeout: 10_000 });
+  assert.equal(await files.filter({ hasText: 'only-in-one.ts' }).count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
