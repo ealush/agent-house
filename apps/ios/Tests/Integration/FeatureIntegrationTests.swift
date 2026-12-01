@@ -289,9 +289,10 @@ struct FeatureIntegrationTests {
         #expect(await session.apply(effort) == nil)
         #expect(session.notices.last?.text == "Switched to high effort" || session.notices.last?.text == "Switching to high effort when the agent is free", "\(session.notices.map(\.text))")
         // The agent took "/effort high" as a turn: straight away the host refuses a relaunch,
-        // and the app says to wait rather than passing the refusal on.
+        // and the app says to wait rather than passing the refusal on. (A list that already
+        // shows the turn plans to stop it: that's the next test.)
         let tooSoon = session.planMode("auto")
-        if case .relaunch = tooSoon {
+        if case .relaunch(let change, _, _, _) = tooSoon, !change.interrupt {
             #expect(await session.apply(tooSoon) == nil)
             #expect(session.notices.last?.text == "Wait until the session is idle to relaunch", "\(session.notices.map(\.text))")
         }
@@ -325,6 +326,38 @@ struct FeatureIntegrationTests {
         #expect(last.dto.launchMode == "auto", "the mode carries over")
         session.close()
         again.close()
+        account.deactivate()
+    }
+
+    @Test func aModePickedMidTurnStopsTheTurnRelaunchesAndCarriesOn() async throws {
+        let (app, account) = try await signedIn("Stop iPad")
+        let repo = try await project(account.api, "stop")
+        let row = try await start(account, NewSessionRequest(preset: "claude", cwd: repo, session: "it", label: "stop-agent", worktree: false))
+        let conversation = try await waitFor("conversation adopted", timeout: 25) { account.hub.row(row.key)?.dto.harnessId }
+        try await idle(account, row.key, "agent ready")
+        let session = SessionModel(key: row.key, hub: account.hub, outbox: app.outbox, surface: .gui)
+        #expect(session.hostStopsTurnForMode)
+        _ = try await account.api.send(row.key, text: "SLOW a long turn")
+        _ = try await waitFor("working", timeout: 10) { account.hub.row(row.key).flatMap { $0.dto.status == .busy ? true : nil } }
+
+        let mode = session.planMode("auto")
+        guard case .relaunch(let change, let title, _, _) = mode else {
+            Issue.record("expected a relaunch, got \(mode)")
+            return
+        }
+        #expect(change == LaunchState.Change(mode: "auto", interrupt: true))
+        #expect(title.hasPrefix("Stop and Relaunch"))
+        let relaunched = try #require(await session.apply(mode), "\(session.notices.map(\.text))")
+        let next = try await waitFor("relaunched with the mode", timeout: 40) { account.hub.row(relaunched).flatMap { $0.dto.launchMode == "auto" ? $0 : nil } }
+        #expect(next.dto.harnessId == conversation, "the same conversation")
+        // Asked to carry on, once it's back. (The fixture starts a new transcript on a resume, so
+        // what it took in is read from its screen.)
+        let deadline = Date().addingTimeInterval(40)
+        while try await !account.api.capture(relaunched).contains("RECEIVED:I restarted you in Run anything mode") {
+            guard Date() < deadline else { throw Timeout(what: "the agent asked to carry on") }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        session.close()
         account.deactivate()
     }
 

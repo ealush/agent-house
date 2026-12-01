@@ -24,6 +24,7 @@ enum AppProtocol {
         "media": 1,
         "notes": 2,
         "portable": 1,
+        "relaunchInterrupt": 1,
         "resumeInPlace": 1,
         "reviewChecks": 1,
         "reviewContext": 1,

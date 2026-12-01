@@ -599,7 +599,11 @@ final class SessionModel: Identifiable {
         launch.plan(LaunchState.Change(model: model, effort: effort), session: row?.dto)
     }
 
-    func planMode(_ id: String) -> LaunchState.Plan { launch.planMode(id, session: row?.dto) }
+    func planMode(_ id: String) -> LaunchState.Plan { launch.planMode(id, session: row?.dto, stopsTurn: hostStopsTurnForMode) }
+
+    /// The host stops a working or waiting session to relaunch it into a mode only a relaunch
+    /// reaches (agy's YOLO), rather than refusing until it's idle.
+    var hostStopsTurnForMode: Bool { hub.state(host: host)?.supports("relaunchInterrupt") ?? false }
 
     /// Carry out a plan (after any confirmation).
     func apply(_ plan: LaunchState.Plan) async -> String? {
@@ -626,7 +630,7 @@ final class SessionModel: Identifiable {
             return nil
         case .relaunch(let change, _, _, _):
             do {
-                let result = try await api.relaunch(ref, model: change.model, effort: change.effort, mode: change.mode)
+                let result = try await api.relaunch(ref, model: change.model, effort: change.effort, mode: change.mode, interrupt: change.interrupt)
                 notify("Relaunched with \(launch.describe(change))")
                 return result.uid
             } catch {
@@ -647,7 +651,7 @@ final class SessionModel: Identifiable {
                 return nil
             }
             guard let row else { return nil }
-            return await apply(launch.relaunchPlan(LaunchState.Change(mode: id), session: row.dto))
+            return await apply(launch.relaunchPlan(LaunchState.Change(mode: id), session: row.dto, stopsTurn: hostStopsTurnForMode))
         }
     }
 

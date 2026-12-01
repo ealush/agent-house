@@ -86,6 +86,8 @@ struct LaunchState: Equatable, Sendable {
         var model: String? = nil
         var effort: String? = nil
         var mode: String? = nil
+        /// A working or waiting session is stopped for it, and carries on after (`relaunchInterrupt`).
+        var interrupt = false
     }
 
     /// What applying a choice takes, decided before anything is sent.
@@ -97,7 +99,8 @@ struct LaunchState: Equatable, Sendable {
         case relaunch(Change, title: String, body: String, dangerous: Bool)
         /// Only the agent's own picker can do it (`/settings`), shown in its terminal.
         case terminalPicker(Setting)
-        /// The server refuses a relaunch while the session works, waits or has a queue.
+        /// The server refuses a relaunch while the session works, waits or has a queue (but
+        /// into a mode, on a host that stops the turn for it).
         case waitUntilIdle
         /// A live mode cycle, falling back to a relaunch (`/mode`).
         case switchMode(id: String, confirmDangerous: Bool)
@@ -128,21 +131,32 @@ struct LaunchState: Equatable, Sendable {
         return relaunchPlan(change, session: session!)
     }
 
-    /// Permission mode (`chooseMode`).
-    func planMode(_ id: String, session: SessionDTO?) -> Plan {
+    /// Permission mode (`chooseMode`). `stopsTurn`: the host stops a working or waiting
+    /// session for a relaunch into a mode (`relaunchInterrupt`).
+    func planMode(_ id: String, session: SessionDTO?, stopsTurn: Bool = false) -> Plan {
         guard let preset, let session, let target = preset.modes?.first(where: { $0.id == id }), id != mode?.id else { return .nothing }
-        guard preset.modeCycle != nil else { return relaunchPlan(Change(mode: id), session: session) }
+        guard preset.modeCycle != nil else { return relaunchPlan(Change(mode: id), session: session, stopsTurn: stopsTurn) }
         return .switchMode(id: id, confirmDangerous: target.dangerous == true)
     }
 
-    func relaunchPlan(_ change: Change, session: SessionDTO) -> Plan {
+    func relaunchPlan(_ change: Change, session: SessionDTO, stopsTurn: Bool = false) -> Plan {
         let same = change.model != nil ? change.model == model?.id : change.mode != nil ? change.mode == mode?.id : change.effort == (effort ?? "default")
         if same { return .nothing }
-        if session.status == .busy || session.status == .waiting || session.queued > 0 { return .waitUntilIdle }
+        // Only a mode: a model or effort change can wait for the turn to end.
+        let interrupt = Self.engaged(session) && change.mode != nil && stopsTurn
+        if Self.engaged(session) && !interrupt { return .waitUntilIdle }
         let what = describe(change)
         let dangerous = change.mode.flatMap { m in preset?.modes?.first { $0.id == m }?.dangerous } ?? false
-        let body = (dangerous ? "It will run any command and edit any file without asking. " : "") + "The session restarts with the new setting; the conversation, queue and snapshots carry over."
-        return .relaunch(change, title: "Relaunch with \(what)?", body: body, dangerous: dangerous)
+        let restarts = interrupt ? "\(preset?.name ?? "The agent") stops what it’s doing, restarts with the new setting and carries on" : "The session restarts with the new setting"
+        let body = (dangerous ? "It will run any command and edit any file without asking. " : "") + restarts + "; the conversation, queue and snapshots carry over."
+        var go = change
+        go.interrupt = interrupt
+        return .relaunch(go, title: interrupt ? "Stop and Relaunch with \(what)?" : "Relaunch with \(what)?", body: body, dangerous: dangerous)
+    }
+
+    /// Working, waiting or holding queued prompts: what a relaunch waits out.
+    static func engaged(_ session: SessionDTO) -> Bool {
+        session.status == .busy || session.status == .waiting || session.queued > 0
     }
 
     /// What the red shield in a session's header says while a dangerous permission mode is in

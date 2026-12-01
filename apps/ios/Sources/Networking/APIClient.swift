@@ -271,8 +271,9 @@ struct APIClient: Sendable {
     }
     func openSettings(_ uid: String, setting: String) async throws -> SendResult { try await call("POST", "\(s(uid))/settings", json: ["setting": setting]) }
     func switchMode(_ uid: String, mode: String) async throws -> SwitchModeResult { try await call("POST", "\(s(uid))/mode", json: ["mode": mode]) }
-    func relaunch(_ uid: String, model: String? = nil, effort: String? = nil, mode: String? = nil) async throws -> RelaunchResult {
-        try await call("POST", "\(s(uid))/relaunch", json: LaunchChange(model: model, effort: effort, mode: mode))
+    /// `interrupt`: a working or waiting session is stopped for it (`relaunchInterrupt`).
+    func relaunch(_ uid: String, model: String? = nil, effort: String? = nil, mode: String? = nil, interrupt: Bool = false) async throws -> RelaunchResult {
+        try await call("POST", "\(s(uid))/relaunch", json: LaunchChange(model: model, effort: effort, mode: mode, interrupt: interrupt ? true : nil))
     }
     func interrupt(_ uid: String) async throws { try await perform("POST", "\(s(uid))/interrupt") }
     func pin(_ uid: String, pinned: Bool) async throws { try await perform("POST", "\(s(uid))/pin", json: ["pinned": pinned]) }
@@ -672,7 +673,7 @@ private struct ChatAboutQuestions: Encodable {
     let chat = true
     let question: String?
 }
-private struct LaunchChange: Encodable { let model: String?; let effort: String?; let mode: String? }
+private struct LaunchChange: Encodable { let model: String?; let effort: String?; let mode: String?; var interrupt: Bool? = nil }
 private struct ModelsQuery: Encodable { let baseUrl: String; let apiKey: String?; let id: String? }
 private struct SummarizeBody: Encodable { let text: String; let subscriptionId: String? }
 private struct RefineBody: Encodable { let text: String; let style: String?; let phone: String? }
