@@ -71,7 +71,7 @@ test('the page shows the sign-in, holds the message, and signs in through the ca
   const composer = page.getByRole('form', { name: 'Message composer' });
   await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Look at the failing test');
   await composer.getByRole('button', { name: 'Send', exact: true }).tap();
-  await page.getByText("Your message goes in once you've signed in").waitFor();
+  await page.locator('.toast', { hasText: "Your message goes in once you've signed in" }).waitFor();
 
   // The device code, in place, with its link.
   await card.locator('.ask-option', { hasText: 'Sign in with Device Code' }).click();

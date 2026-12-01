@@ -64,7 +64,7 @@ test('YOLO picked while the agent works: stop and relaunch in it, and the agent 
   assert.match((await dialog.textContent()) ?? '', /Codex stops what it's doing, restarts with the new setting and carries on/);
   if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: join(shots, 'desktop-yolo-while-working.png') }));
   await dialog.getByRole('button', { name: 'Stop and relaunch' }).click();
-  await page.getByText('Relaunched with YOLO mode').waitFor({ timeout: 30_000 });
+  await page.locator('.toast', { hasText: 'Relaunched with YOLO mode' }).waitFor({ timeout: 30_000 });
 
   const back = await until(async () => (await windows(ah)).find((w) => w.harnessId === s.harnessId && w.uid !== s.uid && w.agent === 'codex'), 30_000, 'relaunched');
   assert.equal(back.launchMode, 'yolo');

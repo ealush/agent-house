@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type State, type Win } from './api.ts';
@@ -185,6 +186,15 @@ function handLinkPlace() {
   window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
 }
 
+/** The modal dialog on top, if one is open: the only part of the page a screen reader still reads. */
+function topModal(): HTMLDialogElement | null {
+  try {
+    return [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).pop() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** What a message held behind a screen in front of the agent's prompt waits for. */
 const HELD: Record<NonNullable<SendResult['held']>, string> = {
   signin: "Your message goes in once you've signed in",
@@ -212,6 +222,12 @@ export function App({ onLock }: { onLock: () => void }) {
   const [dialog, setDialog] = useState<'worktrees' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastOut, setToastOut] = useState(false);
+  // The toast's words for a screen reader, in a region that's always there (one born with its
+  // words is mostly not heard). Emptied first, so the same words twice are said twice.
+  const [spoken, setSpoken] = useState('');
+  // While a modal dialog is open everything behind it is inert, its live regions too: the
+  // region then speaks from inside the dialog (mounted empty first, so its words are heard).
+  const [speakIn, setSpeakIn] = useState<HTMLDialogElement | null>(null);
   const toastNow = useRef<string | null>(null);
   const [replyKey, setReplyKey] = useState(0);
   // Portrait phones, and a phone turned sideways: short, coarse, and still
@@ -878,11 +894,18 @@ export function App({ onLock }: { onLock: () => void }) {
     toastNow.current = msg;
     setToast(msg);
     setToastOut(false);
+    setSpoken('');
+    setSpeakIn(topModal());
+    requestAnimationFrame(() => toastNow.current === msg && setSpoken(msg));
     // As long as it takes to read: a short confirmation goes quickly, an error stays.
     // It rises away before it goes, instead of vanishing mid-read.
     const ms = Math.min(4500, Math.max(1600, 1200 + msg.length * 55));
     window.setTimeout(() => toastNow.current === msg && setToastOut(true), ms - 200);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), ms);
+    window.setTimeout(() => {
+      setToast((t) => (t === msg ? null : t));
+      setSpoken((t) => (t === msg ? '' : t));
+      if (toastNow.current === msg) setSpeakIn(null);
+    }, ms);
   }
 
   // In-page notifications are the fallback when Web Push isn't on (plain http).
@@ -1694,8 +1717,20 @@ export function App({ onLock }: { onLock: () => void }) {
 
       <CreatingReview />
       {toast && (
-        <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} role="status">
+        <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} aria-hidden>
           {toast}
+        </div>
+      )}
+      {speakIn?.isConnected ? (
+        createPortal(
+          <div className="sr-only" role="status">
+            {spoken}
+          </div>,
+          speakIn,
+        )
+      ) : (
+        <div className="sr-only" role="status">
+          {spoken}
         </div>
       )}
     </div>

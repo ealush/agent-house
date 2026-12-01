@@ -189,7 +189,8 @@ function Working({ detail }: { detail: string | null }) {
   const s = Math.floor((Date.now() - since.current) / 1000);
   const elapsed = s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   return (
-    <div className="working" aria-live="polite">
+    // Not a live region: its clock would be read out every second (GuiSurface's status says it once).
+    <div className="working">
       <span className="tool-dot running" />
       <span className="working-label">Working · {elapsed}</span>
       {/* A heredoc or a chained script is many lines; its first says what it is. */}
@@ -507,6 +508,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   };
 
   const waiting = w.status === 'waiting' && w.ask;
+  // For a screen reader: working, needs you, finished; each once, as it happens.
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    setSaid((was) => (w.status === 'busy' ? 'Working' : w.status === 'waiting' ? `${w.title} needs you` : was === 'Working' ? 'Finished' : ''));
+  }, [w.status, w.title]);
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
   const blank = !!recent && !blocks.length && !outgoing.length && w.status === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
@@ -546,6 +552,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       <AwaitingTool.Provider value={awaitingCall}>
       <TurnLive.Provider value={w.status === 'busy' || w.status === 'waiting'}>
       <div className={`surface gui ${hidden ? 'hidden' : ''}`}>
+        {/* What the session is doing, said once as it changes: there from the start, so it's heard. */}
+        <div className="sr-only" role="status">
+          {said}
+        </div>
         <div className="gui-scroll" ref={scroller} onScroll={onScroll}>
           <div
             className="gui-feed"
