@@ -2111,6 +2111,8 @@ struct LayerView: View {
                 lineAction("Ask", "sparkles", titles: titles)
             }
             .buttonStyle(.glass)
+            .accessibilityLabel("Ask the Reviewer About L\(String(number))")
+            .accessibilityIdentifier("line-ask")
             // Queue is the one to reach for (a finding kept with the review, sent with the rest);
             // Send goes to the session at once.
             Button {
@@ -2121,6 +2123,8 @@ struct LayerView: View {
             }
             .buttonStyle(.glassProminent)
             .tint(theme.accentStrong)
+            .accessibilityLabel("Queue a Finding on L\(String(number))")
+            .accessibilityIdentifier("line-queue")
             Button {
                 Haptics.selection()
                 quickCommentTarget = QuickCommentTarget(path: path, line: line)
@@ -2128,6 +2132,8 @@ struct LayerView: View {
                 lineAction("Send", "paperplane", titles: titles)
             }
             .buttonStyle(.glass)
+            .accessibilityLabel("Send L\(String(number)) to the Session Now")
+            .accessibilityIdentifier("line-send")
             Button {
                 selectedLines = nil
             } label: {
