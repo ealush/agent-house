@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, hostApi, normalize, subscribe, type HostApi, type State } from './api.ts';
 import { loadSealed, saveSealed } from './gui/feedCache.ts';
 import { reachText } from './errors.ts';
+import { hostMerger } from './hostMerge.ts';
 
 /**
  * Live state for every host: the local daemon plus each online peer it proxies.
@@ -67,19 +68,11 @@ export function useHosts(onState: (merged: State) => void) {
     return c;
   }
 
-  const all = useMemo<State | null>(() => {
-    if (!local) return null;
-    const tag = (s: State, self: boolean) => ({
-      windows: s.windows.map((w) => ({ ...w, host: s.hostname, key: self ? w.uid : `${s.hostname}/${w.uid}` })),
-      history: s.history.map((h) => ({ ...h, host: s.hostname })),
-    });
-    const parts = [tag(local, true), ...peerNames.filter((n) => peers[n]).map((n) => tag({ ...peers[n], hostname: n }, false))];
-    return {
-      ...local,
-      windows: parts.flatMap((p) => p.windows),
-      history: parts.flatMap((p) => p.history).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at),
-    };
-  }, [local, peers, peerKey]);
+  const [merge] = useState(hostMerger);
+  const all = useMemo<State | null>(
+    () => (local ? merge(local, peerNames.filter((n) => peers[n]).map((n) => [n, peers[n]])) : null),
+    [local, peers, peerKey],
+  );
 
   const merged = useMemo<State | null>(() => (all && hidden.size ? { ...all, windows: all.windows.filter((w) => !hidden.has(w.key)) } : all), [all, hidden]);
 
