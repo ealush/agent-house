@@ -357,6 +357,30 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(nextYear.hasPrefix("Dec 1") && nextYear.contains("2026") && nextYear.contains("1:05"), "another year: with that too (\(nextYear))")
 }
 
+@Test func aDividerGoesWhereTheConversationCrossesIntoAnotherDay() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Jerusalem")!
+    // 2026-11-30 21:50 UTC is 23:50 in Jerusalem; 22:10 UTC is ten past midnight there.
+    let lateNight = 1_796_075_400_000.0, pastMidnight = 1_796_076_600_000.0
+    let blocks: [FeedBlock] = [
+        .user(key: "1", seq: 1, at: lateNight, parts: [.text("Fix the login flash")]),
+        .agent(key: "2", seq: 2, at: lateNight + 60_000, items: []),
+        .notice(key: "3", seq: 3, at: 0, kind: .info, text: "No time on this one"),
+        .user(key: "4", seq: 4, at: pastMidnight, parts: [.text("Still there?")]),
+        .agent(key: "5", seq: 5, at: pastMidnight + 5_000, items: []),
+    ]
+    #expect(FeedProjection.dayBreaks(blocks, calendar: calendar) == ["4": pastMidnight], "between the last of one day and the first of the next, on the device's calendar")
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    #expect(FeedProjection.dayBreaks(blocks, calendar: utc).isEmpty, "where both are the same day, no divider")
+    #expect(FeedProjection.dayBreaks(Array(blocks[3...]), calendar: calendar).isEmpty, "the first in view has nothing before it to differ from")
+
+    let locale = Locale(identifier: "en_US")
+    let now = Date(timeIntervalSince1970: pastMidnight / 1000)
+    #expect(FeedProjection.dayLabel(pastMidnight, now: now, calendar: calendar, locale: locale) == "Tuesday, December 1")
+    #expect(FeedProjection.dayLabel(pastMidnight, now: now.addingTimeInterval(86_400 * 40), calendar: calendar, locale: locale).contains("2026"), "another year: with it")
+}
+
 @Test func aLongSessionsSnapshotReadsInOneLine() throws {
     // ah sends a snapshot as one line of JSON; a session full of screenshots runs to megabytes.
     let big = String(repeating: "x", count: 5_000_000)

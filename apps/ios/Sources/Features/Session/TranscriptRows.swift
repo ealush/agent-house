@@ -890,6 +890,35 @@ struct TurnFooter: View {
     }
 }
 
+/// Where the conversation crosses into another day: the date between two rules.
+struct DayDivider: View {
+    /// When the day's first message came (ms since 1970); named on this device's calendar.
+    let at: Double
+    @Environment(\.theme) private var theme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let label = FeedProjection.dayLabel(at)
+        HStack(spacing: 10) {
+            rule
+            Text(label)
+                .font(.ah(.caption2).weight(.medium))
+                .foregroundStyle(theme.faint)
+                .lineLimit(1)
+                .fixedSize()
+            rule
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(theme.lineStrong).frame(height: 1 / displayScale).frame(maxWidth: .infinity)
+    }
+}
+
 /// The agent at work: what it says it's doing (with a slow shimmer), how long it's been at
 /// it, and how to stop or steer from the keyboard. Still under Reduce Motion.
 struct WorkingRow: View {

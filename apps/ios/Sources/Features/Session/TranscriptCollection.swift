@@ -63,6 +63,8 @@ struct TranscriptContent: Equatable {
 
     var blocks: [FeedBlock] = []
     var ends: [String: TurnEnd] = [:]
+    /// The blocks that start another day than the one before them, with their time.
+    var dayBreaks: [String: Double] = [:]
     var outgoing: [Outbox.Item] = []
     var working: Working?
     var hasOlder = false
@@ -137,6 +139,7 @@ struct TranscriptCollection: View {
         let content = TranscriptContent(
             blocks: blocks,
             ends: session.turnEnds,
+            dayBreaks: session.dayBreaks(blocks),
             outgoing: session.outgoing,
             working: session.working ? .init(detail: session.row?.dto.detail ?? session.subagentNode?.activity, toolKind: session.activeToolKind, queued: session.queue.items.count, hardwareKeyboard: scene.hardwareKeyboard, steps: scene.app.preferences.focusMode ? session.stepsShown : nil) : nil,
             hasOlder: session.feed.hasOlder,
@@ -511,6 +514,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                 if let entry = blocksByID[id] {
                     let block = entry.block, index = entry.index
                     VStack(alignment: .leading, spacing: 0) {
+                        if let day = content.dayBreaks[block.id] {
+                            DayDivider(at: day)
+                                .padding(.bottom, TranscriptLayout.spacing)
+                        }
                         BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1)
                             .padding(.horizontal, 2)
                             .modifier(JumpHighlight(blockID: block.id, active: content.linked == block.id, nonce: content.highlightNonce, light: content.highlightLight, browsing: browsing == index))
@@ -538,6 +545,13 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                 if let item = content.outgoing.first(where: { $0.id == id }) {
                     let suppressArrival = flownOutgoingIDs.contains(id)
                     VStack(alignment: .trailing, spacing: 6) {
+                        // The first of today's while the transcript ends on another day: the
+                        // divider the host's copy of it will have, so it stays where it is.
+                        if item.id == content.outgoing.first?.id, let last = content.blocks.last(where: { $0.at > 0 }),
+                           !Calendar.current.isDateInToday(Date(timeIntervalSince1970: last.at / 1000)) {
+                            DayDivider(at: Date().timeIntervalSince1970 * 1000)
+                                .padding(.bottom, TranscriptLayout.spacing)
+                        }
                         UserBubble(text: item.text, pending: !item.waitingOn.isEmpty ? nil : item.state == .sending ? "Sending…" : "Sent", captionHangs: true)
                         if !item.waitingOn.isEmpty { UploadBar(outbox: session.outbox, item: item) }
                     }
@@ -633,7 +647,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         var changed: [TranscriptItem] = []
         for (index, block) in new.blocks.enumerated() where oldItems.contains(item(block.id)) {
             let last = index == new.blocks.count - 1
-            if let was = oldBlocks[item(block.id)], was.0 == block, was.1 == last, old.pictureLook == new.pictureLook, old.ends[block.id] == new.ends[block.id], (old.linked == block.id) == (new.linked == block.id), old.highlightNonce == new.highlightNonce || new.linked != block.id { continue }
+            if let was = oldBlocks[item(block.id)], was.0 == block, was.1 == last, old.pictureLook == new.pictureLook, old.ends[block.id] == new.ends[block.id], old.dayBreaks[block.id] == new.dayBreaks[block.id], (old.linked == block.id) == (new.linked == block.id), old.highlightNonce == new.highlightNonce || new.linked != block.id { continue }
             changed.append(item(block.id))
         }
         for item in new.outgoing where oldItems.contains(.outgoing(item.id)) && old.outgoing.first(where: { $0.id == item.id }) != item {

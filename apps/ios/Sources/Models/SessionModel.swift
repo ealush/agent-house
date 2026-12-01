@@ -53,6 +53,7 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var blocksCache: (count: Int, epoch: Int, last: Int, blocks: [FeedBlock])?
     @ObservationIgnored private var focusedCache: (count: Int, epoch: Int, last: Int, awaiting: String?, live: Bool, blocks: [FeedBlock])?
     @ObservationIgnored private var endsCache: (count: Int, epoch: Int, last: Int, working: Bool, ends: [String: TurnEnd])?
+    @ObservationIgnored private var daysCache: (count: Int, epoch: Int, first: String?, last: String?, breaks: [String: Double])?
 
     struct Notice: Equatable, Identifiable, Sendable {
         enum Tone: Sendable { case info, error }
@@ -281,6 +282,16 @@ final class SessionModel: Identifiable {
         let ends = FeedProjection.turnEnds(blocks, durations: FeedProjection.turnDurations(feed.entries), working: working)
         endsCache = (feed.entries.count, feed.epoch, last, working, ends)
         return ends
+    }
+
+    /// Where the shown blocks cross into another day: worked out again only when they change
+    /// at their ends (a page in above, a message in below) or the transcript is new.
+    func dayBreaks(_ blocks: [FeedBlock]) -> [String: Double] {
+        let first = blocks.first?.id, last = blocks.last?.id
+        if let cache = daysCache, cache.count == blocks.count, cache.epoch == feed.epoch, cache.first == first, cache.last == last { return cache.breaks }
+        let breaks = FeedProjection.dayBreaks(blocks)
+        daysCache = (blocks.count, feed.epoch, first, last, breaks)
+        return breaks
     }
 
     /// Optimistic bubbles still waiting for the transcript (queued ones live in the tray).
