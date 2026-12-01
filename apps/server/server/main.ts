@@ -895,6 +895,13 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   let file = resolve(DIST, rel);
   if (!file.startsWith(DIST + '/')) file = join(DIST, 'index.html');
   let body = await readFile(file).catch(() => null);
+  if (!body && (rel.startsWith('assets/') || extname(rel))) {
+    // A file asked for by name that isn't here (a chunk of the build an open tab loaded,
+    // before a deploy): a 404 nobody keeps. The page in its place, cached for a year as an
+    // asset, would break that chunk in this browser for good (web/main.tsx reloads instead).
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': cspFor() });
+    return res.end('Not found');
+  }
   if (!body) {
     file = join(DIST, 'index.html');
     body = await readFile(file).catch(() => null);

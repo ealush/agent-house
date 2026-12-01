@@ -1,5 +1,6 @@
 // The page against the browser it runs in: what the host's headers let it use (the
-// microphone, for dictation). A throwaway ah serving a build of the page; no agent runs.
+// microphone, for dictation), and an open tab outliving the build it loaded (a deploy took
+// its chunks away). A throwaway ah serving a build of the page; no agent runs.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -54,5 +55,40 @@ test('the page may use the microphone, so dictation can listen; the camera stays
     return { microphone: policy.allowsFeature('microphone'), camera: policy.allowsFeature('camera') };
   });
   assert.deepEqual(allowed, { microphone: true, camera: false });
+  await ctx.close();
+});
+
+/** Opens the page at `hash` and counts its loads (the first, then every reload). */
+async function counting(hash: string) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  let loads = 0;
+  page.on('load', () => loads++);
+  return { ctx, page, loads: () => loads, go: () => page.goto(url + hash, { waitUntil: 'load' }) };
+}
+
+test("a page whose chunk a deploy took away loads the new build once, and opens what was asked", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, loads, go } = await counting('');
+  // The tab's build had a Settings chunk the host no longer has; the reloaded page has its own.
+  let gone = true;
+  await page.route('**/assets/Settings-*.js', (route) => (gone ? ((gone = false), route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
+  await go();
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.evaluate(() => (location.hash = '#settings'));
+  await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor({ timeout: 15_000 });
+  assert.equal(loads(), 2, 'one reload');
+  assert.equal(await page.getByText('Something broke').count(), 0);
+  await ctx.close();
+});
+
+test('a chunk still missing after that reload says so, and never reloads again', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, loads, go } = await counting('');
+  await page.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 404, body: 'Not found' }));
+  await go();
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.evaluate(() => (location.hash = '#settings'));
+  await page.getByText('Something broke').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(3000);
+  assert.equal(loads(), 2, 'one reload, no loop');
   await ctx.close();
 });
