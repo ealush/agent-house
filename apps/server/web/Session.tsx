@@ -59,6 +59,7 @@ import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { MoveToSpaceDialog } from './SpaceDialogs.tsx';
+import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -432,6 +433,42 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         }
       }
     } catch {}
+  }, [w.key]);
+  // A link's place in this session (App's handLinkPlace: #<key>?view=&panel=&m=, as the app
+  // copies it): its view, a panel beside it, and a message, reached as a search hit's is.
+  useEffect(() => {
+    const take = (place: LinkPlace) => {
+      const stale = !(Date.now() - place.at < LINK_PLACE_TTL);
+      if (place.key !== w.key && !stale) return;
+      try {
+        sessionStorage.removeItem('ah.linkPlace');
+      } catch {}
+      // Left by a link whose session never opened then: not this one's to take now.
+      if (stale || place.key !== w.key) return;
+      if (place.message != null) {
+        setViewPref('gui');
+        setTab('main');
+        const jump = { host: w.host, uid: w.uid, seq: place.message };
+        try {
+          sessionStorage.setItem('ah.seqJump', JSON.stringify(jump));
+        } catch {}
+        window.dispatchEvent(new CustomEvent('ah:search-jump', { detail: jump }));
+      } else if (place.view) setViewPref(place.view);
+      if (place.panel) {
+        setPanel(place.panel);
+        setPanelCollapsed(false);
+        // A phone shows a panel in the session's place: the message comes first.
+        if (latest.current.narrow && place.message == null) setTab(place.panel);
+      }
+    };
+    try {
+      const kept = JSON.parse(sessionStorage.getItem('ah.linkPlace') ?? 'null') as LinkPlace | null;
+      if (kept) take(kept);
+    } catch {}
+    const heard = (event: Event) => take((event as CustomEvent<LinkPlace>).detail);
+    window.addEventListener('ah:link-place', heard);
+    return () => window.removeEventListener('ah:link-place', heard);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w.key]);
   useEffect(() => {
     const jump = (event: Event) => {
