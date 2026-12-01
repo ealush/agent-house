@@ -2952,8 +2952,9 @@ private struct DispatchSheet: View {
     @State private var target: String?
     @State private var drafting = false
     @State private var sending = false
-    /// Also on the PR, as a review: on until you turn it off, then remembered.
-    @AppStorage("review.postToGitHub") private var post = true
+    /// Also on the PR, as a review: off until you turn it on, then remembered for this host (a
+    /// post is public and can't be taken back from here).
+    @AppStorage private var post: Bool
 
     init(scene: SceneModel, model: ReviewModel, layer: Layer, kind: String? = nil, initialExtra: String = "") {
         self.scene = scene
@@ -2962,8 +2963,23 @@ private struct DispatchSheet: View {
         self.kind = kind
         self.initialExtra = initialExtra
         let api = model.review.api
+        _post = AppStorage(wrappedValue: false, Self.postKey(api))
         _box = State(initialValue: ComposerModel(api: api, outbox: scene.app.outbox, key: "review:\(layer.pr)", uid: "", isShell: false))
         _dictation = State(initialValue: DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak scene] in scene?.hub?.state(host: nil)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() }))
+    }
+
+    /// One switch a host, peers included: what was turned on for one isn't for another.
+    static func postKey(_ api: APIClient) -> String {
+        "review.postToGitHub@\(api.origin.absoluteString)\(api.scope.map { "/h/\($0)" } ?? "")"
+    }
+
+    /// What the stack's session is to it, said as it is: working on one of its branches, the
+    /// session the review was opened from (which may only have posted the link), or the one
+    /// earlier sends went to.
+    static func why(_ owner: StackOwner, stack: ReviewStack?) -> String {
+        if let branch = owner.branch, stack?.layers.contains(where: { $0.headRef == branch }) == true { return "on \(branch)" }
+        if owner.uid == stack?.origin?.uid { return "the review was opened from it" }
+        return "this review's sends go to it"
     }
 
     /// The host takes files and posts to GitHub with a send (`reviewPost`); an older one gets the words alone.
@@ -3062,8 +3078,8 @@ private struct DispatchSheet: View {
                 }
                 Section("Send to") {
                     Picker("Session", selection: $target) {
-                        if let owner = model.stack?.owner { Text("“\(owner.title)” (fixes go here)").tag(Optional(owner.uid)) }
-                        if let origin = model.stack?.origin, origin.uid != model.stack?.owner?.uid { Text("“\(origin.title)” (made the stack)").tag(Optional(origin.uid)) }
+                        if let owner = model.stack?.owner { Text("“\(owner.title)” (\(Self.why(owner, stack: model.stack)))").tag(Optional(owner.uid)) }
+                        if let origin = model.stack?.origin, origin.uid != model.stack?.owner?.uid { Text("“\(origin.title)” (the review was opened from it)").tag(Optional(origin.uid)) }
                         Text("A new agent in a fresh worktree").tag(String?.none)
                     }
                 }
@@ -3075,7 +3091,8 @@ private struct DispatchSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(sending ? "Sending…" : "Send", action: send)
+                    // Says so when it goes on GitHub too: a post is public.
+                    Button(sending ? "Sending…" : kind == nil && hostPosts && post ? "Send & Post" : "Send", action: send)
 .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canSend)
                     .buttonStyle(.glassProminent)
