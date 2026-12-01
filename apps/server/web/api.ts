@@ -688,9 +688,10 @@ export function hostApi(base: string) {
     migration: (id: string) => r<Migration>('GET', `/api/migrations/${enc(id)}`),
     moveRetry: (id: string) => r<Migration>('POST', `/api/migrations/${enc(id)}/retry`),
     moveCancel: (id: string) => r<Migration>('POST', `/api/migrations/${enc(id)}/cancel`),
-    send: async (ref: string, text: string, enter: boolean) => {
+    /** `id`: the message's name, so asking again after a lost answer never types it twice. */
+    send: async (ref: string, text: string, enter: boolean, id?: string) => {
       try {
-        const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter });
+        const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter, ...(id ? { id } : {}) });
         clientLog.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter, ...messageDetail(text) });
         return out;
       } catch (e) {

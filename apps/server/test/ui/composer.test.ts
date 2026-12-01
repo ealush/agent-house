@@ -64,7 +64,7 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-async function open(options: BrowserContextOptions, target = uid, theme: 'light' | 'dark' = 'light') {
+async function open(options: BrowserContextOptions, target = uid, theme: 'light' | 'dark' = 'light', setup?: (page: import('playwright-core').Page) => Promise<void>) {
   // A preceding assertion failure must not leave an old page attached to the host.
   for (const previous of browser.contexts()) await previous.close();
   // Each test starts from an empty box: a draft an earlier one left on the host keeps its files,
@@ -74,6 +74,7 @@ async function open(options: BrowserContextOptions, target = uid, theme: 'light'
   const errors: string[] = [];
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  await setup?.(page);
   await page.addInitScript((theme) => { localStorage.setItem('ah.view', 'gui'); localStorage.setItem('ah.theme', theme); }, theme);
   // The app keeps live streams open; readiness is the composer, not network silence.
   await page.goto(`http://localhost:${ah.port}/#${target}`, { waitUntil: 'domcontentloaded' });
@@ -186,6 +187,156 @@ test('phone: add menu uploads a real file, and failed sends return text and atta
   await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).waitFor();
   assert.equal(await input.inputValue(), 'Send with the attachment');
   assert.equal(await composer.locator('.composer-file').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/**
+ * How many times the host has `said`: typed into the fixture (it prints RECEIVED:<text> for each),
+ * or still waiting in its queue. Right after a send the session reads as working for 5 s, and what's
+ * sent then waits there before it's typed in (longer on a loaded CI runner): either way the host has
+ * it, and a message sent twice shows as two.
+ */
+// Read off the session's own window (a relaunch moves it; `it:` is whichever window is current).
+const received = async (said: string) => {
+  const id = ((await http(ah, 'GET', '/api/state')).json().windows as Array<{ uid: string; id: string }>).find((w) => w.uid === uid)?.id;
+  return id ? ah.tmux('capture-pane', '-p', '-S', '-400', '-t', id).split(`RECEIVED:${said}`).length - 1 : 0;
+};
+// Counted between the two, it can read one short for a moment (taken off the queue, not yet typed): wait for a count.
+const hostHas = async (said: string) => (await received(said)) + ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).filter((q) => q.text === said).length;
+
+/** The page as an older host (or a peer through one) has it: no `sendId` among its features. */
+async function asOlderHost(page: import('playwright-core').Page) {
+  await page.addInitScript(() => {
+    const strip = (data: string) => {
+      try {
+        const state = JSON.parse(data);
+        if (state?.features) delete state.features.sendId;
+        return JSON.stringify(state);
+      } catch {
+        return data;
+      }
+    };
+    const add = EventSource.prototype.addEventListener;
+    EventSource.prototype.addEventListener = function (type: string, listener: any, options?: any) {
+      if (type !== 'state' && type !== 'patch') return add.call(this, type, listener, options);
+      return add.call(this, type, (e: MessageEvent) => listener(new MessageEvent(e.type, { data: strip(e.data) })), options);
+    } as typeof add;
+  });
+  await page.route('**/api/state', async (route) => {
+    const res = await route.fetch();
+    const state = await res.json();
+    if (state?.features) delete state.features.sendId;
+    await route.fulfill({ response: res, json: state });
+  });
+}
+
+/** Sends `said` from the box; the first request (only) meets `first`, the rest go through. Returns each request's body. */
+async function sendWithFirst(page: import('playwright-core').Page, composer: import('playwright-core').Locator, input: import('playwright-core').Locator, said: string, first: (route: import('playwright-core').Route) => Promise<void>) {
+  const bodies: Array<{ id?: string; text: string }> = [];
+  let n = 0;
+  await page.route('**/api/sessions/*/send', async (route) => {
+    bodies.push(route.request().postDataJSON());
+    if (n++ === 0) return first(route);
+    return route.continue();
+  });
+  await input.fill(said);
+  // Queue, while the agent works.
+  await composer.getByRole('button', { name: /^(Send|Queue)$/ }).click();
+  return bodies;
+}
+const lostAnswer = async (route: import('playwright-core').Route) => {
+  await route.fetch();
+  await route.abort('connectionreset');
+};
+const neverArrived = (route: import('playwright-core').Route) => route.abort('internetdisconnected');
+
+test('desktop: a send whose answer was lost is asked again under its id, and typed in once', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  const said = `Answer lost on the way back ${Date.now()}`;
+  const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
+  await until(async () => (await hostHas(said)) > 0, 20_000, 'the host has it');
+  await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(3000);
+  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await input.inputValue(), '', 'not back in the box');
+  assert.ok(bodies.length >= 2, 'asked again');
+  assert.match(bodies[0].id ?? '', /^[\w-]{1,40}$/, 'the send carries its outbox id');
+  assert.deepEqual(new Set(bodies.map((b) => b.id)).size, 1, 'every ask under the same id');
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
+  assert.ok((await received(said)) <= 1, 'never typed twice');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a send that never reached the host comes back to the box, and sent again it is the same message to the host', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  const said = `Never reached the host ${Date.now()}`;
+  const ids: Array<string | undefined> = [];
+  const offline = (route: import('playwright-core').Route) => (ids.push(route.request().postDataJSON().id), route.abort('internetdisconnected'));
+  await page.route('**/api/sessions/*/send', offline);
+  await input.fill(said);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  const failed = page.getByRole('dialog').filter({ hasText: "Couldn't send" });
+  await failed.waitFor({ timeout: 20_000 });
+  assert.equal(await input.inputValue(), said, 'back in the box');
+  await failed.getByRole('button').first().click();
+  await page.unroute('**/api/sessions/*/send', offline);
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) ids.push(r.postDataJSON().id); });
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await until(async () => (await hostHas(said)) > 0, 20_000, 'sent the second time');
+  assert.match(ids[0] ?? '', /^[\w-]{1,40}$/);
+  assert.deepEqual(new Set(ids).size, 1, 'the same id throughout: had any reached the host, the host would not type it twice');
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
+  assert.ok((await received(said)) <= 1, 'never typed twice');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the same words said a moment ago are no proof a lost send arrived: it goes in again', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  const said = `Yes, go ahead ${Date.now()}`;
+  await input.fill(said);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'said once');
+  await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
+  // Said again; this time the request never reaches the host, and the next ask does.
+  await sendWithFirst(page, composer, input, said, neverArrived);
+  await until(async () => (await hostHas(said)) === 2, 20_000, 'said twice, as asked');
+  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0);
+  assert.equal(await input.inputValue(), '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop, an older host (no sendId): a lost answer is read off its conversation, a turn after the send', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const said = `Older host, answer lost ${Date.now()}`;
+  const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
+  await until(async () => (await hostHas(said)) > 0, 20_000, 'the host has it');
+  await page.waitForTimeout(5000);
+  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await input.inputValue(), '', 'not back in the box');
+  assert.equal(bodies.length, 1, 'not asked again: an older host would type it twice');
+  assert.equal(bodies[0].id, undefined, 'no id for a host that takes none');
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
+  assert.ok((await received(said)) <= 1, 'never typed twice');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop, an older host: the same words said a moment ago are no proof; the send comes back to the box', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const said = `Older host, yes ${Date.now()}`;
+  await input.fill(said);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'said once');
+  await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
+  await sendWithFirst(page, composer, input, said, neverArrived);
+  await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).waitFor({ timeout: 20_000 });
+  assert.equal(await input.inputValue(), said, 'back in the box, not shown as sent');
+  await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
+  assert.ok((await received(said)) <= 1, 'never typed twice');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -599,6 +750,22 @@ test('desktop: New session takes files for its first message, uploaded before th
   await dialog.getByRole('button', { name: /^Start/ }).click();
   const body = JSON.parse((await sent).postData() ?? '{}');
   assert.equal(body.text, `Read ${path} first`, 'the first message carries the file where its chip was');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop, an older host: a queued send whose answer was lost is found in its queue, and queued once', { skip, timeout: 60_000 }, async () => {
+  // After the queue test above, the fixture works for good: what's sent now is queued.
+  const queue = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>;
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', asOlderHost);
+  const said = `Older host, queued ${Date.now()}`;
+  const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
+  await until(async () => (await queue()).some((q) => q.text === said), 20_000, 'queued on the host');
+  await page.waitForTimeout(5000);
+  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await input.inputValue(), '', 'not back in the box to queue again');
+  assert.equal(bodies.length, 1);
+  assert.equal((await queue()).filter((q) => q.text === said).length, 1, 'queued once');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
