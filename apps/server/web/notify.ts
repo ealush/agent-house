@@ -17,6 +17,30 @@ export function registerWorker() {
   return registration;
 }
 
+/**
+ * A notification from the page itself (the fallback while Web Push is off). Where a page may not
+ * make one (Android Chrome, iOS Safari: `new Notification` throws, only a service worker may),
+ * the service worker shows it, and its tap opens `url` (sw.js). Never throws: a notification
+ * that can't be shown is no reason for the page to break.
+ */
+export function notifyFromPage(title: string, o: { body: string; tag: string; url: string }, onClick: () => void) {
+  try {
+    const n = new Notification(title, { body: o.body, tag: o.tag, icon: '/icon-512.png' });
+    n.onclick = () => {
+      window.focus();
+      onClick();
+      n.close();
+    };
+    return;
+  } catch {}
+  try {
+    void navigator.serviceWorker
+      ?.getRegistration()
+      .then((r) => r?.showNotification(title, { body: o.body, tag: o.tag, icon: '/icon-512.png', badge: '/icon-512.png', data: { url: o.url } }))
+      .catch(() => {});
+  } catch {}
+}
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body) });
   const json = await res.json();

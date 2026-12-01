@@ -1,10 +1,11 @@
 // The page against the browser it runs in: what the host's headers let it use (the
-// microphone, for dictation), and an open tab outliving the build it loaded (a deploy took
-// its chunks away). A throwaway ah serving a build of the page; no agent runs.
+// microphone, for dictation), an open tab outliving the build it loaded (a deploy took its
+// chunks away), and a browser that makes no notification from a page (Android Chrome).
+// A throwaway ah serving a build of the page; no agent runs, a stand-in draws a prompt.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,14 +29,22 @@ before(async () => {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
-  const saved = process.env.AH_DIST;
+  // A stand-in agent, named `claude` so ah detects it: a moment in, it asks for permission.
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'claude'), "#!/bin/bash\nsleep 3\nprintf ' Bash command\\n\\n   rm -rf build\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'\nsleep 600\n");
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
     ah = await startAh({ auth: { mode: 'off' } });
   } finally {
-    if (saved === undefined) delete process.env.AH_DIST;
-    else process.env.AH_DIST = saved;
+    process.env.PATH = saved.path;
+    if (saved.dist === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved.dist;
   }
+  ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
   url = `http://localhost:${ah.port}/`;
   browser = await chromium.launch({ executablePath: CHROME });
 });
@@ -90,5 +99,39 @@ test('a chunk still missing after that reload says so, and never reloads again',
   await page.getByText('Something broke').waitFor({ timeout: 15_000 });
   await page.waitForTimeout(3000);
   assert.equal(loads(), 2, 'one reload, no loop');
+  await ctx.close();
+});
+
+test("a browser that makes no notification from a page (Android Chrome) gets it from the service worker, and the page doesn't break", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => {
+    // As Android Chrome: notifications allowed, but only a service worker may show one.
+    class PageNotification {
+      static permission = 'granted';
+      static requestPermission = async () => 'granted';
+      constructor() {
+        throw new TypeError("Failed to construct 'Notification': Illegal constructor. Use ServiceWorkerRegistration.showNotification() instead.");
+      }
+    }
+    (window as any).Notification = PageNotification;
+    const shown: Array<{ title: string; url: string }> = [];
+    (window as any).shown = shown;
+    navigator.serviceWorker.getRegistration = async () => ({ showNotification: async (title: string, o: { data?: { url?: string } }) => void shown.push({ title, url: o.data?.url ?? '' }) }) as any;
+  });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.locator('.side-session', { hasText: 'zz-idle' }).first().waitFor({ timeout: 20_000 });
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-asks', 'claude');
+  await page.locator('.card-needs', { hasText: 'zz-asks' }).or(page.getByText('Something broke')).waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByText('Something broke').count(), 0, `the page broke: ${errors.join('; ')}`);
+  await page.waitForFunction(() => (window as any).shown.length > 0, null, { timeout: 10_000 });
+  const [shown] = await page.evaluate(() => (window as any).shown);
+  assert.match(shown.title, /zz-asks needs you/);
+  assert.match(shown.url, /^\/#[\w-]{4,40}$/, "its tap opens the session (sw.js)");
+  assert.equal(await page.getByText('Something broke').count(), 0);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
