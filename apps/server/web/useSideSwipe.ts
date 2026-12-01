@@ -43,6 +43,8 @@ export function useSideSwipe(
   // a finger can take the sidebar again while it is still settling.
   const isOpen = useRef(open);
   isOpen.current = open;
+  // The swipe's blocking touchmove listener (touchMoves.ts), kept on while the sidebar is open.
+  const blocking = useRef<ReturnType<typeof blockingMoves> | null>(null);
   const [peek, setPeek] = useState(false);
   // The drag's translateX (px, ≤ 0), painted onto the sheet whenever it is mounted.
   const at = useRef<number | null>(null);
@@ -73,6 +75,7 @@ export function useSideSwipe(
     let settling: (() => void) | null = null;
 
     const onStart = (e: TouchEvent) => {
+      moves.disarm();
       start = null;
       following = false;
       settling?.();
@@ -166,7 +169,13 @@ export function useSideSwipe(
       }
     };
     // Moves are listened to only from a touch that may slide the sidebar (touchMoves.ts): a scroll never waits.
-    const moves = blockingMoves(window, onMove);
+    const armed = blockingMoves(window, onMove);
+    // Open, the sidebar keeps it: WebKit treats a listener added once a touch has started as
+    // passive for that touch, and a drag across the open sidebar to put it away would scroll its
+    // list too. The page under it is out of reach then (inert), so nothing there waits on it.
+    const moves = { arm: armed.arm, disarm: () => (isOpen.current ? undefined : armed.disarm()) };
+    blocking.current = armed;
+    if (isOpen.current) armed.arm();
     window.addEventListener('touchstart', onStart, { capture: true, passive: true });
     window.addEventListener('touchend', onEnd, true);
     window.addEventListener('touchcancel', onEnd, true);
@@ -177,8 +186,15 @@ export function useSideSwipe(
       window.removeEventListener('touchend', onEnd, true);
       window.removeEventListener('touchcancel', onEnd, true);
       window.removeEventListener('keydown', onKey);
+      armed.disarm();
+      blocking.current = null;
     };
   }, [enabled, sheet, scrim]);
+  // Opened (by its button too) or closed: on or off with it.
+  useEffect(() => {
+    if (open) blocking.current?.arm();
+    else blocking.current?.disarm();
+  }, [open, enabled]);
 
   return enabled && peek;
 }

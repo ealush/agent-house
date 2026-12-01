@@ -73,6 +73,8 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
     };
 
     const onStart = (e: TouchEvent) => {
+      // A touch that can't become a swipe never waits on one.
+      moves.disarm();
       if (settling || e.touches.length !== 1) return;
       const t = e.touches[0];
       const target = e.target as Element | null;

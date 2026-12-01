@@ -726,8 +726,19 @@ test('iPad in portrait: the sidebar slides over the page, by its button, a swipe
   };
   await drag(6, 220);
   await over.waitFor();
+  // Open, a drag across it is the swipe's alone: its blocking touchmove listener stays on (WebKit
+  // treats one added once a touch has started as passive, and the list would scroll as well).
+  const blocking = async () => {
+    const { result } = (await cdp.send('Runtime.evaluate', { expression: 'window' })) as { result: { objectId: string } };
+    const { listeners } = (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId })) as { listeners: { type: string; passive: boolean }[] };
+    return listeners.filter((l) => l.type === 'touchmove' && !l.passive).length;
+  };
+  // Once it has settled open.
+  for (let i = 0; i < 20 && !(await blocking()); i++) await page.waitForTimeout(100);
+  assert.ok((await blocking()) > 0, 'open: a drag across it is the swipe\'s');
   await drag(220, 20);
   await over.waitFor({ state: 'detached' });
+  assert.equal(await blocking(), 0, 'closed: scrolling never waits on it');
   // Escape, and the dimmed page, close it too.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await over.waitFor();
