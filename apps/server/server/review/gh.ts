@@ -21,14 +21,42 @@ const opts = (root: string, timeout: number) => ({
 });
 const lastWords = (text: string) => (text.trim().split('\n').filter(Boolean).pop() ?? 'gh failed').replace(/^(?:error|X|!)\s*[:]?\s*/i, '');
 
+/** GitHub's own trouble (a 5xx): it says nothing about the request, and usually passes. */
+const serverTrouble = (words: string) => /\bHTTP 5\d\d\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Timeout)\b/i.test(words);
+/** Whether running it again can't change anything on GitHub: what's read, never what's written. */
+export function isRead(args: string[]): boolean {
+  const [cmd, sub] = args;
+  if (cmd === 'api') {
+    const i = args.findIndex((a) => a === '-X' || a === '--method');
+    if (i >= 0 && args[i + 1]?.toUpperCase() !== 'GET') return false;
+    if (args[1] === 'graphql') return !args.some((a) => /^query=\s*mutation\b/.test(a));
+    return !args.some((a) => a === '-f' || a === '-F' || a === '--field' || a === '--raw-field' || a === '--input');
+  }
+  if (cmd === 'pr') return ['list', 'view', 'diff', 'checks'].includes(sub);
+  if (cmd === 'run') return ['view', 'list'].includes(sub);
+  return cmd === 'repo' && sub === 'view';
+}
+/** How long a read waits before its one more try, after GitHub's own trouble. */
+export const ghRetry = { delayMs: 1_500 };
+
 async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS): Promise<string> {
-  try {
-    const { stdout } = await exec('gh', args, opts(root, timeout));
-    return stdout;
-  } catch (err) {
-    const e = err as { stderr?: string; stdout?: string; message: string; code?: string };
-    if (e.code === 'ENOENT') throw new GhError('gh is not installed on this host');
-    throw new GhError(lastWords(e.stderr || e.stdout || e.message));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { stdout } = await exec('gh', args, opts(root, timeout));
+      return stdout;
+    } catch (err) {
+      const e = err as { stderr?: string; stdout?: string; message: string; code?: string };
+      if (e.code === 'ENOENT') throw new GhError('gh is not installed on this host');
+      const words = lastWords(e.stderr || e.stdout || e.message);
+      if (!serverTrouble(words)) throw new GhError(words);
+      // A read is tried once more; a write isn't, since it may have landed.
+      if (attempt === 0 && isRead(args)) {
+        await new Promise((r) => setTimeout(r, ghRetry.delayMs));
+        continue;
+      }
+      const code = /\b(5\d\d)\b/.exec(words)?.[1];
+      throw new GhError(`GitHub had trouble answering${code ? ` (HTTP ${code})` : ''}; ${isRead(args) ? 'it is asked again at the next sync' : 'check on GitHub whether it went through'}`);
+    }
   }
 }
 

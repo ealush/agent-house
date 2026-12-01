@@ -30,6 +30,8 @@ const land = (n) => {
 };
 const CRLF = String.fromCharCode(13, 10);
 const http = (code, body) => { process.stdout.write('HTTP/2.0 ' + code + ' X' + CRLF + 'Content-Type: application/json' + CRLF + CRLF + JSON.stringify(body)); process.exit(code >= 400 ? 1 : 0); };
+// st.trouble: GitHub's own trouble (a 504) for the next that many reads of the PR list.
+if (a[0] === 'pr' && a[1] === 'list' && st.trouble > 0) { st.trouble--; save(); console.error('HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)'); process.exit(1); }
 if (a[0] === 'repo' && a[1] === 'view') out({ nameWithOwner: 'me/proj', defaultBranchRef: { name: 'main' }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
 else if (a[0] === 'pr' && a[1] === 'list') out(st.prs.filter((p) => a[3] === 'all' || p.state === 'OPEN'));
 else if (a[0] === 'pr' && a[1] === 'view') { const p = pr(a[2]); if (!p) { console.error('no pull requests found'); process.exit(1); } out(p); }
