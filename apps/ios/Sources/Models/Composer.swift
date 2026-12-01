@@ -536,6 +536,27 @@ final class ComposerModel {
             return String(collapsed.prefix(71)) + "…"
         }
 
+        /// A quote's words as its card shows them: its lines as written, without a heading's
+        /// #s or a quote's >, a list's - as •, the blank ones and a code fence's ``` lines left
+        /// out, the first few only.
+        var quoted: String {
+            body.components(separatedBy: .newlines)
+                .map { line in
+                    let line = line.trimmingCharacters(in: .whitespaces)
+                    for bullet in ["- [ ] ", "- [x] ", "- ", "* ", "+ "] where line.hasPrefix(bullet) {
+                        return "• " + line.dropFirst(bullet.count)
+                    }
+                    let marks = line.prefix { $0 == "#" || $0 == ">" }
+                    let rest = line.dropFirst(marks.count)
+                    // A heading's #s stand before a space; a quote's > before anything.
+                    guard !marks.isEmpty, rest.first == " " || !marks.contains("#") else { return line }
+                    return String(rest.drop { $0 == " " })
+                }
+                .filter { !$0.isEmpty && !$0.hasPrefix("```") && !$0.hasPrefix("~~~") }
+                .prefix(6)
+                .joined(separator: "\n")
+        }
+
         /// As the host keeps it with the draft (`draftParts`).
         var draftPart: DraftPart { DraftPart(kind: kind.rawValue, body: body, source: source) }
 
@@ -956,6 +977,8 @@ final class ComposerModel {
     func addSnippet(kind: Snippet.Kind, body: String, source: String? = nil) -> Snippet? {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // The same words quoted again (a block swiped twice) are the quote already there.
+        if kind == .quote, let same = snippets.first(where: { $0.kind == .quote && $0.body == trimmed }) { return same }
         nextSnippet += 1
         let snippet = Snippet(id: nextSnippet, kind: kind, source: source, body: trimmed)
         snippets.append(snippet)

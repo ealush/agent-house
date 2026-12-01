@@ -229,11 +229,6 @@ enum Markdown {
         return out
     }
 
-    /// Words going into a reply as a quote: each line behind `> `, at most `limit` lines.
-    static func quote(_ text: String, limit: Int = .max) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false).prefix(limit).map { "> \($0)" }.joined(separator: "\n") + "\n\n"
-    }
-
     /// Words selected in drawn prose, back as Markdown: a list's drawn marker (a bullet, a
     /// task box, a number) and its tab become `- ` or `N. `, a line break inside a paragraph
     /// a newline.

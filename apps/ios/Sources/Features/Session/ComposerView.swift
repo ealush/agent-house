@@ -55,7 +55,9 @@ struct ComposerView: View {
         guard roomHeight.isFinite else { return .infinity }
         let queueLine: CGFloat = session.queue.isEmpty || roomHeight < Self.roomForQueueLine ? 0 : 60
         let tiles: CGFloat = composer.attachments.isEmpty ? 0 : 76
-        let chips: CGFloat = composer.snippets.isEmpty ? 0 : 54
+        // A quote's card is up to three lines, the quotes at most their cap; the other chips share one row.
+        let quotes = composer.snippets.count { $0.kind == .quote }
+        let chips: CGFloat = min(CGFloat(quotes) * 76, SnippetChips.quotesCap) + (composer.snippets.count > quotes ? 54 : 0)
         let keeps = roomHeight > 300 ? Self.transcriptKeeps : 0
         return max(ComposerTextView.leastHeight, roomHeight - queueLine - tiles - chips - 36 - keeps)
     }
@@ -2633,19 +2635,113 @@ struct AttachmentTiles: View {
     }
 }
 
-/// Compact pillbox chips inside the composer holding quoted message references, reused prompts,
-/// and large pasted text blocks. Tapping any chip opens an editable popover so large references
-/// stay editable without overcrowding the composer text box.
+/// What the composer holds over its words: each quote as a quotation (its first lines beside a
+/// bar, ✕ to take it out), then reused prompts and large pasted text as compact pillbox chips.
+/// Tapping any of them opens an editable popover so large references stay editable without
+/// overcrowding the composer text box.
 struct SnippetChips: View {
+    /// The most the quotes take of the box: two cards and a bit. More scroll inside it, the
+    /// newest showing, so every card and its ✕ stay in reach with the keyboard up.
+    static let quotesCap: CGFloat = 160
+
     let composer: ComposerModel
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: ComposerModel.Snippet?
+    @State private var quotesHeight: CGFloat = 0
 
     var body: some View {
+        let quotes = composer.snippets.filter { $0.kind == .quote }
+        let chips = composer.snippets.filter { $0.kind != .quote }
+        VStack(alignment: .leading, spacing: 6) {
+            if !quotes.isEmpty {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(quotes) { quote in
+                            card(quote)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { quotesHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(.bottom)
+                // As tall as the cards, up to the cap: the box's own fixed size can't bound a
+                // scroll view (its ideal height is all of what's in it).
+                .frame(height: min(quotesHeight, Self.quotesCap))
+            }
+            if !chips.isEmpty { pills(chips) }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: composer.snippets.map(\.id))
+        .popover(item: $editing, arrowEdge: .bottom) { snippet in
+            SnippetEditorPopover(snippet: snippet) { updated in
+                composer.updateSnippet(snippet.id, body: updated)
+                editing = nil
+            } onRemove: {
+                remove(snippet)
+                editing = nil
+            }
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private func remove(_ snippet: ComposerModel.Snippet) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+            composer.removeSnippet(snippet.id)
+        }
+    }
+
+    /// A quote as a reply shows it: a bar down its side, its first lines, ✕ in the corner.
+    private func card(_ quote: ComposerModel.Snippet) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            Button {
+                Haptics.tap()
+                editing = quote
+            } label: {
+                HStack(spacing: 9) {
+                    Capsule()
+                        .fill(theme.accent)
+                        .frame(width: 3)
+                    Text(quote.quoted)
+                        .font(.ah(.subheadline))
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(3)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("snippet-chip-\(quote.kind.rawValue)")
+            .accessibilityLabel("\(quote.kind.title), \(quote.body.count) characters, \(quote.preview)")
+            .accessibilityHint("Opens popover to edit this text")
+
+            Button {
+                Haptics.selection()
+                remove(quote)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 17))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(theme.muted)
+                    .touchTarget(32)
+            }
+            .buttonStyle(.ahPress)
+            .accessibilityLabel("Remove \(quote.kind.title)")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, 10)
+        .padding(.trailing, 2)
+        .padding(.vertical, 6)
+        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func pills(_ chips: [ComposerModel.Snippet]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(composer.snippets) { snippet in
+                ForEach(chips) { snippet in
                     HStack(spacing: 8) {
                         Button {
                             Haptics.tap()
@@ -2688,9 +2784,7 @@ struct SnippetChips: View {
 
                         Button {
                             Haptics.selection()
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                                composer.removeSnippet(snippet.id)
-                            }
+                            remove(snippet)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 15))
@@ -2710,19 +2804,6 @@ struct SnippetChips: View {
                 }
             }
             .padding(.horizontal, 2)
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: composer.snippets.map(\.id))
-        .popover(item: $editing, arrowEdge: .bottom) { snippet in
-            SnippetEditorPopover(snippet: snippet) { updated in
-                composer.updateSnippet(snippet.id, body: updated)
-                editing = nil
-            } onRemove: {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                    composer.removeSnippet(snippet.id)
-                }
-                editing = nil
-            }
-            .presentationCompactAdaptation(.popover)
         }
     }
 }
