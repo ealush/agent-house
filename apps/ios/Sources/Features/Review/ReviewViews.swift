@@ -1388,7 +1388,7 @@ struct LayerView: View {
                     } else if confidence.readyToMerge {
                         verdictPill("Ready for \(layer.baseRef)", symbol: "checkmark.seal.fill", color: theme.done)
                     } else if confidence.onlyNeedsReview {
-                        verdictPill("Clean · Approve & Merge", symbol: "checkmark.seal", color: theme.accent)
+                        verdictPill("Clean · Needs your review", symbol: "checkmark.seal", color: theme.accent)
                     } else if let blocker = confidence.missing.first {
                         verdictPill(blocker, symbol: "exclamationmark.circle", color: theme.limited)
                     }
@@ -1635,14 +1635,15 @@ struct LayerView: View {
 
     /// Every file in the diff, to go straight to: its name, what it changes, whether it's viewed.
     private func filesMenu(_ files: [FileDiff], _ proxy: ScrollViewProxy) -> some View {
-        Menu {
+        let names = ReviewDiffPlaces.names(files.map(\.path))
+        return Menu {
             ForEach(files) { file in
                 Button {
                     Haptics.selection()
                     withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(Self.fileID(file.path), anchor: .top) }
                 } label: {
                     Label {
-                        Text((file.path as NSString).lastPathComponent)
+                        Text(names[file.path] ?? file.path)
                         Text("+\(file.additions) −\(file.deletions) · \((file.path as NSString).deletingLastPathComponent)")
                     } icon: {
                         Image(systemName: model.viewed.contains(file.path) ? "checkmark.circle.fill" : "circle")
@@ -2098,21 +2099,23 @@ struct LayerView: View {
                 lineAction("Ask", "sparkles", titles: titles)
             }
             .buttonStyle(.glass)
+            // Queue is the one to reach for (a finding kept with the review, sent with the rest);
+            // Send goes to the session at once.
             Button {
                 Haptics.selection()
                 addingFinding = true
             } label: {
-                lineAction("Queue", "flag", titles: titles)
+                lineAction("Queue", "flag.fill", titles: titles).foregroundStyle(theme.accentInk)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glassProminent)
+            .tint(theme.accentStrong)
             Button {
                 Haptics.selection()
                 quickCommentTarget = QuickCommentTarget(path: path, line: line)
             } label: {
-                lineAction("Send", "paperplane.fill", titles: titles).foregroundStyle(theme.accentInk)
+                lineAction("Send", "paperplane", titles: titles)
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.accentStrong)
+            .buttonStyle(.glass)
             Button {
                 selectedLines = nil
             } label: {
@@ -2262,20 +2265,9 @@ struct LayerView: View {
             }
             .buttonStyle(.glassProminent)
             .tint(theme.done)
-        } else if confidence.onlyNeedsReview {
-            Button {
-                Haptics.selection()
-                mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
-            } label: {
-                Label("Approve & Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
-                    .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.background)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(theme.done)
         } else if !reviewed {
+            // Reviewing comes first, even with every other gate green: a green Approve & Merge
+            // was the main action on a layer nobody had read yet (it's in ⋯ for that case).
             let approving = model.loading.contains("approve")
             Button {
                 Haptics.tap()
@@ -2326,17 +2318,10 @@ struct LayerView: View {
             if layer.state == "open" {
                 Section {
                     if confidence.onlyNeedsReview {
-                        Button("Mark Reviewed Only", systemImage: "checkmark.seal") {
-                            Haptics.tap()
-                            Task {
-                                await model.markReviewed(true)
-                                if model.layer?.approved == true {
-                                    Haptics.success()
-                                    scene.toast("Marked #\(String(layer.pr)) reviewed")
-                                }
-                            }
+                        Button("Approve & Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge") {
+                            Haptics.selection()
+                            mergeRequest = LayerMergeRequest(layer: layer, approveHead: true)
                         }
-                        .disabled(model.loading.contains("approve"))
                     }
                     let sessionTitle = model.linkedSession?.title ?? "Session"
                     Button("Send to \(sessionTitle)…", systemImage: "paperplane") {
@@ -2534,19 +2519,8 @@ private struct DiffFileBody: View, Equatable {
         a.selected == b.selected && a.maxLines == b.maxLines && a.file == b.file && a.findings == b.findings
     }
 
-    /// Where each finding sits among the file's lines: every line of its range (the new side's
-    /// numbers), and the last of them.
-    static func places(_ findings: [Finding], in lines: [DiffLine]) -> [(finding: Finding, lines: [Int])] {
-        findings.compactMap { f in
-            guard let start = f.lineStart else { return nil }
-            let end = max(start, f.lineEnd ?? start)
-            let at = lines.indices.filter { i in lines[i].kind != .del && lines[i].number.map { (start...end).contains($0) } == true }
-            return at.isEmpty ? nil : (f, at)
-        }
-    }
-
     var body: some View {
-        let placed = Self.places(findings, in: file.lines)
+        let placed = ReviewDiffPlaces.findings(findings, in: file.lines)
         var marks: [Int: Color] = [:]
         var under: [Int: [Finding]] = [:]
         for (finding, lines) in placed {
@@ -3385,6 +3359,15 @@ private struct ReviewerChatSheet: View {
         return model.thread.filter { $0.pr == nil || $0.pr == pr }
     }
 
+    /// The newest answer at its start; a question of yours (or nothing yet) at the bottom.
+    private func toLatest(_ proxy: ScrollViewProxy) {
+        if let last = visibleMessages.last, last.role != "user" {
+            proxy.scrollTo(last.id, anchor: .top)
+        } else {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
     var body: some View {
         let sessionTitle = model.linkedSession?.title ?? "Session"
         let busy = model.loading.contains("ask")
@@ -3584,9 +3567,12 @@ private struct ReviewerChatSheet: View {
                         }
                         .padding(16)
                     }
+                    // An answer opens at its start (a long one opened at its end, half a sheet
+                    // under its first words); what you asked, at the bottom.
                     .onChange(of: visibleMessages.count) { _, _ in
-                        withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        withAnimation(.smooth(duration: 0.25)) { toLatest(proxy) }
                     }
+                    .onAppear { toLatest(proxy) }
                     .onChange(of: busy) { _, nowBusy in
                         if nowBusy { withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo("thinking", anchor: .bottom) } }
                     }
