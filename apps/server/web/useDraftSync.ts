@@ -1,10 +1,61 @@
 import { useEffect, useRef, useState } from 'react';
-import { CLIENT_ID, deviceName, type HostApi } from './api.ts';
+import { ApiError, CLIENT_ID, deviceName, type HostApi } from './api.ts';
 
-/** Per session: the text we last saved to or loaded from the host. */
+/** Per session: the text the host has, as far as we know (saved there, or loaded from it). */
 const synced = new Map<string, string>();
 
 const SAVE_AFTER_MS = 700;
+
+type Save = { client: HostApi; target: string; text: string };
+
+/**
+ * Per session: the newest text to save that the host hasn't confirmed yet. Until it has, the
+ * box counts as typed in (`synced` is still the old text), so the host's copy never replaces
+ * it; a failed save stays here and is tried again.
+ */
+const unsaved = new Map<string, Save>();
+const saving = new Set<string>();
+const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; delay: number }>();
+
+/** Saves one at a time per session, in order, the newest text last; a failed one waits for a retry. */
+function save(next: Save) {
+  unsaved.set(next.target, next);
+  if (saving.has(next.target)) return; // the save under way sends the newest after it
+  const retry = retries.get(next.target);
+  if (retry) clearTimeout(retry.timer);
+  saving.add(next.target);
+  void (async () => {
+    try {
+      for (let s = unsaved.get(next.target); s; s = unsaved.get(next.target)) {
+        try {
+          await s.client.saveDraft(s.target, s.text);
+        } catch (e) {
+          // The host refused it (gone, too long): trying again won't change that. The box keeps it.
+          if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) {
+            if (unsaved.get(s.target) === s) unsaved.delete(s.target);
+            continue;
+          }
+          // Unreachable: again in a while (sooner when the device is back online or in front).
+          const delay = Math.min(30_000, (retries.get(s.target)?.delay ?? 1000) * 2);
+          retries.set(s.target, { delay, timer: setTimeout(() => retrySaves(s!.target), delay) });
+          return;
+        }
+        retries.delete(s.target);
+        synced.set(s.target, s.text);
+        if (unsaved.get(s.target) === s) unsaved.delete(s.target);
+      }
+    } finally {
+      saving.delete(next.target);
+    }
+  })();
+}
+
+/** Tries the failed saves again: one session's, or every one. */
+function retrySaves(target?: string) {
+  for (const s of [...unsaved.values()]) if (!target || s.target === target) save(s);
+}
+
+if (typeof window !== 'undefined') window.addEventListener('online', () => retrySaves());
 
 /**
  * Keeps a composer's unsent text on the host (server/drafts.ts), so a message
@@ -23,8 +74,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     const p = pending.current;
     if (!p) return;
     pending.current = null;
-    synced.set(p.target, p.text);
-    p.client.saveDraft(p.target, p.text).catch(() => {});
+    save(p);
   };
 
   // Pull: on open, and whenever this device comes back to the foreground.
@@ -35,7 +85,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
       client
         .draft(target)
         .then((d) => {
-          if (!live || pending.current) return;
+          if (!live || pending.current || unsaved.has(target)) return;
           const here = textRef.current;
           if (here !== (synced.get(target) ?? '')) return;
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
@@ -48,8 +98,10 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         .catch(() => {});
     void pull();
     const onShow = () => {
-      if (document.visibilityState === 'visible') void pull();
-      else flush(); // Put down here, picked up elsewhere: save what was typed.
+      if (document.visibilityState !== 'visible') return flush(); // Put down here, picked up elsewhere: save what was typed.
+      // Back in front: what the host couldn't take yet goes first, and wins over its copy.
+      retrySaves(target);
+      void pull();
     };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
@@ -63,14 +115,15 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
 
   // Push: shortly after typing stops.
   useEffect(() => {
-    if (text === (synced.get(target) ?? '') && !pending.current) return;
+    // Typed back to what the host has, over a save it never took: that one must not land later.
+    if (text === (synced.get(target) ?? '') && !pending.current && !unsaved.has(target)) return;
     if (text !== (synced.get(target) ?? '')) setFrom(null);
     pending.current = { client, target, text };
     const t = setTimeout(flush, SAVE_AFTER_MS);
     return () => clearTimeout(t);
   }, [client, target, text]);
 
-  /** Sent or cleared: tell the host now, not after the debounce. */
+  /** Sent or cleared: tell the host now, not after the debounce (after any save still under way). */
   const saveNow = (next: string) => {
     pending.current = { client, target, text: next };
     flush();
