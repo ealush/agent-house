@@ -3,6 +3,7 @@
 // bubble (or the queue tray as a queued row) until the transcript or the queue
 // list has the real thing. A send that fails takes it back out.
 import { useSyncExternalStore } from 'react';
+import { ApiError, type HostApi, type SendResult } from './api.ts';
 
 export type Outgoing = {
   id: string;
@@ -26,8 +27,11 @@ function set(next: Outgoing[]) {
   for (const fn of listeners) fn();
 }
 
-export function addOutgoing(uid: string, text: string, state: Outgoing['state']): string {
-  const id = `out-${Date.now()}-${++n}`;
+/**
+ * A bubble for a message being sent. Its id is the message's name to the host too (the send's
+ * idempotency id, server/api/input.ts): a fresh one, or `id` to send the same message again.
+ */
+export function addOutgoing(uid: string, text: string, state: Outgoing['state'], id = `out-${Date.now()}-${++n}-${Math.random().toString(36).slice(2, 6)}`): string {
   set([...items, { id, uid, text, at: Date.now(), state }]);
   return id;
 }
@@ -66,3 +70,44 @@ export function useOutbox(uid: string): Outgoing[] {
 
 /** Whitespace-insensitive, the way an agent's transcript may reflow what was typed. */
 export const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A send that got no answer (the connection dropped after the host may have typed it in), asked
+ * again under its id, on a host that takes one (`sendId`): it answers for the first if it took it,
+ * never typing it twice, or takes it now. Tried a few times; null while the host can't be reached.
+ * A refusal is thrown, as the send's own would be.
+ */
+export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000): Promise<SendResult | null> {
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(apart);
+    try {
+      return await client.send(uid, text, true, id);
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+    }
+  }
+  return null;
+}
+
+/**
+ * The same question for a host without `sendId` (an older host, or a peer through one), which
+ * names queued messages its own way: read off its queue and conversation, as the app's
+ * Outbox.landed does. 'queued': a row with these words, queued since the send; 'sent': a turn of
+ * yours with them written after the send (never one without a time, as grok's are, nor an earlier
+ * one with the same words: those prove nothing). Null in neither. Asked a few times, as a turn
+ * takes a moment to be written.
+ */
+export async function landed(client: HostApi, uid: string, o: Pick<Outgoing, 'text' | 'at'>, tries = 3, apart = 2000): Promise<'queued' | 'sent' | null> {
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(apart);
+    const queued = await client.queue(uid).catch(() => null);
+    // Queue rows carry the host's seconds.
+    if (queued?.some((q) => q.at * 1000 >= o.at - 10_000 && sameText(q.text, o.text))) return 'queued';
+    const page = await client.feedPage(uid, Infinity, 20).catch(() => null);
+    const said = (e: { parts: Array<{ type: string; text?: string }> }) => e.parts.map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('');
+    if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && sameText(said(e), o.text))) return 'sent';
+  }
+  return null;
+}

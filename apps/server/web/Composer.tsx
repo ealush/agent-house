@@ -2,13 +2,13 @@ import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
+import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { clipboardFiles } from './clipboard.ts';
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { ComposerOptions } from './ComposerOptions.tsx';
 import { SuggestList, triggerAt, useSuggestions } from './Suggest.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
-import { addOutgoing, removeOutgoing, updateOutgoing, useOutbox } from './outbox.ts';
+import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import { QueueTray, type QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { useDraftSync } from './useDraftSync.ts';
@@ -73,6 +73,12 @@ const attachments = new Map<string, Attachment[]>();
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
+/**
+ * Per session: a message that came back to the box after its send failed, with its id. Sent
+ * again as it was, it goes under that id: had the first reached the host after all, the host
+ * answers for it instead of typing it twice.
+ */
+const cameBack = new Map<string, { text: string; id: string }>();
 
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
@@ -309,7 +315,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // this only picks where it shows until the server says. Right after a send the
     // session list may not say "working" yet, so a message still landing counts too.
     const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
-    const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending');
+    const again = cameBack.get(target);
+    cameBack.delete(target);
+    const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', again?.text === draft ? again.id : undefined);
+    const at = Date.now();
+    // The host names the message by our id (`sendId`): asking again with it never types it twice.
+    const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
     recent.current = [draft, ...recent.current.filter((r) => r !== draft)];
     cursor.current = -1;
     setText('');
@@ -317,14 +328,35 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     editFiles(target, () => []);
     draftSync.saveNow('');
     sending.current = sending.current.then(async () => {
-      try {
-        const result = await client.send(target, draft, true);
+      const took = async (result: SendResult) => {
         // Back where it was before the tray shows the server's list, so it never shows at the end.
         if (before && result.outcome === 'queued' && result.queueId) await putBack(client, target, result.queueId, before);
         updateOutgoing(id, { state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
         onSent(result, { quiet: true });
-      } catch (e) {
+      };
+      try {
+        await took(await client.send(target, draft, true, named ? id : undefined));
+      } catch (first) {
+        let e = first;
+        // No answer isn't no: the connection can drop after the host typed it in, and the words
+        // back in the box were sent twice. Only that (not a refusal, nor an error the host
+        // answered with) is settled before they come back: asked again under its id where the
+        // host takes one, else looked for in its queue and conversation.
+        if (!(e instanceof ApiError)) {
+          try {
+            if (named) {
+              const result = await sendAgain(client, target, draft, id);
+              if (result) return await took(result);
+            } else {
+              const there = await landed(client, target, { text: draft, at });
+              if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
+            }
+          } catch (again) {
+            e = again;
+          }
+        }
         removeOutgoing([id]);
+        cameBack.set(target, { text: draft, id });
         // Back into the box, unless something new was typed or attached there meanwhile.
         if (target === current.current) setText((t) => t || typed);
         editFiles(target, (list) => (list.length ? list : sentFiles));
