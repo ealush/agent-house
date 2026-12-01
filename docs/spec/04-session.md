@@ -86,7 +86,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code
   block, a table), as it was written: that block alone slides with the finger,
-  the rest of the message stays. A block wider than the message (code, a table)
+  its chips with it (from a chip too), the rest of the message stays. A block wider than the message (code, a table)
   scrolls back first; at its start, the swipe quotes it. A tool's step has
   nothing to quote. A swipe on your own bubble slides all of it and puts it
   back in the box to edit. Selected words quote the same way (their edit

@@ -763,6 +763,52 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertEqual(cards.count, 0, "\(cards.count) quotes left in the box after \(taps) tries")
     }
 
+    /// 34. A block swiped from a "#N" chip in its words moves whole, chip and all: held on the chip
+    /// first, the block's picture is drawn (it went blank), and a chip that starts a line, reaching
+    /// past the words' edge, goes with it (its left side stayed behind). The demo agent's `/chips`:
+    /// a chip mid-line, one starting a paragraph, one starting a list's item.
+    func test34SwipeFromAChipMovesTheBlockWhole() async throws {
+        try await host.send(Self.main, ["/chips"])
+        open(Self.main)
+        settle(2)
+        // The reply's words are one text view: its first "#102" is mid-line in "Blocking: …", its
+        // first "#101" starts the next paragraph, and its second starts the list's first item.
+        let blocks: [(starts: String, chip: String, nth: Int, quoted: String)] = [
+            ("Blocking: ", "102", 0, "Blocking: #102"),
+            ("#101, the cache", "101", 0, "#101, the cache"),
+            ("cache keys", "101", 1, "#101, cache keys"),
+        ]
+        for block in blocks {
+            // The last quote's keyboard down, and back to the reply at the end.
+            if keyboardUp {
+                transcript.swipeDown()
+                settle(1)
+                transcript.swipeUp()
+                settle(1.5)
+            }
+            let texts = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", block.starts)).allElementsBoundByIndex
+            let words = try XCTUnwrap(texts.last { $0.frame.height > 0 }, "no words with \(block.starts)")
+            // The chip in those words: its link, top to bottom.
+            let links = words.links.allElementsBoundByIndex.filter { $0.label.contains(block.chip) || ($0.value as? String ?? "").contains(block.chip) }.sorted { $0.frame.minY < $1.frame.minY }
+            let chip = try XCTUnwrap(links.count > block.nth ? links[block.nth] : nil, "no #\(block.chip) chip for \(block.starts): \(words.links.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" })")
+            XCTAssertTrue(chip.frame.minY > topEdge && chip.frame.maxY < dock.frame.minY, "the #\(block.chip) chip for \(block.starts) isn't on screen (\(chip.frame))")
+            // Held briefly first, its link pressed (lit), then dragged; held much longer, the link
+            // lifts to be dragged itself and the swipe doesn't begin.
+            let start = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            settle(1)
+            let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
+            let drawn = swipe?["drawn"] as? Double ?? 0, chipOut = swipe?["chipOut"] as? Double ?? -1
+            XCTAssertGreaterThan(drawn, 0.01, "\(block.starts): the dragged block was drawn blank (\(swipe ?? [:]))")
+            XCTAssertEqual(chipOut, 0, accuracy: 0.5, "\(block.starts): a chip reached \(chipOut) pt past the dragged block, left in its place (\(swipe ?? [:]))")
+            let card = app.descendants(matching: .any)["snippet-chip-quote"]
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(block.starts): the swipe from its chip quoted nothing")
+            XCTAssertTrue(card.label.contains(block.quoted), "\(block.starts): the quote isn't its block: \(card.label)")
+            app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
+        }
+    }
+
     /// 18. Subagents: the chip is one of the setting chips over the box, its count changing in place
     /// (the box and the dock don't move, and the other chips stay whole beside it); its browser
     /// lists the tree, nested ones too; a child opens read-only (no box, its bar instead) and its bar

@@ -94,7 +94,8 @@ Debug builds launched with `-AHLayoutProbe` record the conversation's geometry a
 and scroll: bounds, safe area, the keyboard guide, the dock and float frames, the room, and the
 transcript's offset, content size, insets and anchor, and how far the last swipe to quote a
 message drew the block (or message) it dragged against how far the finger took it, how far the
-rest of the message moved meanwhile (it stays), and how long what it quoted was against the
+rest of the message moved meanwhile (it stays), how much of the dragged block was drawn (none:
+blank) and how far a chip in it reached past it, and how long what it quoted was against the
 whole message. No text is recorded. The record goes to the
 log (subsystem `dev.ealush.ah.native`, category `layout`) and to the value of a hidden accessibility
 element, `layout-probe`, which the layout tests read. `-AHLayoutHUD` also draws it in a corner of

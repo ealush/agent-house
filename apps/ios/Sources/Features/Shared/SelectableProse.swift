@@ -73,21 +73,7 @@ struct SelectableProse: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
-        // TextKit 2, as a nil container gives it: `init(usingTextLayoutManager:)` makes the view
-        // without running a subclass's own initializers, so its chips' list was never there.
-        let view = ProseTextView(frame: .zero, textContainer: nil)
-        view.isEditable = false
-        view.isSelectable = true
-        view.isScrollEnabled = false
-        view.backgroundColor = .clear
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        // A chip that starts a line reaches past the words' edge (`MentionChip.reach`).
-        view.clipsToBounds = false
-        view.dataDetectorTypes = []
-        // Each link run carries the accent itself.
-        view.linkTextAttributes = [:]
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let view = ProseTextView.make()
         view.delegate = context.coordinator
         // A brief tap on the words, off a link: the message's actions (`\.messageTapped`).
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
@@ -202,6 +188,8 @@ final class ProseTextView: UITextView {
     /// The chips behind its @files (`MentionChip`), and the text they were laid out for.
     private var chips: [UIView] = []
     private var chipsFor: (text: NSAttributedString, width: CGFloat)?
+    /// Its chips, for a swipe that drags a block to take them with it.
+    var chipViews: [UIView] { chips }
 
     override var attributedText: NSAttributedString! {
         didSet { setNeedsLayout() }
@@ -257,19 +245,58 @@ final class ProseTextView: UITextView {
         chipsFor = measured ? (text, bounds.width) : nil
     }
 
-    /// The Markdown of the block or list item at a point (`.quoteSource`), and where its lines
-    /// are, the view's width across.
-    func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect)? {
+    /// A text view for prose, laid out as the transcript draws it.
+    static func make() -> ProseTextView {
+        // TextKit 2, as a nil container gives it: `init(usingTextLayoutManager:)` makes the view
+        // without running a subclass's own initializers, so its chips' list was never there.
+        let view = ProseTextView(frame: .zero, textContainer: nil)
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        // A chip that starts a line reaches past the words' edge (`MentionChip.reach`).
+        view.clipsToBounds = false
+        view.dataDetectorTypes = []
+        // Each link run carries the accent itself.
+        view.linkTextAttributes = [:]
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    /// The words of one block (`range`) drawn afresh by themselves, chips and all, where they
+    /// stand in this view (its coordinates): what a swipe drags. A picture of what's on screen
+    /// caught a press on a chip half done: its highlight over the words, or all of them gone
+    /// while the link lifted to be dragged.
+    func copy(of range: NSRange) -> UIView? {
+        guard let text = attributedText, range.length > 0, NSMaxRange(range) <= text.length, bounds.width > 0 else { return nil }
+        let copy = Self.make()
+        copy.isSelectable = false
+        copy.isUserInteractionEnabled = false
+        copy.attributedText = text.attributedSubstring(from: range)
+        let height = ceil(copy.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+        copy.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        copy.layoutIfNeeded()
+        // Its first line where that line is here: a paragraph's spacing before it isn't there alone.
+        guard let here = position(from: beginningOfDocument, offset: range.location) else { return nil }
+        copy.frame.origin.y = caretRect(for: here).minY - copy.caretRect(for: copy.beginningOfDocument).minY
+        return copy
+    }
+
+    /// The Markdown of the block or list item at a point (`.quoteSource`), where its lines are,
+    /// the view's width across, and its words.
+    func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect, range: NSRange)? {
         guard let text = attributedText, text.length > 0, let position = closestPosition(to: point) else { return nil }
         let index = min(max(0, offset(from: beginningOfDocument, to: position)), text.length - 1)
         var range = NSRange()
         guard let source = (text.attribute(.quoteSource, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? QuoteSource)?.text else { return nil }
         guard let start = self.position(from: beginningOfDocument, offset: range.location),
               let end = self.position(from: start, offset: range.length),
-              let span = textRange(from: start, to: end) else { return (source, bounds) }
+              let span = textRange(from: start, to: end) else { return (source, bounds, range) }
         let lines = selectionRects(for: span).map(\.rect).filter { !$0.isEmpty && $0.minY.isFinite }.reduce(CGRect.null) { $0.union($1) }
-        guard !lines.isNull else { return (source, bounds) }
-        return (source, CGRect(x: 0, y: lines.minY, width: bounds.width, height: lines.height))
+        guard !lines.isNull else { return (source, bounds, range) }
+        return (source, CGRect(x: 0, y: lines.minY, width: bounds.width, height: lines.height), range)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

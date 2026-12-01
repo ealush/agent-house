@@ -15,7 +15,7 @@
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
 // leaves it working, and ah answers did_not_stop (for the tray saying why it wasn't sent); /media sends attachments (pictures, a clip, a recording, a PDF, a log) as the app's
 // composer would, then a picture pasted into the terminal and one the agent reads; /recording links a clip it left in
-// ~/Videos as a file:// URL, as agents do (the app plays it); /pull links a pull request in review (a chip that opens it); /wide answers with a code block wider than the message; /report writes a review to a Markdown file beside its
+// ~/Videos as a file:// URL, as agents do (the app plays it); /pull links a pull request in review (a chip that opens it); /chips writes "#N" chips mid-line and starting lines; /wide answers with a code block wider than the message; /report writes a review to a Markdown file beside its
 // evidence and links it the same way (the app reads it as a page). A folder holding `.demo-untrusted` opens on the
 // folder-trust picker, as Claude Code does in a folder it hasn't been trusted in; trusting it removes the mark.
 // A folder holding `.demo-deaf` loses every Enter: what's typed stays typed and never goes in, as a
@@ -297,6 +297,7 @@ function next() {
   if (prompt === '/report') return writtenReport();
   if (prompt.trim() === '/pull') return pullLink();
   if (prompt.trim() === '/wide') return wideCode();
+  if (prompt.trim() === '/chips') return chipLines();
   const sub = /^\/delegate(?:\s+(\d+))?$/.exec(prompt);
   if (sub) return delegate(sub[1] ? Number(sub[1]) : 60);
   const long = /^\/(stream|burst|stubborn|long)(?:\s+(\d+))?$/.exec(prompt);
@@ -496,6 +497,19 @@ function recording() {
   const file = demoRecording(process.env.HOME);
   if (!file) say('There is no ffmpeg here to make the clip with.', 1);
   else say(`I copied the 15-second cut into \`~/Videos\`.\n\n- 15-second cut: [file://${file}](file://${file})`, 2);
+  box();
+  next();
+}
+
+/**
+ * `/chips`: a reply whose pull requests are "#N" chips where they fall in its words: one mid-line
+ * ("Blocking: #102, …"), one starting a paragraph and one starting each item of a list, where the
+ * chip reaches past the words' left edge (the app's swipe to quote drags each block whole).
+ */
+function chipLines() {
+  clock = Math.max(clock, Date.now());
+  user('/chips', 1);
+  say('Blocking: #102, the invalidation fix. If its answer is lost, the next click makes a new id, so the review can get the note twice. The fix keeps one id per note until the host answers.\n\n#101, the cache: its CI rerun is still going. Every pull request on it, including the fix, waits on it.\n\n- #101, cache keys: one per user and page, so a list read twice is one entry.\n- #102, invalidation: a write drops the entries it changed, and nothing else.', 2);
   box();
   next();
 }
