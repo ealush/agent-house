@@ -51,7 +51,7 @@ struct StackManageSheet: View {
                 Section {
                     Picker("Fixes go to", selection: Binding(get: { stack.owner?.uid }, set: { uid in Task { await model.update(StackPatch(ownerUid: .some(uid))) } })) {
                         Text("Nobody yet").tag(String?.none)
-                        ForEach(owners) { o in Text("\(o.title)\(o.origin ? " (made it)" : "") — \(o.reason)").tag(Optional(o.uid)) }
+                        ForEach(owners) { o in Text("\(o.title) — \(o.why)").tag(Optional(o.uid)) }
                     }
                 } footer: {
                     Text("Requested fixes, restacks and merges you hand off go to this session.")

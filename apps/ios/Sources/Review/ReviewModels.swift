@@ -506,6 +506,15 @@ struct OwnerSuggestion: Codable, Equatable, Sendable, Hashable, Identifiable {
     let live: Bool
     let reason: String
     let origin: Bool
+
+    /// What it is to the stack, said for a person: where it works, or that the review was opened
+    /// from it (which may only have posted the link); "repo" was the wire's word.
+    var why: String {
+        if origin { return "the review was opened from it" }
+        if !live { return "ended" }
+        if reason == "branch", let branch { return "on \(branch)" }
+        return "in this repository"
+    }
 }
 
 /// What a question to the reviewer points at, besides the layer: lines carry the diff text you saw.
