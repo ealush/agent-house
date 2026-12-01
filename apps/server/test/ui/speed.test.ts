@@ -22,16 +22,16 @@ import { chrome } from './reviewHost.ts';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 
-/** What a layer may not exceed. Today's numbers with a margin; they tighten as the speed work lands. */
+/** What the page may not exceed: the targets the speed work (web-speed stack) reached. */
 const BUDGET = {
   /** Components one state patch redraws in the idle long conversation (none of its messages changed). */
-  idlePatch: 60,
+  idlePatch: 20,
   /** BlockView renders for each message the agent adds. */
   blockViewsPerMessage: 1.2,
   /** Components one state patch redraws in the inbox. */
-  inboxPatch: 100,
+  inboxPatch: 25,
   /** The longest main-thread task on desktop, in ms. */
-  longTask: 150,
+  longTask: 50,
 };
 
 let ah: Ah;

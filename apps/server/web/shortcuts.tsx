@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import { keepListFocus, roveKey } from './rove.ts';
 import { leafCount, registerProvider, resolveTree, searchTree, type PaletteNode, type ProviderId } from './palette.ts';
@@ -67,12 +67,13 @@ export function Keycaps({ chord, keys }: { chord?: Chord; keys?: string[] }) {
 /** The main modifier as drawn on a keycap: ⌘ on Apple devices, Ctrl elsewhere. */
 export const MOD = () => (isMac() ? '⌘' : 'Ctrl');
 
-export function ShortcutHint({ id }: { id: CommandId }) {
+// Memoized: it reads its own key bindings (useShortcutRevision), so a parent's redraw doesn't need it.
+export const ShortcutHint = memo(function ShortcutHint({ id }: { id: CommandId }) {
   useShortcutRevision();
   const chord = hintChord(id, isMac(), loadOverrides());
   if (!chord) return null;
   return <Keycaps chord={chord} />;
-}
+});
 
 export function shortcutTitle(label: string, id: CommandId): string {
   const chord = hintChord(id, isMac(), loadOverrides());
@@ -80,7 +81,7 @@ export function shortcutTitle(label: string, id: CommandId): string {
 }
 
 /** One capture-phase listener for the whole app. Mounted once, inside the signed-in shell. */
-export function Shortcuts() {
+export const Shortcuts = memo(function Shortcuts() {
   useEffect(() => {
     window.addEventListener('keydown', handleShortcutKey, true);
     // Bubble phase: lists with their own arrow handling get the key first.
@@ -93,7 +94,7 @@ export function Shortcuts() {
     };
   }, []);
   return null;
-}
+});
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {
@@ -643,7 +644,8 @@ export function ConfirmKeys() {
  * chords that work right now appear, each with its key. Any other key, or
  * letting go, hides it; the chord itself still runs as usual.
  */
-export function WhichKey() {
+// Memoized, as Shortcuts: no props, its own state; the app's redraws pass it by.
+export const WhichKey = memo(function WhichKey() {
   const [shown, setShown] = useState<{ mods: string[]; items: ReturnType<typeof chordsFor> } | null>(null);
   useEffect(() => {
     let timer: number | undefined;
@@ -694,4 +696,4 @@ export function WhichKey() {
       </ul>
     </div>
   );
-}
+});

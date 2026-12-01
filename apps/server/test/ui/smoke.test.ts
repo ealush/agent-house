@@ -128,6 +128,21 @@ test('desktop: the terminal is fetched once the inbox is up, and at once when th
   assert.ok(session.terminal < session.loaded, `a session: with the page (${Math.round(session.terminal)} ms vs ${Math.round(session.loaded)} ms)`);
 });
 
+test("desktop: a row's age moves on with the clock, though nothing about its session changed", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.clock.install();
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const when = page.locator('.rows .row', { hasText: 'zz-idle' }).first().locator('.when');
+  await when.waitFor();
+  const before = await when.innerText();
+  // Seven minutes on: the row is the same session, only its age is older.
+  await page.clock.runFor(7 * 60_000);
+  await page.waitForFunction((was) => document.querySelector('.rows .row .when') && [...document.querySelectorAll('.rows .row')].find((r) => r.textContent?.includes('zz-idle'))?.querySelector('.when')?.textContent !== was, before, { timeout: 10_000 });
+  assert.notEqual(await when.innerText(), before);
+  await ctx.close();
+});
+
 test('desktop: a session opens its terminal, and Back returns to the inbox', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
