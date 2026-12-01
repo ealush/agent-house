@@ -44,6 +44,13 @@ export type PortalTab = 'overview' | 'notes';
 export type SpaceTool = 'files' | 'tasks' | 'memory' | 'context' | 'chief' | 'note';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
+
+/**
+ * Send to Chief's hand-off ids, per note, Chief and words, kept until the host says for certain
+ * what became of one (delivered, queued, failed). Pressed again after an answer that never came
+ * or an uncertain one, it's the same hand-off, which the host never delivers twice.
+ */
+const chiefHandoffs = new Map<string, string>();
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 
 const TASK_STATUSES: Array<{ id: FleetTaskStatus; label: string }> = [
@@ -623,12 +630,27 @@ function SpaceNotesPane({
     }
   }
 
-  async function sendToChief(note: Note, chief: Win) {
+  /**
+   * Hands the note to the Chief and says what the host answers (its `outcome`, as Send to… does):
+   * on the note only once it's there. `again`: the same hand-off, sent again because you said so.
+   */
+  async function sendToChief(note: Note, chief: Win, resend = false) {
+    const key = `${host}\n${note.id}\n${chief.uid}\n${note.markdown}`;
+    let id = chiefHandoffs.get(key);
+    if (!id) chiefHandoffs.set(key, (id = crypto.randomUUID()));
     try {
-      const id = crypto.randomUUID();
-      await client.handNote({ id, noteId: note.id, revision: note.revision, target: chief.uid, text: note.markdown });
+      const h = await client.handNote({ id, noteId: note.id, revision: note.revision, target: chief.uid, text: note.markdown, ...(resend ? { resend: true } : {}) });
+      if (h.outcome !== 'uncertain') chiefHandoffs.delete(key);
+      if (h.outcome === 'failed') return toast(h.error ? `It didn't reach ${chief.title}: ${h.error}` : `It didn't reach ${chief.title}. Nothing was sent; try again.`);
+      if (h.outcome === 'uncertain') {
+        // Cut off mid-send: the host can't tell whether it went. Sent again only when asked, as
+        // the same hand-off (the host never delivers one id twice on its own).
+        const resend = await askConfirm({ title: `“${noteTitle(note)}” may have reached ${chief.title}`, body: "The host can't tell whether it went. Send it again?", confirm: 'Send again' });
+        if (resend) await sendToChief(note, chief, true);
+        return;
+      }
       book.recordSession(note.id, { uid: chief.uid, host, title: chief.title, via: 'handoff', at: Math.floor(Date.now() / 1000) });
-      toast(`Sent "${noteTitle(note)}" to ${chief.title}`);
+      toast(h.outcome === 'queued' ? `Queued "${noteTitle(note)}" for ${chief.title}` : `Sent "${noteTitle(note)}" to ${chief.title}`);
     } catch (e) {
       toast(errorText(e));
     }

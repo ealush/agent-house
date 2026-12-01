@@ -10,6 +10,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -220,5 +221,65 @@ test("phone: the menu is an action sheet with the Spaces and New Space…; a Spa
   await spaceSheet.getByRole('menuitem', { name: 'Files' }).click();
   await page.locator('dialog.space-tool-sheet[open]').waitFor();
   await shot(page, 'spaces-12-phone-files.png');
+  await ctx.close();
+});
+
+test("desktop: Send to Chief says what the host says: no answer and maybe sent keep the same hand-off (sent again only when asked), not sent, sent", { skip, timeout: 120_000 }, async () => {
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Brief' } })).status, 201);
+  const dir = join(ah.dir, 'home', 'spaces', 'Brief');
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: dir, label: 'Brief Chief', space: 'Brief', supervision: { role: 'chief', space: 'Brief' } } });
+  assert.equal(made.status, 201, made.body);
+  const { hostname } = (await http(ah, 'GET', '/api/state')).json();
+  const noteId = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${noteId}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Ship plan', markdown: '# Ship plan\n\n- cut the branch', project: { host: hostname, path: dir } } });
+  assert.equal(put.status, 201, put.body);
+
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  // The host's answers, one per hand-off asked for: the first never comes back.
+  const answers: string[] = ['lost', 'failed', 'uncertain', 'delivered'];
+  const asked: Array<{ id: string; resend?: boolean }> = [];
+  await page.route('**/api/notes/handoffs', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataJSON();
+    asked.push({ id: body.id, resend: body.resend });
+    const outcome = answers.shift()!;
+    if (outcome === 'lost') return route.abort('connectionreset');
+    await route.fulfill({ json: { id: body.id, noteId, revision: 1, target: body.target, outcome, queueId: null, resumed: false, error: outcome === 'failed' ? 'no such session' : null, replay: false, at: Date.now() / 1000 } });
+  });
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Brief/ }).click();
+  await page.getByRole('tablist', { name: 'Brief: sessions or notes' }).getByRole('tab', { name: /Notes/ }).click();
+  await page.locator('.note-row', { hasText: 'Ship plan' }).click();
+  const send = page.getByRole('button', { name: 'Send to Chief' });
+  const toast = page.locator('.toast');
+
+  // No answer: said, and pressed again it's the same hand-off (the host never delivers one twice).
+  await send.click();
+  await toast.waitFor();
+  assert.equal(await toast.filter({ hasText: /^Sent/ }).count(), 0);
+  await toast.waitFor({ state: 'detached', timeout: 10_000 });
+
+  // Failed: said, and not recorded as sent.
+  await send.click();
+  await toast.filter({ hasText: /didn.t reach Brief Chief: no such session/ }).waitFor();
+  assert.equal(await toast.filter({ hasText: /^Sent/ }).count(), 0);
+  await toast.waitFor({ state: 'detached', timeout: 10_000 });
+
+  // Uncertain: the host can't tell; sent again only when you say so, as the same hand-off.
+  await send.click();
+  const unsure = page.getByRole('dialog').filter({ hasText: /may have reached Brief Chief/ });
+  await unsure.waitFor();
+  await unsure.getByRole('button', { name: 'Send again' }).click();
+  await toast.filter({ hasText: 'Sent "Ship plan" to Brief Chief' }).waitFor();
+  assert.equal(asked.length, 4);
+  assert.equal(asked[1].id, asked[0].id, 'after an answer that never came, the same hand-off');
+  assert.equal(asked[1].resend, undefined, 'not sent again on its own');
+  assert.notEqual(asked[2].id, asked[1].id, 'a new hand-off after one that failed');
+  assert.deepEqual(asked[3], { id: asked[2].id, resend: true }, 'the same hand-off, sent again on purpose');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
