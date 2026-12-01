@@ -1,6 +1,6 @@
 // Small request/response helpers shared by the routes.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { brotliCompress, gzip, constants } from 'node:zlib';
+import { brotliCompress, createBrotliCompress, createGzip, gzip, constants } from 'node:zlib';
 import { pickEncoding } from './compress.ts';
 import { DomainError } from './errors.ts';
 
@@ -99,6 +99,48 @@ export function sse(res: ServerResponse, chunk: string) {
   if (res.destroyed) return;
   if (res.writableLength > 8 * 1024 * 1024) return void res.destroy();
   res.write(chunk);
+}
+
+/** Past this much unread (a phone asleep behind tailscale serve, a stalled proxy), a stream is dropped. */
+const UNREAD_MAX = 8 * 1024 * 1024;
+
+export type EventStream = { send: (chunk: string) => void; end: () => void };
+
+/**
+ * A server-sent event stream, compressed for a client that takes it: the state's first frame is
+ * ~40 KB and a transcript's snapshot hundreds, resent on every return of a phone that dropped the
+ * connection. The compressor is flushed after each event, so every one goes out whole as it
+ * happens (and Tailscale Serve passes event streams on unbuffered). Its window carries over from
+ * event to event, which is what makes small patches small. Past UNREAD_MAX, as sse().
+ */
+export function eventStream(req: IncomingMessage, res: ServerResponse): EventStream {
+  const encoding = pickEncoding(req.headers['accept-encoding']);
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+    ...(encoding ? { 'content-encoding': encoding, vary: 'accept-encoding' } : {}),
+  });
+  if (!encoding) return { send: (chunk) => sse(res, chunk), end: () => res.end() };
+  // A small window and a fast level: one of these lives per open stream.
+  const z =
+    encoding === 'br'
+      ? createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 18, [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT } })
+      : createGzip({ level: 6, memLevel: 8 });
+  const flush = encoding === 'br' ? constants.BROTLI_OPERATION_FLUSH : constants.Z_SYNC_FLUSH;
+  z.on('error', () => res.destroy());
+  z.pipe(res);
+  res.on('close', () => z.destroy());
+  return {
+    send(chunk) {
+      if (res.destroyed || z.destroyed) return;
+      if (res.writableLength + z.writableLength + z.readableLength > UNREAD_MAX) return void res.destroy();
+      z.write(chunk);
+      z.flush(flush);
+    },
+    end: () => z.end(),
+  };
 }
 
 /** Extracts the acting session uid from `X-AH-Session` when a CLI/session calls the daemon. */

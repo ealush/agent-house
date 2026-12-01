@@ -3,7 +3,7 @@
 import { API_VERSION } from '../core.ts';
 import { features } from '../features.ts';
 import { hostName } from '../host.ts';
-import { send, sse } from '../http.ts';
+import { eventStream, send } from '../http.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Core } from '../core.ts';
@@ -30,18 +30,18 @@ export function stateRoutes({ auth, config, core }: StateRouteDeps): Route[] {
     }),
     route('GET', /^\/api\/events$/, ({ req, res, url, caller }) => {
       // Server-sent state pushes: one stream per client instead of polling.
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      const stream = eventStream(req, res);
       // The whole state first, then patches (only the fields that changed; web/api.ts merges them).
       let sent = false;
       // ?delta=1: windows as per-window deltas (web/api.ts); an older page gets the whole list.
       const deltas = url.searchParams.get('delta') === '1';
       const unsubscribe = core.subscribe((json, patch, slim) => {
-        if (sent && patch) sse(res, `event: patch\ndata: ${deltas && slim ? slim : patch}\n\n`);
-        else sse(res, `event: state\ndata: ${json}\n\n`);
+        if (sent && patch) stream.send(`event: patch\ndata: ${deltas && slim ? slim : patch}\n\n`);
+        else stream.send(`event: state\ndata: ${json}\n\n`);
         sent = true;
       });
-      const ping = setInterval(() => sse(res, ': ping\n\n'), 25_000);
-      const untrack = auth.track(caller, { close: () => res.end() });
+      const ping = setInterval(() => stream.send(': ping\n\n'), 25_000);
+      const untrack = auth.track(caller, { close: () => stream.end() });
       req.on('close', () => {
         clearInterval(ping);
         unsubscribe();
