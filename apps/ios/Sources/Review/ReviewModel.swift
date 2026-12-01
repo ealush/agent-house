@@ -46,7 +46,9 @@ struct LayerConfidence: Equatable, Sendable {
         followups = layer.followups
         blockers = layer.gates.filter { !$0.ok && $0.key != "order" }
         order = layer.gates.first { !$0.ok && $0.key == "order" }
-        verdict = layer.current?.verdict
+        // Only while the fixes it judged still wait on you: accepted, the layer is yours to mark
+        // reviewed, and Accept Fixes stayed the main action with no way to do that.
+        verdict = layer.status == .rereview ? layer.current?.verdict : nil
         agentWorking = layer.status == .fixing
     }
 

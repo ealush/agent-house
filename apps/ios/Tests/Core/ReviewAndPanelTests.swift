@@ -262,3 +262,14 @@ private func snap(_ id: Int, turn: Int, kind: String = "turn", prompt: String = 
     let reviewed = StackSummary(id: "s1", title: "Schema", repo: "o/v", trunk: "latest", state: "open", source: "manual", ghStack: nil, layers: 1, merged: 0, needsYou: 1, next: 1351, syncedAt: 0, spine: [.init(pr: 1351, role: "H0", status: .approved)])
     #expect(reviewed.statusLine == "1 reviewed · next up H0")
 }
+
+@Test func aReCheckVerdictAsksToBeAcceptedOnlyWhileTheFixesStillWait() {
+    let verdict = Verdict(items: [.init(id: 1, verdict: "addressed", evidence: "fixed")], unrequested: [], summary: "1 fixed")
+    let rev = RevView(id: 2, baseSha: "b", headSha: "h2", patchId: "p2", files: 1, additions: 1, deletions: 0, summary: nil, verdict: verdict)
+    func with(_ status: LayerStatus) -> Layer {
+        let l = layer(1, approved: false)
+        return Layer(pr: l.pr, role: l.role, position: l.position, title: l.title, url: l.url, author: l.author, state: l.state, draft: l.draft, headRef: l.headRef, baseRef: l.baseRef, headSha: l.headSha, mergeable: l.mergeable, checks: l.checks, needs: l.needs, status: status, approved: false, samePatch: status != .rereview, rebased: false, current: rev, reviewed: rev, open: 0, followups: 0, blocking: 0, dispatch: nil, gates: l.gates, ownerUid: nil, ghStack: nil, ghPos: nil)
+    }
+    #expect(LayerConfidence(layer: with(.rereview)).verdict == verdict, "pushed fixes, checked: accept them or not")
+    #expect(LayerConfidence(layer: with(.unreviewed)).verdict == nil, "accepted: the layer is yours to mark reviewed")
+}

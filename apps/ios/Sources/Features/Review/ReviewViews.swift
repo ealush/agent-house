@@ -1998,7 +1998,7 @@ struct LayerView: View {
             }
             if let verdict = confidence.verdict {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Re-review of the fixes — the model’s verdict, for you to accept or not").font(.ah(.caption)).foregroundStyle(theme.faint)
+                    Text("The reviewer model’s verdict on the fixes. It can be wrong (it has called a finding fixed with one of its cases still failing): check before you accept.").font(.ah(.caption)).foregroundStyle(theme.faint)
                     Text(verdict.summary).font(.ah(.callout))
                     ForEach(verdict.items, id: \.id) { item in
                         Label("Finding \(item.id): \(item.verdict) — \(item.evidence)", systemImage: item.verdict == "addressed" ? "checkmark" : item.verdict == "partly" ? "circle.lefthalf.filled" : "xmark").font(.ah(.caption))
