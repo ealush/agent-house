@@ -426,6 +426,51 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
  * A session the stack is tied to: the one fixes go to, or the one that made it
  * (whose conversation, live or ended, is the why behind the stack).
  */
+/** What a session is to the stack, in a word or two: where it works, or that the review was opened from it. */
+function ownerWhy(s: OwnerSuggestion, owner = true): string {
+  return s.origin && owner ? 'the review was opened from it' : !s.live ? 'ended' : s.reason === 'branch' ? `on ${s.branch}` : 'in this repository';
+}
+
+/**
+ * Who the stack's findings go to, chosen from the stack's menu as well as its card: on a layer
+ * there's no card, and a review opened from a session that can't fix anything (one in plan
+ * mode, say) had no way there to send its fixes elsewhere.
+ */
+function OwnerItems({ stack, close, onStack }: { stack: Stack; close: () => void; onStack: (s: Stack) => void }) {
+  const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
+  useEffect(() => {
+    api.owners(stack.id).then(setOpts, () => setOpts([]));
+  }, [stack.id]);
+  return (
+    <div role="group" aria-label="Fixes go to">
+      <p className="hint pad">Fixes go to</p>
+      {opts === null && <p className="hint pad">Looking…</p>}
+      {opts?.length === 0 && <p className="hint pad">No agent works in this repository.</p>}
+      {opts?.map((s) => (
+        <button
+          key={s.uid}
+          aria-checked={stack.owner?.uid === s.uid}
+          role="menuitemradio"
+          onClick={async () => {
+            close();
+            try {
+              onStack(await api.update(stack.id, { ownerUid: s.uid }));
+              toast(`Fixes go to ${s.title}`);
+            } catch (e) {
+              showError(e, "Couldn't change who gets the fixes");
+            }
+          }}
+        >
+          <AgentLogo id={s.agent} size={14} />
+          <span className="grow">{s.title}</span>
+          <span className="hint">{ownerWhy(s)}</span>
+          {stack.owner?.uid === s.uid && <Icon name="check" size={14} />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 'origin'; stack: Stack; onStack: (s: Stack) => void; onOpenSession: (uid: string) => void }) {
   const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
   useEffect(() => {
@@ -470,7 +515,7 @@ function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 
                 >
                   <AgentLogo id={s.agent} size={14} />
                   <span className="grow">{s.title}</span>
-                  <span className="hint">{s.origin && kind === 'owner' ? 'made it' : !s.live ? 'ended' : s.reason === 'branch' ? s.branch : 'same repo'}</span>
+                  <span className="hint">{ownerWhy(s, kind === 'owner')}</span>
                   {o?.uid === s.uid && <Icon name="check" size={14} />}
                 </button>
               ))}
@@ -1075,6 +1120,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           Take out of the stack
         </button>
       )}
+      {stack.state === 'open' && <OwnerItems stack={stack} close={close} onStack={setStack} />}
     </>
   );
 
@@ -1212,7 +1258,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           <Icon name="sparkle" size={16} />
         </button>
       )}
-      <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="Stack">
+      <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="More for the stack">
         {(close) => (
           <div className="review-menu">
             <button disabled={syncing} onClick={() => (close(), sync())}>
@@ -1220,6 +1266,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
             </button>
             <button onClick={() => (close(), copyReviewLink(stack.id))}>Copy link</button>
             {stackItems(close)}
+            {stack.state === 'open' && <OwnerItems stack={stack} close={close} onStack={setStack} />}
           </div>
         )}
       </Popover>

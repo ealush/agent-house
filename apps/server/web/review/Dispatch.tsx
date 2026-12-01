@@ -177,7 +177,7 @@ export function DispatchDialog({
               <optgroup label="Sessions">
                 {owners.map((o) => (
                   <option key={o.uid} value={o.uid}>
-                    {o.title} · {look(o.agent).name} · {o.origin ? 'the review was opened from it' : o.reason === 'branch' ? `on ${o.branch}` : 'same repo'} · {STATUS[o.status] ?? o.status}
+                    {o.title} · {look(o.agent).name} · {o.origin ? 'the review was opened from it' : o.reason === 'branch' ? `on ${o.branch}` : 'in this repository'} · {STATUS[o.status] ?? o.status}
                   </option>
                 ))}
               </optgroup>
