@@ -89,3 +89,22 @@ test('phone: off at first, nothing more goes on GitHub, and turned on it stays o
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("the stack's menu says who gets its fixes, and changes it, from a layer too", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, `review/${host.stackId}/2`);
+  await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+  await page.locator('button[title="Layer"]').first().click();
+  const group = page.getByRole('group', { name: 'Fixes go to' });
+  const fixer = group.getByRole('menuitemradio', { name: /Fixer/ });
+  await fixer.waitFor({ timeout: 20_000 });
+  assert.match((await fixer.textContent()) ?? '', /in this repository|on /, 'where it works, in words');
+  if (shots) await page.waitForTimeout(500).then(() => page.screenshot({ path: join(shots, 'stack-menu-owner.png') }));
+  await fixer.click();
+  await until(async () => (JSON.parse((await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).body) as { owner: { title: string } | null }).owner?.title === 'Fixer', 20_000, 'the owner changed');
+  // The stack's own page has it in its menu too.
+  await page.goto(page.url().replace(/\/2$/, ''));
+  await page.locator('button[title="More for the stack"]').first().click();
+  assert.equal(await page.getByRole('group', { name: 'Fixes go to' }).getByRole('menuitemradio', { name: /Fixer/ }).getAttribute('aria-checked'), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
