@@ -1366,7 +1366,10 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private var swipeText = ""
     private var swipeByBlock = false
     /// What this swipe quotes, and where it is in the cell (nil: the whole message).
-    private var swipeTarget: (source: String, rect: CGRect?)?
+    private var swipeTarget: Target?
+    /// What a swipe quotes, and where it is in the cell (nil: the whole message); for words in
+    /// prose, how to draw them afresh by themselves (`ProseTextView.copy(of:)`).
+    private typealias Target = (source: String, rect: CGRect?, copy: (() -> UIView?)?)
     private var armedFill: UIColor = .systemPink
     private var idleFill: UIColor = .secondarySystemFill
     private var armedInk: UIColor = .white
@@ -1392,8 +1395,15 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         var whole = 0
         /// The most the rest of the message moved while one block was dragged (none: it stays).
         var rest: CGFloat = 0
+        /// How much of the dragged block's picture is drawn (a share of its pixels; none: blank),
+        /// and how far a chip in it reaches past it (left behind in its place).
+        var drawn: Double = 0
+        var chipOut: CGFloat = 0
     }
     static var lastSwipe: SwipeTrace?
+    /// What `lift` drew, for the trace that starts after it.
+    private var liftedDrawn: Double = 0
+    private var liftedChipOut: CGFloat = 0
     /// Told when a swipe ends, so the probe reads `lastSwipe`.
     var swipeEnded: (() -> Void)?
     private var trace: SwipeTrace?
@@ -1562,8 +1572,8 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     /// What a swipe from a point quotes: the block or list item there, or the nearest a little
     /// above or below. All of the message when it has no blocks to tell apart (a bubble, a card),
     /// nothing when it has some and none is near, or the finger is on a tool's step.
-    private func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect?)? {
-        guard swipeByBlock else { return (swipeText, nil) }
+    private func quoteTarget(at point: CGPoint) -> Target? {
+        guard swipeByBlock else { return (swipeText, nil, nil) }
         // Each with what shows of it: a block in a sideways scroller is cut to the scroller.
         var prose: [(ProseTextView, CGRect)] = [], marks: [(QuoteMarkView, CGRect)] = [], unquoted: [CGRect] = []
         func walk(_ view: UIView, _ shown: CGRect) {
@@ -1578,28 +1588,33 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         walk(contentView, bounds.insetBy(dx: -16, dy: 0))
         // On a tool's step, a picture, thinking: not the words beside it.
         if unquoted.contains(where: { $0.contains(point) }) { return nil }
-        var found: [(source: String, rect: CGRect)] = []
+        var found: [(source: String, rect: CGRect, copy: (() -> UIView?)?)] = []
         for (text, shown) in prose {
             let frame = convert(text.bounds, from: text)
             // The text's own line there, or its nearest across from the finger.
             let inside = CGPoint(x: min(max(point.x, frame.minX), frame.maxX), y: min(max(point.y, frame.minY + 1), frame.maxY - 1))
             if let target = text.quoteTarget(at: text.convert(inside, from: self)) {
                 let rect = convert(target.rect, from: text).intersection(shown)
-                if !rect.isNull { found.append((target.source, rect)) }
+                let copy: () -> UIView? = { [weak self, weak text] in
+                    guard let self, let text, let words = text.copy(of: target.range) else { return nil }
+                    words.frame = self.convert(words.frame, from: text)
+                    return words
+                }
+                if !rect.isNull { found.append((target.source, rect, copy)) }
             }
         }
         for (mark, shown) in marks {
             let rect = convert(mark.bounds, from: mark).intersection(shown)
-            if !rect.isNull { found.append((mark.source, rect)) }
+            if !rect.isNull { found.append((mark.source, rect, nil)) }
         }
-        if found.isEmpty { return (swipeText, nil) }
+        if found.isEmpty { return (swipeText, nil, nil) }
         // Under the finger (a list item's code block is in its item: the smaller), else the
         // nearest within a gap's reach.
         func gap(_ rect: CGRect) -> CGFloat { rect.minY > point.y ? rect.minY - point.y : max(0, point.y - rect.maxY) }
         let under = found.filter { gap($0.rect) == 0 }.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
-        if let under { return (under.source, under.rect) }
+        if let under { return under }
         guard let near = found.min(by: { gap($0.rect) < gap($1.rect) }), gap(near.rect) <= 24 else { return nil }
-        return (near.source, near.rect)
+        return near
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1631,22 +1646,39 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     /// Draws the block a swipe takes over its own place, to drag it alone: the rest of the
-    /// message stays, and the place it leaves is empty (the badge shows there).
-    private func lift(_ rect: CGRect) {
+    /// message stays, and the place it leaves is empty (the badge shows there). Words are drawn
+    /// afresh (`copy`); a block drawn in SwiftUI (code, a table) is a still picture of it.
+    private func lift(_ rect: CGRect, copy: (() -> UIView?)?) {
         putBack()
-        let place = rect.insetBy(dx: -4, dy: -2).intersection(contentView.bounds)
+        // Its chips too: one that starts a line reaches past the words' edge, and the row's.
+        let near = chips(near: rect)
+        let place = near.reduce(rect) { $0.union($1) }.insetBy(dx: -4, dy: -2).intersection(contentView.bounds.insetBy(dx: -16, dy: 0))
         guard !place.isNull, place.width > 0, place.height > 0 else { return }
-        // A still picture, taken before its place is cut out: a live snapshot view draws what's
-        // there now, and drew under the badge.
-        let format = UIGraphicsImageRendererFormat(for: traitCollection)
-        let image = UIGraphicsImageRenderer(bounds: place, format: format).image { _ in
-            contentView.drawHierarchy(in: contentView.bounds, afterScreenUpdates: false)
+        let picture: UIView
+        if let words = copy?() {
+            picture = words
+        } else {
+            // Taken before its place is cut out: a live snapshot view draws what's there now, and
+            // drew under the badge.
+            let format = UIGraphicsImageRendererFormat(for: traitCollection)
+            let image = UIGraphicsImageRenderer(bounds: place, format: format).image { _ in
+                contentView.drawHierarchy(in: contentView.bounds, afterScreenUpdates: false)
+            }
+            picture = UIImageView(image: image)
+            picture.frame = place
         }
-        let picture = UIImageView(image: image)
-        picture.frame = place
         picture.isUserInteractionEnabled = false
         // Over the row and the badge, which shows in the place it leaves.
         addSubview(picture)
+        #if DEBUG
+        let drawn = UIGraphicsImageRenderer(bounds: picture.bounds, format: UIGraphicsImageRendererFormat(for: traitCollection)).image { _ in
+            picture.drawHierarchy(in: picture.bounds, afterScreenUpdates: true)
+        }
+        liftedDrawn = Self.drawnShare(of: drawn)
+        liftedChipOut = near.map { chip in
+            max(place.minX - chip.minX, chip.maxX - place.maxX, place.minY - chip.minY, chip.maxY - place.maxY, 0)
+        }.max() ?? 0
+        #endif
         let cut = UIBezierPath(rect: contentView.bounds.insetBy(dx: -40, dy: -40))
         cut.append(UIBezierPath(rect: place))
         let mask = CAShapeLayer()
@@ -1655,6 +1687,39 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         contentView.layer.mask = mask
         lifted = picture
     }
+
+    /// The chips drawn in the words of a block (`MentionChip`), where they are in the row: one that
+    /// starts a line reaches past the words' edge.
+    private func chips(near rect: CGRect) -> [CGRect] {
+        var found: [CGRect] = []
+        func walk(_ view: UIView) {
+            for sub in view.subviews where !sub.isHidden {
+                if let text = sub as? ProseTextView {
+                    for chip in text.chipViews {
+                        let frame = convert(chip.frame, from: text)
+                        if frame.intersects(rect.insetBy(dx: -12, dy: 0)), frame.midY > rect.minY, frame.midY < rect.maxY { found.append(frame) }
+                    }
+                }
+                walk(sub)
+            }
+        }
+        walk(contentView)
+        return found
+    }
+
+    #if DEBUG
+    /// The share of a picture's pixels that are drawn at all: none when it came out blank.
+    private static func drawnShare(of image: UIImage) -> Double {
+        guard let cg = image.cgImage else { return 0 }
+        let w = 64, h = max(1, Int(64 * image.size.height / max(1, image.size.width)))
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var inked = 0
+        for i in stride(from: 3, to: pixels.count, by: 4) where pixels[i] > 8 { inked += 1 }
+        return Double(inked) / Double(w * h)
+    }
+    #endif
 
     /// Where the gap a drag opens starts: the dragged block's place (its frame moves with it), or
     /// the row's edge.
@@ -1674,13 +1739,13 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         case .began:
             swipeArmed = false
             badgeTouchY = pan.location(in: self).y
-            if let rect = swipeTarget?.rect { lift(rect) } else { putBack() }
+            if let rect = swipeTarget?.rect { lift(rect, copy: swipeTarget?.copy) } else { putBack() }
             badgeX = gapStart + 16
             positionBadge()
             #if DEBUG
             restX = drawnX
             contentRestX = contentX
-            trace = SwipeTrace(quoted: swipeTarget?.source.count ?? 0, whole: swipeText.count)
+            trace = SwipeTrace(quoted: swipeTarget?.source.count ?? 0, whole: swipeText.count, drawn: liftedDrawn, chipOut: liftedChipOut)
             #endif
         case .changed:
             let raw = max(0, pan.translation(in: self).x)
