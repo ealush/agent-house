@@ -273,8 +273,9 @@ export function LayerView({
   onDiscuss: (a: Attachment, note?: string) => void;
 }) {
   const [mode, setMode] = useState<Mode>(layer.status === 'rereview' && layer.reviewed ? 'since' : 'this');
-  const [diff, setDiff] = useState<DiffOut | null>(null);
-  const [diffError, setDiffError] = useState<string | null>(null);
+  // Kept with what it's the diff of: moving to another layer (or mode, or revision) shows it
+  // loading, never the last one's diff under the new one's name and line actions.
+  const [loaded, setDiff] = useState<{ key: string; diff: DiffOut } | { key: string; error: string } | null>(null);
   const [findingsOpen, setFindingsOpen] = stored<'open' | 'closed'>('ah.review.findings', 'open');
   const [tab, setTab] = useState<PhoneTab>('findings');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
@@ -383,16 +384,19 @@ export function LayerView({
     if (layer.status === 'rereview' && layer.reviewed) setMode('since');
   }, [layer.status]);
 
+  const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
+  const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
+  const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
+  const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
   useEffect(() => {
     if (!rev) return;
     let live = true;
-    setDiffError(null);
     setDiffLoading(true);
-    const m = mode === 'since' && !layer.reviewed ? 'this' : mode;
+    const m = diffMode;
     api.diff(stack.id, layer.pr, m).then(
       (d) => {
         if (!live) return;
-        setDiff(d);
+        setDiff({ key: diffKey, diff: d });
         setDiffLoading(false);
         if (m === 'since' && d.kind === 'patch') {
           const lines = d.text.split('\n');
@@ -402,13 +406,13 @@ export function LayerView({
       (e) => {
         if (!live) return;
         setDiffLoading(false);
-        setDiffError((e as Error).message);
+        setDiff({ key: diffKey, error: (e as Error).message });
       },
     );
     return () => {
       live = false;
     };
-  }, [stack.id, layer.pr, mode, rev?.id, layer.reviewed?.id]);
+  }, [diffKey]);
 
   // The briefing is made once per patch, in the background; the next layer's is prepared too.
   useEffect(() => {
