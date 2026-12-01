@@ -2137,8 +2137,9 @@ export class Core {
     const mode = resolved.id;
     const cycle = preset.modeCycle;
     if (!cycle) return { switched: false };
-    // Cycling can't leave a mode a launch flag set (agy's YOLO): only a relaunch can.
-    if (flagOnlyMode(preset, w.launchMode)) return { switched: false };
+    // Cycling can't leave a mode a launch flag set (agy's YOLO), nor reach one: only a
+    // relaunch can, so nothing is pressed (nor a prompt on screen in the way).
+    if (flagOnlyMode(preset, w.launchMode) || flagOnlyMode(preset, mode)) return { switched: false };
     // The key means something else in a prompt (Claude: "allow all edits"), and a
     // working agent can open one at any moment: the screen is checked before every press.
     if (w.status === 'waiting') throw new CoreError(409, 'answer the prompt on screen first', 'answer_first');
@@ -2191,8 +2192,12 @@ export class Core {
    * conversation with new launch flags — the path for agents without a
    * live-switch command. The queue follows the conversation id via
    * inheritQueue; snapshots are rekeyed to the replacement session.
+   *
+   * `interrupt` restarts a working or waiting session too (agy reaches YOLO only by a
+   * launch flag, and it's wanted most with a prompt on screen): the turn is stopped, the
+   * session restarts with the change, and the agent is asked to carry on, first in line.
    */
-  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null): Promise<{ uid: string; id: string }> {
+  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean } = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
     const state = await this.current();
@@ -2201,7 +2206,10 @@ export class Core {
     const checkPreset = this.preset(w.agent);
     const resolvedMode = change.mode !== undefined ? resolvePermissionMode(checkPreset, change.mode) : undefined;
     this.assertControl(actorUid, uid, resolvedMode?.dangerous ? 'mode_dangerous' : 'relaunch');
-    if (w.status === 'busy' || w.status === 'waiting' || w.queued > 0 || this.justSent(uid)) {
+    // A screen in front of the prompt has no turn to stop, and the interrupt key would answer it.
+    const gate = w.status === 'waiting' ? w.ask?.gate : undefined;
+    if (opts.interrupt && gate) throw new CoreError(409, GATE_FIRST[gate.kind], 'gate_first');
+    if (!opts.interrupt && (w.status === 'busy' || w.status === 'waiting' || w.queued > 0 || this.justSent(uid))) {
       throw new CoreError(409, 'relaunch when the session is idle; it is working, waiting or holding queued prompts', 'busy');
     }
     const rec = this.registry.get(uid);
@@ -2294,6 +2302,7 @@ export class Core {
     // so the two never run it at once.
     this.relaunching.add(uid);
     let out: { uid: string; windowId: string };
+    let stopped = false;
     try {
       out = await this.launch({
         preset,
@@ -2311,9 +2320,12 @@ export class Core {
         // In the old session's input lock, so nothing is typed into it as it stops: a
         // message that went in since the check above is the old agent's to answer, and
         // stopping it now would cut that turn off (and its message with it).
+        // Stopping a turn waits here too: by now the queue has moved to the new session,
+        // which isn't ready for it, so nothing is delivered into the old one as it stops.
         beforeCommand: () =>
           this.withInput(uid, async () => {
-            if (this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
+            if (opts.interrupt) stopped = await this.stopTurn(uid);
+            else if (this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
             try {
               await t.killWindow(w.id);
             } catch {
@@ -2337,8 +2349,31 @@ export class Core {
     await Promise.resolve(this.onRekey?.(uid, out.uid)).catch(() => {});
     const snap = rec?.meta['ah.snapshots'];
     if (snap !== undefined) this.registry.setMeta(out.uid, 'ah.snapshots', snap);
+    // The turn it was on was cut off: asked to carry on before anything queued goes in.
+    if (stopped) {
+      const what = mode !== undefined ? `${preset.modes?.find((m) => m.id === mode)?.name ?? mode} mode` : model !== undefined ? `model ${model}` : effort !== undefined ? `${effort} effort` : 'a fresh process';
+      this.queues.requeue(out.uid, { id: randomUUID().slice(0, 8), text: `I restarted you in ${what}, which stopped the step you were on. Carry on from where you left off.`, enter: true, at: now() });
+    }
     this.tick().catch(() => {});
     return { uid: out.uid, id: out.windowId };
+  }
+
+  /**
+   * Stops a working or waiting agent's turn and waits for the stop to land (or for its
+   * wait to run out: what follows ends the process anyway). In the session's input lock.
+   * True when there was a turn to stop.
+   */
+  private async stopTurn(uid: string): Promise<boolean> {
+    const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+    if (!live || (live.status !== 'busy' && live.status !== 'waiting' && !this.justSent(uid))) return false;
+    await this.sendInterrupt(live);
+    this.sentAt.delete(uid);
+    for (let i = 0, tries = this.stopWaits(live); i < tries; i++) {
+      await sleep(500);
+      const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((x) => x.uid === uid);
+      if (!cur || (cur.status !== 'busy' && cur.status !== 'waiting')) break;
+    }
+    return true;
   }
 
   /**

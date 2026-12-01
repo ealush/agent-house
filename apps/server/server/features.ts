@@ -54,6 +54,8 @@ export const FEATURES: Record<string, number> = {
   interruptions: 2,
   /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. */
   resumeInPlace: 1,
+  /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
+  relaunchInterrupt: 1,
   /**
    * /api/voice: dictation through a speech subscription, cleanup by a chat one, the Voice settings (server/voice.ts, docs/spec/14-voice.md).
    * 2: reading aloud through a reading subscription: settings' `reading`, POST /api/voice/speak, POST /api/voice/models' `kind: 'reading'`.

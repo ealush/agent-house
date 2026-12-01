@@ -157,3 +157,65 @@ test('relaunch back to the default mode leaves the old one behind (agy: YOLO →
   assert.deepEqual(launched.meta['ah.launch.args'], ['--conversation', 'rid1', '--mode', 'auto']);
   assert.equal(launched.meta['ah.launch.trust'], true, 'not a launch choice');
 });
+
+test('relaunch with interrupt takes a working, waiting or queued session, but not one behind a sign-in', async () => {
+  const launching = (w: FakeWin) => {
+    const c = core([w]);
+    c.registry.starting('u1', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' } });
+    c.launch = async () => ({ uid: 'u2', windowId: '@2' });
+    c.tick = async () => ({ windows: [] });
+    return c;
+  };
+  for (const over of [{ status: 'busy' }, { status: 'waiting' }, { queued: 2 }]) {
+    assert.equal(await statusOf(launching(idle({ agent: 'gemini', ...over })).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true })), 'ok', JSON.stringify(over));
+  }
+  const gated: any = idle({ agent: 'gemini', status: 'waiting' });
+  gated.ask = { kind: 'signin', gate: { kind: 'signin' } };
+  const err: any = await launching(gated).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true }).catch((e: any) => e);
+  assert.equal(err?.status, 409);
+  assert.equal(err?.code, 'gate_first');
+});
+
+test('relaunch with interrupt stops the turn in the old window, then asks the agent to carry on before anything queued', async () => {
+  const c = core([idle({ agent: 'gemini', status: 'waiting', queued: 1 })]);
+  c.registry.starting('u1', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' } });
+  c.registry.setMeta('u1', 'ah.queue', [{ id: 'q1', text: 'and then this', enter: true, at: 1 }]);
+  const order: string[] = [];
+  c.stopTurn = async (uid: string) => {
+    order.push(`stop ${uid}`);
+    return true;
+  };
+  c.launch = async (o: any) => {
+    // As launch does: the new record takes the conversation's queue, then the old window stops.
+    c.registry.starting('u2', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@2' } });
+    await o.beforeCommand();
+    order.push(`run ${o.command}`);
+    return { uid: 'u2', windowId: '@2' };
+  };
+  c.tick = async () => ({ windows: [] });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  assert.deepEqual(order, ['stop u1', 'run agy --conversation rid1 --dangerously-skip-permissions']);
+  const queue = c.queues.items('u2');
+  assert.match(queue[0].text, /restarted you in YOLO mode, which stopped the step you were on/);
+  assert.equal(queue[1].text, 'and then this');
+});
+
+test('relaunch with interrupt on an idle session asks nothing of the agent', async () => {
+  const c = core([idle({ agent: 'gemini' })]);
+  c.registry.starting('u1', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' } });
+  c.stopTurn = async () => false;
+  c.launch = async (o: any) => {
+    await o.beforeCommand();
+    return { uid: 'u2', windowId: '@2' };
+  };
+  c.tick = async () => ({ windows: [] });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  assert.deepEqual(c.queues.items('u2'), []);
+});
+
+test('a mode only a launch flag reaches (agy: YOLO) is a relaunch at once, even with a prompt on screen', async () => {
+  const c = core([idle({ agent: 'gemini', status: 'waiting' })]);
+  assert.deepEqual(await c.switchMode('u1', 'yolo'), { switched: false });
+  // A mode in the cycle still has the prompt answered first.
+  assert.equal(await statusOf(c.switchMode('u1', 'plan')), 409);
+});

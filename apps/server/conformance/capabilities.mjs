@@ -8,6 +8,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { join } from 'node:path';
 const exec = promisify(execFile);
 
 const BASE = process.env.CONFORMANCE_BASE;
@@ -33,6 +34,8 @@ const LAUNCH = {
 };
 const OTHER_MODEL = { claude: 'sonnet', gemini: 'gemini-4-argon', grok: 'grok-4.5', pi: 'groq/openai/gpt-oss-120b', codex: 'gpt-6-luna' };
 const HANDOFF = { claude: 'codex', codex: 'claude', gemini: 'claude', grok: 'claude', pi: 'claude', muse: 'claude' };
+// The mode that runs anything without asking, which most reach only by a launch flag.
+const DANGEROUS = { claude: 'dangerous', codex: 'yolo', gemini: 'yolo', grok: 'bypass', muse: 'yolo' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (o) => appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
@@ -197,6 +200,41 @@ const SCENARIOS = {
     if (n > 0 && made) throw new Error('denied, and the file was made anyway');
   },
 
+  // Asking to run a command, switched to the mode that runs anything: ah stops the ask, restarts
+  // the conversation in that mode, and the agent carries on and runs it without asking again.
+  async yolo(agent, c) {
+    const mode = DANGEROUS[agent];
+    if (!mode) return 'no such mode';
+    const t = `YOLO${tag()}`;
+    await send(c.uid, `Use your shell tool to run exactly this command: echo ${t}-$((6*7)) > ${t}.txt . Then reply with exactly DONE-${t} and nothing else.`);
+    // An agent whose own settings allow the command runs it without asking: nothing to switch out of.
+    const first = await until(async () => {
+      const w = await view(c.uid);
+      return w?.status === 'waiting' ? 'asked' : idle(w) && (await said(c.uid, `DONE-${t}`)) ? 'ran' : false;
+    }, 120_000, 'asks to run it');
+    if (first === 'ran') {
+      await exec('rm', ['-f', join(CWD, `${t}.txt`)]);
+      return 'never asked';
+    }
+    const r = await api('POST', `/api/sessions/${c.uid}/relaunch`, { mode, interrupt: true });
+    log({ uid: c.uid, event: 'relaunch-interrupt', mode, status: r.status, body: r.text.slice(0, 200) });
+    if (r.status !== 200) throw new Error(`relaunch: ${r.status} ${r.text}`);
+    c.uid = r.json.uid;
+    const end = Date.now() + 240_000;
+    for (;;) {
+      if (Date.now() > end) throw new Error(`timed out: DONE-${t} in ${mode}`);
+      const w = await view(c.uid);
+      if (w?.status === 'waiting' && !(await pastGate(w))) throw new Error(`asked again in ${mode}: ${JSON.stringify(w.ask).slice(0, 200)}`);
+      if (idle(w) && !w.queued && (await said(c.uid, `DONE-${t}`))) break;
+      await sleep(1500);
+    }
+    const made = await exec('cat', [join(CWD, `${t}.txt`)]).then((o) => o.stdout.trim(), () => '');
+    if (made !== `${t}-42`) throw new Error(`the command didn't run: ${t}.txt holds ${JSON.stringify(made)}`);
+    if ((await view(c.uid))?.launchMode !== mode) throw new Error(`launchMode is ${(await view(c.uid))?.launchMode}, not ${mode}`);
+    await exec('rm', ['-f', join(CWD, `${t}.txt`)]);
+    return mode;
+  },
+
   async stop(agent, c) {
     await send(c.uid, 'Write the numbers from 1 to 600, one per line, with no other text. Do not use any tools.');
     await until(async () => (await view(c.uid))?.status === 'busy', 60_000, 'busy');
@@ -327,7 +365,7 @@ SCENARIOS.fork = async (agent, c) => {
   return r.json.branch ?? 'forked';
 };
 
-const ORDER = ['reply', 'queue', 'approve', 'deny', 'stop', 'switchModel', 'effort', 'resume', 'fork', 'handoff'];
+const ORDER = ['reply', 'queue', 'approve', 'deny', 'stop', 'switchModel', 'effort', 'resume', 'fork', 'handoff', 'yolo'];
 
 // ---------- across sessions: one agent drives another through ah (`ah send`, `ah read`, `ah mail`)
 async function cross() {

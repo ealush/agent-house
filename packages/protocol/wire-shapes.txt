@@ -37,6 +37,7 @@ GET /api/capabilities.features.migration: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.portable: number
 GET /api/capabilities.features.recovery: number
+GET /api/capabilities.features.relaunchInterrupt: number
 GET /api/capabilities.features.resumeInPlace: number
 GET /api/capabilities.features.reviewChecks: number
 GET /api/capabilities.features.reviewContext: number
@@ -118,6 +119,7 @@ GET /api/hello.features.migration: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.portable: number
 GET /api/hello.features.recovery: number
+GET /api/hello.features.relaunchInterrupt: number
 GET /api/hello.features.resumeInPlace: number
 GET /api/hello.features.reviewChecks: number
 GET /api/hello.features.reviewContext: number
@@ -221,6 +223,7 @@ GET /api/state.features.migration: number
 GET /api/state.features.notes: number
 GET /api/state.features.portable: number
 GET /api/state.features.recovery: number
+GET /api/state.features.relaunchInterrupt: number
 GET /api/state.features.resumeInPlace: number
 GET /api/state.features.reviewChecks: number
 GET /api/state.features.reviewContext: number
@@ -528,6 +531,7 @@ SSE /api/events state.features.migration: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.portable: number
 SSE /api/events state.features.recovery: number
+SSE /api/events state.features.relaunchInterrupt: number
 SSE /api/events state.features.resumeInPlace: number
 SSE /api/events state.features.reviewChecks: number
 SSE /api/events state.features.reviewContext: number
