@@ -408,6 +408,26 @@ test('a waiting prompt has a stable fingerprint that changes with what it asks',
   assert.notEqual(askFingerprint({ ...ask, kind: 'tool' }), askFingerprint(ask));
 });
 
+test('prompt fingerprints ignore countdown and progress rows, preserving command times and choices', async () => {
+  const { askFingerprint } = await import('./sessions.ts');
+  const ask = { kind: 'screen' as const, text: 'Bash command\n  sleep 112\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
+  const id = askFingerprint(ask);
+  for (const countdown of ['1:52', '1:48', '0:09']) {
+    for (const progress of ['✻ Thinking… (1m 2s · ↓ 123 tokens)', '✽ Thinking… (1m 6s · ↓ 127 tokens)', '· Thinking… (2s · ↑ 12 tokens)', '⠙ Thinking... (esc to interrupt · 9s)']) {
+      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\nClaude Code will automatically deny this request in ${countdown} …\n${progress}` }), id);
+      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in ${countdown}, to avoid blocking\n   progress on an unattended session\n${progress}` }), askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in 1:52, to avoid blocking\n   progress on an unattended session` }));
+    }
+  }
+  for (const [before, after] of [
+    [ask.text, ask.text.replace('sleep 112', 'sleep 108')],
+    ['Run at 1:52?', 'Run at 1:48?'],
+    ['echo "Claude Code will automatically deny this request in 1:52"', 'echo "Claude Code will automatically deny this request in 1:48"'],
+  ]) {
+    assert.notEqual(askFingerprint({ ...ask, text: before }), askFingerprint({ ...ask, text: after }), 'substantive numbers are retained');
+  }
+  assert.notEqual(askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:52' }, { key: '2', label: 'No' }] }), askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:48' }, { key: '2', label: 'No' }] }));
+});
+
 // Grok 1.0.92 asks before a command (plan mode, or any it isn't allowed to run alone) with radio
 // rows over a "2/4:select" footer, and its turn timer runs on meanwhile: ah read it as working
 // for as long as it waited, with nothing to answer it from (found running reviews on ah).

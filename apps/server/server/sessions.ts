@@ -166,12 +166,23 @@ export type Ask = {
 
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
- * gives the same id, any change to its text or choices a new one. Opaque to clients.
+ * gives the same id, a change to its substantive text or choices a new one. Display
+ * countdowns and progress rows aren't part of the question. Opaque to clients.
  */
 export function askFingerprint(ask: Ask | null): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
-  return createHash('sha256').update(`${ask.kind}\u0000${ask.text}\u0000${options}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}`).digest('hex').slice(0, 16);
+}
+
+/** Strip only whole TUI status rows, never times or numbers inside a command/question. */
+function promptText(text: string): string {
+  return text.split('\n').filter((line) => {
+    if (/^\s*(?:⚠\s*)?Claude Code will automatically deny this request in \d+:\d{2}\b.*$/.test(line)) return false;
+    // Claude's animated progress glyph and elapsed time/token count (or interrupt hint).
+    if (/^\s*[·✢✳✶✻✽⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+.*(?:…|\.\.\.)\s*\((?=[^)]*(?:\d+(?:\.\d+)?[hms]\b|esc to interrupt\b))[^)]*\)\s*$/.test(line)) return false;
+    return true;
+  }).join('\n');
 }
 
 /**
