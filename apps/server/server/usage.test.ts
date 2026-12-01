@@ -70,7 +70,10 @@ test('the service: incremental, never double, copies skipped, rewrites recounted
   await svc.copied(copyFile); // a fork: its history was counted where it happened
   await svc.ingest();
   await svc.ingest(); // nothing new: nothing added
-  const byModel = await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'model' });
+  // Through today: the 100% reading is written now (the limit needs a fresh one), and a range
+  // that ended on 30 November left it out from 1 December on.
+  const to = new Date().toISOString().slice(0, 10) > '2026-11-30' ? new Date().toISOString().slice(0, 10) : '2026-11-30';
+  const byModel = await svc.report({ from: '2026-11-01', to, by: 'model' });
   const opus = byModel.rows.find((r) => r.key === 'claude-opus-5-5')!;
   assert.deepEqual([opus.tokens.input, opus.messages, opus.sessions], [2000, 2, 1], 'two messages, once each, one conversation (the copy added nothing)');
   assert.equal(opus.cost.basis, 'list_price');
@@ -81,10 +84,10 @@ test('the service: incremental, never double, copies skipped, rewrites recounted
   assert.equal(gpt.cost.unpricedTokens, 2 * (1000 + 2000 + 400));
   appendFileSync(copyFile, claude('m3') + '\n'); // new work in the fork counts
   await svc.ingest();
-  assert.equal((await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'session' })).rows.find((r) => r.key === 'claude:c2')!.messages, 1);
+  assert.equal((await svc.report({ from: '2026-11-01', to, by: 'session' })).rows.find((r) => r.key === 'claude:c2')!.messages, 1);
   writeFileSync(claudeFile, claude('m9') + '\n'); // rewritten: counted again from scratch, not added
   await svc.ingest();
-  assert.equal((await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'session' })).rows.find((r) => r.key === 'claude:c1')!.messages, 1);
+  assert.equal((await svc.report({ from: '2026-11-01', to, by: 'session' })).rows.find((r) => r.key === 'claude:c1')!.messages, 1);
   const lim = await svc.limits();
   assert.equal(lim.windows[0].source, 'provider_telemetry');
   assert.equal(lim.windows[0].usedPercent, 100);
