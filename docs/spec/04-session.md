@@ -82,6 +82,11 @@ older pages on demand). Same live session; switching views restarts nothing.
   those folders aren't browsed. Raw HTML never renders. A picture on the host
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
+- **Quoting a reply** in the app: a brief tap on a message shows its actions,
+  where **Quote in Reply** quotes all of it. A swipe left on an agent's reply
+  quotes only the block under the finger (a paragraph, a list's item, a code
+  block, a table), lit while the finger is down, as it was written. A swipe on
+  your own bubble puts all of it back in the box to edit.
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown
   document reads rendered, its own Markdown look at a page's width, with

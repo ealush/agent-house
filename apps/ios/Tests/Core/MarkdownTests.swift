@@ -201,3 +201,50 @@ import Testing
     #expect(Markdown.parse("The log: `/tmp/run.log`.")[0].isProse, "code that isn't a picture is prose")
     #expect(MarkdownInline.link(text: [.code(shot)], url: "https://x.test").picture == nil, "a link's code is its link")
 }
+
+@Test func eachBlockKeepsTheLinesItWasWrittenIn() {
+    let source = """
+    ## Plan
+
+    Echoed **hello** and `ls -la`,
+    over two lines.
+
+    - [x] read the code
+    - [ ] write the fix
+      with a second line
+
+    1. first
+    2. second
+
+
+    > quoted *thought*
+
+    ```swift
+    let x = 1
+
+      indented
+    ```
+    Last words.
+    """
+    let sources = Markdown.sources(source)
+    #expect(sources.count == Markdown.parse(source).count)
+    #expect(sources.map(\.text) == [
+        "## Plan",
+        "Echoed **hello** and `ls -la`,\nover two lines.",
+        "- [x] read the code\n- [ ] write the fix\n  with a second line",
+        "1. first\n2. second",
+        "> quoted *thought*",
+        "```swift\nlet x = 1\n\n  indented\n```",
+        "Last words.",
+    ])
+    #expect(sources[2].items == ["- [x] read the code", "- [ ] write the fix\n  with a second line"])
+    #expect(sources[3].items == ["1. first", "2. second"])
+    #expect(sources[1].items.isEmpty)
+}
+
+@Test func aLooseListsItemsKeepTheirOwnParagraphs() {
+    let source = "- one\n\n  more of one\n- two\n\nAfter."
+    let sources = Markdown.sources(source)
+    #expect(sources.map(\.text) == ["- one\n\n  more of one\n- two", "After."])
+    #expect(sources[0].items == ["- one\n\n  more of one", "- two"])
+}
