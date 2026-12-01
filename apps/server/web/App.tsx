@@ -50,7 +50,7 @@ import { lastCwd, NewDialog } from './NewDialog.tsx';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { Switcher } from './Switcher.tsx';
 import { WorktreesDialog } from './Git.tsx';
-import { pushStatus, pushSupport, registerWorker } from './notify.ts';
+import { notifyFromPage, pushStatus, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
@@ -924,12 +924,7 @@ export function App({ onLock }: { onLock: () => void }) {
       const alerting = (w.status === 'waiting' && was !== undefined && was !== w.status) || finished.has(w.key);
       if (alerting && !pushActive.current && 'Notification' in window && Notification.permission === 'granted') {
         if (document.hidden || w.key !== selectedRef.current) {
-          const n = new Notification(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`, { body: `${w.project} · ${look(w.agent).name}`, tag: w.key, icon: '/icon-512.png' });
-          n.onclick = () => {
-            window.focus();
-            open(w.key);
-            n.close();
-          };
+          notifyFromPage(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`, { body: `${w.project} · ${look(w.agent).name}`, tag: w.key, url: `/#${w.key}` }, () => open(w.key));
         }
       }
     }
