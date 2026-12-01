@@ -28,8 +28,8 @@ export function validBranch(s: string): boolean {
   return /^[\w./-]{1,200}$/.test(s) && !s.startsWith('-') && !s.includes('..') && !s.endsWith('/') && !s.endsWith('.lock');
 }
 
-/** The remote that points at `owner/name` on GitHub; `origin` when none says so. */
-export async function remoteFor(root: string, repo: string): Promise<string> {
+/** The remote that points at `owner/name` on GitHub, if one does. */
+async function remoteNamed(root: string, repo: string): Promise<string | null> {
   const out = await git(root, ['remote', '-v']).catch(() => '');
   const want = repo.toLowerCase();
   for (const line of out.split('\n')) {
@@ -38,7 +38,17 @@ export async function remoteFor(root: string, repo: string): Promise<string> {
     const path = url.toLowerCase().replace(/\.git$/, '');
     if (path.endsWith(`/${want}`) || path.endsWith(`:${want}`)) return name;
   }
-  return 'origin';
+  return null;
+}
+
+/** The remote that points at `owner/name` on GitHub; `origin` when none says so. */
+export async function remoteFor(root: string, repo: string): Promise<string> {
+  return (await remoteNamed(root, repo)) ?? 'origin';
+}
+
+/** Whether this checkout is a clone of `owner/name` (one of its remotes points there). */
+export async function clonesRepo(root: string, repo: string): Promise<boolean> {
+  return (await remoteNamed(root, repo)) !== null;
 }
 
 export const prRef = (stack: string, pr: number) => `${REVIEW_REFS}/${stack}/pr/${pr}`;

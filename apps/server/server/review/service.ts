@@ -47,7 +47,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, commitRefsIn, commitsOn, diff, diffStat, fetchStack, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -466,6 +466,14 @@ export class ReviewService {
 
   private mergingOf(stackId: string, pr: number) {
     return [...this.merging.values()].find((m) => m.stackId === stackId && m.prs.includes(pr)) ?? null;
+  }
+
+  /** Checkouts known to clone a repository, or not: "root\0owner/name" → yes or no. */
+  private cloneOf = new Map<string, boolean>();
+  private async clones(root: string, repo: string): Promise<boolean> {
+    const key = `${root}\0${repo.toLowerCase()}`;
+    if (!this.cloneOf.has(key)) this.cloneOf.set(key, await clonesRepo(root, repo));
+    return this.cloneOf.get(key)!;
   }
 
   private async mainOf(cwd: string): Promise<string | null> {
@@ -980,7 +988,8 @@ export class ReviewService {
     // The session it's started from made it and owns it; else the one session working on these branches (or the sole live agent in the repo, e.g. on a detached HEAD).
     const maker = from ? (await this.deps.sessions()).find((x) => x.uid === from) : undefined;
     if (from && !maker) throw new ReviewError(404, 'session not found');
-    const sugg = await this.ownerSuggestions(id);
+    // Only this checkout's sessions are picked for you; one in another clone is offered, never assumed.
+    const sugg = await this.ownerSuggestions(id, { clones: false });
     const onBranch = sugg.filter((s) => s.reason === 'branch');
     // A session already fixing another open review is busy with that one: a PR that isn't on its
     // branch doesn't fall to it just because it's the only agent in the repository.
@@ -1684,7 +1693,11 @@ export class ReviewService {
   // ---------- owner and dispatch
 
   /** Sessions that could own the stack, best first: on one of its branches (or detached at a layer's head), then in its repo. */
-  async ownerSuggestions(id: string): Promise<(SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[]> {
+  /**
+   * Sessions that can take a stack's findings: in its checkout, or (with `clones`) in another
+   * clone of the same GitHub repository, where a fixer may well work.
+   */
+  async ownerSuggestions(id: string, { clones = true } = {}): Promise<(SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[]> {
     const s = await this.stack(id);
     const made = (x: SessionLite) => !!((s.originKey && x.key === s.originKey) || (s.originUid && x.uid === s.originUid));
     const layerRows = await this.db.reviewLayer.findMany({ where: { stackId: id }, select: { headRef: true, headSha: true } });
@@ -1695,7 +1708,7 @@ export class ReviewService {
       if (!sess.agent) continue;
       const root = sess.cwd ? await this.mainOf(sess.cwd) : null;
       // The session that made the stack counts even after it ended, or when it works elsewhere now.
-      if (root !== s.repoRoot && !made(sess)) continue;
+      if (root !== s.repoRoot && !made(sess) && !(clones && root && (await this.clones(root, s.repo)))) continue;
       let onBranch = !!(sess.branch && heads.has(sess.branch));
       if (!onBranch && !sess.branch && sess.cwd && shas.size) {
         const head = await resolve(sess.cwd, 'HEAD');

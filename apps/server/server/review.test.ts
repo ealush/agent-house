@@ -1783,3 +1783,21 @@ test('review: a new review has each layer’s checks from the start, not "No CI"
     await t.svc.sync(v.id, true);
   });
 });
+
+test('review: a session in another clone of the repository is offered to take the findings, never picked for you', async () => {
+  const t = await setup();
+  const clone = join(t.w.parent, 'another-clone');
+  const stranger = join(t.w.parent, 'unrelated');
+  execFileSync('git', ['clone', '-q', t.w.remote, clone], { stdio: 'pipe' });
+  execFileSync('git', ['-C', clone, 'remote', 'add', 'github', 'https://github.com/me/proj.git']);
+  execFileSync('git', ['init', '-q', stranger]);
+  t.sessions.length = 0;
+  t.sessions.push({ uid: 'u-fixer', key: 'claude:fixer', title: 'Stack fixer', agent: 'claude', status: 'idle', cwd: clone, branch: 'fix', live: true });
+  t.sessions.push({ uid: 'u-else', key: 'claude:else', title: 'Elsewhere', agent: 'claude', status: 'idle', cwd: stranger, branch: null, live: true });
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v.owner, null, 'not guessed: it works in another checkout');
+    const sugg = await t.svc.ownerSuggestions(v.id);
+    assert.deepEqual(sugg.map((x) => [x.uid, x.reason]), [['u-fixer', 'branch']], 'the clone on a layer branch is offered; a checkout of something else is not');
+  });
+});
