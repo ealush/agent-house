@@ -67,10 +67,12 @@ test('the service: incremental, never double, copies skipped, rewrites recounted
     { harness: 'claude', harnessId: 'c2', file: copyFile, updatedAt: Math.floor(Date.now() / 1000) },
   ];
   const svc = new UsageService(db, { host: () => 'h', transcripts: async () => files, uidOf: () => null, config: () => ({ ...DEFAULT_USAGE, billing: { anthropic: 'subscription' } }), liveLimits: () => [] });
+  // The last count is today's (the limit is live): the reports run to today, not to a month's end.
+  const today = new Date().toISOString().slice(0, 10);
   await svc.copied(copyFile); // a fork: its history was counted where it happened
   await svc.ingest();
   await svc.ingest(); // nothing new: nothing added
-  const byModel = await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'model' });
+  const byModel = await svc.report({ from: '2026-11-01', to: today, by: 'model' });
   const opus = byModel.rows.find((r) => r.key === 'claude-opus-5-5')!;
   assert.deepEqual([opus.tokens.input, opus.messages, opus.sessions], [2000, 2, 1], 'two messages, once each, one conversation (the copy added nothing)');
   assert.equal(opus.cost.basis, 'list_price');
@@ -81,10 +83,10 @@ test('the service: incremental, never double, copies skipped, rewrites recounted
   assert.equal(gpt.cost.unpricedTokens, 2 * (1000 + 2000 + 400));
   appendFileSync(copyFile, claude('m3') + '\n'); // new work in the fork counts
   await svc.ingest();
-  assert.equal((await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'session' })).rows.find((r) => r.key === 'claude:c2')!.messages, 1);
+  assert.equal((await svc.report({ from: '2026-11-01', to: today, by: 'session' })).rows.find((r) => r.key === 'claude:c2')!.messages, 1);
   writeFileSync(claudeFile, claude('m9') + '\n'); // rewritten: counted again from scratch, not added
   await svc.ingest();
-  assert.equal((await svc.report({ from: '2026-11-01', to: '2026-11-30', by: 'session' })).rows.find((r) => r.key === 'claude:c1')!.messages, 1);
+  assert.equal((await svc.report({ from: '2026-11-01', to: today, by: 'session' })).rows.find((r) => r.key === 'claude:c1')!.messages, 1);
   const lim = await svc.limits();
   assert.equal(lim.windows[0].source, 'provider_telemetry');
   assert.equal(lim.windows[0].usedPercent, 100);
