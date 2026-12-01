@@ -6639,6 +6639,17 @@ ul.queue-items {
   min-width: 0;
 }
 
+/* Given the keyboard, the panel itself holds it (no choice picked yet): its card's edge
+   strengthens, as the app's does, rather than a ring inside it. */
+.ask-panel:focus {
+  outline: none;
+}
+
+:is(.approval, .ask-banner):has(> .ask-panel:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 .ask-panel .actions {
   display: flex;
   flex-wrap: wrap;

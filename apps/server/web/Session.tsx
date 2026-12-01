@@ -502,6 +502,10 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         const elsewhere = a && a !== document.body && a.isConnected && (a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
         if (elsewhere) return release();
         focusSurface();
+      } else if (!acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
+        // Landed in the composer while the question was still on its way (the feed loads
+        // after it): the question takes the keyboard once it's there, as Reply would.
+        surface.current?.focusAsk?.();
       }
       if (performance.now() < until) raf = requestAnimationFrame(claim);
       else release();
@@ -515,8 +519,10 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     // In the GUI the composer is on the page before the (lazy) feed surface has loaded:
     // focus it directly, so keys typed right after the switch aren't lost. A waiting
     // session's answer controls come first, as Reply does.
-    if (live.current.view === 'gui' && !(live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
-    else surface.current?.focus();
+    if (live.current.view === 'gui') {
+      // Given to the question, it stays there: the surface's own focus is the composer.
+      if (!(live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
+    } else surface.current?.focus();
     const a = document.activeElement;
     return !!a && !!body.current?.contains(a);
   }

@@ -1072,3 +1072,52 @@ test('phone: a finger slides along a segmented control to pick, and a tap still 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: a waiting session gives the keyboard to its question with nothing picked: Enter alone sends nothing', { skip, timeout: 90_000 }, async () => {
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-agent-open', 'claude');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const { page, errors } = await open(ctx);
+  await page.locator('.card-needs', { hasText: 'zz-agent-open' }).waitFor({ timeout: 30_000 });
+  const row = page.locator('.side-session', { hasText: 'zz-agent-open' }).first();
+  const panel = page.locator('.approval .ask-panel');
+  const onAChoice = () => page.evaluate(() => !!document.activeElement?.closest('.ask-panel button, .ask-panel a, .ask-panel input'));
+  const onThePanel = () => page.evaluate(() => !!document.activeElement?.classList.contains('ask-panel'));
+  const screen = () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent-open');
+  // Opened (the first time, while the conversation view still loads, and again once it has)
+  // and by Reply: the keyboard is on the question itself, never on a choice nor the composer.
+  await row.click();
+  await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1600);
+  assert.ok(await onThePanel(), `opened with the keyboard on ${await focused(page)}`);
+  await page.keyboard.press('Control+Shift+1');
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await row.click();
+  await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1600);
+  assert.ok(await onThePanel(), `opened again with the keyboard on ${await focused(page)}`);
+  assert.ok(!(await onAChoice()));
+  await page.locator('.approval .ask-panel').evaluate((el) => (el as HTMLElement).blur());
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForTimeout(300);
+  // The keyboard is on the question itself, which says what needs you; no choice is on it.
+  assert.ok(await onThePanel(), `Reply put the keyboard on ${await focused(page)}`);
+  assert.match(String(await panel.getAttribute('aria-label')), /zz-agent-open needs you/);
+  for (const key of ['Enter', ' ']) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(1500);
+    assert.doesNotMatch(screen(), /answered/, `${JSON.stringify(key)} alone answered the prompt`);
+  }
+  // An arrow puts the cursor on the first choice; Enter then picks it.
+  await page.keyboard.press('ArrowDown');
+  assert.match(await focused(page), /button\.ask-option first/);
+  await page.keyboard.press('Enter');
+  const deadline = Date.now() + 20_000;
+  while (!/answered/.test(screen())) {
+    assert.ok(Date.now() < deadline, 'the agent never got the answer');
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  // The stand-in has no transcript: its conversation's prompts are a 404.
+  assert.deepEqual(errors.filter((e) => !/404/.test(e)), []);
+  await ctx.close();
+});

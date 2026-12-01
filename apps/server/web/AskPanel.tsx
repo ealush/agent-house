@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
 import type { HostApi, Question, QuestionAnswer, Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
@@ -7,8 +7,30 @@ import { shortcutTitle } from './shortcuts.tsx';
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
 // or Approve / Deny. Keyboard first: digits pick, arrows move, Space toggles,
 // Enter submits. The server re-checks the screen before typing anything.
+//
+// Given the keyboard (opening a waiting session, Reply), the panel itself takes it, with
+// nothing picked, as the app's RowCursor starts at nil (AskPanelView.swift): Space or Enter
+// right then must not approve a prompt nobody has read. An arrow puts the cursor on a
+// choice, a digit picks one, Esc goes back to the input.
 
 export type AskHandle = { focus: () => boolean };
+
+/** The keys of the choices on show, for while the panel itself has the keyboard (the app's AskKeyInput). */
+type AskKeys = { current: ((e: KeyboardEvent<HTMLElement>) => void) | null };
+
+/** Hands the panel's keys to `handle` while this is mounted: the newest choices take them. */
+function useAskKeys(keys: AskKeys | undefined, handle: (e: KeyboardEvent<HTMLElement>) => void) {
+  const latest = useRef(handle);
+  latest.current = handle;
+  useEffect(() => {
+    if (!keys) return;
+    const h = (e: KeyboardEvent<HTMLElement>) => latest.current(e);
+    keys.current = h;
+    return () => {
+      if (keys.current === h) keys.current = null;
+    };
+  }, [keys]);
+}
 
 type Props = {
   w: Win;
@@ -29,19 +51,19 @@ import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
  * under the terminal): what it wants, then the command it wants to run (as code,
  * with its own description) or its question, and the screen text only on request.
  */
-export function AskSummary({ w, terminalText = true }: { w: Win; terminalText?: boolean }) {
+export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalText?: boolean; id?: string }) {
   if (!w.ask) return null;
   // A screen in front of the prompt is read whole: its words are the instructions.
   if (w.ask.gate)
     return (
-      <div className="ask-summary">
+      <div className="ask-summary" id={id}>
         <span className="card-kind">{GATE_LABEL[w.ask.gate.kind]}</span>
         <GateText text={w.ask.text} gate={w.ask.gate} />
       </div>
     );
   const parts = readAsk(w.ask, w.detail);
   return (
-    <div className="ask-summary">
+    <div className="ask-summary" id={id}>
       <span className="card-kind">{parts.kind}</span>
       {parts.command && (
         <pre className="ask-command">
@@ -66,26 +88,56 @@ export function AskSummary({ w, terminalText = true }: { w: Win; terminalText?: 
 export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact }, ref) {
   const ask = w.ask;
   const root = useRef<HTMLDivElement>(null);
+  const keys = useRef<AskKeys['current']>(null);
+  const id = useId();
   useImperativeHandle(ref, () => ({
     focus: () => {
-      const el = root.current?.querySelector<HTMLElement>('[data-ask-first], button:not([disabled])');
-      el?.focus();
-      return !!el;
+      root.current?.focus();
+      return !!root.current;
     },
   }));
   if (!ask) return null;
   const options = ask.options ?? [];
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
+  const form = ask.kind === 'choice' && !!(ask.questions?.length || dialog);
+  const asked = form ? (ask.questions?.length ? ask.questions : dialog ? [dialog] : []).map((_, i) => `${id}-q${i}`).join(' ') : compact ? undefined : `${id}-ask`;
 
   return (
-    <div className={`ask-panel ${compact ? 'compact' : ''}`} ref={root}>
-      {!compact && !(ask.kind === 'choice' && (ask.questions?.length || dialog)) && <AskSummary w={w} />}
-      {!compact && ask.kind === 'choice' && (ask.questions?.length || dialog) && <span className="card-kind">{KIND_LABEL[ask.kind]}</span>}
+    <div
+      className={`ask-panel ${compact ? 'compact' : ''}`}
+      ref={root}
+      tabIndex={-1}
+      role="group"
+      aria-label={`${w.title} needs you`}
+      aria-describedby={asked}
+      onKeyDown={(e) => {
+        const target = e.target as HTMLElement;
+        const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+        if (e.key === 'Escape' && plain && onReply && target.tagName !== 'INPUT') {
+          e.preventDefault();
+          onReply();
+          return;
+        }
+        // A choice with the keyboard handles its own keys; these are the panel's, before any is.
+        if (target !== e.currentTarget) return;
+        if ((e.key === 'Enter' || e.key === ' ') && plain) {
+          e.preventDefault();
+          // Nothing to approve without words: Enter is Reply, as in the app.
+          if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
+          return;
+        }
+        keys.current?.(e);
+      }}
+    >
+      {!compact && !form && <AskSummary w={w} id={`${id}-ask`} />}
+      {!compact && form && <span className="card-kind">{KIND_LABEL[ask.kind]}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
-        <QuestionForm key={ask.questions.map((q) => q.question).join('\n')} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers)} onUseTerminal={onUseTerminal} compact={compact} />
+        <QuestionForm key={ask.questions.map((q) => q.question).join('\n')} keys={keys} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers)} onUseTerminal={onUseTerminal} compact={compact} />
       ) : dialog ? (
         <QuestionForm
           key={dialog.question}
+          keys={keys}
+          labelId={id}
           questions={[{ question: dialog.question, multiSelect: dialog.multiSelect, options: dialog.options }]}
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
           progress={dialog.total > 1 ? `Question ${Math.min(dialog.answered + 1, dialog.total)} of ${dialog.total}` : undefined}
@@ -98,26 +150,17 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           {ask.gate && <GateActions w={w} client={client} gate={ask.gate} />}
           {options.length > 0 ? (
             // Keyed by the prompt: the next prompt is a fresh set of buttons, never the last one's "sent" state.
-            <ScreenChoices key={`${ask.text}\n${options.map((o) => o.label).join('\n')}`} w={w} client={client} options={options} />
-          ) : ask.gate ? null : (
-            <div className="actions">
-              {w.answerable ? (
-                <>
-                  <button className="btn primary" data-ask-first title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
-                    Approve
-                  </button>
-                  <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
-                    Deny
-                  </button>
-                </>
-              ) : (
-                onReply && (
-                  <button className="btn primary" data-ask-first title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
-                    Reply
-                  </button>
-                )
-              )}
-            </div>
+            <ScreenChoices key={`${ask.text}\n${options.map((o) => o.label).join('\n')}`} keys={keys} w={w} client={client} options={options} />
+          ) : ask.gate ? null : w.answerable ? (
+            <ApproveDeny keys={keys} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
+          ) : (
+            onReply && (
+              <div className="actions">
+                <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                  Reply
+                </button>
+              </div>
+            )
           )}
           {ask.gate?.back || onUseTerminal ? (
             <div className="actions">
@@ -135,13 +178,36 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   );
 });
 
+/** Approve / Deny. With the keyboard, ←/↑ go to Approve and →/↓ to Deny, from the panel too; Enter presses the one you're on. */
+function ApproveDeny({ keys, onApprove, onDeny }: { keys: AskKeys; onApprove: () => void; onDeny: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const move = (e: KeyboardEvent<HTMLElement>) => {
+    const to = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    if (to < 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    box.current?.querySelectorAll<HTMLElement>('button')[to]?.focus();
+  };
+  useAskKeys(keys, move);
+  return (
+    <div className="actions" ref={box} onKeyDown={move}>
+      <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={onApprove}>
+        Approve
+      </button>
+      <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={onDeny}>
+        Deny
+      </button>
+    </div>
+  );
+}
+
 /**
  * A permission picker's rows as buttons. Digits (or the row's own hotkey) pick while focus is here.
  * Once one is sent the rows are aria-disabled, not disabled: focus stays on the answer
  * instead of falling to the page until the prompt goes.
  */
-function ScreenChoices({ w, client, options }: { w: Win; client: HostApi; options: Array<{ key: string; label: string; description?: string }> }) {
+function ScreenChoices({ keys, w, client, options }: { keys: AskKeys; w: Win; client: HostApi; options: Array<{ key: string; label: string; description?: string }> }) {
   const [sent, setSent] = useState<string | null>(null);
+  const group = useRef<HTMLDivElement>(null);
   // If the same prompt is still up a while later, the key didn't take: allow another try.
   useEffect(() => {
     if (!sent) return;
@@ -158,25 +224,23 @@ function ScreenChoices({ w, client, options }: { w: Win; client: HostApi; option
       showError(e, "Couldn't answer");
     }
   };
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || !group.current) return;
+    const hit = options.find((o) => o.key === e.key.toLowerCase()) ?? options[Number(e.key) - 1];
+    if (hit) {
+      e.preventDefault();
+      void pick(hit.key);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // From the panel (no choice yet) either arrow lands on the first.
+      e.preventDefault();
+      moveFocus(group.current, e.key === 'ArrowDown' ? 1 : -1);
+    }
+  };
+  useAskKeys(keys, onKey);
   return (
-    <div
-      className="ask-options"
-      role="group"
-      aria-label="Choices"
-      onKeyDown={(e) => {
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const hit = options.find((o) => o.key === e.key.toLowerCase()) ?? options[Number(e.key) - 1];
-        if (hit) {
-          e.preventDefault();
-          void pick(hit.key);
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          moveFocus(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1);
-        }
-      }}
-    >
+    <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
-        <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${sent === o.key ? 'on' : ''}`} data-ask-first={i === 0 || undefined} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
+        <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
             <span className="ask-label">{o.label}</span>
@@ -198,7 +262,11 @@ function moveFocus(container: HTMLElement, step: 1 | -1) {
 type Draft = { picked: number[]; text: string; other: boolean };
 
 /** The agent's questions as one form. One single-choice question answers on the pick, like the dialog itself. */
-export function QuestionForm({ questions, initial, progress, onSubmit, onUseTerminal, compact }: {
+export function QuestionForm({ keys, labelId, questions, initial, progress, onSubmit, onUseTerminal, compact }: {
+  /** The panel's keys, taken while it has the keyboard and no row does. */
+  keys?: AskKeys;
+  /** Ids for the questions' words (`<labelId>-q<n>`), which the panel is described by. */
+  labelId?: string;
   questions: Question[];
   /** Options already ticked (a multi choice half answered in the terminal). */
   initial?: number[][];
@@ -266,6 +334,38 @@ export function QuestionForm({ questions, initial, progress, onSubmit, onUseTerm
 
   // Parents key the form by its questions, so a new question set remounts it.
 
+  /** The form's keys, from a row in it, or from the panel before any row has the keyboard. */
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (!form.current) return;
+    const target = e.target as HTMLElement;
+    const typing = target.tagName === 'INPUT';
+    if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || (typing && e.key === 'Enter')) {
+      e.preventDefault();
+      const open = latest.current.findIndex((d, i) => !answered(d, questions[i]));
+      if (open < 0) void submit();
+      else focusQuestion(open);
+      return;
+    }
+    if (typing) {
+      if (e.key === 'Escape') (target.closest('[data-q]')?.querySelector('[data-row]') as HTMLElement | null)?.focus();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const qEl = target.closest<HTMLElement>('[data-q]');
+    const qi = qEl ? Number(qEl.dataset.q) : latest.current.findIndex((d, i) => !answered(d, questions[i]));
+    const q = questions[qi];
+    if (q && /^[1-9]$/.test(e.key)) {
+      const n = Number(e.key) - 1;
+      e.preventDefault();
+      if (n < q.options.length) choose(qi, n);
+      else if (n === q.options.length) (form.current?.querySelector(`[data-q="${qi}"] .ask-other-row`) as HTMLElement | null)?.click();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveFocus(form.current, e.key === 'ArrowDown' ? 1 : -1);
+    }
+  };
+  useAskKeys(keys, onKey);
+
   if (state === 'sent') return <p className="muted small ask-sent">Answer sent.</p>;
 
   return (
@@ -276,34 +376,7 @@ export function QuestionForm({ questions, initial, progress, onSubmit, onUseTerm
         e.preventDefault();
         void submit();
       }}
-      onKeyDown={(e) => {
-        const target = e.target as HTMLElement;
-        const typing = target.tagName === 'INPUT';
-        if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || (typing && e.key === 'Enter')) {
-          e.preventDefault();
-          const open = latest.current.findIndex((d, i) => !answered(d, questions[i]));
-          if (open < 0) void submit();
-          else focusQuestion(open);
-          return;
-        }
-        if (typing) {
-          if (e.key === 'Escape') (target.closest('[data-q]')?.querySelector('[data-row]') as HTMLElement | null)?.focus();
-          return;
-        }
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const qEl = target.closest<HTMLElement>('[data-q]');
-        const qi = qEl ? Number(qEl.dataset.q) : latest.current.findIndex((d, i) => !answered(d, questions[i]));
-        const q = questions[qi];
-        if (q && /^[1-9]$/.test(e.key)) {
-          const n = Number(e.key) - 1;
-          e.preventDefault();
-          if (n < q.options.length) choose(qi, n);
-          else if (n === q.options.length) (form.current?.querySelector(`[data-q="${qi}"] .ask-other-row`) as HTMLElement | null)?.click();
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          moveFocus(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1);
-        }
-      }}
+      onKeyDown={onKey}
     >
       {progress && <span className="ask-progress muted small">{progress}</span>}
       {questions.map((q, qi) => {
@@ -312,7 +385,9 @@ export function QuestionForm({ questions, initial, progress, onSubmit, onUseTerm
           <fieldset key={qi} className="ask-question" data-q={qi}>
             <legend>
               {q.header && <span className="ask-header">{q.header}</span>}
-              <span className="ask-text">{q.question}</span>
+              <span className="ask-text" id={labelId && `${labelId}-q${qi}`}>
+                {q.question}
+              </span>
               {q.multiSelect && <span className="muted small"> Pick any.</span>}
             </legend>
             <div role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} className="ask-rows">
@@ -323,7 +398,6 @@ export function QuestionForm({ questions, initial, progress, onSubmit, onUseTerm
                     type="button"
                     key={oi}
                     data-row
-                    data-ask-first={(qi === 0 && oi === 0) || undefined}
                     role={q.multiSelect ? 'checkbox' : 'radio'}
                     aria-checked={on}
                     className={`ask-row ${on ? 'on' : ''}`}
