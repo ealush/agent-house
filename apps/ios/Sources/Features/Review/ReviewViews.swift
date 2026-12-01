@@ -3035,7 +3035,38 @@ private struct QuickCommentSheet: View {
 }
 
 /// Request fixes or send feedback directly back to the originating session.
+/// The send sheet. Its message box and dictation are made once, as it appears, and kept: made
+/// in an initializer, as they were, every pass of the layer's body made new ones, each taking
+/// the Outbox's returned words and so changing what that body read, and the phone spun at
+/// full CPU with the sheet frozen.
 private struct DispatchSheet: View {
+    let scene: SceneModel
+    let model: ReviewModel
+    let layer: Layer
+    var kind: String? = nil
+    var initialExtra: String = ""
+    @State private var parts: (box: ComposerModel, dictation: DictationModel)?
+
+    var body: some View {
+        Group {
+            if let parts {
+                DispatchSheetForm(scene: scene, model: model, layer: layer, kind: kind, initialExtra: initialExtra, box: parts.box, dictation: parts.dictation)
+            } else {
+                Color.clear
+            }
+        }
+        .onAppear {
+            guard parts == nil else { return }
+            let api = model.review.api
+            parts = (
+                ComposerModel(api: api, outbox: scene.app.outbox, key: "review:\(layer.pr)", uid: "", isShell: false),
+                DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak scene] in scene?.hub?.state(host: nil)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
+            )
+        }
+    }
+}
+
+private struct DispatchSheetForm: View {
     let scene: SceneModel
     let model: ReviewModel
     let layer: Layer
@@ -3048,8 +3079,8 @@ private struct DispatchSheet: View {
     /// The message, in a box of its own: files attached to it upload to the host as they're
     /// added, and dictation writes into it, as a session's box does. Its words aren't a
     /// session's draft.
-    @State private var box: ComposerModel
-    @State private var dictation: DictationModel
+    let box: ComposerModel
+    let dictation: DictationModel
     @State private var target: String?
     @State private var drafting = false
     @State private var sending = false
@@ -3057,16 +3088,15 @@ private struct DispatchSheet: View {
     /// post is public and can't be taken back from here).
     @AppStorage private var post: Bool
 
-    init(scene: SceneModel, model: ReviewModel, layer: Layer, kind: String? = nil, initialExtra: String = "") {
+    init(scene: SceneModel, model: ReviewModel, layer: Layer, kind: String?, initialExtra: String, box: ComposerModel, dictation: DictationModel) {
         self.scene = scene
         self.model = model
         self.layer = layer
         self.kind = kind
         self.initialExtra = initialExtra
-        let api = model.review.api
-        _post = AppStorage(wrappedValue: false, Self.postKey(api))
-        _box = State(initialValue: ComposerModel(api: api, outbox: scene.app.outbox, key: "review:\(layer.pr)", uid: "", isShell: false))
-        _dictation = State(initialValue: DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak scene] in scene?.hub?.state(host: nil)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() }))
+        self.box = box
+        self.dictation = dictation
+        _post = AppStorage(wrappedValue: false, Self.postKey(model.review.api))
     }
 
     /// One switch a host, peers included: what was turned on for one isn't for another.
