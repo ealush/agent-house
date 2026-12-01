@@ -9,7 +9,7 @@ import { SideChatStore } from './sidechat.ts';
 import { ReviewService, readTextFile, replyMark, threadTitle, type SessionLite } from './review/service.ts';
 import { commitRefsIn } from './review/git.ts';
 import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
-import { runReviewTool } from './review/reviewer.ts';
+import { clipWords as clipText, EVIDENCE_MAX, parseVerdict, runReviewTool } from './review/reviewer.ts';
 import { reviewApi } from './review/api.ts';
 import { ghRetry, isRead } from './review/gh.ts';
 import { pr, withGh, world } from '../test/reviewWorld.ts';
@@ -1800,4 +1800,14 @@ test('review: a session in another clone of the repository is offered to take th
     const sugg = await t.svc.ownerSuggestions(v.id);
     assert.deepEqual(sugg.map((x) => [x.uid, x.reason]), [['u-fixer', 'branch']], 'the clone on a layer branch is offered; a checkout of something else is not');
   });
+});
+
+test("review: a re-check's reason is kept whole, and where it's too long it ends in an ellipsis, not mid-word", () => {
+  const long = 'The docs carry the same outermost-call and wrapped-runtime-only wording. '.repeat(10).trim();
+  const v = parseVerdict(JSON.stringify({ items: [{ id: 17, verdict: 'not', evidence: long }], summary: 'One stays open.' }), [17])!;
+  assert.equal(v.items[0].evidence, long, 'a paragraph (740 characters) whole: 600 cut it at "The access"');
+  const huge = 'word '.repeat(1000);
+  const cut = clipText(huge, EVIDENCE_MAX);
+  assert.ok(cut.length <= EVIDENCE_MAX && cut.endsWith('word…'), 'cut at a word, and says so');
+  assert.equal(clipText('  short  ', 10), 'short');
 });

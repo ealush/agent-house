@@ -394,6 +394,17 @@ export async function recheckMessages(env: ReviewEnv, pr: number, sent: FindingL
   ];
 }
 
+/** How much of a verdict's reason is kept: enough for a paragraph (600 cut reasons mid-sentence). */
+export const EVIDENCE_MAX = 2000;
+/** At most `max` characters; cut, it says so with "…" at a word's end rather than stopping mid-word. */
+export function clipWords(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.8 ? cut.slice(0, at) : cut).trimEnd()}…`;
+}
+
 export function parseVerdict(raw: string, ids: number[]): Verdict | null {
   const obj = parseObject(raw) as { items?: unknown; unrequested?: unknown; summary?: unknown } | undefined;
   if (!obj || !Array.isArray(obj.items)) return null;
@@ -404,7 +415,7 @@ export function parseVerdict(raw: string, ids: number[]): Verdict | null {
     const id = Number(x.id);
     if (!ids.includes(id) || items.some((i) => i.id === id)) continue;
     const verdict = x.verdict === 'addressed' || x.verdict === 'partly' ? x.verdict : 'not';
-    items.push({ id, verdict, evidence: typeof x.evidence === 'string' ? x.evidence.slice(0, 600) : '' });
+    items.push({ id, verdict, evidence: typeof x.evidence === 'string' ? clipWords(x.evidence, EVIDENCE_MAX) : '' });
   }
   const unrequested: Verdict['unrequested'] = [];
   if (Array.isArray(obj.unrequested)) {
@@ -415,5 +426,5 @@ export function parseVerdict(raw: string, ids: number[]): Verdict | null {
       unrequested.push({ title: x.title.slice(0, 200), path: typeof x.path === 'string' ? x.path.slice(0, 300) : null, line: typeof x.line === 'number' ? x.line : null });
     }
   }
-  return { items, unrequested, summary: typeof obj.summary === 'string' ? obj.summary.slice(0, 300) : '' };
+  return { items, unrequested, summary: typeof obj.summary === 'string' ? clipWords(obj.summary, 600) : '' };
 }
