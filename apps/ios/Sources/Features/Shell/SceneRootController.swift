@@ -432,14 +432,17 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     private func planAlert(_ plan: LaunchState.Plan, session: SessionModel) -> UIViewController {
         let title: String, message: String, verb: String, dangerous: Bool
         switch plan {
-        case .relaunch(_, let asked, let body, let off):
+        case .relaunch(let change, let asked, let body, let off):
             title = asked
             message = off ? body + " Permission checks are off in the new session." : body
-            verb = "Relaunch"
+            verb = change.interrupt ? "Stop and Relaunch" : "Relaunch"
             dangerous = off
         case .switchMode(let id, _):
             title = "Turn Off Permission Checks?"
+            // Working or waiting, a mode only a relaunch reaches stops the turn for it.
+            let stops = session.hostStopsTurnForMode && (session.row.map { LaunchState.engaged($0.dto) } ?? false)
             message = "“\(session.launch.preset?.modes?.first { $0.id == id }?.name ?? id)” lets the agent run commands and edit files without asking."
+                + (stops ? " If it can’t switch live, it stops what it’s doing, restarts in it and carries on." : "")
             verb = "Turn Off Checks"
             dangerous = true
         default:

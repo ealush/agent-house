@@ -382,3 +382,35 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     #expect(back.pictureLook == .grid, "Grid is kept on this device")
     #expect(try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"pictureLook":"fan"}"#.utf8)).pictureLook == .stack, "one it doesn't know is the pile")
 }
+
+@Test func aModeOnlyARelaunchReachesStopsTheTurnOnAHostThatCan() throws {
+    let preset = try JSONDecoder().decode(PresetDTO.self, from: Data(#"""
+    {"id":"gemini","name":"Gemini","command":"agy","available":true,
+     "modes":[{"id":"default","name":"Auto"},{"id":"yolo","name":"YOLO","dangerous":true}],
+     "effort":{"levels":["low","high"]}}
+    """#.utf8))
+    func session(_ status: String, queued: Int = 0) throws -> SessionDTO {
+        let object: [String: Any] = ["id": "%1", "uid": "s1", "name": "S", "statusSource": "screen", "project": "ah", "projectPath": "/p/ah", "status": status, "queued": queued, "command": "agy", "agent": "gemini"]
+        return try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+    let waiting = try session("waiting")
+    let launch = LaunchState(preset: preset, session: waiting)
+    #expect(launch.relaunchPlan(.init(mode: "yolo"), session: waiting) == .waitUntilIdle, "an older host refuses it")
+    guard case .relaunch(let change, let title, let body, let dangerous) = launch.relaunchPlan(.init(mode: "yolo"), session: waiting, stopsTurn: true) else {
+        Issue.record("expected a relaunch")
+        return
+    }
+    #expect(change == .init(mode: "yolo", interrupt: true))
+    #expect(title == "Stop and Relaunch with YOLO mode?")
+    #expect(body.contains("Gemini stops what it’s doing, restarts with the new setting and carries on"))
+    #expect(dangerous)
+    #expect(launch.relaunchPlan(.init(effort: "high"), session: waiting, stopsTurn: true) == .waitUntilIdle, "a model or effort waits for the turn")
+    #expect(launch.relaunchPlan(.init(mode: "yolo"), session: try session("busy"), stopsTurn: true) != .waitUntilIdle)
+    #expect(launch.relaunchPlan(.init(mode: "yolo"), session: try session("idle", queued: 1), stopsTurn: true) != .waitUntilIdle)
+    guard case .relaunch(let idle, let plain, _, _) = launch.relaunchPlan(.init(mode: "yolo"), session: try session("idle"), stopsTurn: true) else {
+        Issue.record("expected a relaunch")
+        return
+    }
+    #expect(!idle.interrupt, "nothing to stop")
+    #expect(plain == "Relaunch with YOLO mode?")
+}
