@@ -595,6 +595,10 @@ struct DiffLinesView: View {
     var cursor: Int? = nil
     /// Gives each line a scroll id "<prefix>:<index>" so the cursor can be kept in view.
     var idPrefix: String? = nil
+    /// Lines something is said about (a review's findings), marked at their edge in its color.
+    var marks: [Int: Color] = [:]
+    /// What's said about a line, drawn right under it.
+    var below: [Int: AnyView] = [:]
     @Environment(\.theme) private var theme
     @State private var showAll = false
 
@@ -607,12 +611,14 @@ struct DiffLinesView: View {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
                     DiffLineRow(line: line, selected: selected.contains(index))
                         .overlay { if cursor == index { Rectangle().strokeBorder(theme.accentStrong, lineWidth: 1.5) } }
+                        .overlay(alignment: .leading) { if let mark = marks[index] { Rectangle().fill(mark).frame(width: 3) } }
                         .contentShape(Rectangle())
                         .onTapGesture {
                             onLine?(line)
                             onLineAt?(index, line)
                         }
                         .id(idPrefix.map { "\($0):\(index)" } ?? "\(index)")
+                    if let note = below[index] { note }
                 }
             }
             if let maxLines, lines.count > maxLines, !showAll {
