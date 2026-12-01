@@ -858,7 +858,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'no-referrer',
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
+  // The page's own microphone for dictation (web/dictation.ts); nothing else, nor any frame.
+  'permissions-policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
   // Ignored over plain http (localhost); pins https for the ts.net name.
   'strict-transport-security': 'max-age=31536000',
 };

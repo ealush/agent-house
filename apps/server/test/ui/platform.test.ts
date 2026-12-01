@@ -1,0 +1,58 @@
+// The page against the browser it runs in: what the host's headers let it use (the
+// microphone, for dictation). A throwaway ah serving a build of the page; no agent runs.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser } from 'playwright-core';
+import { cleanup, startAh, type Ah } from '../helpers.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+let url: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-ui-'));
+  let dist = process.env.AH_UI_DIST;
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  try {
+    ah = await startAh({ auth: { mode: 'off' } });
+  } finally {
+    if (saved === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved;
+  }
+  url = `http://localhost:${ah.port}/`;
+  browser = await chromium.launch({ executablePath: CHROME });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+test('the page may use the microphone, so dictation can listen; the camera stays off', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const allowed = await page.evaluate(() => {
+    const policy = (document as any).permissionsPolicy ?? (document as any).featurePolicy;
+    return { microphone: policy.allowsFeature('microphone'), camera: policy.allowsFeature('camera') };
+  });
+  assert.deepEqual(allowed, { microphone: true, camera: false });
+  await ctx.close();
+});
