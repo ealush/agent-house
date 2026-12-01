@@ -765,8 +765,11 @@ final class ConversationLayoutUITests: XCTestCase {
 
     /// 34. A block swiped from a "#N" chip in its words moves whole, chip and all: held on the chip
     /// first, the block's picture is drawn (it went blank), and a chip that starts a line, reaching
-    /// past the words' edge, goes with it (its left side stayed behind). The demo agent's `/chips`:
-    /// a chip mid-line, one starting a paragraph, one starting a list's item.
+    /// past the words' edge, goes with it (its left side stayed behind). Let go, the link's own press
+    /// is over: it didn't open, and the chip looks as it did before it was touched (not lit, not
+    /// lifted): UIKit ends the link's press as the swipe takes the touch (they don't recognize
+    /// together). The demo agent's `/chips`: a chip mid-line, one starting a paragraph, one starting a
+    /// list's item.
     func test34SwipeFromAChipMovesTheBlockWhole() async throws {
         try await host.send(Self.main, ["/chips"])
         open(Self.main)
@@ -778,8 +781,8 @@ final class ConversationLayoutUITests: XCTestCase {
             ("#101, the cache", "101", 0, "#101, the cache"),
             ("cache keys", "101", 1, "#101, cache keys"),
         ]
-        for block in blocks {
-            // The last quote's keyboard down, and back to the reply at the end.
+        // The keyboard a quote raised down, and back to the reply at the end; then the block's chip.
+        func chipOf(_ block: (starts: String, chip: String, nth: Int, quoted: String)) throws -> XCUIElement {
             if keyboardUp {
                 transcript.swipeDown()
                 settle(1)
@@ -792,6 +795,14 @@ final class ConversationLayoutUITests: XCTestCase {
             let links = words.links.allElementsBoundByIndex.filter { $0.label.contains(block.chip) || ($0.value as? String ?? "").contains(block.chip) }.sorted { $0.frame.minY < $1.frame.minY }
             let chip = try XCTUnwrap(links.count > block.nth ? links[block.nth] : nil, "no #\(block.chip) chip for \(block.starts): \(words.links.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" })")
             XCTAssertTrue(chip.frame.minY > topEdge && chip.frame.maxY < dock.frame.minY, "the #\(block.chip) chip for \(block.starts) isn't on screen (\(chip.frame))")
+            return chip
+        }
+        // The measure tells two chips apart (#102 and #101), so the same picture after a swipe is no accident.
+        let other = Self.difference(try chipOf(blocks[0]).screenshot().image, try chipOf(blocks[1]).screenshot().image)
+        XCTAssertGreaterThan(other, 0.02, "two different chips measured alike (\(other))")
+        for block in blocks {
+            let chip = try chipOf(block)
+            let untouched = chip.screenshot().image
             // Held briefly first, its link pressed (lit), then dragged; held much longer, the link
             // lifts to be dragged itself and the swipe doesn't begin.
             let start = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -804,9 +815,34 @@ final class ConversationLayoutUITests: XCTestCase {
             let card = app.descendants(matching: .any)["snippet-chip-quote"]
             XCTAssertTrue(card.waitForExistence(timeout: 5), "\(block.starts): the swipe from its chip quoted nothing")
             XCTAssertTrue(card.label.contains(block.quoted), "\(block.starts): the quote isn't its block: \(card.label)")
+            // The link's press ended with the swipe: still in the conversation, nothing opened.
+            XCTAssertTrue(transcript.exists && composer.exists, "\(block.starts): letting go opened the #\(block.chip) link")
             app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
             XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
+            // And the chip is as it was before it was touched: not lit, not lifted.
+            let after = try chipOf(block).screenshot().image
+            let difference = Self.difference(untouched, after)
+            print("chip \(block.chip) in \(block.starts): difference after the swipe \(difference)")
+            XCTAssertLessThan(difference, 0.02, "\(block.starts): the #\(block.chip) chip looks pressed after the swipe (difference \(difference))")
+            keep("chip-after-swipe-\(block.nth)-\(block.chip)")
         }
+    }
+
+    /// How far apart two pictures of the same thing are: the mean of their pixels' differences,
+    /// 0 (the same) to 1, drawn at one small size.
+    private static func difference(_ a: UIImage, _ b: UIImage) -> Double {
+        let w = 48, h = 16
+        func pixels(_ image: UIImage) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: w * h * 4)
+            if let cg = image.cgImage, let context = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            return data
+        }
+        let (x, y) = (pixels(a), pixels(b))
+        var total = 0
+        for i in 0..<x.count where i % 4 != 3 { total += abs(Int(x[i]) - Int(y[i])) }
+        return Double(total) / Double(w * h * 3 * 255)
     }
 
     /// 18. Subagents: the chip is one of the setting chips over the box, its count changing in place
