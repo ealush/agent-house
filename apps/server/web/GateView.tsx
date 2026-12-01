@@ -103,7 +103,7 @@ export function GateActions({ w, client, gate }: { w: Win; client: HostApi; gate
     <>
       {first && (
         <div className="actions">
-          <a className={`btn ${stuck ? '' : 'primary'}`} data-ask-first href={first} target="_blank" rel="noopener noreferrer">
+          <a className={`btn ${stuck ? '' : 'primary'}`} href={first} target="_blank" rel="noopener noreferrer">
             {gate.kind === 'signin' ? 'Open the sign-in page' : `Open ${shortLink(first)}`}
           </a>
         </div>
@@ -192,7 +192,6 @@ function GateInput({ w, client, prompt }: { w: Win; client: HostApi; prompt: str
   return (
     <form className="gate-input" onSubmit={submit}>
       <input
-        data-ask-first
         type={secret ? 'password' : 'text'}
         autoComplete="off"
         autoCapitalize="off"
