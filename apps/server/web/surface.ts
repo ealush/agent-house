@@ -5,6 +5,7 @@
 // only in the GUI view; the terminal supplies its own input.
 import { lazy, type ComponentType, type RefAttributes } from 'react';
 import type { HistoryItem, HostApi, Win } from './api.ts';
+import { whenIdle } from './idle.ts';
 
 export type SurfaceHandle = {
   /** Put text in the agent's input without submitting it (a file path, a snippet). */
@@ -81,13 +82,17 @@ const loadTerminal = () =>
   });
 const LazyTerminal = lazy(loadTerminal);
 
-// Whichever view this device starts in is fetched at boot, next to the session list.
-// Once loaded it is used directly: a lazy component suspends on every first mount,
-// and React holds a suspended reveal back for a moment, which a reload would show.
+// Whichever view this device starts in is fetched at boot, next to the session list, when the
+// page opens on a session. Once loaded it is used directly: a lazy component suspends on every
+// first mount, and React holds a suspended reveal back for a moment, which a reload would show.
+// Opening on the inbox, nothing needs it yet: it waits for the page to be idle, so it doesn't
+// compete with the first screen's script and font (xterm is the biggest download).
 // The other one follows once the page has settled, so switching views never waits.
 try {
   const gui = (localStorage.getItem('ah.view') ?? defaultView()) === 'gui';
-  void (gui ? loadGui() : loadTerminal());
+  const first = () => void (gui ? loadGui() : loadTerminal());
+  if (location.hash.length > 1) first();
+  else whenIdle(first);
   setTimeout(() => void (gui ? loadTerminal() : loadGui()), 4000);
 } catch {}
 

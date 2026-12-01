@@ -23,11 +23,29 @@ function themeBoot(): Plugin {
   };
 }
 
+/**
+ * The page's own font (Rubik, Latin) asked for with the page, not once the stylesheet is parsed
+ * and the first text laid out: it was found ~100 ms in, and the first screen's text swapped late.
+ */
+function fontPreload(): Plugin {
+  return {
+    name: 'ah-font-preload',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_html, ctx) => {
+        const font = Object.keys(ctx.bundle ?? {}).find((f) => /^assets\/rubik-latin-wght-normal-[\w-]+\.woff2$/.test(f));
+        return font ? [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `/${font}` }, injectTo: 'head' }] : [];
+      },
+    },
+  };
+}
+
 const api = `http://127.0.0.1:${process.env.AH_PORT ?? 7681}`;
 
 export default defineConfig({
   root: 'web',
-  plugins: [react(), themeBoot()],
+  plugins: [react(), themeBoot(), fontPreload()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

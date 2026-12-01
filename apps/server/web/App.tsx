@@ -1466,6 +1466,7 @@ export function App({ onLock }: { onLock: () => void }) {
             onUnzoom={() => setZoom(false)}
             onNewShell={(path) => void newShellInto(path)}
             renderNew={(path, onCancel) => (
+              <Suspense fallback={null}>
               <NewDialog
                 screen
                 hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
@@ -1480,6 +1481,7 @@ export function App({ onLock }: { onLock: () => void }) {
                   fillPane(path, keyFor(host, uid));
                 }}
               />
+              </Suspense>
             )}
           />
         ) : current && state ? (
@@ -1527,6 +1529,7 @@ export function App({ onLock }: { onLock: () => void }) {
         )}
       {/* Never a modal: the form takes the space a session would (phone and desktop alike). */}
       {creating && state && (
+        <Suspense fallback={<div className="page" />}>
         <NewDialog
           key={creating.project ? 'project' : 'session'}
           screen
@@ -1552,6 +1555,7 @@ export function App({ onLock }: { onLock: () => void }) {
             if (noteId) noteStarted(noteId, host, uid);
           }}
         />
+        </Suspense>
       )}
       </main>
 

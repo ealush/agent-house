@@ -11803,3 +11803,9 @@ button.note-went {
 .creating-notice.failed svg:first-child {
   color: var(--danger);
 }
+
+/* Markdown while its renderer loads (Markdown.tsx): the text as it was written. */
+.md-loading {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

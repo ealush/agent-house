@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import { FilesPanel } from './Files.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
@@ -37,6 +36,9 @@ import {
 } from './spacePortal.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
+
+// The file browser, as Session.tsx loads it: when it's shown, not with the page.
+const FilesPanel = lazy(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
 
 /** What the Space's list shows: its sessions, or its notes. */
 export type PortalTab = 'overview' | 'notes';
@@ -888,6 +890,7 @@ function SpaceFilesPane({
           <span className="hint">{chief ? `Insert sends to ${chief.title}` : 'Drop files below to upload into this Space'}</span>
         </div>
       </div>
+      <Suspense fallback={null}>
       <FilesPanel
         key={`${rootPath}:${keyBump}`}
         fs={client.fs}
@@ -896,6 +899,7 @@ function SpaceFilesPane({
         agent={chief?.agent ?? 'claude'}
         onInsert={(t) => void handleInsert(t)}
       />
+      </Suspense>
     </div>
   );
 }

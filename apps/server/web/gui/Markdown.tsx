@@ -1,7 +1,9 @@
 import { memo, useMemo } from 'react';
 import type { Components } from 'react-markdown';
 import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips, resolveMention, useFileMentions } from '../mentions.ts';
-import { Markdown as SharedMarkdown } from '../Markdown.tsx';
+// The renderer itself, not the lazy wrapper: this view is a lazy chunk already, and a transcript
+// never shows its markdown unrendered.
+import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
 import { runsLanguage } from '../runInShell.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 import { useGui } from './context.ts';
