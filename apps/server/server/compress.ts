@@ -4,6 +4,7 @@
 import { brotliCompress, gzip, constants } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { readFile, stat } from 'node:fs/promises';
 
 const br = promisify(brotliCompress);
 const gz = promisify(gzip);
@@ -32,11 +33,29 @@ export const compressible = (type: string) => COMPRESSIBLE.test(type);
 
 const cache = new Map<string, { hash: string; br?: Promise<Buffer>; gzip?: Promise<Buffer> }>();
 
-/** The body to send for `file` (its bytes `body`, of `type`), and its encoding, or the bytes as they are. */
-export async function encoded(file: string, body: Buffer, type: string, accept: string | undefined): Promise<{ body: Buffer; encoding: Encoding | null }> {
+const read = new Map<string, { mtime: number; size: number; body: Buffer; hash: string }>();
+
+/**
+ * A file's bytes and their hash, read and hashed again only when it changed (its mtime or
+ * size): the page and its icons are asked for on every launch and focus. Null if it's not there.
+ */
+export async function readStatic(file: string): Promise<{ body: Buffer; hash: string } | null> {
+  const st = await stat(file).catch(() => null);
+  if (!st?.isFile()) return null;
+  const was = read.get(file);
+  if (was && was.mtime === st.mtimeMs && was.size === st.size) return was;
+  const body = await readFile(file).catch(() => null);
+  if (!body) return null;
+  const entry = { mtime: st.mtimeMs, size: st.size, body, hash: createHash('sha1').update(body).digest('hex') };
+  read.set(file, entry);
+  return entry;
+}
+
+/** The body to send for `file` (its bytes `body`, of `type`, hashed `hash`), and its encoding, or the bytes as they are. */
+export async function encoded(file: string, body: Buffer, type: string, accept: string | undefined, hash?: string): Promise<{ body: Buffer; encoding: Encoding | null }> {
   const encoding = compressible(type) && body.length >= MIN_BYTES ? pickEncoding(accept) : null;
   if (!encoding) return { body, encoding: null };
-  const hash = createHash('sha1').update(body).digest('hex');
+  hash ??= createHash('sha1').update(body).digest('hex');
   let entry = cache.get(file);
   if (!entry || entry.hash !== hash) cache.set(file, (entry = { hash }));
   entry[encoding] ??=

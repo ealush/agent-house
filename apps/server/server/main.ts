@@ -21,7 +21,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
-import { compressible, encoded } from './compress.ts';
+import { compressible, encoded, readStatic } from './compress.ts';
 import { Core, resolveDir } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
@@ -890,33 +890,48 @@ const cspFor = () => [
   "form-action 'self'",
 ].join('; ');
 
+/** The icons and agents' logos: not hashed, but they rarely change; a day, then checked. */
+const ICONS = /^(?:icon[\w.-]*|apple-touch-icon[\w.-]*|logos\/.+)$/;
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string) {
   const rel = pathname === '/' ? 'index.html' : safeDecode(pathname).replace(/^\/+/, '');
   let file = resolve(DIST, rel);
   if (!file.startsWith(DIST + '/')) file = join(DIST, 'index.html');
-  let body = await readFile(file).catch(() => null);
-  if (!body && (rel.startsWith('assets/') || extname(rel))) {
+  let read = await readStatic(file);
+  if (!read && (rel.startsWith('assets/') || extname(rel))) {
     // A file asked for by name that isn't here (a chunk of the build an open tab loaded,
     // before a deploy): a 404 nobody keeps. The page in its place, cached for a year as an
     // asset, would break that chunk in this browser for good (web/main.tsx reloads instead).
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': cspFor() });
     return res.end('Not found');
   }
-  if (!body) {
+  if (!read) {
     file = join(DIST, 'index.html');
-    body = await readFile(file).catch(() => null);
+    read = await readStatic(file);
   }
-  if (!body) {
+  if (!read) {
     res.writeHead(503, { 'content-type': 'text/plain', 'content-security-policy': cspFor() });
     return res.end('UI not built. Run `pnpm build`, or use `pnpm dev`.');
   }
   const type = MIME[extname(file)] ?? 'application/octet-stream';
-  const out = await encoded(file, body, type, req.headers['accept-encoding']);
+  // Weak: the same bytes, whichever encoding carries them.
+  const etag = `W/"${read.hash}"`;
+  const headers = {
+    'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : ICONS.test(rel) ? 'public, max-age=86400' : 'no-cache',
+    'content-security-policy': cspFor(),
+    etag,
+    ...(compressible(type) ? { vary: 'accept-encoding' } : {}),
+  };
+  // A return to the page asks whether what it has is still current: it is, so no body.
+  const asked = req.headers['if-none-match'];
+  if (asked && asked.split(',').some((t) => t.trim() === etag || t.trim() === '*')) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  const out = await encoded(file, read.body, type, req.headers['accept-encoding'], read.hash);
   res.writeHead(200, {
     'content-type': type,
-    'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'content-security-policy': cspFor(),
-    ...(compressible(type) ? { vary: 'accept-encoding' } : {}),
+    ...headers,
     ...(out.encoding ? { 'content-encoding': out.encoding } : {}),
     'content-length': out.body.length,
   });
