@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { cleanup, http, startAh, type Ah } from '../helpers.ts';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -1119,5 +1119,32 @@ test('desktop: a waiting session gives the keyboard to its question with nothing
   }
   // The stand-in has no transcript: its conversation's prompts are a 404.
   assert.deepEqual(errors.filter((e) => !/404/.test(e)), []);
+  await ctx.close();
+});
+
+test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, Ctrl+Enter still terminates it', { skip, timeout: 60_000 }, async () => {
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-doomed');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  const row = page.locator('.side-session', { hasText: 'zz-doomed' }).first();
+  await row.waitFor({ timeout: 20_000 });
+  const terminate = page.getByRole('button', { name: 'Terminate zz-doomed' });
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Terminate' });
+  const alive = () => ah.tmux('list-windows', '-t', 'it', '-F', '#{window_name}').split('\n').includes('zz-doomed');
+  await row.hover();
+  await terminate.click();
+  await dialog.waitFor();
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText.trim()), 'Cancel', 'opens on Cancel, not on Terminate');
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'detached' });
+  await page.waitForTimeout(1000);
+  assert.ok(alive(), 'Enter alone terminated it');
+  await row.hover();
+  await terminate.click();
+  await dialog.waitFor();
+  await page.keyboard.press('Control+Enter');
+  await dialog.waitFor({ state: 'detached' });
+  await until(() => !alive(), 10_000, 'terminated by Ctrl+Enter');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

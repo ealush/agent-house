@@ -105,8 +105,13 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   const [value, setValue] = useState(task.initial ?? '');
   const dismissValue = task.kind === 'confirm' ? false : null;
 
+  const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ref.current?.showModal();
+    // A destructive confirm starts on Cancel, said outright rather than left to the dialog's
+    // own pick (its first control, wherever the buttons sit): Enter right away never destroys
+    // anything. ⌘/Ctrl+Enter still confirms (ConfirmButton).
+    if (task.danger) cancel.current?.focus();
   }, []);
 
   function finish(result: string | boolean | null) {
@@ -168,14 +173,14 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
         )}
         <div className="actions">
           {task.kind !== 'alert' && (
-            <button type="button" className="btn ghost" onClick={() => finish(dismissValue)}>
+            <button type="button" ref={cancel} className="btn ghost" onClick={() => finish(dismissValue)}>
               {task.cancelLabel}
             </button>
           )}
           <ConfirmButton
             type="submit"
             className={`btn ${task.danger ? 'danger-solid' : 'primary'}`}
-            autoFocus={task.kind !== 'prompt'}
+            autoFocus={task.kind !== 'prompt' && !task.danger}
             disabled={task.kind === 'prompt' && !value.trim()}
           >
             {task.confirmLabel}
