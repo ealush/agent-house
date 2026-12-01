@@ -49,7 +49,8 @@ import { join } from 'node:path';
 import { mock } from 'node:test';
 import { ensureMigrated, getDb } from './db.ts';
 import { Scheduler, type SchedulerDeps } from './jobs/scheduler.ts';
-import type { WindowView } from './sessions.ts';
+import { askFingerprint, type WindowView } from './sessions.ts';
+import { parsePicker } from './choices.ts';
 
 type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant'; text: string; at: number }>; ended?: boolean; box?: string };
 
@@ -376,6 +377,47 @@ test('scheduler: fleet session trigger watches any waiting session, excludes tar
   await settleCustom();
   assert.equal(b.sent.length, 2);
   assert.match(b.sent[1].text, /git push --force/);
+});
+
+test('scheduler: countdown ticks on the same parsed permission prompt wake the manager only once', async () => {
+  for (const uid of ['*', 'worker']) {
+    const b = await bed();
+    b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+    b.sessions.set('worker', { uid: 'worker', status: 'waiting', queue: [], transcript: [] });
+    const watch = await b.sched.create({
+      name: 'Worker waiting',
+      action: { kind: 'send', target: 'manager', text: '{{trigger.event}}: {{trigger.ask}}' },
+      trigger: { kind: 'session', uid, on: 'waiting', repeat: true },
+      createdBy: 't',
+    });
+    const screen = (countdown: string, command = 'sleep 112') => [
+      'Bash command',
+      `  ${command}`,
+      `Claude Code will automatically deny this request in ${countdown} …`,
+      'Do you want to proceed?',
+      '❯ 1. Yes',
+      '  2. No',
+      'Esc to cancel',
+    ];
+    const show = async (lines: string[]) => {
+      const picker = parsePicker(lines)!;
+      assert.ok(picker);
+      const ask = { kind: 'screen' as const, text: picker.context, options: picker.options };
+      const askId = askFingerprint(ask);
+      const windows = b.windows().map((w) => w.uid === 'worker' ? { ...w, ask, askId } : w);
+      for (let i = 0; i < 8; i++) {
+        await b.sched.tick(windows);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return askId;
+    };
+    const first = await show(screen('1:52'));
+    assert.equal(await show(screen('1:48')), first, 'countdown does not identify a new prompt');
+    assert.equal(b.sent.length, 1, `${uid}: one manager wake`);
+    assert.equal((await b.sched.get(watch.id)).runs.length, 1, 'one waiting event recorded');
+    assert.notEqual(await show(screen('1:48', 'sleep 108')), first, 'another command is a new prompt');
+    assert.equal(b.sent.length, 2, 'the new prompt still wakes the manager');
+  }
 });
 
 test('scheduler: non-transcript harnesses settle cleanly without hanging on readTranscript', async () => {
