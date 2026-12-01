@@ -72,6 +72,7 @@ import { ReviewContext } from './reviewContext.ts';
 import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
 import { Finishes } from '../server/finishes.ts';
+import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
 const Settings = lazy(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
@@ -150,12 +151,13 @@ const sameRoute = (a: { page: Page; selected: string | null }, b: { page: Page; 
 
 /** A link to Search or History: the Inbox, searching. */
 function searchLink(): boolean {
-  return location.hash === '#search' || location.hash === '#history';
+  const { path } = readHash(location.hash);
+  return path === 'search' || path === 'history';
 }
 
+// A session's own place rides after a "?" (#<key>?view=&panel=&m=, as the app writes it: web/place.ts).
 function fromHash(): { page: Page; selected: string | null } {
-  let h = '';
-  try { h = decodeURIComponent(location.hash.slice(1)); } catch {}
+  let h = readHash(location.hash).path;
   if (h === 'security' || h.startsWith('settings/')) h = 'settings';
   // Review keeps its own place after the page: #review/<stack>/<pr> (web/review/ReviewPage.tsx).
   if (h.startsWith('review/')) h = 'review';
@@ -165,8 +167,22 @@ function fromHash(): { page: Page; selected: string | null } {
   if (h === 'interrupted' || h === 'sessions') return { page: 'inbox', selected: null };
   if (searchLink()) return { page: 'inbox', selected: null };
   if ((PAGES as readonly string[]).includes(h)) return { page: h as Page, selected: null };
-  if (/^(?:[\w.-]+\/)?(?:@\d+|[\w-]{4,40})$/.test(h)) return { page: 'inbox', selected: h };
+  if (isSessionKey(h)) return { page: 'inbox', selected: h };
   return { page: 'inbox', selected: null };
+}
+
+/**
+ * A link's place in the session it opens (its view, a panel, a message), handed to that
+ * session: kept for it to take as it mounts, and announced for one already open.
+ */
+function handLinkPlace() {
+  const { path, place } = readHash(location.hash);
+  if (!isSessionKey(path) || !Object.keys(place).length) return;
+  const detail: LinkPlace = { key: path, ...place, at: Date.now() };
+  try {
+    sessionStorage.setItem('ah.linkPlace', JSON.stringify(detail));
+  } catch {}
+  window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
 }
 
 /** What a message held behind a screen in front of the agent's prompt waits for. */
@@ -914,7 +930,9 @@ export function App({ onLock }: { onLock: () => void }) {
       if (searchLink()) setInboxSearch((s) => ({ ...s, open: true }));
       if (!route.selected) leaveSplitRef.current();
       goRef.current(route, { history: 'none', still });
+      handLinkPlace();
     };
+    handLinkPlace();
     window.addEventListener('popstate', onHash);
     window.addEventListener('hashchange', onHash);
     if (pushSupport() === 'ok') {
