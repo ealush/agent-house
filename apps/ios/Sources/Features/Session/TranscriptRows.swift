@@ -197,11 +197,14 @@ struct BlockRow: View {
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
+                            // Not words (thinking, a picture, a widget): nothing a swipe quotes.
                             PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
+                                .background { QuoteMark(source: "") }
                                 .contextMenu { agentMenu }
                         }
                     case .tools(_, let calls):
                         ToolGroupView(calls: calls, session: session, stepsHidden: stepsHidden)
+                            .background { QuoteMark(source: "") }
                             .contextMenu { agentMenu }
                     }
                 }

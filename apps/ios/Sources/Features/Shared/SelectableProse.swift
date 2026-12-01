@@ -23,12 +23,20 @@ extension EnvironmentValues {
 
 extension NSAttributedString.Key {
     /// The Markdown a stretch of prose was drawn from: its block's, or its list item's
-    /// (`MarkdownSource`), which a swipe on it quotes.
+    /// (`MarkdownSource`), which a swipe on it quotes. A `QuoteSource`: one for each block, so
+    /// two blocks with the same words stay two.
     static let quoteSource = NSAttributedString.Key("ah.quoteSource")
 }
 
+/// A block's Markdown on its prose (`.quoteSource`): equal only to itself.
+final class QuoteSource: NSObject {
+    let text: String
+    init(_ text: String) { self.text = text }
+}
+
 /// A block drawn in SwiftUI, marked with the Markdown it was drawn from, which a swipe on it
-/// quotes (`TranscriptCell`): what `.quoteSource` is to selectable prose.
+/// quotes (`TranscriptCell`): what `.quoteSource` is to selectable prose. With no source, what
+/// it's behind has nothing to quote (a tool's step), and a swipe there quotes nothing.
 struct QuoteMark: UIViewRepresentable {
     let source: String
 
@@ -255,7 +263,7 @@ final class ProseTextView: UITextView {
         guard let text = attributedText, text.length > 0, let position = closestPosition(to: point) else { return nil }
         let index = min(max(0, offset(from: beginningOfDocument, to: position)), text.length - 1)
         var range = NSRange()
-        guard let source = text.attribute(.quoteSource, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? String else { return nil }
+        guard let source = (text.attribute(.quoteSource, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? QuoteSource)?.text else { return nil }
         guard let start = self.position(from: beginningOfDocument, offset: range.location),
               let end = self.position(from: start, offset: range.length),
               let span = textRange(from: start, to: end) else { return (source, bounds) }
@@ -332,7 +340,8 @@ struct ProseText {
     }
 
     /// Marks the lines from `from` on as drawn from `source`.
-    private func mark(_ lines: inout [NSAttributedString], from: Int, _ source: String) {
+    private func mark(_ lines: inout [NSAttributedString], from: Int, _ text: String) {
+        let source = QuoteSource(text)
         for k in from..<lines.count {
             let line = NSMutableAttributedString(attributedString: lines[k])
             line.addAttribute(.quoteSource, value: source, range: NSRange(location: 0, length: line.length))

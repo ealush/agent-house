@@ -1533,15 +1533,16 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         guard swipeAction != nil else { return false }
         let v = swipePan.velocity(in: self)
         guard v.x < 0, abs(v.x) > abs(v.y) * 1.5 else { return false }
-        // Yield when touching inside a horizontal code/diff/table scroller OR an active text
-        // selection inside a UITextView so swiping never conflicts with prose selection handles.
+        // Yield when touching inside a horizontal code/diff/table scroller with more to show on
+        // its right (at its end, the swipe quotes it) OR an active text selection inside a
+        // UITextView so swiping never conflicts with prose selection handles.
         let point = swipePan.location(in: self)
         if var hit = hitTest(point, with: nil) {
             while hit !== self, let parent = hit.superview {
                 if let textView = hit as? UITextView, textView.selectedRange.length > 0 || textView.isFirstResponder {
                     return false
                 }
-                if let scroll = hit as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
+                if let scroll = hit as? UIScrollView, scroll.contentOffset.x + scroll.bounds.width < scroll.contentSize.width + scroll.adjustedContentInset.right - 1 {
                     return false
                 }
                 hit = parent
@@ -1555,18 +1556,22 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
 
     /// What a swipe from a point quotes: the block or list item there, or the nearest a little
     /// above or below. All of the message when it has no blocks to tell apart (a bubble, a card),
-    /// nothing when it has some and none is near.
+    /// nothing when it has some and none is near, or the finger is on a tool's step.
     private func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect?)? {
         guard swipeByBlock else { return (swipeText, nil) }
-        var prose: [ProseTextView] = [], marks: [QuoteMarkView] = []
+        var prose: [ProseTextView] = [], marks: [QuoteMarkView] = [], unquoted: [CGRect] = []
         func walk(_ view: UIView) {
             for sub in view.subviews where !sub.isHidden && sub.alpha > 0 {
                 if let text = sub as? ProseTextView { prose.append(text) }
-                else if let mark = sub as? QuoteMarkView, !mark.source.isEmpty { marks.append(mark) }
+                else if let mark = sub as? QuoteMarkView {
+                    if mark.source.isEmpty { unquoted.append(convert(mark.bounds, from: mark)) } else { marks.append(mark) }
+                }
                 walk(sub)
             }
         }
         walk(contentView)
+        // On a tool's step, a picture, thinking: not the words beside it.
+        if unquoted.contains(where: { $0.contains(point) }) { return nil }
         var found: [(source: String, rect: CGRect)] = []
         for text in prose {
             let frame = convert(text.bounds, from: text)
@@ -1592,8 +1597,12 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        // Never delay long-press text selection or context menus on the message.
-        false
+        // A wide block's own scrolling waits on the swipe: while it has more to show the swipe
+        // doesn't begin and it scrolls; at its end the swipe quotes it, rather than the block
+        // bouncing. Never delay long-press text selection or context menus on the message.
+        guard gestureRecognizer === swipePan, let scroll = otherGestureRecognizer.view as? UIScrollView,
+              otherGestureRecognizer === scroll.panGestureRecognizer, scroll.isDescendant(of: self) else { return false }
+        return scroll.contentSize.width > scroll.bounds.width + 1
     }
 
     @objc private func handleSwipe(_ pan: UIPanGestureRecognizer) {
