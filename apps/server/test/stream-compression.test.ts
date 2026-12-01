@@ -1,10 +1,14 @@
-// The state and transcript streams go compressed to a client that takes it (brotli, else gzip),
-// and still deliver each event as it happens: the compressor is flushed after every one, so
-// nothing waits in it (or behind Tailscale Serve) for more. Three readers side by side, plain,
-// brotli and gzip, get the same events at the same moments; the compressed ones in fewer bytes.
+// The state and transcript streams go gzipped to a client that takes it, and still deliver each
+// event as it happens: the compressor is flushed after every one, so nothing waits in it (or
+// behind Tailscale Serve) for more. Readers side by side, plain and gzip, get the same events at
+// the same moments; the gzipped one in fewer bytes. Never brotli: libcurl (URLSession on Linux)
+// leaves the end of a flushed, highly compressed brotli event undecoded, so the app never saw a
+// long transcript's snapshot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createBrotliDecompress, createGunzip } from 'node:zlib';
 import type { Readable } from 'node:stream';
@@ -67,10 +71,10 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.harnessId, 15000, 'transcript adopted');
 
     // The state stream: the whole state, then a patch for a window made now.
-    const state = ['', 'br, gzip', 'gzip'].map((accept) => read(ah, '/api/events?delta=1', accept || undefined));
+    const state = ['', 'gzip, deflate, br', 'br'].map((accept) => read(ah, '/api/events?delta=1', accept || undefined));
     readers.push(...state);
     await until(() => state.every((r) => r.events.length >= 1), 8000, 'the first state');
-    assert.deepEqual(state.map((r) => r.encoding()), [undefined, 'br', 'gzip']);
+    assert.deepEqual(state.map((r) => r.encoding()), [undefined, 'gzip', undefined], 'gzip, never brotli');
     ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-new');
     await until(() => state.every((r) => r.events.some((e) => e.event === 'patch' && e.data.includes('zz-new'))), 8000, 'the patch');
     const upTo = Math.min(...state.map((r) => r.events.findIndex((e) => e.event === 'patch' && e.data.includes('zz-new')))) + 1;
@@ -78,10 +82,10 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     sameAsPlain(state[0], state.slice(1), 100);
 
     // A session's transcript: its snapshot, then what a send adds.
-    const feed = ['', 'br, gzip', 'gzip'].map((accept) => read(ah, `/api/sessions/${uid}/feed/stream`, accept || undefined));
+    const feed = ['', 'gzip, deflate, br'].map((accept) => read(ah, `/api/sessions/${uid}/feed/stream`, accept || undefined));
     readers.push(...feed);
     await until(() => feed.every((r) => r.events.some((e) => e.event === 'snapshot')), 8000, 'the snapshots');
-    assert.deepEqual(feed.map((r) => r.encoding()), [undefined, 'br', 'gzip']);
+    assert.deepEqual(feed.map((r) => r.encoding()), [undefined, 'gzip']);
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'ping' } })).status, 200);
     const appended = (r: Reader) => r.events.filter((e) => e.event === 'append').flatMap((e) => JSON.parse(e.data).entries).length;
     await until(() => feed.every((r) => appended(r) >= 4), 8000, 'the appends');
@@ -89,11 +93,39 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     const appends = Math.min(...feed.map((r) => r.events.length));
     for (const r of feed) r.events.splice(appends);
     sameAsPlain(feed[0], feed.slice(1), 100);
-    const [plain, br, gz] = feed.map((r) => r.wire());
-    console.log(`feed stream bytes on the wire: plain ${plain}, br ${br}, gzip ${gz}`);
-    assert.ok(br < plain / 2 && gz < plain / 2, `compressed: br ${br}, gzip ${gz} of ${plain}`);
+    const [plain, gz] = feed.map((r) => r.wire());
+    console.log(`feed stream bytes on the wire: plain ${plain}, gzip ${gz}`);
+    assert.ok(gz < plain / 2, `compressed: gzip ${gz} of ${plain}`);
   } finally {
     for (const r of readers) r.close();
+    await cleanup(ah);
+  }
+});
+
+const curl = spawnSync('curl', ['--version'], { encoding: 'utf8' }).status === 0;
+
+test('a long transcript\'s one-line snapshot arrives whole through libcurl, which the app uses on Linux', { skip: curl ? false : 'no curl' }, async () => {
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture}`, match: '^node$', feed: 'claude' }],
+  });
+  try {
+    const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } })).json();
+    const w = await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid && w.harnessId), 15000, 'transcript adopted');
+    // As the app's integration test does: eight long replies, 1.6 MB in the snapshot's one line,
+    // compressing to a few KB (a brotli stream of it lost its end in libcurl's decoder).
+    const file = execFileSync('find', [`${ah.dir}/claude/projects`, '-name', `${w.harnessId}.jsonl`], { encoding: 'utf8' }).trim();
+    const big = 'screenshot '.repeat(18_000) + 'end';
+    for (let n = 1; n <= 8; n++) appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: `big-${n}`, sessionId: w.harnessId, cwd: w.cwd, timestamp: `2026-10-26T00:00:0${n}.000Z`, message: { role: 'assistant', content: [{ type: 'text', text: big }] } }) + '\n');
+    await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=20`)).json().entries.length >= 10, 8000, 'the long replies');
+    // What libcurl asks for when it decodes everything it can (URLSession on Linux does).
+    const got = spawnSync('curl', ['-s', '-N', '--compressed', '--max-time', '4', '-H', `Host: localhost:${ah.port}`, `http://127.0.0.1:${ah.port}/api/sessions/${uid}/feed/stream`], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout;
+    assert.ok(got.startsWith('event: snapshot\n'), got.slice(0, 80));
+    assert.ok(got.endsWith('\n\n'), `the event ends: …${JSON.stringify(got.slice(-60))}`);
+    const snapshot = JSON.parse(got.slice(got.indexOf('data: ') + 6, got.indexOf('\n\n')));
+    assert.equal(snapshot.entries.filter((e: any) => e.parts.some((p: any) => p.text === big)).length, 8);
+  } finally {
     await cleanup(ah);
   }
 });
