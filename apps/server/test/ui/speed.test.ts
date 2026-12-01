@@ -79,8 +79,9 @@ const HOOK = () => {
   const w = window as unknown as Record<string, unknown>;
   const st = { armed: false, commits: 0, perCommit: [] as number[], byName: {} as Record<string, number>, longTasks: [] as number[] };
   w.__speed = st;
-  // Function, class, forwardRef, memo and simple memo components.
-  const COMPONENT = new Set([0, 1, 11, 14, 15]);
+  // Function, class, forwardRef and simple memo components. Not memo(…, compare)'s own fiber:
+  // the component it wraps is its child, counted on its own.
+  const COMPONENT = new Set([0, 1, 11, 15]);
   const PERFORMED_WORK = 1;
   type Fiber = { tag: number; flags: number; type: unknown; child: Fiber | null; sibling: Fiber | null };
   const name = (f: Fiber) => {
