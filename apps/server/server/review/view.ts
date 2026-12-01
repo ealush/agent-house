@@ -97,6 +97,9 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     const samePatch = !!current && !!reviewed && current.patchId === reviewed.patchId;
     const rebased = samePatch && (current!.headSha !== reviewed!.headSha || current!.baseSha !== reviewed!.baseSha);
     const active = !!d && ACTIVE_DISPATCH.includes(d.state);
+    // Reviewed holds only while no finding beyond a nit waits to be sent: one filed after you
+    // marked it reviewed takes it back to "changes", and the stack stops counting it as done. A
+    // sent one is with whoever fixes it; approving what they pushed settles it.
     const status: LayerStatus =
       l.state !== 'open'
         ? (l.state as LayerStatus)
@@ -104,7 +107,7 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
           ? 'fixing'
           : reviewed && !samePatch
             ? 'rereview'
-            : l.approved && samePatch
+            : l.approved && samePatch && !mine.some((f) => f.state === 'open' && f.severity !== 'nit')
               ? 'approved'
               : mine.length
                 ? 'changes'

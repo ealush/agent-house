@@ -22,6 +22,12 @@ test('a layer’s status: unreviewed, changes, approved, rereview, fixing', () =
   assert.equal(buildStackView(stack(), rows({ layers: two, revs, findings: [finding(1, 2)] }), ctx()).layers[1].status, 'changes');
   const approved = [layer(1, 0, { approved: true, reviewedRevId: 10 }), layer(2, 1)];
   assert.equal(buildStackView(stack(), rows({ layers: approved, revs }), ctx()).layers[0].status, 'approved');
+  // A finding filed after the review takes it back; a nit doesn't.
+  assert.equal(buildStackView(stack(), rows({ layers: approved, revs, findings: [finding(1, 1, { severity: 'blocking' })] }), ctx()).layers[0].status, 'changes');
+  assert.equal(buildStackView(stack(), rows({ layers: approved, revs, findings: [finding(1, 1)] }), ctx()).layers[0].status, 'changes');
+  assert.equal(buildStackView(stack(), rows({ layers: approved, revs, findings: [finding(1, 1, { severity: 'nit' })] }), ctx()).layers[0].status, 'approved');
+  assert.equal(buildStackView(stack(), rows({ layers: approved, revs, findings: [finding(1, 1, { state: 'sent' })] }), ctx()).layers[0].status, 'approved', 'sent, and you approved what came back');
+  assert.equal(buildStackView(stack(), rows({ layers: approved, revs, findings: [finding(1, 1, { state: 'addressed' })] }), ctx()).layers[0].status, 'approved');
   // Pushed since the review: a new patch to look at.
   const pushed = [layer(1, 0, { approved: true, reviewedRevId: 9, currentRevId: 10 }), layer(2, 1)];
   const v = buildStackView(stack(), rows({ layers: pushed, revs: [rev(9, 1, { patchId: 'old' }), ...revs] }), ctx());
