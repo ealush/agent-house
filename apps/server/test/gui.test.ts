@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Entry } from '../server/feed/schema.ts';
-import { assistantTurnCutOff, blockText, clipTail, handoffText, initialFeed, lastAssistantText, project, readHandoff, readLastAssistant, reduce, transcriptProse } from '../web/gui/reducer.ts';
+import { assistantTurnCutOff, blockText, clipTail, handoffText, initialFeed, lastAssistantText, project, projector, readHandoff, readLastAssistant, reduce, transcriptProse } from '../web/gui/reducer.ts';
 import { patchLines, replaceLines, structuredLines } from '../web/gui/diff.ts';
 
 const user = (seq: number, text: string): Entry => ({ seq, id: `u${seq}`, role: 'user', step: 'message', at: seq, parts: [{ type: 'text', text }] });
@@ -66,6 +66,41 @@ test('projection: agent turns group text and consecutive tool calls; results nev
     blocks.map((b) => (b.kind === 'agent' ? b.items.map((i) => (i.kind === 'tools' ? `tools:${i.calls.map((c) => c.id).join(',')}` : i.part.type)) : b.kind)),
     ['user', ['text', 'tools:a,b', 'text'], 'user'],
   );
+});
+
+test('incremental projection: a new message makes one new block; the others stay the same objects', () => {
+  const blocks = projector();
+  let s = reduce(initialFeed, snapshot([user(1, 'hi'), say(2, 'one'), call(3, 't1'), user(4, 'next'), say(5, 'two')]));
+  const first = blocks(s.entries);
+  assert.deepEqual(first, project(s.entries));
+  // The agent says more in its turn: only that turn is new, and only its new item.
+  s = reduce(s, { type: 'append', entries: [say(6, 'three')], head: 6 });
+  const second = blocks(s.entries);
+  assert.deepEqual(second, project(s.entries));
+  assert.equal(second.length, 4);
+  for (let i = 0; i < 3; i++) assert.equal(second[i], first[i], `block ${i} kept`);
+  assert.notEqual(second[3], first[3], 'the turn that grew is new');
+  if (second[3].kind !== 'agent' || first[3].kind !== 'agent') throw new Error('agent turns');
+  assert.equal(second[3].items[0], first[3].items[0], 'its earlier item kept');
+  // A result only folds into its call: the blocks don't change.
+  s = reduce(s, { type: 'append', entries: [result(7, 't1')], head: 7 });
+  const third = blocks(s.entries);
+  assert.deepEqual(third, project(s.entries));
+  assert.ok(third.every((b, i) => b === second[i]), 'a tool result leaves every block as it was');
+  // A rebuilt transcript reuses nothing it doesn't share.
+  const rebuilt = blocks(reduce(s, snapshot([user(1, 'other'), say(2, 'one')], 'rotated')).entries);
+  assert.notEqual(rebuilt[0], first[0]);
+  assert.deepEqual(rebuilt, project([user(1, 'other'), say(2, 'one')]));
+});
+
+test('an append after the newest entry keeps the entries it had', () => {
+  const s = reduce(initialFeed, snapshot([user(1, 'hi'), say(2, 'one')]));
+  const next = reduce(s, { type: 'append', entries: [say(3, 'two'), say(4, 'three')], head: 4 });
+  assert.deepEqual(next.entries.map((e) => e.seq), [1, 2, 3, 4]);
+  assert.equal(next.entries[0], s.entries[0]);
+  // Overlapping and out of order still dedupes and sorts.
+  const again = reduce(next, { type: 'append', entries: [say(6, 'six'), say(4, 'three'), say(5, 'five')], head: 6 });
+  assert.deepEqual(again.entries.map((e) => e.seq), [1, 2, 3, 4, 5, 6]);
 });
 
 test('a message from another session, or the host’s event about one, is its own block, not yours', () => {

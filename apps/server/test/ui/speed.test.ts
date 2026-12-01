@@ -27,7 +27,7 @@ const BUDGET = {
   /** Components one state patch redraws in the idle long conversation (none of its messages changed). */
   idlePatch: 60,
   /** BlockView renders for each message the agent adds. */
-  blockViewsPerMessage: 500,
+  blockViewsPerMessage: 1.2,
   /** Components one state patch redraws in the inbox. */
   inboxPatch: 100,
   /** The longest main-thread task on desktop, in ms. */

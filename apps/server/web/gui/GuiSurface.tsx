@@ -16,9 +16,9 @@ import { removeOutgoing, sameText, useOutbox } from '../outbox.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
-import { project, type Block } from './reducer.ts';
+import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
-import { ItemView, PartView, UserParts, UserText } from './router.tsx';
+import { ItemView, PartView, UserParts, UserText, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import './gui.css';
@@ -75,11 +75,11 @@ function MsgCopy({ text, bare = false }: { text: string; bare?: boolean }) {
 
 type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number };
 
-/** A block draws again only when it, its results or its snapshot changed: not on every state tick,
+/** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.results === b.results && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null));
+  a.block === b.block && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
 function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
@@ -286,7 +286,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const restoreRef = useRef(restoreSnapNow);
   restoreRef.current = restoreSnapNow;
   const restoreSnap = useCallback((snap: SnapshotInfo) => restoreRef.current(snap), []);
-  const blocks = useMemo(() => project(state.entries), [state.entries]);
+  // A new message makes one new block: the others stay the same objects, which BlockView skips.
+  const [projectBlocks] = useState(projector);
+  const blocks = useMemo(() => projectBlocks(state.entries), [state.entries]);
   // What you sent from here, drawn as your bubble until the transcript has it (or a
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
@@ -301,6 +303,21 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const t = setTimeout(() => removeOutgoing(sent.filter((o) => Date.now() - o.at > 30_000).map((o) => o.id)), 30_000);
     return () => clearTimeout(t);
   }, [blocks, outgoing]);
+  // Each of your messages' snapshot, found once per change of either, not per block per render.
+  // Snapshot numbers include safety captures and start when ah first runs the session, so a
+  // visible-page ordinal is not a turn id.
+  const snapFor = useMemo(() => {
+    const out = new Map<Block, SnapshotInfo>();
+    const turns = snaps.filter((s) => s.kind === 'turn');
+    if (!turns.length) return out;
+    for (const b of blocks) {
+      if (b.kind !== 'user' || !b.at) continue;
+      const prompt = b.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const snap = turns.filter((s) => Math.abs(s.createdAt * 1000 - b.at) < 15_000 && (!s.promptExcerpt || s.promptExcerpt === prompt)).sort((a, c) => Math.abs(a.createdAt * 1000 - b.at) - Math.abs(c.createdAt * 1000 - b.at))[0];
+      if (snap) out.set(b, snap);
+    }
+    return out;
+  }, [blocks, snaps]);
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
@@ -619,13 +636,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               empty && <div className="gui-empty muted">{state.status === 'connecting' ? 'Connecting…' : 'No messages yet.'}</div>
             )}
 
-            {shown.map((b) => {
-              // Snapshot numbers include safety captures and start when ah first
-              // runs the session, so a visible-page ordinal is not a turn id.
-              const prompt = b.kind === 'user' ? b.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
-              const snap = b.kind === 'user' && b.at ? snaps.filter((s) => s.kind === 'turn' && Math.abs(s.createdAt * 1000 - b.at) < 15_000 && (!s.promptExcerpt || s.promptExcerpt === prompt)).sort((a, c) => Math.abs(a.createdAt * 1000 - b.at) - Math.abs(c.createdAt * 1000 - b.at))[0] : undefined;
-              return <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snap} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} />;
-            })}
+            {shown.map((b) => (
+              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} />
+            ))}
 
             {outgoing.map((o) => (
               <div key={o.id} className="msg user pending" data-out={o.id}>
