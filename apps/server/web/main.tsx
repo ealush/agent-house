@@ -29,6 +29,19 @@ installPointer();
 installSwitch();
 // ⌘↵ / Ctrl+↵ presses the main button, signed in or on the lock screen (confirm.ts).
 window.addEventListener('keydown', confirmKey);
+// A deploy replaced the build this tab loaded, and a chunk it now asks for is gone: load the
+// new build, once. A chunk still missing right after that reload is a real fault, and shows.
+window.addEventListener('vite:preloadError', (e) => {
+  const key = 'ah.chunkReload';
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 30_000) return;
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    return;
+  }
+  e.preventDefault();
+  location.reload();
+});
 // Fonts ship with the app: nothing loads from third parties.
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/rubik';
