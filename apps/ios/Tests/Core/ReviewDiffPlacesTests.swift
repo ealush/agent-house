@@ -33,3 +33,13 @@ private func finding(_ id: Int, _ start: Int?, _ end: Int? = nil) -> Finding {
     #expect(names["package.json"] == "package.json")
     #expect(names["README.md"] == "README.md")
 }
+
+@Test func aSessionOfferedForFixesSaysWhereItWorksInWords() {
+    func o(_ reason: String, branch: String? = nil, live: Bool = true, origin: Bool = false) -> OwnerSuggestion {
+        OwnerSuggestion(uid: "u", key: "k", title: "t", agent: "claude", status: "idle", cwd: "/r", branch: branch, live: live, reason: reason, origin: origin)
+    }
+    #expect(o("branch", branch: "feat/a").why == "on feat/a")
+    #expect(o("repo").why == "in this repository")
+    #expect(o("repo", live: false).why == "ended")
+    #expect(o("repo", origin: true).why == "the review was opened from it")
+}
