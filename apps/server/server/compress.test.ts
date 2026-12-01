@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { encoded, pickEncoding } from './compress.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { STATIC_CACHE, encoded, pickEncoding, readStatic, staticCacheSize } from './compress.ts';
 
 test('picks brotli, then gzip, and honours a refusal', () => {
   assert.equal(pickEncoding('gzip, deflate, br, zstd'), 'br');
@@ -30,4 +33,20 @@ test('compresses text once per content and leaves fonts and small files alone', 
   const font = Buffer.alloc(4096, 7);
   assert.equal((await encoded('/dist/assets/f.woff2', font, 'font/woff2', 'br')).encoding, null);
   assert.equal((await encoded('/dist/index.html', Buffer.from('<p>hi</p>'), 'text/html; charset=utf-8', 'br')).encoding, null);
+});
+
+test('the static read cache keeps what is asked for, forgets files gone and the least recent past its size', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-static-'));
+  try {
+    const files = Array.from({ length: STATIC_CACHE + 10 }, (_, i) => join(dir, `chunk-${i}.js`));
+    for (const f of files) writeFileSync(f, `export const n = ${f.length};`);
+    for (const f of files) assert.ok(await readStatic(f));
+    assert.equal(staticCacheSize(), STATIC_CACHE, 'a rebuild\'s new names push the old ones out');
+    // A file deleted (an old build's chunk) is forgotten when asked for.
+    rmSync(files.at(-1)!);
+    assert.equal(await readStatic(files.at(-1)!), null);
+    assert.equal(staticCacheSize(), STATIC_CACHE - 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

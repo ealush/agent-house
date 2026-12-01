@@ -923,8 +923,10 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
     ...(compressible(type) ? { vary: 'accept-encoding' } : {}),
   };
   // A return to the page asks whether what it has is still current: it is, so no body.
+  // Compared weakly (RFC 9110 §13.1.2): with or without W/, as a client or a proxy sends it back.
   const asked = req.headers['if-none-match'];
-  if (asked && asked.split(',').some((t) => t.trim() === etag || t.trim() === '*')) {
+  const opaque = (t: string) => t.trim().replace(/^W\//, '');
+  if (asked && asked.split(',').some((t) => t.trim() === '*' || opaque(t) === opaque(etag))) {
     res.writeHead(304, headers);
     return res.end();
   }

@@ -33,6 +33,9 @@ test('static files answer a matching If-None-Match with 304, and a changed file 
       assert.equal(again.status, 304, `${accept ?? 'plain'}: unchanged, no body`);
       assert.equal(again.body, '');
       assert.equal(again.headers.etag, etag);
+      // Compared weakly: a client (or a proxy) that drops the W/ still matches, and so does one in a list.
+      assert.equal((await http(ah, 'GET', '/', { headers: { ...headers, 'if-none-match': etag.slice(2) } })).status, 304, 'without W/');
+      assert.equal((await http(ah, 'GET', '/', { headers: { ...headers, 'if-none-match': `"other", ${etag}` } })).status, 304, 'in a list');
     }
     const first = await http(ah, 'GET', '/');
     writeFileSync(join(dist, 'index.html'), '<!doctype html><title>ah, updated</title>');
