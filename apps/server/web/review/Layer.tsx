@@ -118,7 +118,7 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
             {d ? `${who} pushed fixes` : 'Pushed'}
             {d?.doneAt ? ` ${when(d.doneAt)}` : ''} · {since ? `${since.lines} line${since.lines === 1 ? '' : 's'} in ${since.files} file${since.files === 1 ? '' : 's'} since your review` : 'changed since your review'}
           </span>
-          {verdict && <span className="hint">Checked by the reviewer</span>}
+          {verdict && <span className="hint" title="A model read the fixes against each finding. It can be wrong: it has called a finding fixed with one of its cases still failing. Check before you accept.">The reviewer model's verdict: check before you accept</span>}
         </div>
         {verdict?.summary && <p className="band-note">{verdict.summary}</p>}
         {verdict && (verdict.items.length > 0 || verdict.unrequested.length > 0) && (
@@ -625,8 +625,10 @@ export function LayerView({
   if (layer.state === 'open') {
     if (sentWithVerdict) main = { text: 'Accept fixes', act: accept };
     else if (gatesOk) main = { text: `Merge to ${stack.trunk}`, act: () => void merge(false, false) };
-    else if (onlyNeedsReview) main = { text: `Approve & merge to ${stack.trunk}`, act: () => void merge(false, true) };
+    // Reviewing comes first, even when every other gate is green: approving and merging in one
+    // step was the main action on a layer nobody had read yet. It's one below in the menu.
     else if (!reviewedNow && rev) main = { text: 'Mark reviewed', act: () => void approve(true) };
+    else if (onlyNeedsReview) main = { text: `Approve & merge to ${stack.trunk}`, act: () => void merge(false, true) };
   }
 
   const order = stack.layers.filter((l) => l.state !== 'skipped' && l.state !== 'closed');
@@ -651,6 +653,11 @@ export function LayerView({
       {rev && layer.state === 'open' && !reviewedNow && main?.text !== 'Mark reviewed' && (
         <button disabled={busy} onClick={() => (close(), void approve(true))}>
           Mark reviewed (without merging)
+        </button>
+      )}
+      {onlyNeedsReview && main?.text === 'Mark reviewed' && (
+        <button disabled={busy} onClick={() => (close(), void merge(false, true))}>
+          Approve & merge to {stack.trunk}…
         </button>
       )}
       {onlyOrder && (

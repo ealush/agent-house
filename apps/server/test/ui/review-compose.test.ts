@@ -108,3 +108,14 @@ test("the stack's menu says who gets its fixes, and changes it, from a layer too
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a clean layer nobody has reviewed offers Mark reviewed first; approving and merging in one step waits in the menu', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, `review/${host.stackId}/1`);
+  await page.getByText('Add b').first().waitFor({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Mark reviewed', exact: true }).first().waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByRole('button', { name: /^Approve & merge to main$/ }).count(), 0, 'not the main action');
+  await page.locator('button[title="Layer"]').first().click();
+  await page.getByRole('button', { name: 'Approve & merge to main…' }).waitFor({ timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
