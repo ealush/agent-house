@@ -22,3 +22,27 @@ test('the shared clock: one timer for every reader, moving every period, gone wh
   assert.equal(heard[0], 2);
   later();
 });
+
+test('the shared clock catches up when the page is shown again, not a period later', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 5_000_000 });
+  // A phone put the page away: its timers stopped, the time didn't.
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  try {
+    let heard = 0;
+    const stop = clock.subscribe(() => heard++);
+    t.mock.timers.setTime(5_000_000 + 10 * 60_000);
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(heard, 0, 'hidden: nothing to draw');
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(heard, 1, 'shown: every age read again');
+    assert.equal(clock.read(), 5_000_000 + 10 * 60_000);
+    stop();
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'document', saved);
+    else delete (globalThis as { document?: unknown }).document;
+  }
+});

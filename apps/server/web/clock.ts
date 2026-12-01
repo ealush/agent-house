@@ -10,20 +10,29 @@ const listeners = new Set<() => void>();
 let now = Date.now();
 let timer: ReturnType<typeof setInterval> | null = null;
 
+const tick = () => {
+  now = Date.now();
+  for (const l of listeners) l();
+};
+// iOS stops a page's timers while it's away: shown again, its ages are read at once, not up to
+// a period later from the time it was put away.
+const shown = () => {
+  if (document.visibilityState === 'visible') tick();
+};
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (!timer) {
     now = Date.now();
-    timer = setInterval(() => {
-      now = Date.now();
-      for (const l of listeners) l();
-    }, PERIOD);
+    timer = setInterval(tick, PERIOD);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', shown);
   }
   return () => {
     listeners.delete(listener);
     if (!listeners.size && timer) {
       clearInterval(timer);
       timer = null;
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', shown);
     }
   };
 }
