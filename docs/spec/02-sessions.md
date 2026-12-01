@@ -121,6 +121,12 @@ Same conversation, fresh process: creates the new window first, keeps pin /
 order / worktree / fork meta. Used by model / effort / mode changes the agent
 can't make live, by Settings → Environment's Restart, and by bypass mode.
 
+Only while the session is idle, except into a permission mode (`interrupt`,
+`features.relaunchInterrupt`): a mode only a launch flag reaches, as agy's YOLO, is
+wanted most while the agent works or waits on a prompt. After a confirm that says
+so, ah stops the turn, relaunches into the mode, and puts "carry on from where you
+left off" first in the new session's queue. Not past a sign-in or trust screen.
+
 ## SES-11 · Model, effort, permissions — shipped
 
 From the GUI composer's chips, the palette's Model and effort branch, ⌃⌥M /

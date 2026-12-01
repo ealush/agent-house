@@ -135,8 +135,10 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
         ...(body.effort !== undefined ? { effort: str(body.effort, 'effort', 20) } : {}),
         ...(body.mode !== undefined ? { mode: str(body.mode, 'mode', 40) } : {}),
       };
-      const out = await core.relaunch(m[1], change, actorUid(req));
-      audit(req, 'session.relaunch', { uid: m[1], ...change, window: out.id });
+      if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
+      const interrupt = body.interrupt === true;
+      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt });
+      audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/interrupt$/, async ({ req, res, m }) => {
