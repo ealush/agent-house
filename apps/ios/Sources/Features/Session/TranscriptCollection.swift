@@ -1356,6 +1356,8 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private static let disarmDistance: CGFloat = 40
     private static let linearTravel: CGFloat = 64
     private static let maxTravel: CGFloat = 110
+    /// A swipe that starts this close to the screen's left edge is Back, not a quote.
+    private static let edgeForBack: CGFloat = 24
 
     /// The row it shows now.
     var item: TranscriptItem?
@@ -1371,10 +1373,13 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private var idleInk: UIColor = .secondaryLabel
     private var swipeArmed = false
     private var swipeInstalled = false
-    /// Where the badge is held while a drag is under way: by the finger, and into the gap the
-    /// message opens. Nil at rest.
+    /// Where the badge is held while a drag is under way: by the finger, and in the gap the drag
+    /// opens on the left. Nil at rest.
     private var badgeTouchY: CGFloat?
-    private var badgeGap: CGFloat = 0
+    private var badgeX: CGFloat = 22
+    /// The block a swipe drags, drawn over its place while the rest of the message stays: a
+    /// picture of it, its place in the row cut out under it (`contentView`'s mask).
+    private var lifted: UIView?
     #if DEBUG
     /// The last swipe, for the layout probe: the most the row was drawn away from its place while
     /// the finger was down, the most the drag asked for, and how often the cell was laid out meanwhile.
@@ -1385,29 +1390,28 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         /// How long what it quoted is, against the whole message: sizes, not words.
         var quoted = 0
         var whole = 0
+        /// The most the rest of the message moved while one block was dragged (none: it stays).
+        var rest: CGFloat = 0
     }
     static var lastSwipe: SwipeTrace?
     /// Told when a swipe ends, so the probe reads `lastSwipe`.
     var swipeEnded: (() -> Void)?
     private var trace: SwipeTrace?
     private var restX: CGFloat = 0
+    private var contentRestX: CGFloat = 0
     /// Where the row's content is drawn now (what's on screen, not what was last asked for).
-    private var drawnX: CGFloat {
+    private var contentX: CGFloat {
         let content = contentView.layer.presentation() ?? contentView.layer
         let hosted = contentView.subviews.first.map { $0.layer.presentation() ?? $0.layer }
         return content.frame.minX + (hosted?.frame.minX ?? 0)
     }
+    /// Where what the swipe drags is drawn now: the block, or all of the row.
+    private var drawnX: CGFloat {
+        guard let lifted else { return contentX }
+        return (lifted.layer.presentation() ?? lifted.layer).frame.minX
+    }
     #endif
     private let badgeIcon = UIImageView()
-    /// What lights the block a swipe quotes, behind the words, moving with them.
-    private lazy var blockLight: UIView = {
-        let v = UIView()
-        v.layer.cornerRadius = 10
-        v.layer.cornerCurve = .continuous
-        v.alpha = 0
-        v.isUserInteractionEnabled = false
-        return v
-    }()
 
     /// Whether it draws its row only inside its own height (`clip`).
     var clipsRow = false {
@@ -1461,12 +1465,11 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         contentView.transform = .identity
         badgeView.alpha = 0
         badgeView.transform = .identity
-        blockLight.alpha = 0
-        blockLight.transform = .identity
+        putBack()
         swipeTarget = nil
         swipeArmed = false
         badgeTouchY = nil
-        badgeGap = 0
+        badgeX = 22
     }
 
     func configureSwipe(symbol: String, armedFill: UIColor, idleFill: UIColor, armedInk: UIColor, idleInk: UIColor, text: String, byBlock: Bool, action: @escaping (String) -> Void) {
@@ -1484,7 +1487,6 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if !swipeInstalled {
             swipeInstalled = true
             insertSubview(badgeView, belowSubview: contentView)
-            insertSubview(blockLight, belowSubview: contentView)
             addGestureRecognizer(swipePan)
         }
         swipePan.isEnabled = true
@@ -1507,11 +1509,10 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if contentView.transform != .identity {
             contentView.center = CGPoint(x: bounds.midX, y: bounds.midY)
         }
-        blockLight.transform = contentView.transform
         if swipeInstalled { positionBadge() }
     }
 
-    /// Keeps the trailing indicator visible inside the collection view's current viewport even on
+    /// Keeps the leading indicator visible inside the collection view's current viewport even on
     /// multi-screen agent replies, anchored near the touch point while a drag is under way.
     private func positionBadge() {
         let touchY = badgeTouchY
@@ -1525,24 +1526,28 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             }
         }
         cy = min(max(24, bounds.height - 24), max(24, cy))
-        badgeView.center = CGPoint(x: bounds.width - 22 - badgeGap, y: cy)
+        badgeView.center = CGPoint(x: badgeX, y: cy)
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === swipePan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         guard swipeAction != nil else { return false }
         let v = swipePan.velocity(in: self)
-        guard v.x < 0, abs(v.x) > abs(v.y) * 1.5 else { return false }
+        guard v.x > 0, abs(v.x) > abs(v.y) * 1.5 else { return false }
+        // Where the finger came down, not where it's got to.
+        let moved = swipePan.translation(in: self)
+        let point = CGPoint(x: swipePan.location(in: self).x - moved.x, y: swipePan.location(in: self).y - moved.y)
+        // From the screen's edge, it's Back.
+        if let window, convert(point, to: window).x < Self.edgeForBack { return false }
         // Yield when touching inside a horizontal code/diff/table scroller with more to show on
-        // its right (at its end, the swipe quotes it) OR an active text selection inside a
+        // its left (at its start, the swipe quotes it) OR an active text selection inside a
         // UITextView so swiping never conflicts with prose selection handles.
-        let point = swipePan.location(in: self)
         if var hit = hitTest(point, with: nil) {
             while hit !== self, let parent = hit.superview {
                 if let textView = hit as? UITextView, textView.selectedRange.length > 0 || textView.isFirstResponder {
                     return false
                 }
-                if let scroll = hit as? UIScrollView, scroll.contentOffset.x + scroll.bounds.width < scroll.contentSize.width + scroll.adjustedContentInset.right - 1 {
+                if let scroll = hit as? UIScrollView, scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 {
                     return false
                 }
                 hit = parent
@@ -1559,29 +1564,34 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     /// nothing when it has some and none is near, or the finger is on a tool's step.
     private func quoteTarget(at point: CGPoint) -> (source: String, rect: CGRect?)? {
         guard swipeByBlock else { return (swipeText, nil) }
-        var prose: [ProseTextView] = [], marks: [QuoteMarkView] = [], unquoted: [CGRect] = []
-        func walk(_ view: UIView) {
+        // Each with what shows of it: a block in a sideways scroller is cut to the scroller.
+        var prose: [(ProseTextView, CGRect)] = [], marks: [(QuoteMarkView, CGRect)] = [], unquoted: [CGRect] = []
+        func walk(_ view: UIView, _ shown: CGRect) {
             for sub in view.subviews where !sub.isHidden && sub.alpha > 0 {
-                if let text = sub as? ProseTextView { prose.append(text) }
+                if let text = sub as? ProseTextView { prose.append((text, shown)) }
                 else if let mark = sub as? QuoteMarkView {
-                    if mark.source.isEmpty { unquoted.append(convert(mark.bounds, from: mark)) } else { marks.append(mark) }
+                    if mark.source.isEmpty { unquoted.append(convert(mark.bounds, from: mark)) } else { marks.append((mark, shown)) }
                 }
-                walk(sub)
+                walk(sub, sub is UIScrollView ? shown.intersection(convert(sub.bounds, from: sub)) : shown)
             }
         }
-        walk(contentView)
+        walk(contentView, bounds.insetBy(dx: -16, dy: 0))
         // On a tool's step, a picture, thinking: not the words beside it.
         if unquoted.contains(where: { $0.contains(point) }) { return nil }
         var found: [(source: String, rect: CGRect)] = []
-        for text in prose {
+        for (text, shown) in prose {
             let frame = convert(text.bounds, from: text)
             // The text's own line there, or its nearest across from the finger.
             let inside = CGPoint(x: min(max(point.x, frame.minX), frame.maxX), y: min(max(point.y, frame.minY + 1), frame.maxY - 1))
             if let target = text.quoteTarget(at: text.convert(inside, from: self)) {
-                found.append((target.source, convert(target.rect, from: text)))
+                let rect = convert(target.rect, from: text).intersection(shown)
+                if !rect.isNull { found.append((target.source, rect)) }
             }
         }
-        for mark in marks { found.append((mark.source, convert(mark.bounds, from: mark))) }
+        for (mark, shown) in marks {
+            let rect = convert(mark.bounds, from: mark).intersection(shown)
+            if !rect.isNull { found.append((mark.source, rect)) }
+        }
         if found.isEmpty { return (swipeText, nil) }
         // Under the finger (a list item's code block is in its item: the smaller), else the
         // nearest within a gap's reach.
@@ -1597,12 +1607,66 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        // A wide block's own scrolling waits on the swipe: while it has more to show the swipe
-        // doesn't begin and it scrolls; at its end the swipe quotes it, rather than the block
-        // bouncing. Never delay long-press text selection or context menus on the message.
-        guard gestureRecognizer === swipePan, let scroll = otherGestureRecognizer.view as? UIScrollView,
+        guard gestureRecognizer === swipePan else { return false }
+        // Back from anywhere on the screen (iOS 26's full-width swipe) waits on the swipe: on a
+        // block it quotes; off one (a tool's step, the room between messages) or from the
+        // screen's edge the swipe doesn't begin, and it's Back.
+        if isBack(otherGestureRecognizer) { return true }
+        // A wide block's own scrolling waits on the swipe: while it has more to show on its left
+        // the swipe doesn't begin and it scrolls; at its start the swipe quotes it, rather than
+        // the block bouncing. Never delay long-press text selection or context menus on the message.
+        guard let scroll = otherGestureRecognizer.view as? UIScrollView,
               otherGestureRecognizer === scroll.panGestureRecognizer, scroll.isDescendant(of: self) else { return false }
         return scroll.contentSize.width > scroll.bounds.width + 1
+    }
+
+    /// The swipe back of a navigation stack the row is in.
+    private func isBack(_ gesture: UIGestureRecognizer) -> Bool {
+        var responder = next
+        while let r = responder {
+            if let nav = r as? UINavigationController, gesture === nav.interactiveContentPopGestureRecognizer { return true }
+            responder = r.next
+        }
+        return false
+    }
+
+    /// Draws the block a swipe takes over its own place, to drag it alone: the rest of the
+    /// message stays, and the place it leaves is empty (the badge shows there).
+    private func lift(_ rect: CGRect) {
+        putBack()
+        let place = rect.insetBy(dx: -4, dy: -2).intersection(contentView.bounds)
+        guard !place.isNull, place.width > 0, place.height > 0 else { return }
+        // A still picture, taken before its place is cut out: a live snapshot view draws what's
+        // there now, and drew under the badge.
+        let format = UIGraphicsImageRendererFormat(for: traitCollection)
+        let image = UIGraphicsImageRenderer(bounds: place, format: format).image { _ in
+            contentView.drawHierarchy(in: contentView.bounds, afterScreenUpdates: false)
+        }
+        let picture = UIImageView(image: image)
+        picture.frame = place
+        picture.isUserInteractionEnabled = false
+        // Over the row and the badge, which shows in the place it leaves.
+        addSubview(picture)
+        let cut = UIBezierPath(rect: contentView.bounds.insetBy(dx: -40, dy: -40))
+        cut.append(UIBezierPath(rect: place))
+        let mask = CAShapeLayer()
+        mask.path = cut.cgPath
+        mask.fillRule = .evenOdd
+        contentView.layer.mask = mask
+        lifted = picture
+    }
+
+    /// Where the gap a drag opens starts: the dragged block's place (its frame moves with it), or
+    /// the row's edge.
+    private var gapStart: CGFloat {
+        lifted.map { $0.center.x - $0.bounds.width / 2 } ?? 0
+    }
+
+    /// The dragged block back in its place, the message whole again.
+    private func putBack() {
+        lifted?.removeFromSuperview()
+        lifted = nil
+        contentView.layer.mask = nil
     }
 
     @objc private func handleSwipe(_ pan: UIPanGestureRecognizer) {
@@ -1610,42 +1674,40 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         case .began:
             swipeArmed = false
             badgeTouchY = pan.location(in: self).y
-            badgeGap = 0
+            if let rect = swipeTarget?.rect { lift(rect) } else { putBack() }
+            badgeX = gapStart + 16
             positionBadge()
-            if let rect = swipeTarget?.rect {
-                // Lit a little past its words, inside the row.
-                let lit = rect.insetBy(dx: -8, dy: -5).intersection(bounds.insetBy(dx: -12, dy: 0))
-                blockLight.transform = .identity
-                blockLight.frame = lit
-                blockLight.backgroundColor = armedFill.withAlphaComponent(0.12)
-            }
             #if DEBUG
             restX = drawnX
+            contentRestX = contentX
             trace = SwipeTrace(quoted: swipeTarget?.source.count ?? 0, whole: swipeText.count)
             #endif
         case .changed:
-            let raw = max(0, -pan.translation(in: self).x)
+            let raw = max(0, pan.translation(in: self).x)
             #if DEBUG
-            if let shown = trace?.shown { trace?.shown = max(shown, restX - drawnX) }
+            if let shown = trace?.shown { trace?.shown = max(shown, drawnX - restX) }
+            if lifted != nil, let rest = trace?.rest { trace?.rest = max(rest, abs(contentX - contentRestX)) }
             #endif
             let offset: CGFloat
             if raw <= Self.linearTravel {
-                offset = -raw
+                offset = raw
             } else {
-                offset = -(Self.linearTravel + 34 * log(1 + (raw - Self.linearTravel) / 34))
+                offset = Self.linearTravel + 34 * log(1 + (raw - Self.linearTravel) / 34)
             }
-            let clamped = max(-Self.maxTravel, offset)
-            contentView.transform = CGAffineTransform(translationX: clamped, y: 0)
-            blockLight.transform = contentView.transform
+            let clamped = min(Self.maxTravel, offset)
+            if let lifted {
+                lifted.transform = CGAffineTransform(translationX: clamped, y: 0)
+            } else {
+                contentView.transform = CGAffineTransform(translationX: clamped, y: 0)
+            }
             #if DEBUG
-            if let asked = trace?.asked { trace?.asked = max(asked, -clamped) }
+            if let asked = trace?.asked { trace?.asked = max(asked, clamped) }
             #endif
 
             let progress = min(1, max(0, (raw - 8) / (Self.triggerDistance - 8)))
             badgeView.alpha = progress
-            if swipeTarget?.rect != nil { blockLight.alpha = progress }
-            // Track the trailing badge into the gap opened behind the dragged message.
-            badgeGap = max(0, -clamped - 24) * 0.25
+            // In the middle of the gap the drag opens on the left, once there's room for it.
+            badgeX = gapStart + max(16, clamped / 2)
             positionBadge()
 
             if !swipeArmed && raw >= Self.triggerDistance {
@@ -1654,7 +1716,6 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                 UIView.animate(withDuration: 0.16) {
                     self.badgeView.backgroundColor = self.armedFill
                     self.badgeIcon.tintColor = self.armedInk
-                    self.blockLight.backgroundColor = self.armedFill.withAlphaComponent(0.2)
                 }
                 if !UIAccessibility.isReduceMotionEnabled {
                     UIView.animate(springDuration: 0.30, bounce: 0.48) {
@@ -1671,7 +1732,6 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                 UIView.animate(withDuration: 0.14) {
                     self.badgeView.backgroundColor = self.idleFill
                     self.badgeIcon.tintColor = self.idleInk
-                    self.blockLight.backgroundColor = self.armedFill.withAlphaComponent(0.12)
                 }
             } else if !swipeArmed {
                 let scale = 0.45 + 0.55 * progress
@@ -1683,27 +1743,28 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             swipeTarget = nil
             swipeArmed = false
             badgeTouchY = nil
-            badgeGap = 0
             #if DEBUG
             Self.lastSwipe = trace
             trace = nil
             swipeEnded?()
             #endif
+            let lifted = self.lifted, gapStart = gapStart
             let reset = {
                 self.contentView.transform = .identity
-                self.blockLight.transform = .identity
-                self.blockLight.alpha = 0
+                lifted?.transform = .identity
                 self.badgeView.alpha = 0
                 self.badgeView.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
-                self.badgeView.center.x = self.bounds.width - 22
+                self.badgeView.center.x = gapStart + 16
                 self.badgeView.backgroundColor = self.idleFill
                 self.badgeIcon.tintColor = self.idleInk
             }
+            // The block back in its place, unless another swipe has lifted one since.
+            let done: (Bool) -> Void = { _ in if self.lifted === lifted { self.putBack() } }
             if UIAccessibility.isReduceMotionEnabled {
-                UIView.animate(withDuration: 0.18, animations: reset)
+                UIView.animate(withDuration: 0.18, animations: reset, completion: done)
             } else {
-                // Pronounced spring snap-back on the dragged message itself.
-                UIView.animate(springDuration: 0.46, bounce: 0.36, animations: reset)
+                // Pronounced spring snap-back on the dragged block (or message) itself.
+                UIView.animate(springDuration: 0.46, bounce: 0.36, animations: reset, completion: done)
             }
             if commit { swipeAction?(quoted) }
         default:
