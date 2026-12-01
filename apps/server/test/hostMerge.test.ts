@@ -25,3 +25,16 @@ test('merged hosts: a patch keeps the tagged sessions it did not change, and the
   const three = merge(shareState(b, state('box', [{ uid: 'a1', status: 'idle' }, { uid: 'b2', status: 'working', detail: 'tick 2' }], [{ ref: 'r1', at: 1, pinned: false }])), [['mac', mac]]);
   assert.equal(three.windows, two.windows, 'a patch that changed no session keeps the list');
 });
+
+test('merged hosts: a host renamed (across a restart) tags its unchanged sessions with its new name', () => {
+  const merge = hostMerger();
+  const a = state('box', [{ uid: 'a1', status: 'idle' }], [{ ref: 'r1', at: 1, pinned: false }]);
+  merge(a, []);
+  // The same objects (nothing about the sessions changed), under the host's new name.
+  const renamed = merge({ ...a, hostname: 'box2' }, []);
+  assert.equal(renamed.windows[0].host, 'box2');
+  assert.equal(renamed.history[0].host, 'box2');
+  const mac = state('mac', [{ uid: 'm1', status: 'idle' }]);
+  merge(a, [['mac', mac]]);
+  assert.equal(merge(a, [['mac-mini', mac]]).windows[1].key, 'mac-mini/m1');
+});

@@ -10,9 +10,11 @@ import type { HistoryItem, State, Win } from './api.ts';
 export function hostMerger() {
   const tagged = new WeakMap<object, Win | HistoryItem>();
   let last: State | null = null;
-  const tag = <T extends Win | HistoryItem>(x: T, make: () => T): T => {
+  // Kept only while it still names the same host: a host renamed across a restart sends the
+  // same unchanged sessions, which must not keep pointing at the old name.
+  const tag = <T extends Win | HistoryItem>(x: T, host: string, make: () => T): T => {
     let t = tagged.get(x) as T | undefined;
-    if (!t) tagged.set(x, (t = make()));
+    if (!t || t.host !== host) tagged.set(x, (t = make()));
     return t;
   };
   /** The same list as before when every item is the same object, in the same order. */
@@ -20,9 +22,9 @@ export function hostMerger() {
 
   return (local: State, peers: [name: string, state: State][]): State => {
     const parts: [State, string, boolean][] = [[local, local.hostname, true], ...peers.map(([n, s]): [State, string, boolean] => [s, n, false])];
-    const windows = parts.flatMap(([s, host, self]) => s.windows.map((w) => tag(w, () => ({ ...w, host, key: self ? w.uid : `${host}/${w.uid}` }))));
+    const windows = parts.flatMap(([s, host, self]) => s.windows.map((w) => tag(w, host, () => ({ ...w, host, key: self ? w.uid : `${host}/${w.uid}` }))));
     const history = parts
-      .flatMap(([s, host]) => s.history.map((h) => tag(h, () => ({ ...h, host }))))
+      .flatMap(([s, host]) => s.history.map((h) => tag(h, host, () => ({ ...h, host }))))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
     last = { ...local, windows: keep(last?.windows, windows), history: keep(last?.history, history) };
     return last;
