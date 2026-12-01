@@ -1151,6 +1151,8 @@ struct LayerView: View {
     @State private var showingReviewer = false
     @State private var showingChecks = false
     @State private var resolving: Finding?
+    /// A finding opened from its line in the diff.
+    @State private var atLine: Finding?
     /// Why (its context, intent, what it touches), what (the diff, findings, checks), what was
     /// said, and what happened: one at a time under the layer's header.
     private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
@@ -1277,6 +1279,14 @@ struct LayerView: View {
             .sheet(item: $resolving) { finding in
                 ResolveThreadSheet(model: model, finding: finding)
             }
+            // A finding opened from its line: all of it, and all it offers, over the diff.
+            .sheet(item: $atLine) { finding in
+                FindingAtLineSheet(model: model, id: finding.id, layer: layer.pr, resolve: { f in atLine = nil; resolving = f }, ask: { f in
+                    atLine = nil
+                    model.attach(.finding(id: f.id))
+                    showingReviewer = true
+                })
+            }
             .sheet(isPresented: $reviewingOnGitHub) {
                 GitHubReviewSheet(model: model, layer: layer, own: ownPR(layer))
             }
@@ -1367,8 +1377,9 @@ struct LayerView: View {
                 }
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            // Rows that wrap: in one row that scrolled sideways, the findings chip was laid out
+            // past the card's edge on a phone and its sliver didn't take a tap.
+            FlowLayout(spacing: 8) {
                     // Merge readiness badge
                     if layer.state == "merged" {
                         verdictPill("Merged", symbol: "checkmark.circle.fill", color: theme.done)
@@ -1449,7 +1460,6 @@ struct LayerView: View {
                         .background(theme.tile, in: Capsule())
                     }
                 }
-            }
 
             if layer.state == "open" {
                 HStack(spacing: 8) {
@@ -1662,9 +1672,17 @@ struct LayerView: View {
             ForEach(model.diffFiles, id: \.path) { file in
                 Section {
                     if !isShut(file.path) {
-                        DiffFileBody(file: file, selected: selectedLines?.path == file.path ? selectedLines?.index : nil, maxLines: whole.contains(file.path) ? nil : 300) { index, line in
-                            pick(file.path, index, line)
-                        }
+                        DiffFileBody(
+                            file: file,
+                            selected: selectedLines?.path == file.path ? selectedLines?.index : nil,
+                            maxLines: whole.contains(file.path) ? nil : 300,
+                            findings: model.findings(for: layer.pr).filter { $0.isOpen && $0.path == file.path },
+                            pick: { index, line in pick(file.path, index, line) },
+                            open: { finding in
+                                Haptics.selection()
+                                atLine = finding
+                            }
+                        )
                         .equatable()
                         // Stepping back while another scope's diff is on its way (the lines
                         // only: dimmed, the pinned header let them show through it).
@@ -2506,14 +2524,80 @@ private struct DiffFileBody: View, Equatable {
     let file: FileDiff
     let selected: Int?
     var maxLines: Int? = 300
+    /// The file's open findings: each marks its lines, and sits under the last of them.
+    var findings: [Finding] = []
     let pick: (Int, DiffLine) -> Void
+    var open: (Finding) -> Void = { _ in }
+    @Environment(\.theme) private var theme
 
     nonisolated static func == (a: DiffFileBody, b: DiffFileBody) -> Bool {
-        a.selected == b.selected && a.maxLines == b.maxLines && a.file == b.file
+        a.selected == b.selected && a.maxLines == b.maxLines && a.file == b.file && a.findings == b.findings
+    }
+
+    /// Where each finding sits among the file's lines: every line of its range (the new side's
+    /// numbers), and the last of them.
+    static func places(_ findings: [Finding], in lines: [DiffLine]) -> [(finding: Finding, lines: [Int])] {
+        findings.compactMap { f in
+            guard let start = f.lineStart else { return nil }
+            let end = max(start, f.lineEnd ?? start)
+            let at = lines.indices.filter { i in lines[i].kind != .del && lines[i].number.map { (start...end).contains($0) } == true }
+            return at.isEmpty ? nil : (f, at)
+        }
     }
 
     var body: some View {
-        DiffLinesView(lines: file.lines, maxLines: maxLines, onLineAt: pick, selected: selected.map { [$0] } ?? [], idPrefix: file.path)
+        let placed = Self.places(findings, in: file.lines)
+        var marks: [Int: Color] = [:]
+        var under: [Int: [Finding]] = [:]
+        for (finding, lines) in placed {
+            let color = InlineFinding.color(finding.severity, theme)
+            for i in lines where marks[i] == nil || finding.severity == .blocking { marks[i] = color }
+            under[lines.last!, default: []].append(finding)
+        }
+        let below = under.mapValues { list in
+            AnyView(VStack(spacing: 6) { ForEach(list) { f in InlineFinding(finding: f) { open(f) } } }.padding(.horizontal, 8).padding(.vertical, 6))
+        }
+        return DiffLinesView(lines: file.lines, maxLines: maxLines, onLineAt: pick, selected: selected.map { [$0] } ?? [], idPrefix: file.path, marks: marks, below: below)
+    }
+}
+
+/// A finding where it's about, under its line in the diff: how much it matters, what it says,
+/// and a tap to everything it offers.
+private struct InlineFinding: View {
+    let finding: Finding
+    let open: () -> Void
+    @Environment(\.theme) private var theme
+
+    static func color(_ severity: Finding.Severity, _ theme: Theme) -> Color {
+        severity == .blocking ? theme.danger : severity == .should ? theme.limited : theme.muted
+    }
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "flag.fill").font(.ah(.caption2))
+                    Text(finding.severity.label).font(.ah(.caption2).weight(.bold)).textCase(.uppercase)
+                    Spacer(minLength: 4)
+                    Text(finding.state.label).font(.ah(.caption2)).foregroundStyle(theme.faint)
+                }
+                .foregroundStyle(Self.color(finding.severity, theme))
+                Text(finding.title).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !finding.body.isEmpty {
+                    Text(finding.body.replacingOccurrences(of: "\n", with: " ")).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Self.color(finding.severity, theme).opacity(0.5), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("inline-finding-\(finding.id)")
+        .accessibilityHint("Shows the finding and what you can do with it")
     }
 }
 
@@ -2655,6 +2739,31 @@ private struct SessionLinkChip: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Open \(prefix.lowercased()) session \(owner.title)")
+    }
+}
+
+/// A finding opened from its line in the diff, kept current: changed here (its severity, its
+/// state), the sheet shows it as it now is; gone, it closes.
+private struct FindingAtLineSheet: View {
+    let model: ReviewModel
+    let id: Int
+    let layer: Int
+    let resolve: (Finding) -> Void
+    let ask: (Finding) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let finding = model.findings(for: layer).first(where: { $0.id == id }) {
+                    FindingRow(finding: finding, model: model, resolve: { resolve(finding) }, ask: { ask(finding) }).padding()
+                }
+            }
+            .navigationTitle("Finding")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
