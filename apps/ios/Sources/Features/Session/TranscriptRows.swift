@@ -238,7 +238,8 @@ extension BlockRow {
         LinkButtons(place: messagePlace, scene: scene)
         if session.isLive && block.hasText {
             Button("Quote in Reply", systemImage: "text.quote") {
-                session.composer.compose(Markdown.quote(block.text, limit: 12))
+                session.composer.addSnippet(kind: .quote, body: block.text)
+                scene.requestFocus(.composer(session.key))
                 Haptics.tap()
             }
         }
@@ -268,7 +269,8 @@ extension BlockRow {
             var items: [UIMenuElement] = []
             if session.isLive {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
-                    session.composer.compose(Markdown.quote(Markdown.source(ofSelected: selected)))
+                    session.composer.addSnippet(kind: .quote, body: Markdown.source(ofSelected: selected))
+                    scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
             }
@@ -1205,6 +1207,7 @@ enum MessageActions {
             if block.isAgent {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
                     session.composer.addSnippet(kind: .quote, body: block.text)
+                    scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
             } else {

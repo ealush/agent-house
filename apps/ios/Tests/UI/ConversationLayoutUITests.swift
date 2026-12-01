@@ -684,6 +684,68 @@ final class ConversationLayoutUITests: XCTestCase {
         app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
     }
 
+    /// 32. Words selected in a reply and quoted from their edit menu are a quote over the box's
+    /// words, as a swipe's are, not `> ` lines typed into them; its × takes all of it out.
+    func test32QuotedSelectionIsAQuoteNotLinesInTheText() async throws {
+        try await host.send(Self.main, ["/long 2"])
+        open(Self.main)
+        settle(1.5)
+        // The box's keyboard down first: holding on the words while it's up gave the box's menu.
+        if keyboardUp {
+            transcript.swipeDown()
+            settle(1.5)
+        }
+        let words = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to select")
+        let shownWords = words.value as? String ?? ""
+        // A double tap selects a word and brings its edit menu up (a synthesized hold selects it
+        // but leaves the menu down; a tap then is the message's own menu, which quotes all of it).
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).doubleTap()
+        // The edit menu's item, whichever kind of element it is once it's up.
+        let quote = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quote in Reply'")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "selecting words showed no Quote in Reply")
+        quote.tap()
+        let card = app.descendants(matching: .any)["snippet-chip-quote"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Quote in Reply put no quote in the box")
+        // The selected word alone: a few characters, from the words that were held, not the reply's start.
+        let parts = card.label.components(separatedBy: ", ")
+        let count = parts.count > 2 ? Int(parts[1].components(separatedBy: " ").first ?? "") ?? 0 : 0
+        let preview = parts.dropFirst(2).joined(separator: ", ")
+        XCTAssertTrue(count > 0 && count < 20, "the quote is \(count) characters, not the selected word: \(card.label)")
+        XCTAssertTrue(!preview.isEmpty && shownWords.contains(preview), "the quote isn't from the held words: \(card.label)")
+        XCTAssertFalse((composer.value as? String ?? "").contains("> "), "the quote went into the words as lines: \(composer.value ?? "")")
+        keep("quoted-selection")
+        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "× left the quote in the box")
+    }
+
+    /// 33. Many quotes in the box stay in reach: their cards scroll inside a cap, the box and its
+    /// words stay on screen with the keyboard up, and each card's ✕ takes it out (five quotes,
+    /// kept with the draft on the host as another device would leave them).
+    func test33ManyQuotesStayInReach() async throws {
+        let quotes = (1...5).map { "Quoted block \($0), first line.\nIts second line.\nAnd a third." }
+        try await host.draft(Self.main, quotes: quotes)
+        open(Self.main, keepDraft: true)
+        let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
+        let area = app.descendants(matching: .any)["composer-snippets"]
+        XCTAssertTrue(area.waitForExistence(timeout: 10), "the draft's quotes didn't come back as cards")
+        focusComposer()
+        settle(1)
+        XCTAssertLessThanOrEqual(area.frame.height, 170, "the quotes took \(Int(area.frame.height)) pt of the box")
+        XCTAssertGreaterThan(composer.frame.minY, area.frame.maxY - 1, "the words aren't under the quotes")
+        XCTAssertTrue(area.frame.minY > topEdge, "the quotes went under the top bar (\(area.frame), top \(topEdge))")
+        XCTAssertTrue(composer.isHittable, "the box's words are out of reach under five quotes")
+        keep("many-quotes")
+        // Each ✕ in reach, scrolled to where it isn't.
+        let removes = area.buttons.matching(NSPredicate(format: "label == 'Remove Quoted reply'"))
+        var taps = 0
+        while removes.count > 0 && taps < 12 {
+            if let shown = removes.allElementsBoundByIndex.first(where: { $0.isHittable }) { shown.tap() } else { area.swipeDown() }
+            taps += 1
+            settle(0.5)
+        }
+        XCTAssertEqual(cards.count, 0, "\(cards.count) quotes left in the box after \(taps) tries")
+    }
+
     /// 18. Subagents: the chip is one of the setting chips over the box, its count changing in place
     /// (the box and the dock don't move, and the other chips stay whole beside it); its browser
     /// lists the tree, nested ones too; a child opens read-only (no box, its bar instead) and its bar
@@ -1139,6 +1201,15 @@ struct DemoHost {
             _ = try await call("POST", "/api/sessions/\(uid)/send", ["text": text])
             if index == 0 { try await Task.sleep(for: .seconds(1.5)) }
         }
+    }
+
+    /// A draft left with quotes over its words, as a box that held them keeps it (`draftParts`).
+    func draft(_ title: String, quotes: [String], words: String = "") async throws {
+        let uid = try await uid(title)
+        let lead = quotes.map { $0.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n") }
+        let text = (lead + (words.isEmpty ? [] : [words])).joined(separator: "\n\n")
+        let parts = quotes.map { ["kind": "quote", "body": $0] }
+        _ = try await call("PUT", "/api/sessions/\(uid)/draft", ["text": text, "parts": parts, "device": "UI tests", "client": "ui-tests"])
     }
 
     /// As if another device (`device`) had the session open: the host's focus is there.

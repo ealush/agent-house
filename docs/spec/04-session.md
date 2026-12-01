@@ -88,7 +88,8 @@ older pages on demand). Same live session; switching views restarts nothing.
   block, a table), lit while the finger is down, as it was written. A block
   wider than the message (code, a table) scrolls first; at its end, the swipe
   quotes it. A tool's step has nothing to quote. A swipe on your own bubble
-  puts all of it back in the box to edit.
+  puts all of it back in the box to edit. Selected words quote the same way
+  (their edit menu's Quote in Reply).
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown
   document reads rendered, its own Markdown look at a page's width, with
@@ -207,6 +208,11 @@ Send will do now:
   lone one), which opens it among the message's pictures. Any
   chip drags to another place in the text (a press past a few points, a caret
   where it lands); a drag doesn't open it.
+- **Quotes** (app): a quoted reply sits over the words as a quotation, its
+  first lines beside a bar, never as `> ` lines in the text: a tap edits it, its
+  × takes all of it out. The message carries it as `> ` lines ahead of the
+  words. The same block quoted twice is one quote. A reused prompt or a long
+  paste is a chip in a row under the quotes.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn.
 - **Queue tray** above the box while anything is queued (SES-6).

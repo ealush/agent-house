@@ -40,6 +40,30 @@ private func makeComposer() -> ComposerModel {
 }
 
 @MainActor
+@Test func aBlockQuotedTwiceIsOneQuote() {
+    let composer = makeComposer()
+    let first = composer.addSnippet(kind: .quote, body: "- Point 3 of the list")
+    let again = composer.addSnippet(kind: .quote, body: "- Point 3 of the list\n")
+    #expect(again?.id == first?.id)
+    #expect(composer.snippets.count == 1)
+    // Another block is another quote; the same words pasted are a paste.
+    composer.addSnippet(kind: .quote, body: "- Point 4 of the list")
+    composer.addSnippet(kind: .paste, body: "- Point 3 of the list")
+    #expect(composer.snippets.map(\.kind) == [.quote, .quote, .paste])
+}
+
+@Test func aQuotesCardShowsItsLinesWithoutTheFence() {
+    let code = ComposerModel.Snippet(id: 1, kind: .quote, body: "```sql\nSELECT id\n  FROM users\n```")
+    #expect(code.quoted == "SELECT id\nFROM users")
+    let long = ComposerModel.Snippet(id: 2, kind: .quote, body: (1...9).map { "line \($0)" }.joined(separator: "\n\n"))
+    #expect(long.quoted == (1...6).map { "line \($0)" }.joined(separator: "\n"))
+    let marked = ComposerModel.Snippet(id: 3, kind: .quote, body: "### After step 10\n> said before\n#hashtag stays\n- Point 1")
+    #expect(marked.quoted == "After step 10\nsaid before\n#hashtag stays\n• Point 1")
+    let list = ComposerModel.Snippet(id: 4, kind: .quote, body: "* one\n+ two\n- [ ] three\n2. four\n-1 stays")
+    #expect(list.quoted == "• one\n• two\n• three\n2. four\n-1 stays")
+}
+
+@MainActor
 @Test func snippetOnlyComposerIsSendableWithoutTypedWords() {
     let composer = makeComposer()
     #expect(composer.isEmpty)
