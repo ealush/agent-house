@@ -1243,9 +1243,14 @@ struct LayerView: View {
                 .transition(.opacity)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     VStack(spacing: 8) {
-                        // What an action here couldn't do (approve, ask, dispatch, merge): it
-                        // was only shown with no stack loaded, so a failure here said nothing.
-                        if let error = model.error {
+                        // Out of reach, the page stays as it was last read, and says so: it
+                        // went on looking current with nothing coming in.
+                        if case .offline = scene.hub?.phase {
+                            Banner(text: "Can’t reach your host: this is the review as it was last read.", tone: .warning)
+                                .padding(.horizontal)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .accessibilityIdentifier("review-offline")
+                        } else if let error = model.error {
                             Banner(text: error, tone: .error, action: ("Dismiss", { model.clearError() }))
                                 .padding(.horizontal)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1253,6 +1258,7 @@ struct LayerView: View {
                         bar(layer, confidence, proxy)
                     }
                     .animation(.snappy, value: model.error)
+                    .animation(.snappy, value: scene.hub?.phase)
                 }
             }
             .animation(.smooth(duration: 0.2), value: layer.pr)
@@ -1260,6 +1266,12 @@ struct LayerView: View {
                 selectedLines = nil
                 folded = []
                 contextSection = Self.startSection(layer)
+            }
+            // Back in reach: read again, and what failed while it wasn't goes (its error stayed
+            // until the app was started again).
+            .onChange(of: scene.hub?.phase.isUsable ?? false) { _, usable in
+                guard usable else { return }
+                Task { await model.refresh() }
             }
             .task(id: "\(stack.id):\(layer.pr):\(layer.headSha):\(hostContext)") {
                 await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext)
