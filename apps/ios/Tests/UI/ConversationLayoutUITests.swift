@@ -496,9 +496,10 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("started-empty")
     }
 
-    /// 24. A message swiped to quote it follows the finger the whole way: drawn where the drag has
-    /// it while the finger is down (the probe reads where the row was drawn, not where it was asked
-    /// to be), not still until it springs back at the end; let go past the mark, it's a chip in the box.
+    /// 24. A block swiped right to quote it follows the finger the whole way: drawn where the drag
+    /// has it while the finger is down (the probe reads where it was drawn, not where it was asked
+    /// to be), not still until it springs back at the end, while the rest of the message stays; let
+    /// go past the mark, it's a quote in the box. From the screen's edge, the same swipe is Back.
     func test24SwipeToQuoteFollowsTheFinger() async throws {
         try await host.send(Self.main, ["/long 12"])
         open(Self.main)
@@ -506,19 +507,30 @@ final class ConversationLayoutUITests: XCTestCase {
         // Words between the top bar and the box (the transcript runs on under both); a tool's
         // step has none to quote, and doesn't swipe.
         let words = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
-        let start = words.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-        let end = start.withOffset(CGVector(dx: -window.width * 0.45, dy: 0))
+        let wordsY = words.frame.midY
+        let start = words.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: window.width * 0.45, dy: 0))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.6)
         settle(1)
         let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
         let shown = swipe?["shown"] as? Double ?? 0, asked = swipe?["asked"] as? Double ?? 0
-        XCTAssertGreaterThan(asked, 60, "the drag didn't swipe the message (\(swipe ?? [:]))")
-        XCTAssertGreaterThan(shown, asked * 0.8, "the message was drawn \(Int(shown)) pt along of the \(Int(asked)) the finger took it (\(swipe ?? [:]))")
+        let rest = swipe?["rest"] as? Double ?? -1
+        XCTAssertGreaterThan(asked, 60, "the drag didn't swipe the block (\(swipe ?? [:]))")
+        XCTAssertGreaterThan(shown, asked * 0.8, "the block was drawn \(Int(shown)) pt along of the \(Int(asked)) the finger took it (\(swipe ?? [:]))")
+        XCTAssertEqual(rest, 0, accuracy: 0.5, "the rest of the message moved with the block (\(swipe ?? [:]))")
         let chips = app.descendants(matching: .any)["composer-snippets"]
-        XCTAssertTrue(chips.waitForExistence(timeout: 5), "letting go past the mark put no chip in the box")
+        XCTAssertTrue(chips.waitForExistence(timeout: 5), "letting go past the mark put no quote in the box")
         keep("swiped-to-quote")
         // Out of the box again, so the next test's box starts empty.
         chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        XCTAssertTrue(chips.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
+
+        // From the screen's edge, across the same words: Back, not a quote.
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: wordsY))
+        // Slowly, most of the way across: a fast synthesized drag doesn't go back, even off the words.
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe from the screen's edge didn't go back")
+        XCTAssertFalse(chips.exists, "a swipe from the screen's edge quoted the words")
     }
 
     /// 25. New session's box is a session's (`ComposerBox`): a long paste is a chip over the words,
@@ -618,15 +630,15 @@ final class ConversationLayoutUITests: XCTestCase {
 
     /// 30. A reply swiped to quote it quotes the block under the finger, not all of it: a swipe on
     /// the last item of one of the demo's lists ("### After step …", then "- Point …") puts that
-    /// item alone in the box, lit while the finger is down. A swipe on a tool's step, a few points
-    /// under the words before it, quotes nothing.
+    /// item alone in the box. A swipe on a tool's step, a few points under the words before it,
+    /// quotes nothing: it's Back, as a swipe right anywhere without a block under it is.
     func test30SwipeQuotesTheBlockUnderTheFinger() async throws {
         try await host.send(Self.main, ["/long 2"])
         open(Self.main)
         settle(1.5)
         let shown = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
-        let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.93))
-        let end = start.withOffset(CGVector(dx: -window.width * 0.45, dy: 0))
+        let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.93))
+        let end = start.withOffset(CGVector(dx: window.width * 0.45, dy: 0))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.6)
         settle(1)
         let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
@@ -647,14 +659,16 @@ final class ConversationLayoutUITests: XCTestCase {
         let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH ', Completed'")).allElementsBoundByIndex
         let step = steps.last { $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.width > 0 }
         let tool = try XCTUnwrap(step, "no tool's step on screen to swipe: \(steps.map { "\($0.elementType.rawValue) \($0.frame) \($0.label)" })")
-        let from = tool.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.2))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        let from = tool.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: window.width * 0.7, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
         settle(1)
         XCTAssertFalse(chip.exists, "a swipe on a tool's step quoted something: \(chip.exists ? chip.label : "")")
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
     }
 
-    /// 31. A code block wider than the message scrolls under a swipe while it has more to show;
-    /// at its end, the swipe quotes it, fence and all (the demo agent's `/wide`).
+    /// 31. A code block wider than the message scrolls under a swipe: left, to show its end; right,
+    /// back while it has more to show on its left. At its start, a swipe right quotes it, fence and
+    /// all (the demo agent's `/wide`).
     func test31SwipeOnAWideBlockScrollsThenQuotes() async throws {
         try await host.send(Self.main, ["/wide"])
         open(Self.main)
@@ -665,19 +679,22 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(y > topEdge && y < dock.frame.minY, "the code block isn't on screen (\(y))")
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let chip = app.descendants(matching: .any)["snippet-chip-quote"]
-        func swipe() {
-            let start = origin.withOffset(CGVector(dx: window.width * 0.75, dy: y))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -window.width * 0.5, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
+        func swipe(right: Bool) {
+            let start = origin.withOffset(CGVector(dx: window.width * (right ? 0.25 : 0.75), dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * (right ? 0.5 : -0.5), dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
             settle(1)
         }
-        swipe()
-        XCTAssertFalse(chip.exists, "the first swipe quoted the block instead of scrolling it")
-        var swipes = 1
+        swipe(right: false)
+        XCTAssertFalse(chip.exists, "a swipe left quoted the block instead of scrolling it")
+        swipe(right: true)
+        XCTAssertFalse(chip.exists, "a swipe right quoted the block while it had more to show on its left")
+        XCTAssertTrue(composer.exists, "a swipe right on the scrolled block went back")
+        var swipes = 2
         while !chip.exists && swipes < 8 {
-            swipe()
+            swipe(right: true)
             swipes += 1
         }
-        XCTAssertTrue(chip.waitForExistence(timeout: 3), "\(swipes) swipes never quoted the code block at its end")
+        XCTAssertTrue(chip.waitForExistence(timeout: 3), "\(swipes) swipes never quoted the code block at its start")
         XCTAssertTrue(chip.label.contains("```sql") && chip.label.contains("SELECT"), "the quote isn't the code block: \(chip.label)")
         XCTAssertFalse(chip.label.contains("slow query"), "the quote took the paragraph before it too: \(chip.label)")
         keep("swiped-a-wide-block")
