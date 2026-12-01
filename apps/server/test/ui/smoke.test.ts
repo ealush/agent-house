@@ -664,6 +664,43 @@ const SMALL = () => {
     .map((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)} ${el.className} "${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 30)}"`);
 };
 
+test('phone and iPad: a scroll never waits on a swipe; a blocking touchmove listener is there only while a touch from the edge is down', { skip, timeout: 60_000 }, async () => {
+  for (const device of ['iPhone 15 Pro', 'iPad Pro 11']) {
+    const ctx = await browser.newContext({ ...devices[device] });
+    const { page, errors } = await open(ctx);
+    if (device === 'iPhone 15 Pro') {
+      // A session open on a phone: swipe back listens on the page.
+      await page.locator('.rows .row', { hasText: 'zz-idle' }).first().tap();
+      await page.locator('main.main .session-head').first().waitFor();
+      // Past the opening transition, as the swipe back test waits.
+      await page.waitForTimeout(600);
+    } else await page.getByRole('button', { name: 'Show sidebar' }).waitFor();
+    const cdp = await ctx.newCDPSession(page);
+    // Every touchmove listener that can cancel a move (passive: false), on the window and the page's main.
+    const blocking = async () => {
+      let n = 0;
+      for (const expression of ['window', "document.querySelector('main.main')"]) {
+        const { result } = (await cdp.send('Runtime.evaluate', { expression })) as { result: { objectId?: string } };
+        if (!result.objectId) continue;
+        const { listeners } = (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId })) as { listeners: { type: string; passive: boolean }[] };
+        n += listeners.filter((l) => l.type === 'touchmove' && !l.passive).length;
+      }
+      return n;
+    };
+    assert.equal(await blocking(), 0, `${device}: nothing blocks a scroll`);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 400, id: 1 }] });
+    assert.equal(await blocking(), 0, `${device}: nor a touch away from the edge`);
+    // Cancelled, not lifted: a tap would focus the terminal under it.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 6, y: 400, id: 1 }] });
+    assert.ok((await blocking()) > 0, `${device}: a touch from the edge may become a swipe`);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.equal(await blocking(), 0, `${device}: and lets go when it lifts`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('iPad in portrait: the sidebar slides over the page, by its button, a swipe from the edge, and goes away when you pick', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPad Pro 11'] });
   const { page, errors } = await open(ctx);

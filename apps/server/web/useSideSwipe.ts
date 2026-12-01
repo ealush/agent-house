@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { blockingMoves } from './touchMoves.ts';
 import { EDGE } from './edges.ts';
 
 /** How far (of its width) or how fast (px/ms) a released drag must have gone to finish. */
@@ -84,6 +85,7 @@ export function useSideSwipe(
       if (!open && t.clientX > EDGE) return;
       if (open && sheet.current && !sheet.current.contains(target) && !target?.closest('.side-scrim')) return;
       start = { x: t.clientX, y: t.clientY };
+      moves.arm();
       last = { x: t.clientX, t: e.timeStamp };
       speed = 0;
     };
@@ -95,7 +97,10 @@ export function useSideSwipe(
       const x = t.clientX - start.x;
       const y = t.clientY - start.y;
       if (!following) {
-        if (Math.abs(y) > 14 && Math.abs(y) > Math.abs(x)) return void (start = null);
+        if (Math.abs(y) > 14 && Math.abs(y) > Math.abs(x)) {
+          start = null;
+          return moves.disarm();
+        }
         const far = open ? -x : x;
         if (far < 10 || far < Math.abs(y) * 1.3) return;
         following = true;
@@ -113,6 +118,7 @@ export function useSideSwipe(
     };
 
     const onEnd = (e: TouchEvent) => {
+      moves.disarm();
       if (!start || !following) return void (start = null);
       start = null;
       following = false;
@@ -159,14 +165,15 @@ export function useSideSwipe(
         set.current(false);
       }
     };
+    // Moves are listened to only from a touch that may slide the sidebar (touchMoves.ts): a scroll never waits.
+    const moves = blockingMoves(window, onMove);
     window.addEventListener('touchstart', onStart, { capture: true, passive: true });
-    window.addEventListener('touchmove', onMove, { capture: true, passive: false });
     window.addEventListener('touchend', onEnd, true);
     window.addEventListener('touchcancel', onEnd, true);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('touchstart', onStart, true);
-      window.removeEventListener('touchmove', onMove, true);
+      moves.disarm();
       window.removeEventListener('touchend', onEnd, true);
       window.removeEventListener('touchcancel', onEnd, true);
       window.removeEventListener('keydown', onKey);

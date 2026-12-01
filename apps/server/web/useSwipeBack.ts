@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { calm } from './motion.ts';
 import { EDGE } from './edges.ts';
+import { blockingMoves } from './touchMoves.ts';
 
 /** The view a swipe uncovers: shown (`show(true)`) when a drag starts, moved by the finger. */
 export type Underlay = { ref: RefObject<HTMLElement | null>; show: (on: boolean) => void };
@@ -77,6 +78,7 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
       const target = e.target as Element | null;
       if (t.clientX > EDGE || target?.closest('input, textarea, [contenteditable]')) return;
       start = { x: t.clientX, y: t.clientY, t: performance.now() };
+      moves.arm();
       engaged = false;
       dx = 0;
       slop = 0;
@@ -91,6 +93,7 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
       if (!engaged) {
         if (Math.abs(y) > 12 && Math.abs(y) > Math.abs(x)) {
           start = null;
+          moves.disarm();
           return;
         }
         if (x < 10 || x < Math.abs(y) * 1.3) return;
@@ -113,6 +116,7 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
     };
 
     const onEnd = () => {
+      moves.disarm();
       if (!start) return;
       const was = start;
       start = null;
@@ -152,13 +156,14 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
     };
 
     // Capture: ahead of the terminal's own listeners, so a swipe can keep its moves from it.
+    // Its moves are listened to only from a touch at the edge (touchMoves.ts): a scroll never waits.
+    const moves = blockingMoves(el, onMove);
     el.addEventListener('touchstart', onStart, { capture: true, passive: true });
-    el.addEventListener('touchmove', onMove, { capture: true, passive: false });
     el.addEventListener('touchend', onEnd, true);
     el.addEventListener('touchcancel', onEnd, true);
     return () => {
       el.removeEventListener('touchstart', onStart, true);
-      el.removeEventListener('touchmove', onMove, true);
+      moves.disarm();
       el.removeEventListener('touchend', onEnd, true);
       el.removeEventListener('touchcancel', onEnd, true);
       reset();
