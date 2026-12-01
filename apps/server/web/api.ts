@@ -714,7 +714,8 @@ export function hostApi(base: string) {
     /** Permission mode, live where the agent cycles modes; `switched: false` means relaunch with it. */
     switchMode: (uid: string, mode: string) => r<{ switched: boolean }>('POST', `/api/sessions/${enc(uid)}/mode`, { mode }),
     /** Hot swap: restart an idle session with a new model/effort/mode, same conversation; no change restarts it as is. */
-    relaunch: (uid: string, change: { model?: string; effort?: string; mode?: string }) => r<{ uid: string; id: string }>('POST', `/api/sessions/${enc(uid)}/relaunch`, change),
+    /** `interrupt`: a working or waiting session is stopped for it, and carries on after (`features.relaunchInterrupt`). */
+    relaunch: (uid: string, change: { model?: string; effort?: string; mode?: string }, interrupt = false) => r<{ uid: string; id: string }>('POST', `/api/sessions/${enc(uid)}/relaunch`, interrupt ? { ...change, interrupt } : change),
     /** GUI view: typed transcript events (server/feed). */
     feedUrl: (ref: string) => `${base}/api/sessions/${enc(ref)}/feed/stream?device=${enc(deviceName())}&client=${CLIENT_ID}`,
     feedPage: (ref: string, before: number, limit = 200) => r<FeedPage>('GET', `/api/sessions/${enc(ref)}/feed?before=${before}&limit=${limit}`),

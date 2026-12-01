@@ -1,6 +1,7 @@
+import { useContext } from 'react';
 import type { HostApi, SendResult, Win } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
-import { effectiveModel, effortsFor, usePreset } from './ModelPicker.tsx';
+import { effectiveModel, effortsFor, HostFeaturesContext, usePreset } from './ModelPicker.tsx';
 import { runningModel, shortModel } from './agents.ts';
 import type { PaletteNode } from './palette.ts';
 import { usePaletteProvider } from './shortcuts.tsx';
@@ -36,6 +37,10 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
   const mode = preset?.modes?.find((m) => m.id === (w?.launchMode ?? 'default'));
   const levels = preset ? effortsFor(preset, model) : [];
   const working = !!w && w.status === 'busy';
+  // Working, waiting or holding queued prompts: a relaunch waits for idle, except into a mode
+  // only a relaunch reaches, where the host stops the turn for it (features.relaunchInterrupt).
+  const engaged = !!w && (working || w.status === 'waiting' || w.queued > 0);
+  const canInterrupt = (useContext(HostFeaturesContext)(w?.host ?? '')?.relaunchInterrupt ?? 0) >= 1;
 
   async function openSettings(setting: 'model' | 'effort' | 'mode', close: () => void = () => {}) {
     close();
@@ -83,21 +88,22 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
     if (same) return;
     // Mirror the server's idle check (busy, waiting, queued) so the confirm
     // dialog doesn't open for a relaunch the server would reject.
-    if (working || w.status === 'waiting' || w.queued > 0) {
+    const interrupt = engaged && !!change.mode && canInterrupt;
+    if (engaged && !interrupt) {
       onNotice('Wait until the session is idle to relaunch');
       return;
     }
     const what = describe(change);
     const danger = !!change.mode && !!preset?.modes?.find((m) => m.id === change.mode)?.dangerous;
     const ok = confirmed || await askConfirm({
-      title: `Relaunch with ${what}?`,
-      body: `${danger ? 'It will run any command and edit any file without asking. ' : ''}The session restarts with the new setting; the conversation, queue and snapshots carry over.`,
-      confirm: 'Relaunch',
+      title: interrupt ? `Stop and relaunch with ${what}?` : `Relaunch with ${what}?`,
+      body: `${danger ? 'It will run any command and edit any file without asking. ' : ''}${interrupt ? `${preset?.name ?? 'The agent'} stops what it's doing, restarts with the new setting and carries on` : 'The session restarts with the new setting'}; the conversation, queue and snapshots carry over.`,
+      confirm: interrupt ? 'Stop and relaunch' : 'Relaunch',
       danger,
     });
     if (!ok) return;
     try {
-      const r = await client.relaunch(w.uid, change);
+      const r = await client.relaunch(w.uid, change, interrupt);
       onNotice(`Relaunched with ${what}`);
       onRelaunched?.(r.uid);
     } catch (e) {
@@ -132,7 +138,7 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
     if (!preset?.modeCycle) return relaunchWith({ mode: id });
     // One confirm covers both ways there: the switch, or the restart it may take.
     const confirmed = !!target.dangerous;
-    if (confirmed && !(await askConfirm({ title: `Switch to ${target.name}?`, body: `${preset.name} will run any command and edit any file without asking. If this session can't switch to it live, it restarts in it; the conversation carries over.`, confirm: 'Switch', danger: true }))) return;
+    if (confirmed && !(await askConfirm({ title: `Switch to ${target.name}?`, body: `${preset.name} will run any command and edit any file without asking. If this session can't switch to it live, it ${engaged && canInterrupt ? "stops what it's doing, restarts in it and carries on" : 'restarts in it'}; the conversation carries over.`, confirm: 'Switch', danger: true }))) return;
     try {
       if ((await client.switchMode(w.uid, id)).switched) return onNotice(`Switched to ${describe({ mode: id })}`);
     } catch (e) {
