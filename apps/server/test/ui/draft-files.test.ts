@@ -1,5 +1,6 @@
 // A draft keeps its files: real page → disposable host → a draft another device left with a
-// picture in it. No production state.
+// picture in it. And a draft the host couldn't save stays yours, and is saved once it can be.
+// No production state.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -78,5 +79,35 @@ test('a draft left with a picture comes back with it, as a tile and its chip, an
   await box.press('End');
   await box.pressSequentially(' again');
   await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text === `after I answered ${photo} nothing showed again`, 5_000, 'the draft saved with its path');
+  assert.deepEqual(errors, []);
+});
+
+test("a draft the host couldn't save stays in the box, over the host's older one, and is saved once it can be", { skip, timeout: 60_000 }, async () => {
+  const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
+  // Left on another device, before this one opened.
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: 'older words', device: 'iPhone', client: 'another-device' } })).status, 200);
+  const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box = page.locator('.composer textarea');
+  await until(async () => (await box.inputValue()) === 'older words', 20_000, "the host's draft in the box");
+  // The host can't be reached for a while: every save fails.
+  let refused = 0;
+  const saves = (route: import('playwright-core').Route) => (route.request().method() === 'PUT' ? (refused++, route.abort('internetdisconnected')) : route.continue());
+  await page.route('**/api/sessions/*/draft', saves);
+  await box.fill('my own words');
+  await until(async () => refused > 0, 5_000, 'a save that failed');
+  // Coming back to the page reads the host's copy: still the older one, which must not win.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(1500);
+  assert.equal(await box.inputValue(), 'my own words', 'what you typed stays');
+  assert.equal(await draft(), 'older words');
+  // Reachable again: the words you typed are saved, without typing anything more.
+  await page.unroute('**/api/sessions/*/draft', saves);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => (await draft()) === 'my own words', 15_000, 'the draft saved once the host could take it');
+  assert.equal(await box.inputValue(), 'my own words');
   assert.deepEqual(errors, []);
 });
