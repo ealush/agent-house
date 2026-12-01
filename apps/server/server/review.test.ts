@@ -11,6 +11,7 @@ import { commitRefsIn } from './review/git.ts';
 import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { runReviewTool } from './review/reviewer.ts';
 import { reviewApi } from './review/api.ts';
+import { ghRetry, isRead } from './review/gh.ts';
 import { pr, withGh, world } from '../test/reviewWorld.ts';
 
 async function withFetch(reply: (body: { messages: { role: string; content: string }[]; tools?: unknown[] }) => unknown, fn: () => Promise<void>) {
@@ -1736,4 +1737,40 @@ test('review: a "#<n>" names a pull request only when GitHub has one by that num
     assert.equal((await get(`repo=me/proj&n=${Array.from({ length: 51 }, (_, i) => i + 1).join(',')}`)).status, 400);
     assert.equal((await get('repo=not-a-repo&n=1')).status, 400);
   });
+});
+
+test("review: GitHub's own trouble (a 5xx) on a read is tried once more; twice running, the stack says so in plain words", async () => {
+  const t = await setup();
+  const was = ghRetry.delayMs;
+  ghRetry.delayMs = 10;
+  try {
+    await withGh(t.w, async () => {
+      const v = await t.svc.create(t.w.local, { pr: 1 });
+      await t.svc.sync(v.id, true);
+      await t.setState((s) => {
+        (s as Record<string, unknown>).trouble = 1;
+      });
+      await t.svc.sync(v.id, true);
+      assert.equal((await t.svc.view(v.id)).syncError, null, 'once: the second try answered');
+      await t.setState((s) => {
+        (s as Record<string, unknown>).trouble = 2;
+      });
+      await assert.rejects(t.svc.sync(v.id, true), /GitHub had trouble answering/);
+      const err = (await t.svc.view(v.id)).syncError ?? '';
+      assert.match(err, /^GitHub had trouble answering \(HTTP 504\); it is asked again at the next sync/);
+      assert.doesNotMatch(err, /api\.github\.com/);
+    });
+  } finally {
+    ghRetry.delayMs = was;
+  }
+});
+
+test('review: only reads are tried again; a write may have landed', () => {
+  assert.equal(isRead(['pr', 'list', '--state', 'open']), true);
+  assert.equal(isRead(['api', 'graphql', '-f', 'query=query{viewer{login}}']), true);
+  assert.equal(isRead(['api', 'graphql', '-f', 'query=mutation{x}']), false);
+  assert.equal(isRead(['api', 'repos/o/r/pulls/1/reviews', '-X', 'POST']), false);
+  assert.equal(isRead(['api', 'repos/o/r/pulls/1/reviews', '-f', 'body=x']), false);
+  assert.equal(isRead(['pr', 'merge', '1']), false);
+  assert.equal(isRead(['run', 'rerun', '5', '--failed']), false);
 });
