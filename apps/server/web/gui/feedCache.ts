@@ -13,7 +13,8 @@ const KEEP = 40;
 /** Entries kept per conversation: one snapshot's worth. */
 export const CACHE_PAGE = 200;
 const MAX_BYTES = 4 * 1024 * 1024;
-const SAVE_MS = 1000;
+/** A busy turn appends every second or so: its copy is written at most this often, and when the page is put away. */
+const SAVE_MS = 10_000;
 
 type Key = { key: CryptoKey };
 type Row = { iv: Uint8Array; data: ArrayBuffer; at: number };
@@ -101,13 +102,27 @@ export async function loadCached(url: string): Promise<CachedFeed | null> {
 const pending = new Map<string, CachedFeed>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-/** Throttled: a busy turn appends often, and only the latest copy matters. */
+/** Throttled: a busy turn appends often, and only the latest copy matters. Each write stringifies
+ *  and encrypts up to MAX_BYTES, which it did every second while an agent worked. */
 export function saveCached(url: string, feed: CachedFeed) {
   pending.set(url, feed);
   timer ??= setTimeout(() => void flush(), SAVE_MS);
 }
 
+// Put away (another app, the tab hidden, the page closing): what's pending is written now, the
+// moment a phone would otherwise drop it.
+if (typeof addEventListener === 'function') {
+  const away = () => {
+    if (pending.size) void flush();
+  };
+  addEventListener('pagehide', away);
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') away();
+  });
+}
+
 async function flush() {
+  if (timer) clearTimeout(timer);
   timer = null;
   const batch = [...pending];
   pending.clear();

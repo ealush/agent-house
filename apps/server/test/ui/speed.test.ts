@@ -38,6 +38,10 @@ const BUDGET = {
   /** The longest main-thread task on desktop, in ms: none here, so a ceiling a busy CI runner's
    *  garbage collection stays under, still far below the 66–117 ms of every patch before. */
   longTask: 100,
+  /** Writes of the conversation's encrypted copy while a message a second streams in for 10 s: at
+   *  most 3 by design (one per 10 s period the window spans, and the copy pending from opening the
+   *  page), one more for room; it was 5 and more when it wrote every second. */
+  cacheWrites: 4,
 };
 
 let ah: Ah;
@@ -83,7 +87,7 @@ after(async () => {
 /** Installed before the page's scripts: React finds it and reports every commit to it. */
 const HOOK = () => {
   const w = window as unknown as Record<string, unknown>;
-  const st = { armed: false, commits: 0, perCommit: [] as number[], byName: {} as Record<string, number>, longTasks: [] as number[] };
+  const st = { armed: false, commits: 0, perCommit: [] as number[], byName: {} as Record<string, number>, longTasks: [] as number[], cacheWrites: 0 };
   w.__speed = st;
   // Function, class, forwardRef and simple memo components. Not memo(…, compare)'s own fiber:
   // the component it wraps is its child, counted on its own.
@@ -128,6 +132,13 @@ const HOOK = () => {
   new PerformanceObserver((list) => {
     for (const e of list.getEntries()) if (st.armed) st.longTasks.push(Math.round(e.duration));
   }).observe({ type: 'longtask' });
+  // Writes to this browser's encrypted copy of a conversation (gui/feedCache.ts): each one
+  // stringifies and encrypts the newest page.
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+    if (st.armed && this.name === 'feeds') st.cacheWrites++;
+    return put.apply(this, args);
+  };
 };
 
 type Run = {
@@ -139,6 +150,7 @@ type Run = {
   longTasks: number[];
   domMutations: number;
   added: number;
+  cacheWrites: number;
   byName: Record<string, number>;
   top: string;
 };
@@ -175,9 +187,9 @@ async function measure(label: string, options: BrowserContextOptions, hash: stri
   );
   if (stream) rmSync(streamFlag, { force: true });
   const st = await page.evaluate(() => {
-    const s = (window as unknown as { __speed: { armed: boolean; commits: number; perCommit: number[]; byName: Record<string, number>; longTasks: number[] } }).__speed;
+    const s = (window as unknown as { __speed: { armed: boolean; commits: number; perCommit: number[]; byName: Record<string, number>; longTasks: number[]; cacheWrites: number } }).__speed;
     s.armed = false;
-    return { commits: s.commits, perCommit: s.perCommit, byName: s.byName, longTasks: s.longTasks };
+    return { commits: s.commits, perCommit: s.perCommit, byName: s.byName, longTasks: s.longTasks, cacheWrites: s.cacheWrites };
   });
   const added = (await items()) - before;
   await ctx.close();
@@ -191,11 +203,12 @@ async function measure(label: string, options: BrowserContextOptions, hash: stri
     longTasks: st.longTasks,
     domMutations,
     added,
+    cacheWrites: st.cacheWrites,
     byName: st.byName,
     top: Object.entries(st.byName).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k}×${v}`).join(' '),
   };
   results.push(run);
-  console.log(`speed: ${label}: ${run.commits} commits, components per commit median ${run.medianPerCommit} max ${run.maxPerCommit}; long tasks [${run.longTasks.join(', ')}] ms; ${run.domMutations} DOM mutations; ${run.added} items added; ${run.top}`);
+  console.log(`speed: ${label}: ${run.commits} commits, components per commit median ${run.medianPerCommit} max ${run.maxPerCommit}; long tasks [${run.longTasks.join(', ')}] ms; ${run.domMutations} DOM mutations; ${run.added} items added; ${run.cacheWrites} cache writes; ${run.top}`);
   return run;
 }
 
@@ -216,6 +229,7 @@ test('desktop: each new message in a long conversation redraws itself, not the t
   const perMessage = (run.byName.BlockViewImpl ?? 0) / run.added;
   console.log(`speed: BlockView renders per new message: ${perMessage.toFixed(1)}`);
   assert.ok(perMessage <= BUDGET.blockViewsPerMessage, `BlockView renders per message: ${perMessage.toFixed(1)} > ${BUDGET.blockViewsPerMessage}`);
+  assert.ok(run.cacheWrites <= BUDGET.cacheWrites, `the conversation's copy was written ${run.cacheWrites} times in ${run.added} messages`);
   assert.ok(run.maxLongTask <= BUDGET.longTask, `longest task ${run.maxLongTask} ms > ${BUDGET.longTask} ms`);
 });
 
