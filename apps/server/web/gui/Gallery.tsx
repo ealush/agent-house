@@ -4,13 +4,12 @@
 // out of the tile you tapped; closing puts it back in the tile it's on now.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { calm } from '../motion.ts';
+import { calm, EASE_SHEET as EASE } from '../motion.ts';
 import { Icon } from '../icons.tsx';
 import { usePictureLook } from './pictureLook.ts';
 
 export type Picture = { src: string; name: string };
 
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 /** Further than this along, or a flick, goes to the next one. */
 const TURN = 0.18;
 const FLICK = 0.45;

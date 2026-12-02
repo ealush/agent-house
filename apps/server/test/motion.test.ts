@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { spring, SPRINGS } from '../web/motion.ts';
+import { crossing, detent, Drag, project } from '../web/gesture.ts';
+
+const values = (easing: string) => easing.slice('linear('.length, -1).split(',').map(Number);
+/** Where a spring is `ms` in. */
+const at = (s: Parameters<typeof spring>[0], ms: number) => {
+  const { easing, duration } = spring(s);
+  const v = values(easing);
+  const i = Math.min(v.length - 1, (ms / duration) * (v.length - 1));
+  const lo = Math.floor(i);
+  return v[lo] + (v[Math.min(v.length - 1, lo + 1)] - v[lo]) * (i - lo);
+};
+
+test('a spring starts still, ends where it was going, and overshoots only when it bounces', () => {
+  for (const [name, s] of Object.entries(SPRINGS)) {
+    const v = values(spring(s).easing);
+    assert.equal(v[0], 0, name);
+    assert.equal(v.at(-1), 1, name);
+    assert.equal(Math.max(...v) > 1, (s.bounce ?? 0) > 0, `${name} overshoots`);
+  }
+  // Snappy settles in about a third of a second, as the app's .snappy(0.25) looks.
+  const { duration } = spring(SPRINGS.snappy);
+  assert.ok(duration >= 300 && duration <= 400, `snappy settles in ${duration} ms`);
+});
+
+test("a spring let go at a finger's speed is already moving, and further along early", () => {
+  const still = at(SPRINGS.snappy, 30);
+  const thrown = at({ ...SPRINGS.snappy, velocity: 8 }, 30);
+  assert.ok(thrown > still * 1.5, `${thrown} vs ${still} at 30 ms`);
+  // Thrown away from the end: it goes the wrong way first.
+  assert.ok(at({ ...SPRINGS.smooth, velocity: -20 }, 16) < 0);
+});
+
+test('tokens.css has the springs motion.ts makes, so CSS and script move alike', () => {
+  const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+  for (const [name, s] of Object.entries(SPRINGS)) {
+    const { easing, duration } = spring(s);
+    assert.equal(new RegExp(`--spring-${name}:\\s*([^;]+);`).exec(css)?.[1], easing, `--spring-${name}`);
+    assert.equal(new RegExp(`--dur-${name}:\\s*([^;]+);`).exec(css)?.[1], `${duration}ms`, `--dur-${name}`);
+  }
+});
+
+test("a drag's speed is the finger's lately, not since it touched down", () => {
+  // Slowly left for half a second, then flicked right.
+  const d = new Drag(200, 400, 0);
+  for (let t = 16; t <= 500; t += 16) d.move(200 - t / 5, 400, t);
+  for (let t = 516; t <= 580; t += 16) d.move(100 + (t - 500) * 1.2, 400, t);
+  const v = d.velocity(580);
+  assert.ok(v.x > 1, `flicked right at ${v.x} px/ms`);
+  assert.ok(d.dx < 0, 'still left of where it started');
+  // Held still before the lift: not a flick.
+  assert.deepEqual(d.velocity(700), { x: 0, y: 0 });
+});
+
+test('a drag locks to the way it first went far enough', () => {
+  const d = new Drag(0, 0, 0);
+  d.move(4, 3, 16);
+  assert.equal(d.axis(), null);
+  d.move(12, 4, 32);
+  assert.equal(d.axis(), 'x');
+  const v = new Drag(0, 0, 0);
+  v.move(5, 14, 16);
+  assert.equal(v.axis(), 'y');
+});
+
+test('a release goes to the detent its speed was carrying it toward', () => {
+  assert.equal(project(100, 1), 280);
+  assert.equal(detent([0, 300, 600], 250, 0), 300, 'let go still: the nearest');
+  assert.equal(detent([0, 300, 600], 250, -1.5), 0, 'flicked back: the one behind');
+  assert.equal(detent([0, 300, 600], 100, 1.5), 300, 'flicked on: the next');
+});
+
+test('a line crossed is heard once each way', () => {
+  const heard: boolean[] = [];
+  const cross = crossing((past) => heard.push(past));
+  for (const past of [false, true, true, true, false, false, true]) cross(past);
+  assert.deepEqual(heard, [true, false, true]);
+});

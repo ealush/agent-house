@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { calm } from './motion.ts';
+import { calm, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
+import { Drag, project, settle } from './gesture.ts';
 import { Icon } from './icons.tsx';
 
 /** A phone, portrait or sideways: the same query as App's `narrow` and styles.css. */
 export const PHONE = '(max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))';
 const phone = () => matchMedia(PHONE).matches;
-
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
 /** What dims the page under a sheet: an action sheet's scrim (its sibling before it). A dialog's is its ::backdrop. */
 const scrimOf = (el: HTMLElement) => {
@@ -40,21 +39,24 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   close.current = onClose;
   const leaving = useRef(false);
 
-  const dismiss = () => {
+  /** Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on at. */
+  const leave = (speed: number) => {
     const el = ref.current;
     if (leaving.current) return;
     if (!el || !phone() || calm()) return close.current();
     leaving.current = true;
-    const from = getComputedStyle(el).transform;
     // All the way off: a sheet that floats above the bottom edge has further to go than its height.
     const away = Math.max(el.getBoundingClientRect().height, innerHeight - el.getBoundingClientRect().top);
-    const a = el.animate([{ transform: from === 'none' ? 'translate3d(0, 0, 0)' : from }, { transform: `translate3d(0, ${away}px, 0)` }], { duration: 280, easing: EASE, fill: 'forwards' });
-    fadeDim(el, 280);
+    const at = new DOMMatrix(getComputedStyle(el).transform).m42;
+    // Without a finger it goes as a sheet does; flicked, a spring at the finger's speed.
+    const a = speed > 0 ? settle(el, { transform: `translate3d(0, ${away}px, 0)` }, { speed, distance: away - at, spring: SPRINGS.smooth }) : el.animate([{ transform: `translate3d(0, ${at}px, 0)` }, { transform: `translate3d(0, ${away}px, 0)` }], { duration: 280, easing: EASE, fill: 'forwards' });
+    fadeDim(el, Math.min(280, Number(a.effect?.getTiming().duration) || 280));
     el.style.setProperty('--drag', '1');
     a.finished.then(() => close.current(), () => close.current());
   };
-  const out = useRef(dismiss);
-  out.current = dismiss;
+  const dismiss = () => leave(0);
+  const out = useRef(leave);
+  out.current = leave;
 
   // A dialog that goes away gives focus back to what had it, as a native one does when
   // closed: React removes the element instead of closing it, which would leave focus on
@@ -71,7 +73,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let start: { x: number; y: number; t: number } | null = null;
+    let drag: Drag | null = null;
     let engaged = false;
     let dy = 0;
     let height = 1;
@@ -82,42 +84,47 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       return true;
     };
     const reset = () => {
+      el.getAnimations().forEach((a) => a.cancel());
       el.style.transform = '';
       el.style.transition = '';
       el.style.removeProperty('--drag');
       const scrim = scrimOf(el);
       if (scrim) {
+        scrim.getAnimations().forEach((a) => a.cancel());
         scrim.style.opacity = '';
         scrim.style.transition = '';
       }
     };
 
     const onStart = (e: TouchEvent) => {
-      start = null;
+      drag = null;
       if (leaving.current || e.touches.length !== 1 || !phone()) return;
       const target = e.target as Element | null;
       if (target?.closest('.term, input[type="range"], .no-sheet-drag')) return;
       if (!target?.closest('.sheet-bar') && !atTop(target)) return;
       const t = e.touches[0];
-      start = { x: t.clientX, y: t.clientY, t: performance.now() };
+      drag = new Drag(t.clientX, t.clientY, e.timeStamp);
       engaged = false;
       dy = 0;
     };
 
     const onMove = (e: TouchEvent) => {
-      if (!start) return;
+      if (!drag) return;
       const t = e.touches[0];
-      const x = t.clientX - start.x;
-      const y = t.clientY - start.y;
+      drag.move(t.clientX, t.clientY, e.timeStamp);
+      const x = drag.dx;
+      const y = drag.dy;
       if (!engaged) {
         // Up, or sideways: a scroll or a swipe of something inside, not this.
         if (y < -4 || Math.abs(x) > Math.abs(y) + 4) {
-          start = null;
+          drag = null;
           return;
         }
         if (y < 8) return;
         engaged = true;
         height = el.getBoundingClientRect().height || 1;
+        // A settle still running (let go and caught again) stops where it is.
+        el.getAnimations().forEach((a) => a.cancel());
         (document.activeElement as HTMLElement | null)?.blur?.();
       }
       e.preventDefault();
@@ -129,27 +136,25 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       if (scrim) scrim.style.opacity = String(1 - Math.min(1, dy / height));
     };
 
-    const onEnd = () => {
-      if (!start) return;
-      const was = start;
-      start = null;
+    const onEnd = (e?: Event) => {
+      if (!drag) return;
+      const was = drag;
+      drag = null;
       if (!engaged) return;
       engaged = false;
-      const speed = dy / Math.max(1, performance.now() - was.t);
-      if (dy > height / 4 || (speed > 0.5 && dy > 40)) return out.current();
+      // Where the finger was taking it, at its speed when it let go: a flick down from
+      // anywhere goes, a drag past a quarter goes unless flicked back up.
+      const speed = was.velocity(e?.timeStamp).y;
+      if (project(dy, speed) > height / 4 && (speed >= 0 || dy > height / 2)) return out.current(Math.max(0, speed));
       // Settling back: the drag let go of the keyboard (blur, above); the sheet takes focus
       // back, not the page under it. Not the field it came from: that would raise the keyboard.
       if (!document.activeElement || document.activeElement === document.body) el.focus({ preventScroll: true });
       if (calm()) return reset();
-      el.style.transition = `transform 260ms ${EASE}`;
-      el.style.transform = 'translate3d(0, 0, 0)';
       el.style.setProperty('--drag', '0');
+      const back = settle(el, { transform: 'translate3d(0, 0, 0)' }, { speed: -speed, distance: dy, commit: false });
       const scrim = scrimOf(el);
-      if (scrim) {
-        scrim.style.transition = `opacity 260ms ${EASE}`;
-        scrim.style.opacity = '1';
-      }
-      setTimeout(reset, 280);
+      if (scrim) settle(scrim, { opacity: '1' }, { commit: false });
+      back.finished.then(reset, () => {});
     };
 
     el.addEventListener('touchstart', onStart, { passive: true });

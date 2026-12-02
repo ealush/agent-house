@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { blockingMoves } from './touchMoves.ts';
 import { EDGE } from './edges.ts';
+import { Drag, settle as settleTo } from './gesture.ts';
+import { calm } from './motion.ts';
 
 /** How far (of its width) or how fast (px/ms) a released drag must have gone to finish. */
 const PAST = 0.4;
@@ -67,10 +69,8 @@ export function useSideSwipe(
 
   useEffect(() => {
     if (!enabled) return;
-    let start: { x: number; y: number } | null = null;
+    let start: Drag | null = null;
     let following = false;
-    let last = { x: 0, t: 0 };
-    let speed = 0;
     // The release still settling the sheet: a new touch finishes it first.
     let settling: (() => void) | null = null;
 
@@ -87,18 +87,17 @@ export function useSideSwipe(
       // Closed: only from the left edge. Open: anywhere on the sidebar or the dimmed page.
       if (!open && t.clientX > EDGE) return;
       if (open && sheet.current && !sheet.current.contains(target) && !target?.closest('.side-scrim')) return;
-      start = { x: t.clientX, y: t.clientY };
+      start = new Drag(t.clientX, t.clientY, e.timeStamp);
       moves.arm();
-      last = { x: t.clientX, t: e.timeStamp };
-      speed = 0;
     };
 
     const onMove = (e: TouchEvent) => {
       if (!start) return;
       const open = isOpen.current;
       const t = e.touches[0];
-      const x = t.clientX - start.x;
-      const y = t.clientY - start.y;
+      start.move(t.clientX, t.clientY, e.timeStamp);
+      const x = start.dx;
+      const y = start.dy;
       if (!following) {
         if (Math.abs(y) > 14 && Math.abs(y) > Math.abs(x)) {
           start = null;
@@ -111,27 +110,25 @@ export function useSideSwipe(
       }
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
-      const dt = e.timeStamp - last.t;
-      if (dt > 0) speed = 0.6 * ((t.clientX - last.x) / dt) + 0.4 * speed;
-      last = { x: t.clientX, t: e.timeStamp };
       const w = sheet.current?.offsetWidth ?? 280;
       // In: the sidebar's edge under the finger. Out: it moves as far as the finger has.
       at.current = Math.min(0, Math.max(-w, open ? x : t.clientX - w));
       paint();
     };
 
-    const onEnd = (e: TouchEvent) => {
+    const onEnd = (e?: Event) => {
       moves.disarm();
       if (!start || !following) return void (start = null);
+      const speed = start.velocity(e?.timeStamp).x;
       start = null;
       following = false;
-      // A finger held still before the lift isn't flicking.
-      if (e.timeStamp - last.t > 80) speed = 0;
       const el = sheet.current;
       const w = el?.offsetWidth || 280;
-      const to = settle(1 + (at.current ?? 0) / w, speed);
+      const from = at.current ?? 0;
+      const to = settle(1 + from / w, speed);
       at.current = null;
       const done = () => {
+        settling = null;
         if (to !== isOpen.current) set.current(to);
         isOpen.current = to;
         setPeek(false);
@@ -139,27 +136,22 @@ export function useSideSwipe(
         if (el) for (const k of ['transform', 'transition'] as const) el.style[k] = '';
         if (scrim.current) for (const k of ['opacity', 'transition'] as const) scrim.current.style[k] = '';
       };
-      if (!el) return done();
-      const ease = 'var(--dur-2) var(--ease)';
-      el.style.transition = `transform ${ease}`;
-      el.style.transform = to ? 'translateX(0)' : `translateX(${-w}px)`;
-      if (scrim.current) {
-        scrim.current.style.transition = `opacity ${ease}`;
-        scrim.current.style.opacity = to ? '1' : '0';
-      }
-      // transitionend, or soon anyway (reduced motion, a sheet that never moved).
+      if (!el || calm()) return done();
+      // The rest of the way with a spring at the finger's speed.
+      const end = to ? 0 : -w;
+      const moved = settleTo(el, { transform: `translateX(${end}px)` }, { speed: end > from ? speed : -speed, distance: Math.abs(end - from) });
+      if (scrim.current) settleTo(scrim.current, { opacity: to ? '1' : '0' });
+      // A new touch while it settles finishes it first, where it was going.
       let fired = false;
-      const once = (e?: Event) => {
-        // Only the sheet's own slide, not a row's hover fading inside it.
-        if (fired || (e && e.target !== el)) return;
+      const once = () => {
+        if (fired) return;
         fired = true;
-        settling = null;
-        el.removeEventListener('transitionend', once);
+        moved.cancel();
+        if (scrim.current) scrim.current.getAnimations().forEach((a) => a.cancel());
         done();
       };
       settling = once;
-      el.addEventListener('transitionend', once);
-      window.setTimeout(once, 320);
+      moved.finished.then(once, once);
     };
 
     const onKey = (e: KeyboardEvent) => {

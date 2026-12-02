@@ -8459,7 +8459,7 @@ ul.queue-items {
 :root[data-vt='pop']::view-transition-new(ah-main) {
   mix-blend-mode: normal;
   animation-duration: 320ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  animation-timing-function: var(--ease-sheet);
   animation-fill-mode: both;
   /* Both halves together: a slide is one motion, not the fade's one-after-the-other. */
   animation-delay: 0ms;
@@ -9165,7 +9165,7 @@ select:not([multiple]) {
     opacity: 0.55;
   }
 
-  /* Small icon buttons get a 44px target without taking 44px of room. */
+  /* Small icon buttons get a finger's target without taking its room (.hit, below). */
   .icon-btn.small,
   .row-more,
   .row-kill {
@@ -9177,8 +9177,20 @@ select:not([multiple]) {
   .row-kill::after {
     content: '';
     position: absolute;
-    inset: -9px;
+    inset: min(-9px, calc((100% - var(--hit)) / 2));
   }
+}
+
+/* A small control's target grows to --hit (44px on touch, tokens.css) around it, without
+   taking the room: an invisible box centred on it takes the taps. */
+.hit {
+  position: relative;
+}
+
+.hit::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2));
 }
 
 /* A history row's ··· menu hangs below its row; a row laid out lazily would clip it. */
@@ -9244,7 +9256,7 @@ select:not([multiple]) {
   /* An iPhone's action sheet keeps a column's width on its side; centred, not edge to edge. */
   max-width: 420px;
   margin-inline: auto;
-  animation: sheet-up 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: sheet-up 320ms var(--ease-sheet);
 }
 
 .menu.sheet {
@@ -9477,7 +9489,7 @@ select:not([multiple]) {
 
   .dialog:not(.ask)[open],
   .ns-screen {
-    animation: sheet-rise 380ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: sheet-rise 380ms var(--ease-sheet);
   }
 
   /* Dragging the sheet down uncovers what it was over. */
@@ -9904,8 +9916,8 @@ select:not([multiple]) {
   inset: 0;
   z-index: 95;
   background: color-mix(in srgb, var(--scrim) 70%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: var(--material-scrim-blur);
+  backdrop-filter: var(--material-scrim-blur);
   animation: fade-in var(--dur-2) var(--ease);
   -webkit-touch-callout: none;
   user-select: none;
@@ -9917,7 +9929,7 @@ select:not([multiple]) {
   overflow: hidden;
   background: var(--raised);
   box-shadow: var(--elev-2);
-  animation: press-lift 340ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: press-lift 340ms var(--ease-sheet) forwards;
 }
 
 .press-lift > * {
@@ -9934,7 +9946,7 @@ select:not([multiple]) {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-2);
-  animation: press-list 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: press-list 300ms var(--ease-sheet) both;
 }
 
 .press-list button {
@@ -10063,7 +10075,7 @@ select:not([multiple]) {
   font-size: 12px;
   font-weight: 600;
   background: var(--raised);
-  transition: width 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: width 200ms var(--ease-sheet);
 }
 
 /* The page's ground as the ink: dark on the bright dark-theme colors, white on the deep light-theme ones. */
@@ -10220,7 +10232,7 @@ label:has(> input[type='checkbox'][switch]) {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 220ms var(--ease-sheet);
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]:checked {

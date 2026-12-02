@@ -3832,10 +3832,10 @@ button.findings-label {
   box-shadow: var(--elev-2);
   padding-bottom: var(--safe-bottom, 0px);
   transition:
-    top 0.3s cubic-bezier(0.32, 0.72, 0, 1),
-    height 0.3s cubic-bezier(0.32, 0.72, 0, 1),
-    transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
-  animation: rs-rise 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+    top 0.3s var(--ease-sheet),
+    height 0.3s var(--ease-sheet),
+    transform 0.26s var(--ease-sheet);
+  animation: rs-rise 0.32s var(--ease-sheet) both;
 }
 
 .reviewer-sheet.full {

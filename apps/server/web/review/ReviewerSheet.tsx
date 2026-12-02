@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { calm } from '../motion.ts';
+import { Drag, project } from '../gesture.ts';
 
 type Detent = 'half' | 'full';
 
@@ -19,7 +20,7 @@ export function ReviewerSheet({ onClose, opener, children }: { onClose: () => vo
   const ref = useRef<HTMLElement>(null);
   const [detent, setDetent] = useState<Detent>('half');
   const [leaving, setLeaving] = useState(false);
-  const drag = useRef<{ y: number; t: number; dy: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
 
   const close = () => {
     if (calm()) return onClose();
@@ -50,30 +51,32 @@ export function ReviewerSheet({ onClose, opener, children }: { onClose: () => vo
     // From its top only: the conversation under it scrolls.
     const t = e.target as Element;
     if (!t.closest('.rs-grabber, .reviewer-head') || t.closest('.reviewer-head button, .reviewer-head a')) return;
-    drag.current = { y: e.clientY, t: performance.now(), dy: 0 };
+    drag.current = new Drag(e.clientX, e.clientY, e.timeStamp);
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     const el = ref.current;
     if (!d || !el) return;
-    d.dy = e.clientY - d.y;
+    d.move(e.clientX, e.clientY, e.timeStamp);
     // Up past full, or a few px either way, isn't a drag yet.
     const dy = detent === 'full' ? Math.max(0, d.dy) : d.dy;
     if (Math.abs(dy) < 6) return;
     el.style.transition = 'none';
     el.style.transform = `translate3d(0, ${dy}px, 0)`;
   };
-  const end = () => {
+  const end = (e?: React.PointerEvent) => {
     const d = drag.current;
     const el = ref.current;
     drag.current = null;
     if (!d || !el) return;
     el.style.transition = '';
     el.style.transform = '';
-    const fast = Math.abs(d.dy) / Math.max(1, performance.now() - d.t) > 0.5;
     if (Math.abs(d.dy) < 6) return;
-    if (d.dy < 0 && (d.dy < -60 || fast)) setDetent('full');
-    else if (d.dy > 0 && (d.dy > 80 || fast)) detent === 'full' ? setDetent('half') : close();
+    // Where the finger was taking it, at its speed when it let go: a flick moves it a detent
+    // from anywhere, and one flicked back stays.
+    const to = project(d.dy, d.velocity(e?.timeStamp).y);
+    if (to < -60) setDetent('full');
+    else if (to > 80) detent === 'full' ? setDetent('half') : close();
   };
 
   return (

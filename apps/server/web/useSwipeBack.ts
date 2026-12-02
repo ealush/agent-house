@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { calm } from './motion.ts';
+import { calm, SPRINGS } from './motion.ts';
+import { Drag, project, settle } from './gesture.ts';
 import { EDGE } from './edges.ts';
 import { blockingMoves } from './touchMoves.ts';
 
@@ -11,11 +12,6 @@ export type Underlay = { ref: RefObject<HTMLElement | null>; show: (on: boolean)
 // swipe and a tap on Back end the same way.
 const SHIFT = -28;
 const DIM = 0.7;
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-/** How far ahead a release's speed carries it (ms), deciding where it was going. */
-const PROJECT = 180;
-/** The finger's speed is read over its last moves, not since it touched down. */
-const RECENT = 80;
 
 /**
  * Whether a release leaves (true) or settles back: where the view would be had the finger
@@ -24,7 +20,7 @@ const RECENT = 80;
  * as an iPhone's interactive back does.
  */
 export function swipeLeaves(dx: number, width: number, speed: number): boolean {
-  return dx + speed * PROJECT > width / 2;
+  return project(dx, speed) > width / 2;
 }
 
 /**
@@ -49,12 +45,11 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
   useEffect(() => {
     const el = view.current;
     if (!enabled || !el) return;
-    let start: { x: number; y: number; t: number } | null = null;
+    let start: Drag | null = null;
     let engaged = false;
     let settling = false;
     let dx = 0;
     let slop = 0;
-    let trail: Array<{ x: number; t: number }> = [];
     let width = 1;
 
     const below = () => peek.current.ref.current;
@@ -70,6 +65,7 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
       el.style.boxShadow = '';
       el.style.transition = '';
       el.style.willChange = '';
+      el.getAnimations().forEach((a) => a.cancel());
     };
 
     const onStart = (e: TouchEvent) => {
@@ -79,19 +75,19 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
       const t = e.touches[0];
       const target = e.target as Element | null;
       if (t.clientX > EDGE || target?.closest('input, textarea, [contenteditable]')) return;
-      start = { x: t.clientX, y: t.clientY, t: performance.now() };
+      start = new Drag(t.clientX, t.clientY, e.timeStamp);
       moves.arm();
       engaged = false;
       dx = 0;
       slop = 0;
-      trail = [];
     };
 
     const onMove = (e: TouchEvent) => {
       if (!start) return;
       const t = e.touches[0];
-      const x = t.clientX - start.x;
-      const y = t.clientY - start.y;
+      start.move(t.clientX, t.clientY, e.timeStamp);
+      const x = start.dx;
+      const y = start.dy;
       if (!engaged) {
         if (Math.abs(y) > 12 && Math.abs(y) > Math.abs(x)) {
           start = null;
@@ -111,50 +107,37 @@ export function useSwipeBack(view: RefObject<HTMLElement | null>, enabled: boole
       e.preventDefault();
       e.stopPropagation();
       dx = Math.max(0, x - slop);
-      const now = performance.now();
-      trail.push({ x: dx, t: now });
-      while (trail.length > 2 && now - trail[0].t > RECENT) trail.shift();
       place(dx / width);
     };
 
-    const onEnd = () => {
+    const onEnd = (e?: Event) => {
       moves.disarm();
       if (!start) return;
       const was = start;
       start = null;
       if (!engaged) return;
       engaged = false;
-      const first = trail[0];
-      const last = trail[trail.length - 1];
-      const speed = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : dx / Math.max(1, performance.now() - was.t);
+      const speed = was.velocity(e?.timeStamp).x;
       const leave = swipeLeaves(dx, width, speed);
-      const quick = calm();
       const u = below();
-      // The rest of the way at the speed the finger left, near enough: a long way left goes slower.
-      const ms = Math.round((leave ? 160 : 140) + 160 * (leave ? 1 - dx / width : dx / width));
-      const how = quick ? '' : `${ms}ms ${EASE}`;
-      el.style.transition = how && `transform ${how}`;
-      if (u) u.style.transition = how && `transform ${how}, filter ${how}`;
-      place(leave ? 1 : 0);
       const done = () => {
         settling = false;
         if (leave) flushSync(() => go.current());
         flushSync(() => peek.current.show(false));
         reset();
+        if (u) u.getAnimations().forEach((a) => a.cancel());
       };
-      if (quick) return done();
+      if (calm()) {
+        place(leave ? 1 : 0);
+        return done();
+      }
+      // The rest of the way with a spring at the finger's speed: a flick arrives as it was thrown.
       settling = true;
-      // transitionend never comes when nothing moved; the timer is the backstop.
-      let finished = false;
-      const once = (e?: Event) => {
-        // A control inside finishing its own transition says nothing about this one.
-        if (finished || (e && e.target !== el)) return;
-        finished = true;
-        el.removeEventListener('transitionend', once);
-        done();
-      };
-      el.addEventListener('transitionend', once);
-      setTimeout(once, ms + 80);
+      const to = leave ? width : 0;
+      const how = { speed: leave ? speed : -speed, distance: Math.abs(to - dx), spring: SPRINGS.smooth, commit: false };
+      const moved = settle(el, { transform: `translate3d(${to}px, 0, 0)` }, how);
+      if (u) settle(u, { transform: `translate3d(${leave ? 0 : SHIFT}%, 0, 0)`, filter: `brightness(${leave ? 1 : DIM})` }, how);
+      moved.finished.then(done, done);
     };
 
     // Capture: ahead of the terminal's own listeners, so a swipe can keep its moves from it.

@@ -36,10 +36,103 @@ export function transition(fn: () => void, heading?: Heading | null) {
   }
 }
 
-/** The CSS motion tokens (styles.css --ease, --dur-1, --dur-2), for animations started from script. */
+/** The CSS motion tokens (tokens.css --ease, --dur-1, --dur-2, --ease-sheet, --dur-fade), for animations started from script. */
 export const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
-export const DUR = { quick: 120, move: 200, tile: 240 } as const;
-export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** An iPhone sheet's curve: what slides in and out from an edge (a sheet, a pushed view, a row's actions). */
+export const EASE_SHEET = 'cubic-bezier(0.32, 0.72, 0, 1)';
+export const DUR = { quick: 120, fade: 150, move: 200, tile: 240 } as const;
+/** Reduce Motion: nothing moves across the screen. Fades and colour changes stay (motionMode). */
+export const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** How things may change: 'full' motion, or under Reduce Motion a 'fade' in place of every move, as iOS substitutes. */
+export const motionMode = (): 'full' | 'fade' => (calm() ? 'fade' : 'full');
+
+/**
+ * A spring, in SwiftUI's terms: `duration` is how long it takes to look done (seconds, the
+ * spring's response), `bounce` how far it overshoots (0 none, 0.15 snappy, 0.3 bouncy).
+ * `velocity` is where a finger left it: distances per second, positive toward the end.
+ */
+export type Spring = { duration: number; bounce?: number; velocity?: number };
+
+/**
+ * The app's springs (Style.swift's `.snappy`, `.smooth`, `.spring`), as tokens.css has them
+ * (--spring-*, --dur-spring-*). snappy is the default: state changes, settles after a drag;
+ * smooth: a quiet change with no overshoot; bouncy: arrivals; press: a control let go
+ * (AhPressStyle: response 0.25, damping 0.6).
+ */
+export const SPRINGS = {
+  snappy: { duration: 0.25, bounce: 0.15 },
+  smooth: { duration: 0.2, bounce: 0 },
+  bouncy: { duration: 0.35, bounce: 0.2 },
+  press: { duration: 0.25, bounce: 0.4 },
+} as const satisfies Record<string, Spring>;
+
+/** Where a spring from 0 to 1 is at `t` seconds (overshooting past 1 when it bounces). */
+function springAt({ duration, bounce = 0, velocity = 0 }: Spring) {
+  const w = (2 * Math.PI) / Math.max(0.01, duration);
+  const zeta = 1 - Math.min(0.95, Math.max(0, bounce));
+  // The distance still to go, e(t) = x(t) − 1: −1 at the start, its speed the finger's.
+  if (zeta >= 1) {
+    const b = velocity - w;
+    return (t: number) => 1 + (-1 + b * t) * Math.exp(-w * t);
+  }
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  const b = (velocity - zeta * w) / wd;
+  return (t: number) => 1 + Math.exp(-zeta * w * t) * (-Math.cos(wd * t) + b * Math.sin(wd * t));
+}
+
+/**
+ * A spring as a CSS/WAAPI easing: `linear()` sampled every frame until it has settled (within
+ * a thousandth of the distance), and how long that takes. For `el.animate(…, spring(s))` or
+ * a CSS custom property. Under Reduce Motion use `animateTo`, which fades instead.
+ */
+export function spring(s: Spring): { easing: string; duration: number } {
+  const at = springAt(s);
+  // Settled: the last moment it is still a thousandth away, sampled by the millisecond.
+  let end = 0;
+  for (let ms = 0; ms <= 3000; ms++) if (Math.abs(at(ms / 1000) - 1) >= 0.001) end = ms;
+  const duration = Math.max(16, Math.ceil(end / 10) * 10);
+  const steps = Math.max(12, Math.round(duration / 16));
+  const points = Array.from({ length: steps + 1 }, (_, i) => (i === steps ? 1 : Math.round(at((i / steps) * (duration / 1000)) * 1e4) / 1e4));
+  return { easing: `linear(${points.join(', ')})`, duration };
+}
+
+// What animateTo is playing on each element, so the next call starts where this one is.
+const playing = new WeakMap<Element, Animation>();
+/** Properties that move something across the screen; under Reduce Motion they jump instead. */
+const MOVES = new Set(['transform', 'translate', 'scale', 'rotate', 'top', 'left', 'right', 'bottom', 'width', 'height', 'inset']);
+
+/**
+ * Animate `el` from wherever it is now (mid-animation included) to `to` with a spring, as a
+ * SwiftUI animation does: a second call retargets the first instead of jumping. The end state
+ * stays as inline style (`commit`, the default) or goes back to the stylesheet's (`commit:
+ * false`). Under Reduce Motion movement jumps to its end and opacity fades (DUR.fade).
+ */
+export function animateTo(el: HTMLElement, to: Keyframe, how: Spring = SPRINGS.snappy, { commit = true }: { commit?: boolean } = {}): Animation {
+  const props = Object.keys(to).filter((k) => k !== 'offset' && k !== 'easing' && k !== 'composite');
+  const now = getComputedStyle(el);
+  const from: Keyframe = {};
+  for (const p of props) from[p] = p.startsWith('--') ? now.getPropertyValue(p) : (now as unknown as Record<string, string>)[p];
+  playing.get(el)?.cancel();
+  const fade = calm();
+  if (fade) for (const p of props) if (MOVES.has(p)) from[p] = to[p];
+  const timing = fade ? { duration: props.some((p) => !MOVES.has(p)) ? DUR.fade : 0, easing: 'ease' } : spring(how);
+  const a = el.animate([from, to], { ...timing, fill: 'forwards' });
+  playing.set(el, a);
+  a.finished.then(
+    () => {
+      if (playing.get(el) !== a) return;
+      playing.delete(el);
+      if (commit && el.isConnected) {
+        try {
+          a.commitStyles();
+        } catch {}
+      }
+      a.cancel();
+    },
+    () => {},
+  );
+  return a;
+}
 
 type Rect = { x: number; y: number; w: number; h: number };
 
