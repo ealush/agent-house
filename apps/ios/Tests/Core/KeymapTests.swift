@@ -1,0 +1,61 @@
+import Foundation
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+// One keymap for both clients: `packages/protocol/keymap.json` holds every command's default
+// chords, and the web reads it. The app keeps its catalog in Swift (it builds with Apple's tools
+// alone), so this holds `CommandCatalog` to that file, as `apps/server/test/keymap.test.ts` does
+// from the server's side.
+
+/// `packages/protocol/keymap.json`, from this file (`apps/ios/Tests/Core/…`: five levels below the root).
+private let keymapURL = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+    .appendingPathComponent("packages/protocol/keymap.json")
+
+private struct Keymap: Decodable {
+    struct Entry: Decodable {
+        let chords: [String]
+        let only: String?
+        /// The Mac's own (`CommandCatalog.mac`): in the Mac Catalyst build only.
+        let mac: Bool?
+    }
+    let commands: [String: Entry]
+}
+
+/// "ctrl+alt+shift+meta+key", the keymap's way of writing a chord ("Space" for " ").
+private func chordText(_ chord: Chord) -> String {
+    var parts: [String] = []
+    if chord.ctrl { parts.append("ctrl") }
+    if chord.alt { parts.append("alt") }
+    if chord.shift { parts.append("shift") }
+    if chord.meta { parts.append("meta") }
+    parts.append(chord.key == " " ? "Space" : chord.key)
+    return parts.joined(separator: "+")
+}
+
+@Test func theAppsDefaultChordsAreTheSharedKeymaps() throws {
+    let keymap = try JSONDecoder().decode(Keymap.self, from: Data(contentsOf: keymapURL))
+    var drift: [String] = []
+    for command in CommandCatalog.all {
+        let id = command.id.rawValue
+        guard let entry = keymap.commands[id], entry.only != "web" else {
+            drift.append("\(id): not in the keymap for the app")
+            continue
+        }
+        let chords = command.chords.map(chordText)
+        if chords != entry.chords { drift.append("\(id): app \(chords), keymap \(entry.chords)") }
+    }
+    let app = Set(CommandCatalog.all.map(\.id.rawValue))
+    #if targetEnvironment(macCatalyst)
+    let macBuild = true
+    #else
+    let macBuild = false
+    #endif
+    for (id, entry) in keymap.commands where entry.only != "web" && (entry.mac != true || macBuild) && !app.contains(id) {
+        drift.append("\(id): in the keymap for the app, which has no such command")
+    }
+    #expect(drift.isEmpty, "\(drift.sorted())")
+}

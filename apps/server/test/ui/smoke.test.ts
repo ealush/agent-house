@@ -190,6 +190,27 @@ test("desktop: the palette and the shortcut table say what each command does (th
   await ctx.close();
 });
 
+test("Mac: the ⌘ chords the app teaches work here too (one keymap, packages/protocol/keymap.json), and the table shows them", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row').first().waitFor();
+  await page.keyboard.press('Meta+/');
+  const table = page.locator('.keymap');
+  await table.waitFor();
+  const keys = async (name: string) => (await table.locator('tr', { has: page.locator('.keymap-name', { hasText: new RegExp(`^${name}$`) }) }).locator('.keycaps').allInnerTexts()).map((t) => t.replace(/\s+/g, ''));
+  assert.deepEqual(await keys('Split right'), ['⌘D', '⌃⇧\\']);
+  assert.deepEqual(await keys('Previous session'), ['⌘[', '⌥↑']);
+  // A browser keeps ⌘N (a new window) for itself: the web leaves it to the app.
+  assert.deepEqual(await keys('New session'), ['⌃⇧↩']);
+  await page.keyboard.press('Escape');
+  await table.waitFor({ state: 'detached' });
+  await page.keyboard.press('Meta+,');
+  await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: the palette opens and closes from the keyboard', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);

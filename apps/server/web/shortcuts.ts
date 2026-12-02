@@ -1,11 +1,14 @@
 // UI shortcuts for ah itself: navigation, sessions, splits. Terminal bytes
 // (arrows into the pty, the touch key bar) stay in keyboard.ts.
 //
-// Defaults live here. A device may override them in localStorage (`ah.shortcuts.v1`).
+// Default chords live in packages/protocol/keymap.json, which the app is held to too. A
+// device may override them in localStorage (`ah.shortcuts.v1`).
 // A chord needs Ctrl, Alt, or Super, so a plain letter still reaches the agent.
 // Matching uses the character the layout produces (Colemak included), except
 // digits and punctuation, which stay on the physical key so Shift does not turn
 // "1" into "!" or "\" into "|".
+
+import keymap from '../../../packages/protocol/keymap.json' with { type: 'json' };
 
 export type Scope = 'app' | 'terminal' | 'field' | 'dialog' | 'ask';
 
@@ -16,6 +19,19 @@ export type Chord = {
   alt?: boolean;
   shift?: boolean;
 };
+
+/** A chord as the keymap writes it: "ctrl+shift+p", "alt+meta+n", "ctrl+shift+Space". */
+export function chordFromText(text: string): Chord {
+  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(text)!;
+  const chord: Chord = { key: key === 'Space' ? ' ' : key };
+  for (const mod of mods.split('+')) if (mod) chord[mod as 'ctrl'] = true;
+  return chord;
+}
+
+function defaultChords(id: CommandId): Chord[] {
+  const entry = (keymap.commands as Record<string, { chords: string[]; browserTakes?: string[] }>)[id];
+  return entry ? entry.chords.filter((t) => !entry.browserTakes?.includes(t)).map(chordFromText) : [];
+}
 
 type Digit = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 
@@ -127,27 +143,23 @@ const session: Array<Exclude<Scope, 'ask'>> = ['app', 'terminal', 'field'];
 /** Ctrl+Alt chords edit nothing in a text box, so they work from the composer too. */
 const act: Array<Exclude<Scope, 'ask'>> = ['app', 'terminal', 'field'];
 
-export const COMMANDS: Command[] = [
+const CATALOG: Array<Omit<Command, 'chords'>> = [
   {
     id: 'command-palette',
     group: 'Navigate',
     label: 'Command palette',
-    // ⌘⇧P on a Mac, Ctrl+Shift+P elsewhere. Same letter as VS Code.
-    chords: [{ key: 'p', meta: true, shift: true }, { key: 'p', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'switcher',
     group: 'Navigate',
     label: 'Search or jump',
-    chords: [{ key: 'k', meta: true }, { key: 'k', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field', 'dialog'],
   },
   {
     id: 'cycle-prev',
     group: 'Navigate',
     label: 'Previous session',
-    chords: [{ key: 'ArrowUp', alt: true }],
     scopes: ['app', 'terminal', 'field'],
     // In a draft, ⌥↑ moves the caret by a paragraph on a Mac: switch only from its start.
     field: 'start',
@@ -156,7 +168,6 @@ export const COMMANDS: Command[] = [
     id: 'cycle-next',
     group: 'Navigate',
     label: 'Next session',
-    chords: [{ key: 'ArrowDown', alt: true }],
     scopes: ['app', 'terminal', 'field'],
     // In a draft, ⌥↓ moves the caret by a paragraph on a Mac: switch only from its end.
     field: 'end',
@@ -165,42 +176,36 @@ export const COMMANDS: Command[] = [
     id: 'new-session',
     group: 'Navigate',
     label: 'New session',
-    chords: [{ key: 'Enter', ctrl: true, shift: true }],
     scopes: nav,
   },
   {
     id: 'new-project',
     group: 'Navigate',
     label: 'New Space',
-    chords: [],
     scopes: nav,
   },
   {
     id: 'toggle-sidebar',
     group: 'Navigate',
     label: 'Toggle sidebar',
-    chords: [{ key: 'e', ctrl: true, shift: true }],
     scopes: nav,
   },
   {
     id: 'go-inbox',
     group: 'Navigate',
     label: 'Inbox',
-    chords: [{ key: '1', ctrl: true, shift: true }],
     scopes: nav,
   },
   {
     id: 'go-review',
     group: 'Navigate',
     label: 'Review',
-    chords: [{ key: '4', ctrl: true, shift: true }],
     scopes: nav,
   },
   {
     id: 'go-jobs',
     group: 'Navigate',
     label: 'Jobs',
-    chords: [{ key: '6', ctrl: true, shift: true }],
     scopes: nav,
     terms: ['schedule', 'cron', 'workflow'],
   },
@@ -208,7 +213,6 @@ export const COMMANDS: Command[] = [
     id: 'go-usage',
     group: 'Navigate',
     label: 'Usage',
-    chords: [{ key: '7', ctrl: true, shift: true }],
     scopes: nav,
     terms: ['tokens', 'cost', 'quota'],
   },
@@ -216,7 +220,6 @@ export const COMMANDS: Command[] = [
     id: 'go-notes',
     group: 'Navigate',
     label: 'Notes',
-    chords: [{ key: '8', ctrl: true, shift: true }],
     scopes: nav,
     terms: ['scratchpad', 'markdown', 'jot'],
   },
@@ -224,7 +227,6 @@ export const COMMANDS: Command[] = [
     id: 'new-note',
     group: 'Navigate',
     label: 'New note',
-    chords: [],
     scopes: nav,
     terms: ['scratchpad', 'write', 'idea'],
   },
@@ -232,7 +234,6 @@ export const COMMANDS: Command[] = [
     id: 'go-search',
     group: 'Navigate',
     label: 'Search',
-    chords: [{ key: '5', ctrl: true, shift: true }],
     scopes: nav,
     // History lives in the Inbox's search now: the word still finds it.
     terms: ['history', 'find', 'full text'],
@@ -241,7 +242,6 @@ export const COMMANDS: Command[] = [
     id: 'worktrees',
     group: 'Navigate',
     label: 'Worktrees',
-    chords: [],
     scopes: nav,
     terms: ['branches', 'checkouts', 'clean'],
   },
@@ -249,56 +249,48 @@ export const COMMANDS: Command[] = [
     id: 'go-settings',
     group: 'Navigate',
     label: 'Settings',
-    chords: [{ key: '3', ctrl: true, shift: true }],
     scopes: nav,
   },
   {
     id: 'focus-sidebar',
     group: 'Navigate',
     label: 'Focus the session list',
-    chords: [{ key: '0', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'focus-main',
     group: 'Navigate',
     label: 'Focus the session',
-    chords: [{ key: '9', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'reload-page',
     group: 'Navigate',
     label: 'Reload page',
-    chords: [],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'show-shortcuts',
     group: 'Navigate',
     label: 'Keyboard shortcuts',
-    chords: [{ key: '/', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'toggle-view',
     group: 'Session',
     label: 'GUI or terminal',
-    chords: [{ key: 'g', ctrl: true, shift: true }],
     scopes: session,
   },
   {
     id: 'panel-terminal',
     group: 'Session',
     label: 'Terminal',
-    chords: [],
     scopes: session,
   },
   {
     id: 'toggle-steps',
     group: 'Session',
     label: 'Hide / show steps',
-    chords: [{ key: 'h', ctrl: true, alt: true }],
     scopes: act,
     terms: ['tool calls', 'collapse', 'thinking'],
   },
@@ -306,92 +298,78 @@ export const COMMANDS: Command[] = [
     id: 'toggle-panel',
     group: 'Session',
     label: 'Toggle side panel',
-    // J, not P: Ctrl+Shift+P opens the command palette.
-    chords: [{ key: 'j', ctrl: true, shift: true }],
     scopes: session,
   },
   {
     id: 'reply',
     group: 'Session',
     label: 'Reply',
-    chords: [{ key: 'r', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'approve',
     group: 'Session',
     label: 'Approve',
-    chords: [{ key: 'Enter', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'deny',
     group: 'Session',
     label: 'Deny',
-    chords: [{ key: 'Backspace', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'interrupt',
     group: 'Session',
     label: 'Stop the turn',
-    chords: [{ key: 'x', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'send-now',
     group: 'Session',
     label: 'Send next queued now',
-    chords: [{ key: 's', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'clear-queue',
     group: 'Session',
     label: 'Cancel all queued',
-    chords: [],
     scopes: act,
   },
   {
     id: 'pick-model',
     group: 'Session',
     label: 'Switch model',
-    chords: [{ key: 'm', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'pick-effort',
     group: 'Session',
     label: 'Switch reasoning effort',
-    chords: [{ key: 'e', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'copy-last',
     group: 'Session',
     label: "Copy the agent's last reply",
-    chords: [{ key: 'c', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'jump-latest',
     group: 'Session',
     label: 'Jump to latest',
-    chords: [{ key: 'End', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'browse-messages',
     group: 'Session',
     label: 'Browse messages',
-    chords: [{ key: 'b', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'switch-branch',
     group: 'Session',
     label: 'Switch branch…',
-    chords: [],
     scopes: session,
     terms: ['git', 'checkout'],
   },
@@ -399,35 +377,30 @@ export const COMMANDS: Command[] = [
     id: 'rename',
     group: 'Session',
     label: 'Rename session',
-    chords: [{ key: 'n', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'fork',
     group: 'Session',
     label: 'Fork session…',
-    chords: [{ key: 'f', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'send-to',
     group: 'Session',
     label: 'Send to…',
-    chords: [{ key: 't', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'pin',
     group: 'Session',
     label: 'Pin',
-    chords: [],
     scopes: act,
   },
   {
     id: 'panel-diff',
     group: 'Session',
     label: 'Diff',
-    chords: [{ key: '1', ctrl: true, alt: true }],
     scopes: act,
     terms: ['panel'],
   },
@@ -435,7 +408,6 @@ export const COMMANDS: Command[] = [
     id: 'panel-files',
     group: 'Session',
     label: 'Files',
-    chords: [{ key: '2', ctrl: true, alt: true }],
     scopes: act,
     terms: ['panel'],
   },
@@ -443,7 +415,6 @@ export const COMMANDS: Command[] = [
     id: 'panel-chat',
     group: 'Session',
     label: 'Chat',
-    chords: [{ key: '3', ctrl: true, alt: true }],
     scopes: act,
     terms: ['panel'],
   },
@@ -451,7 +422,6 @@ export const COMMANDS: Command[] = [
     id: 'panel-queue',
     group: 'Session',
     label: 'Queue',
-    chords: [{ key: '4', ctrl: true, alt: true }],
     scopes: act,
     terms: ['panel'],
   },
@@ -459,7 +429,6 @@ export const COMMANDS: Command[] = [
     id: 'panel-snapshots',
     group: 'Session',
     label: 'Snapshots',
-    chords: [{ key: '5', ctrl: true, alt: true }],
     scopes: act,
     terms: ['panel'],
   },
@@ -468,7 +437,6 @@ export const COMMANDS: Command[] = [
     group: 'Session',
     label: 'Preview',
     terms: ['browser', 'storybook', 'panel'],
-    chords: [{ key: '6', ctrl: true, alt: true }],
     scopes: act,
   },
   {
@@ -476,43 +444,36 @@ export const COMMANDS: Command[] = [
     group: 'Session',
     label: 'Stack',
     terms: ['review', 'pull requests', 'gh stack'],
-    chords: [{ key: '7', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'session-menu',
     group: 'Session',
     label: 'Session menu',
-    chords: [{ key: '.', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'scrollback',
     group: 'Session',
     label: 'Scrollback as text',
-    chords: [],
     scopes: act,
   },
   {
     id: 'copy-attach',
     group: 'Session',
     label: 'Copy attach command',
-    chords: [],
     scopes: act,
   },
   {
     id: 'toggle-keys',
     group: 'Session',
     label: 'Show or hide on-screen keys',
-    // K for the key bar. Ctrl+Alt still fires from the terminal and a text field.
-    chords: [{ key: 'k', ctrl: true, alt: true }],
     scopes: act,
   },
   {
     id: 'terminate',
     group: 'Session',
     label: 'Terminate session',
-    chords: [],
     scopes: act,
   },
   {
@@ -520,7 +481,6 @@ export const COMMANDS: Command[] = [
     group: 'Workspace',
     label: 'Split right',
     terms: ['pane'],
-    chords: [{ key: '\\', ctrl: true, shift: true }],
     scopes: session,
   },
   {
@@ -528,14 +488,12 @@ export const COMMANDS: Command[] = [
     group: 'Workspace',
     label: 'Split below',
     terms: ['pane'],
-    chords: [{ key: '-', ctrl: true, shift: true }],
     scopes: session,
   },
   {
     id: 'close-pane',
     group: 'Workspace',
     label: 'Close pane',
-    chords: [{ key: 'Backspace', ctrl: true, shift: true }],
     scopes: session,
     field: 'empty',
   },
@@ -543,7 +501,6 @@ export const COMMANDS: Command[] = [
     id: 'focus-pane-left',
     group: 'Workspace',
     label: 'Pane left',
-    chords: [{ key: 'ArrowLeft', ctrl: true, shift: true }],
     scopes: session,
     field: 'start',
   },
@@ -551,7 +508,6 @@ export const COMMANDS: Command[] = [
     id: 'focus-pane-right',
     group: 'Workspace',
     label: 'Pane right',
-    chords: [{ key: 'ArrowRight', ctrl: true, shift: true }],
     scopes: session,
     field: 'end',
   },
@@ -559,7 +515,6 @@ export const COMMANDS: Command[] = [
     id: 'focus-pane-up',
     group: 'Workspace',
     label: 'Pane up',
-    chords: [{ key: 'ArrowUp', ctrl: true, shift: true }],
     scopes: session,
     field: 'start',
   },
@@ -567,7 +522,6 @@ export const COMMANDS: Command[] = [
     id: 'focus-pane-down',
     group: 'Workspace',
     label: 'Pane down',
-    chords: [{ key: 'ArrowDown', ctrl: true, shift: true }],
     scopes: session,
     field: 'end',
   },
@@ -575,112 +529,96 @@ export const COMMANDS: Command[] = [
     id: 'move-pane-left',
     group: 'Workspace',
     label: 'Move pane left',
-    chords: [{ key: 'ArrowLeft', ctrl: true, alt: true }],
     scopes: session,
   },
   {
     id: 'move-pane-right',
     group: 'Workspace',
     label: 'Move pane right',
-    chords: [{ key: 'ArrowRight', ctrl: true, alt: true }],
     scopes: session,
   },
   {
     id: 'move-pane-up',
     group: 'Workspace',
     label: 'Move pane up',
-    chords: [{ key: 'ArrowUp', ctrl: true, alt: true }],
     scopes: session,
   },
   {
     id: 'move-pane-down',
     group: 'Workspace',
     label: 'Move pane down',
-    chords: [{ key: 'ArrowDown', ctrl: true, alt: true }],
     scopes: session,
   },
   {
     id: 'toggle-split',
     group: 'Workspace',
     label: 'Flip split',
-    chords: [{ key: 'j', ctrl: true, alt: true }],
     scopes: session,
   },
   {
     id: 'resize-left',
     group: 'Workspace',
     label: 'Resize: divider left',
-    chords: [{ key: 'ArrowLeft', ctrl: true, shift: true, alt: true }],
     scopes: session,
   },
   {
     id: 'resize-right',
     group: 'Workspace',
     label: 'Resize: divider right',
-    chords: [{ key: 'ArrowRight', ctrl: true, shift: true, alt: true }],
     scopes: session,
   },
   {
     id: 'resize-up',
     group: 'Workspace',
     label: 'Resize: divider up',
-    chords: [{ key: 'ArrowUp', ctrl: true, shift: true, alt: true }],
     scopes: session,
   },
   {
     id: 'resize-down',
     group: 'Workspace',
     label: 'Resize: divider down',
-    chords: [{ key: 'ArrowDown', ctrl: true, shift: true, alt: true }],
     scopes: session,
   },
   {
     id: 'resize-mode',
     group: 'Workspace',
     label: 'Resize mode',
-    chords: [{ key: 'r', ctrl: true, shift: true }],
     scopes: session,
   },
   {
     id: 'pane-mode',
     group: 'Workspace',
     label: 'Pane mode',
-    chords: [{ key: ' ', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'replace-pane',
     group: 'Workspace',
     label: 'Replace pane…',
-    chords: [{ key: 'p', ctrl: true, alt: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'open-in-pane',
     group: 'Workspace',
     label: 'Open a session as a new pane…',
-    chords: [{ key: 'o', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'scratchpad',
     group: 'Workspace',
     label: 'Scratchpad shell',
-    chords: [{ key: '`', ctrl: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   },
   {
     id: 'maximize-pane',
     group: 'Workspace',
     label: 'Maximize pane',
-    chords: [{ key: 'f', ctrl: true, shift: true }],
     scopes: session,
   },
   {
     id: 'exit-split',
     group: 'Workspace',
     label: 'Exit split',
-    chords: [],
     scopes: session,
   },
 ];
@@ -688,23 +626,28 @@ export const COMMANDS: Command[] = [
 // Workspaces 1–9, Hyprland-style: Alt+N goes there, Alt+Shift+N sends the focused session.
 const DIGITS: Digit[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 for (const d of DIGITS) {
-  COMMANDS.push({
+  CATALOG.push({
     id: `workspace-${d}`,
     group: 'Workspace',
     label: `Workspace ${d}`,
-    chords: [{ key: d, alt: true }],
     scopes: ['app', 'terminal', 'field'],
   });
 }
 for (const d of DIGITS) {
-  COMMANDS.push({
+  CATALOG.push({
     id: `to-workspace-${d}`,
     group: 'Workspace',
     label: `Send to workspace ${d}`,
-    chords: [{ key: d, alt: true, shift: true }],
     scopes: ['app', 'terminal', 'field'],
   });
 }
+
+/**
+ * Every command with its default chords, from the keymap both clients read
+ * (packages/protocol/keymap.json, held to the app's by test/keymap.test.ts), less any a browser
+ * keeps for itself (⌘N opens a window there, ⌘⌥I the inspector, ⌘F finds in the page).
+ */
+export const COMMANDS: Command[] = CATALOG.map((cmd) => ({ ...cmd, chords: defaultChords(cmd.id) }));
 
 const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 
