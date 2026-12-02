@@ -917,7 +917,7 @@ struct StackCockpitView: View {
             .ahRow(scene.narrow)
             if stack.planPath != nil {
                 Section {
-                    if let plan = model.plan?.text { MarkdownView(plan, compact: true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
+                    if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
                 } header: {
                     AhSectionHeader(title: "Plan")
                 }
@@ -1586,7 +1586,7 @@ struct LayerView: View {
             }
             if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
-                    MarkdownView(description.body, compact: true)
+                    MarkdownView(GitHubHTML.remembered(description.body), compact: true)
                         .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
             }

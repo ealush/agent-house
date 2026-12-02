@@ -242,25 +242,10 @@ enum ReviewContextText {
         return name
     }
 
-    /// GitHub's disclosure wrappers and machine metadata aren't prose. Convert only
-    /// parsed HTML blocks; code examples containing HTML stay byte-for-byte intact.
+    /// GitHub's HTML (disclosure wrappers, bots' pictures and badges, machine metadata) read as
+    /// github.com shows it; code examples containing HTML stay byte-for-byte intact.
     @MainActor static func markdown(_ source: String) -> [MarkdownBlock] {
-        func readable(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
-            blocks.flatMap { block -> [MarkdownBlock] in
-                switch block {
-                case .html(let raw):
-                    let text = raw.replacingOccurrences(of: "<!--[\\s\\S]*?-->", with: "", options: .regularExpression)
-                        .replacingOccurrences(of: "</?(?:details|summary|dl|dd|div|br)(?:\\s[^>]*)?/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
-                        .replacingOccurrences(of: "</?(?:strong|b)>", with: "**", options: [.regularExpression, .caseInsensitive])
-                    return text == raw ? [block] : Markdown.parse(text)
-                case .quote(let nested): return [.quote(readable(nested))]
-                case .list(let ordered, let start, let items):
-                    return [.list(ordered: ordered, start: start, items: items.map { .init(task: $0.task, blocks: readable($0.blocks)) })]
-                default: return [block]
-                }
-            }
-        }
-        return readable(Markdown.remembered(source, keepingLineBreaks: false))
+        Markdown.remembered(GitHubHTML.remembered(source), keepingLineBreaks: false)
     }
 
     static func botPreview(_ body: String) -> String {
