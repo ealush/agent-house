@@ -115,6 +115,39 @@ code,
   position: fixed;
 }
 
+/* Settings → Appearance → Palettes: each one shown in its own colours. */
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 8px;
+}
+.palette {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--hit);
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--p-bg);
+  color: var(--p-fg);
+  font-size: var(--type-13);
+  text-align: left;
+}
+.palette.on {
+  border-color: var(--p-accent);
+  box-shadow: 0 0 0 1px var(--p-accent);
+}
+.palette-swatch {
+  display: inline-flex;
+  gap: 3px;
+}
+.palette-swatch i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
 /* An icon in rem (icons.tsx): it grows with the reader's text. :where, so a rule that sizes
    an icon in its place (a chip's logo, a phone's header buttons) still does. */
 :where(svg.icon) {
