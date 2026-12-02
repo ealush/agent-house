@@ -86,6 +86,7 @@ async function open(options: BrowserContextOptions, target = uid, theme: 'light'
     if (shots) await page.screenshot({ path: join(shots, 'open-failure.png'), timeout: 5000 });
     throw e;
   }
+  assert.equal(await composer.locator('.composer-file').count(), 0, 'the box starts with no files: an earlier test left a draft behind');
   return { ctx, page, composer, input: composer.getByRole('textbox', { name: 'Message', exact: true }), errors };
 }
 
@@ -188,6 +189,9 @@ test('phone: add menu uploads a real file, and failed sends return text and atta
   assert.equal(await input.inputValue(), 'Send with the attachment');
   assert.equal(await composer.locator('.composer-file').count(), 1);
   assert.deepEqual(errors, []);
+  // Back in the box, it's a draft on the host: wait for that save before closing, or one still on
+  // its way lands after the next test's empty box and brings this file into its message.
+  await until(async () => /note\.txt Send with the attachment$/.test((await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? ''), 10_000, 'the draft saved');
   await ctx.close();
 });
 
