@@ -12,8 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-/** KiB of brotli script on the critical path. 226 before the markdown renderer and dialogs left it. */
-const ENTRY_BUDGET = 190;
+/**
+ * KiB of brotli script on the critical path. 226 before the markdown renderer and dialogs left
+ * it (190 then). 195 for the design system's shared pieces (web parity stack 3: one physics for
+ * every drag and the springs, toasts, which must show offline, the press, dialogs, the status
+ * dot); React Aria loads apart, never here.
+ */
+const ENTRY_BUDGET = 195;
 
 test('the critical path stays under its budget, and the font is preloaded', { timeout: 300_000 }, () => {
   let dist = process.env.AH_UI_DIST;

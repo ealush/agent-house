@@ -722,6 +722,10 @@ test('desktop: New session closed to look elsewhere opens again as it was left, 
   // Emptied, it opens empty.
   await dialog.locator('.composer-file').hover();
   await dialog.locator('.composer-file-remove').click();
+  // The file's chip goes with it, and on the next frame the caret goes back into the box where
+  // the chip was: let that land, or it collapses the selection fill() is about to delete.
+  await dialog.locator('.composer-file').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'ns-prompt');
   await dialog.locator('#ns-prompt').fill('');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });

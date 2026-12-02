@@ -110,10 +110,43 @@
   --radius-xl: 16px; /* panels, dialogs, sheets */
   --radius-full: 999px; /* pills, chips, segmented controls, glass buttons */
 
-  /* motion: one curve, two speeds */
+  /* motion (web/motion.ts has the same values for script): a curve and two speeds for
+     state changes and arrivals; an iPhone sheet's curve for what slides in from an edge;
+     a fade for what Reduce Motion keeps; and the app's springs (Style.swift .snappy,
+     .smooth, .spring, AhPressStyle) as linear() curves, each with the time it takes to
+     settle. test/motion.test.ts holds these to motion.ts's spring(). */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-1: 120ms; /* state changes */
   --dur-2: 200ms; /* arrivals */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-sheet: 280ms;
+  --dur-fade: 150ms;
+  --spring-snappy: linear(0, 0.0637, 0.2032, 0.3651, 0.5198, 0.6532, 0.7605, 0.8423, 0.9018, 0.9432, 0.9707, 0.988, 0.9981, 1.0035, 1.0058, 1.0063, 1.0058, 1.0049, 1.0039, 1.0029, 1.0021, 1.0015, 1);
+  --dur-snappy: 350ms; /* .snappy(duration: 0.25): state changes, a drag let go */
+  --spring-smooth: linear(0, 0.089, 0.2613, 0.4382, 0.5897, 0.7086, 0.7973, 0.8612, 0.9061, 0.9371, 0.9582, 0.9724, 0.9819, 0.9882, 0.9923, 0.995, 0.9968, 0.9979, 0.9987, 1);
+  --dur-smooth: 300ms; /* .smooth(duration: 0.2): no overshoot */
+  --spring-bouncy: linear(0, 0.0354, 0.1211, 0.2329, 0.354, 0.4728, 0.5826, 0.6793, 0.7614, 0.829, 0.8829, 0.9246, 0.9559, 0.9786, 0.9943, 1.0046, 1.0108, 1.014, 1.0151, 1.0148, 1.0137, 1.012, 1.0102, 1.0084, 1.0067, 1.0052, 1.0039, 1.0028, 1.0019, 1.0013, 1);
+  --dur-bouncy: 480ms; /* .spring(duration: 0.35, bounce: 0.2): arrivals */
+  --spring-press: linear(0, 0.0666, 0.2231, 0.4163, 0.6083, 0.776, 0.9079, 1.0012, 1.0591, 1.0877, 1.0947, 1.0874, 1.072, 1.0536, 1.0355, 1.0199, 1.0078, 0.9993, 0.994, 0.9916, 0.991, 0.9918, 0.9933, 0.9951, 0.9968, 0.9982, 1);
+  --dur-press: 410ms; /* AhPressStyle: a control let go */
+  /* 1, or 0 under Reduce Motion: multiply a distance by it to keep a fade and drop the move. */
+  --motion-scale: 1;
+
+  /* hit areas: what a pointer can land on, a finger's 44pt on touch (.hit grows a small
+     control's target to it without taking the room) */
+  --hit: 32px;
+
+  /* materials: what glass a surface is, each resolving Reduce Transparency, Increase
+     Contrast and browsers without backdrop compositing (below) in one place. Chrome is
+     the floating bars and buttons, panel the sidebar and popovers, sheet the dialogs and
+     sheets; scrim dims and blurs what's under a modal or a held row's menu. */
+  --material-blur: var(--glass-blur);
+  --material-chrome: var(--glass-fill);
+  --material-panel: var(--glass-panel-fill);
+  --material-sheet: var(--glass-sheet-fill);
+  --material-depth: var(--glass-depth);
+  --material-scrim: var(--scrim);
+  --material-scrim-blur: blur(18px) saturate(1.2);
 
   /* layout */
   --vh: 100dvh;
@@ -224,6 +257,7 @@
     --glass-blur: none;
     --glass-sheen: linear-gradient(transparent, transparent);
     --glass-depth: 0 0 transparent;
+    --material-scrim-blur: none;
   }
 }
 
@@ -234,9 +268,35 @@
     --glass-panel: var(--raised);
     --glass-sheet: var(--raised);
     --glass-blur: none;
+    --material-scrim-blur: none;
     --glass-sheen: linear-gradient(transparent, transparent);
     --glass-depth: inset 0 0 0 1px var(--muted);
     --glass-rim: linear-gradient(var(--muted), var(--muted));
+  }
+}
+
+/* A finger's target on touch screens. */
+@media (any-pointer: coarse) {
+  :root {
+    --hit: 44px;
+  }
+}
+
+/* Reduce Motion: springs and slides keep their timing but cover no distance (--motion-scale),
+   so what fades still fades; motion.ts's animateTo does the same for script. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-scale: 0;
+  }
+}
+
+/* Browsers without linear() (Safari before 17.2) get the curve the springs replace. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-snappy: var(--ease);
+    --spring-smooth: var(--ease);
+    --spring-bouncy: var(--ease);
+    --spring-press: var(--ease);
   }
 }
 

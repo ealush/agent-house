@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { haptic } from './haptic.ts';
+import { Drag, project, settle } from './gesture.ts';
 import { Icon, type IconName } from './icons.tsx';
 
 export type SwipeAction = { label: string; icon: IconName; tone?: 'danger' | 'accent' | 'plain'; run: () => void };
@@ -40,10 +41,17 @@ if (TOUCH && typeof window !== 'undefined') {
   );
 }
 
-/** Moves a row's front to `to` (px, ≤ 0) and marks how far its actions show. */
-function place(box: HTMLElement | null, front: HTMLElement | null, to: number, max: number, animate: boolean) {
+/**
+ * Moves a row's front to `to` (px, ≤ 0) and marks how far its actions show. Animated, it
+ * settles there with a spring that starts at `speed` (px/ms, + rightwards: the finger's).
+ */
+function place(box: HTMLElement | null, front: HTMLElement | null, to: number, max: number, animate: boolean, speed = 0) {
   if (!box || !front) return;
-  front.style.transition = animate ? 'transform 260ms cubic-bezier(0.32, 0.72, 0, 1)' : 'none';
+  if (animate) {
+    const from = new DOMMatrix(getComputedStyle(front).transform).m41;
+    settle(front, { transform: `translateX(${to}px)` }, { speed: to < from ? -speed : speed, distance: Math.abs(to - from), commit: false });
+  } else front.getAnimations().forEach((a) => a.cancel());
+  front.style.transition = 'none';
   front.style.transform = to ? `translateX(${to}px)` : '';
   box.style.setProperty('--shown', String(Math.min(1, -to / max)));
   box.classList.toggle('open', to < 0);
@@ -66,7 +74,7 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
   const x = useRef(0);
   const max = actions.length * W;
   // The finger's drag, kept across the list's re-renders (it refreshes every second).
-  const drag = useRef<{ x: number; y: number; from: number; sideways: boolean } | null>(null);
+  const drag = useRef<{ finger: Drag; from: number; sideways: boolean } | null>(null);
   const swiped = useRef(false);
   // One close per row for its life, so "the open row" is still this row after a render.
   const closeRef = useRef<(() => void) | null>(null);
@@ -87,9 +95,9 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
   );
   if (!TOUCH || actions.length === 0) return <>{children}</>;
 
-  const set = (to: number, animate: boolean) => {
+  const set = (to: number, animate: boolean, speed = 0) => {
     x.current = to;
-    place(box.current, front.current, to, max, animate);
+    place(box.current, front.current, to, max, animate, speed);
   };
 
   return (
@@ -117,14 +125,15 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
         onPointerDown={(e) => {
           if (e.pointerType !== 'touch') return;
           if (openRow && openRow !== close) openRow();
-          drag.current = { x: e.clientX, y: e.clientY, from: x.current, sideways: false };
+          drag.current = { finger: new Drag(e.clientX, e.clientY, e.timeStamp), from: x.current, sideways: false };
           swiped.current = false;
         }}
         onPointerMove={(e) => {
           const d = drag.current;
           if (!d) return;
-          const dx = e.clientX - d.x;
-          const dy = e.clientY - d.y;
+          d.finger.move(e.clientX, e.clientY, e.timeStamp);
+          const dx = d.finger.dx;
+          const dy = d.finger.dy;
           if (!d.sideways) {
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (drag.current = null);
             if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
@@ -139,22 +148,27 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
           if (to < -max) to = -max + (to + max) * 0.85;
           set(Math.max(to, -width), false);
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
           if (!d?.sideways) return;
           const width = box.current?.offsetWidth ?? 360;
+          // Where the finger was taking the row: a flick opens it (or shuts it) from anywhere.
+          const speed = d.finger.velocity(e.timeStamp).x;
           if (-x.current > width * FULL) {
             const outer = actions[actions.length - 1];
-            set(-width, true);
+            set(-width, true, speed);
             window.setTimeout(() => {
               close();
               outer.run();
             }, 200);
-          } else if (-x.current > max / 2) {
-            set(-max, true);
+          } else if (-project(x.current, speed) > max / 2) {
+            set(-max, true, speed);
             openRow = close;
-          } else close();
+          } else {
+            set(0, true, speed);
+            if (openRow === close) openRow = null;
+          }
         }}
         onPointerCancel={() => {
           if (drag.current?.sideways) close();
