@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { applyGroupOrder, byRecency, lastActive, movedSessionOrders, pinsFirst, saveGroupMove, sidebarOrder, sortWindows } from '../web/sessionOrder.ts';
+import { applyGroupOrder, byRecency, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows } from '../web/sessionOrder.ts';
 
 function win(partial: Pick<Win, 'key' | 'project' | 'host' | 'status' | 'activity'> & Partial<Win>): Win {
   return { pinned: false, order: null, createdAt: 0, ...partial } as Win;
@@ -132,4 +132,21 @@ test('a redraw that touched every agent at once does not decide who was latest',
   assert.equal(lastActive(windows[1]), 8000);
   // A working session is drawing its work: its output time is its own.
   assert.equal(lastActive({ ...windows[0], status: 'busy' }), 9000);
+});
+
+test("Recent activity: the sidebar is one list with no header, pins on top, then the latest active, as the app's", () => {
+  const windows = [
+    win({ key: 'ah-old', project: 'ah', host: 'local', status: 'idle', activity: 10 }),
+    win({ key: 'code', project: 'code', host: 'local', status: 'idle', activity: 99 }),
+    win({ key: 'pinned', project: 'ah', host: 'local', status: 'idle', activity: 1, pinned: true }),
+    win({ key: 'ah-new', project: 'ah', host: 'local', status: 'busy', activity: 50 }),
+  ];
+  const sections = sidebarSections(windows, false, [], 'recent');
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].id, RECENT_SECTION);
+  assert.deepEqual(keys(sections[0].windows), ['pinned', 'code', 'ah-new', 'ah-old']);
+  // And the order a step to the next session walks is the one drawn.
+  assert.deepEqual(keys(sidebarOrder(windows, false, [], 'recent')), ['pinned', 'code', 'ah-new', 'ah-old']);
+  // By Space is as before.
+  assert.deepEqual(sidebarSections(windows, false, [], 'project').map((s) => s.id), sidebarSections(windows, false, []).map((s) => s.id));
 });

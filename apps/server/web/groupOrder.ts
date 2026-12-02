@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { SessionSort } from './sessionOrder.ts';
 
 /**
  * Device-local order of sidebar blocks. Empty until the user drags one.
@@ -57,4 +58,57 @@ export function useGroupOrder(): SavedGroups {
 export function useSavedGroups(multiHost: boolean): string[] {
   const saved = useGroupOrder();
   return multiHost ? saved.host : saved.project;
+}
+
+// ---------- how the sidebar lists sessions, and which of its blocks are folded (this device's)
+
+const SORT_KEY = 'ah.sessionSort';
+const FOLD_KEY = 'ah.foldedGroups.v1';
+
+function read<T>(key: string, parse: (raw: string | null) => T): T {
+  try {
+    return parse(globalThis.localStorage?.getItem(key) ?? null);
+  } catch {
+    return parse(null);
+  }
+}
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Private mode: it lasts until reload. */
+  }
+}
+
+let sort: SessionSort = read(SORT_KEY, (raw) => (raw === 'recent' ? 'recent' : 'project'));
+let folded: ReadonlySet<string> = read(FOLD_KEY, (raw) => {
+  try {
+    return new Set(ids(JSON.parse(raw ?? '[]')));
+  } catch {
+    return new Set<string>();
+  }
+});
+
+export function setSessionSort(next: SessionSort) {
+  if (next === sort) return;
+  sort = next;
+  write(SORT_KEY, next);
+  emit();
+}
+
+export function useSessionSort(): SessionSort {
+  return useSyncExternalStore(subscribe, () => sort, () => sort);
+}
+
+/** Fold a sidebar block to its header, or open it again (the app's isGroupCollapsed). */
+export function toggleFolded(id: string) {
+  const next = new Set(folded);
+  if (!next.delete(id)) next.add(id);
+  folded = next;
+  write(FOLD_KEY, JSON.stringify([...next]));
+  emit();
+}
+
+export function useFoldedGroups(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => folded, () => folded);
 }

@@ -5,6 +5,8 @@ import { useTheme } from './useTheme.ts';
 import { THEMES } from './settingsMenu.ts';
 import { setWindowControls, useWindowControls, type WindowControlsMode } from './windowControls.ts';
 import { setPictureLook, usePictureLook, type PictureLook } from './gui/pictureLook.ts';
+import { setSessionSort, useSessionSort } from './groupOrder.ts';
+import type { SessionSort } from './sessionOrder.ts';
 
 const WINDOW: { id: WindowControlsMode; label: string }[] = [
   { id: 'auto', label: 'In a window' },
@@ -65,6 +67,7 @@ export function AppearancePanel() {
       </div>
       <Palettes on={mode === 'palette' ? getPalette()?.id : undefined} />
       <PicturesInMessages />
+      <SortSessions />
       <WindowButtons />
     </div>
   );
@@ -119,6 +122,31 @@ function PicturesInMessages() {
     </div>
   );
 }
+
+/** How the sidebar lists sessions, as the app's Settings → Sessions → Sort sessions (groupOrder.ts). */
+function SortSessions() {
+  const sort = useSessionSort();
+  return (
+    <div className="sec-card">
+      <h2>Sort sessions</h2>
+      <div className="seg" role="radiogroup" aria-label="Sort sessions">
+        {SORTS.map((o) => (
+          <button key={o.id} role="radio" aria-checked={sort === o.id} className={sort === o.id ? 'on' : ''} onClick={() => setSessionSort(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint" style={{ margin: 0 }}>
+        {sort === 'project' ? 'The sidebar has a block for each Space, in the order you arrange them.' : 'The sidebar is one list, the session that did something last on top. Pinned ones stay first.'}
+      </p>
+    </div>
+  );
+}
+
+const SORTS: { id: SessionSort; label: string }[] = [
+  { id: 'project', label: 'By Space' },
+  { id: 'recent', label: 'Recent activity' },
+];
 
 /** Room for iPadOS's window buttons (windowControls.ts): only on an iPad, or once changed. */
 function WindowButtons() {

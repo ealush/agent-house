@@ -1,0 +1,112 @@
+// The sidebar's blocks as the app's (NAV-14): a block folds from its chevron, keeps only its
+// header and says how many it holds (in the accent when one needs you), and stays folded across
+// a reload; Settings → Appearance → Sort sessions turns the blocks into one list of the latest
+// active, pins on top, with no header to fold or drag. Stand-in agents (test/fake-agents.ts).
+// AH_UI_SHOTS=<dir> saves screenshots.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { cleanup, http } from '../helpers.ts';
+import { launch, say, startBed } from '../fake-agents.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+const SHOTS = process.env.AH_UI_SHOTS;
+
+let ah: Awaited<ReturnType<typeof startBed>>;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-ui-'));
+  let dist = process.env.AH_UI_DIST;
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  ah = await startBed({}, { AH_DIST: dist });
+  browser = await chromium.launch({ executablePath: CHROME });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  // Opened first, active last: by Space it's above; by recent activity, below.
+  await launch(ah, 'claude', ah.project, 'Opened first');
+  const later = (await launch(ah, 'codex', ah.project, 'Active last')).uid;
+  await say(ah, later, 'Say something');
+});
+
+after(async () => {
+  if (skip) return;
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 3000 }).catch(() => {});
+  await page.screenshot({ path: join(SHOTS, name) });
+}
+
+const titles = (page: Page) => page.locator('.sidebar .side-session .name').allInnerTexts();
+
+test('desktop: a sidebar block folds from its chevron, says how many it holds, and stays folded', { skip, timeout: 90_000 }, async () => {
+  for (const [width, theme] of [[1440, 'light'], [1180, 'dark']] as const) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+    await ctx.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+    // The stand-ins' project's block (its sessions go when it folds, so it's found by its header).
+    await page.locator('.sidebar .side-session', { hasText: 'Opened first' }).waitFor();
+    const block = page.locator('.sidebar .side-block', { has: page.getByRole('button', { name: 'Fold proj' }) });
+    const fold = block.getByRole('button', { name: 'Fold proj' });
+    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    await fold.click();
+    await block.locator('.side-session').first().waitFor({ state: 'detached' });
+    assert.equal(await block.getByRole('button', { name: 'Fold proj' }).getAttribute('aria-expanded'), 'false');
+    assert.equal((await block.locator('.side-count').innerText()).trim(), '2');
+    await shot(page, `sidebar-folded-${width}-${theme}.png`);
+    await page.reload({ waitUntil: 'networkidle' });
+    await block.locator('.side-label').waitFor();
+    assert.equal(await block.locator('.side-session').count(), 0, 'still folded after a reload');
+    await block.getByRole('button', { name: 'Fold proj' }).click();
+    await block.locator('.side-session', { hasText: 'Opened first' }).waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('desktop: Sort sessions by recent activity makes the sidebar one list, latest active first', { skip, timeout: 90_000 }, async () => {
+  for (const theme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
+    const order = async () => (await titles(page)).filter((t) => t === 'Opened first' || t === 'Active last');
+    await page.locator('.sidebar .side-session', { hasText: 'Active last' }).waitFor();
+    assert.deepEqual(await order(), ['Opened first', 'Active last'], 'by Space: in opening order');
+    await page.getByRole('radio', { name: 'Recent activity' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.sidebar .side-session .name')].map((n) => n.textContent).indexOf('Active last') < [...document.querySelectorAll('.sidebar .side-session .name')].map((n) => n.textContent).indexOf('Opened first'));
+    assert.deepEqual(await order(), ['Active last', 'Opened first']);
+    assert.equal(await page.locator('.sidebar .side-block .side-label').count(), 0, 'one list: no block headers');
+    await shot(page, `sidebar-recent-1440-${theme}.png`);
+    // Kept on this device.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.sidebar .side-session', { hasText: 'Active last' }).waitFor();
+    assert.deepEqual(await order(), ['Active last', 'Opened first']);
+    await page.getByRole('radio', { name: 'By Space' }).click();
+    await page.locator('.sidebar .side-block .side-label').first().waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  assert.equal((await http(ah, 'GET', '/api/state')).status, 200);
+});
