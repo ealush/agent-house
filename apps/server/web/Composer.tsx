@@ -285,24 +285,27 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }, [client]);
 
   // Grow with the text, up to the CSS max-height.
+  const fitHeight = () => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  };
+  useLayoutEffect(fitHeight, [text]);
+  // Rotation and a split-view resize can both rewrap a draft. One observer for the field's life,
+  // not a new one per keystroke.
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
-    const resize = () => {
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    resize();
-    // Rotation and a split-view resize can both rewrap a draft.
     let width = el.clientWidth;
     const observer = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      resize();
+      fitHeight();
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [text]);
+  }, []);
 
   function submit() {
     const typed = text;

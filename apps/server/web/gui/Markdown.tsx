@@ -71,7 +71,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
             e.preventDefault();
             open(path);
           }}>
-            <img className="md-picture" src={url} alt={alt ?? ''} loading="lazy" />
+            <img className="md-picture" src={url} alt={alt ?? ''} loading="lazy" decoding="async" />
           </a>
         );
       },
