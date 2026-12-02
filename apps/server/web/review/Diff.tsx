@@ -23,6 +23,18 @@ export function isGeneratedFile(path: string): boolean {
   return false;
 }
 
+/**
+ * Scroll an element into view, and again a frame later if it isn't there: WebKit drops the
+ * first scroll while a phone's tab change is still settling (the line stayed 9,000 px down).
+ */
+export function bringIntoView(el: HTMLElement, block: ScrollLogicalPosition) {
+  el.scrollIntoView({ block });
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ block });
+  });
+}
+
 /** A finding's first line is its title; the rest is the why. */
 export function splitNote(text: string): { title: string; body: string } {
   const t = text.trim();
@@ -112,7 +124,7 @@ export function ReviewDiff({
     const el = [...document.querySelectorAll<HTMLElement>('.review-diff section[data-path]')].find((x) => x.dataset.path === landing.path)?.querySelector<HTMLElement>(`.dl[data-n="${landing.line}"]`);
     if (!el) return;
     setLanding(null);
-    el.scrollIntoView({ block: 'center' });
+    bringIntoView(el, 'center');
     if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
     el.focus({ preventScroll: true });
     el.classList.add('flash');
