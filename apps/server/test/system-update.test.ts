@@ -24,6 +24,7 @@ let failFlag: string;
 let failStart: string;
 let stopped: string;
 let started: string;
+let dist: string;
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
@@ -76,12 +77,17 @@ writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), 
   process.env.AH_UPDATE_LOG_CMD = 'echo the end of the log';
   process.env.AH_UPDATE_SETTLE_MS = '300';
   process.env.AH_UPDATE_DEADLINE_MS = '5000';
-  process.env.AH_UPDATE_BUILD_CMD = `git rev-parse HEAD >> ${builds}; if [ -f ${failFlag} ]; then echo build-broke >&2; exit 1; fi`;
+  // The page the host serves, as the build leaves it: written by each build that passes.
+  dist = join(base, 'dist');
+  mkdirSync(dist);
+  writeFileSync(join(dist, 'index.html'), '<!doctype html>');
+  process.env.AH_DIST = dist;
+  process.env.AH_UPDATE_BUILD_CMD = `git rev-parse HEAD >> ${builds}; if [ -f ${failFlag} ]; then echo build-broke >&2; exit 1; fi; touch ${dist}/index.html`;
   ah = await startAh();
 });
 after(async () => {
   delete process.env.AH_UPDATE_REPO;
-  for (const name of ['AH_RESTART_CMD', 'AH_UPDATE_BUILD_CMD', 'AH_STOP_CMD', 'AH_START_CMD', 'AH_UPDATE_LOG_CMD', 'AH_UPDATE_SETTLE_MS', 'AH_UPDATE_DEADLINE_MS']) delete process.env[name];
+  for (const name of ['AH_DIST', 'AH_RESTART_CMD', 'AH_UPDATE_BUILD_CMD', 'AH_STOP_CMD', 'AH_START_CMD', 'AH_UPDATE_LOG_CMD', 'AH_UPDATE_SETTLE_MS', 'AH_UPDATE_DEADLINE_MS']) delete process.env[name];
   await cleanup(ah);
   rmSync(base, { recursive: true, force: true });
 });
@@ -200,6 +206,8 @@ test('an update moves to GitHub’s main, builds it, answers, then restarts', as
   // The update brought migrations: the database was copied before the checkout moved.
   const copies = readdirSync(join(stateDir(), 'backups', 'update'));
   assert.deepEqual(copies, [`ah-before-${first.slice(0, 12)}.db`]);
+  // What the restart does, which the stubbed one can't: a server that loaded the update.
+  ah = await ah.restart();
 });
 
 test('already up to date: nothing builds and nothing restarts', async () => {
@@ -269,8 +277,62 @@ test('ah update that starts says so', async () => {
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, new RegExp(`Updated to ${target.slice(0, 8)}; it's running\\.`));
   assert.equal(git(host, 'rev-parse', 'HEAD'), target);
+  ah = await ah.restart();
   const again = await ahCli('update');
   assert.match(again.out, /Up to date with GitHub\./);
+});
+
+// 2026-12-02: sessions fast-forwarded the host's checkout by hand (git pull) without building
+// or restarting, and the host ran 12:44's code with a 03:15 page while `ah update` said "Up to
+// date with GitHub.": it compared GitHub with the checkout, not with what the server loaded.
+test('a checkout moved on by hand, unbuilt and not restarted: the check says so, and an update builds it and restarts into it', async () => {
+  const running = git(host, 'rev-parse', 'HEAD');
+  const fourth = publish({ capabilities: 1, notes: 2 }, 'fourth');
+  git(host, 'pull', '--quiet', '--ff-only', 'origin', 'main');
+  assert.equal(git(host, 'rev-parse', 'HEAD'), fourth);
+  const before = built().length;
+  const cookie = await signIn(ah);
+  const v = (await http(ah, 'GET', '/api/system/version', { cookie })).json();
+  assert.equal(v.commit, fourth, 'the checkout');
+  assert.equal(v.running.commit, running, 'what the server loaded');
+  const check = (await http(ah, 'POST', '/api/system/update', { body: { check: true }, cookie })).json();
+  assert.equal(check.running.commit, running);
+  assert.equal(check.behind, 1, 'what runs is a commit behind GitHub');
+  assert.equal(check.rebuild?.code, 'checkout_moved');
+  const r = await ahCli('update', '--check');
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.out, /Up to date with GitHub/);
+  assert.match(r.out, new RegExp(`runs ${running.slice(0, 8)}`));
+  assert.deepEqual(built().slice(before), [], 'a check builds nothing');
+  const u = await ahCli('update');
+  assert.equal(u.code, 0, u.err);
+  assert.match(u.out, new RegExp(`Updated to ${fourth.slice(0, 8)}; it's running\\.`));
+  assert.deepEqual(built().slice(before), [fourth]);
+  const last = await lastUpdate('updated');
+  assert.equal(last.from, running, 'from what ran: what a rollback goes back to');
+  assert.equal(last.to, fourth);
+  ah = await ah.restart();
+  assert.match((await ahCli('update')).out, /Up to date with GitHub\./);
+});
+
+test('a page built before the checkout last moved is built again, and the host restarts into it', async () => {
+  const head = git(host, 'rev-parse', 'HEAD');
+  // The page as it was before the checkout moved: older than its last move (its reflog).
+  const { utimesSync } = await import('node:fs');
+  const old = new Date(Date.now() - 3600_000);
+  utimesSync(join(dist, 'index.html'), old, old);
+  const cookie = await signIn(ah);
+  const check = (await http(ah, 'POST', '/api/system/update', { body: { check: true }, cookie })).json();
+  assert.equal(check.behind, 0);
+  assert.equal(check.rebuild?.code, 'build_older');
+  const before = built().length;
+  const u = await ahCli('update');
+  assert.equal(u.code, 0, u.err);
+  assert.deepEqual(built().slice(before), [head], 'the checkout as it is, built');
+  const last = await lastUpdate('updated');
+  assert.deepEqual([last.from, last.to], [head, head]);
+  ah = await ah.restart();
+  assert.match((await ahCli('update')).out, /Up to date with GitHub\./);
 });
 
 test('the update is audited', async () => {

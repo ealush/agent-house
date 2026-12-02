@@ -8,7 +8,7 @@ import { hooksStatus, installClaude, installCodex, uninstallClaude, uninstallCod
 import { HttpError, readJson, send, str } from '../http.ts';
 import { omarchyTheme } from '../omarchy.ts';
 import { rebuildFailure, rebuildWeb } from '../rebuild.ts';
-import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, updateInProgress, UpdateError } from '../update.ts';
+import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError } from '../update.ts';
 import { copyDb } from '../db.ts';
 import { execFile, spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
@@ -105,6 +105,9 @@ const UPDATE_SETTLE_MS = Number(process.env.AH_UPDATE_SETTLE_MS) || 10_000;
 export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, stateDir, dbPath, listening }: SystemRouteDeps): Route[] {
   /** One build at a time, a rebuild's or an update's. A second click while one runs is refused. */
   let building: 'rebuild' | 'update' | null = null;
+  /** What this server loaded: its checkout's commit as it starts (server/update.ts `Running`). */
+  const running = updateRepo(root).then(startedFrom, () => null);
+  const serving = async () => ({ running: await running, dist });
   return [
     route('GET', /^\/api\/system\/audit$/, ({ res, url }) => {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
@@ -223,7 +226,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
     }),
     // The checkout ah runs from: its commit, branch, and the app releases it contains (server/update.ts).
     route('GET', /^\/api\/system\/version$/, async ({ res }) =>
-      send(res, 200, { api: API_VERSION, ...(await hostVersion(await updateRepo(root))), lastUpdate: lastUpdate(stateDir) }),
+      send(res, 200, { api: API_VERSION, ...(await hostVersion(await updateRepo(root))), running: await running, lastUpdate: lastUpdate(stateDir) }),
     ),
     // Update from GitHub: `check: true` fetches and says what an update would do; otherwise the
     // checkout moves to origin's main (when it serves `requires`), builds, and answers; the
@@ -232,7 +235,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       const body = await readJson(req);
       const requires = parseRequires(body.requires);
       const repo = await updateRepo(root);
-      if (body.check === true) return send(res, 200, await checkUpdate(repo, requires, API_VERSION));
+      if (body.check === true) return send(res, 200, await checkUpdate(repo, requires, API_VERSION, await serving()));
       if (building) throw new HttpError(409, `${building === 'rebuild' ? 'a rebuild' : 'an update'} is already running`);
       if (updateInProgress(stateDir)) throw new UpdateError(409, 'The last update is still being checked: try again once it says how it went.', 'update_in_progress');
       building = 'update';
@@ -257,7 +260,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       devlog.event('update', { phase: 'started' });
       let result;
       try {
-        result = await applyUpdate(repo, requires, API_VERSION, updateBuild, copyBefore);
+        result = await applyUpdate(repo, requires, API_VERSION, updateBuild, copyBefore, await serving());
       } catch (err) {
         if (err instanceof UpdateError) {
           devlog.event('update', { phase: 'refused', code: err.code ?? null });

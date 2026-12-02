@@ -115,7 +115,9 @@ new server doesn't answer within three minutes (a migration that fails, a crash 
 ah undoes the update: it moves the checkout back to the commit that ran, builds that, puts the
 database back if the update migrated it, and starts again. `ah update` and the Version section
 then say what happened and why; the watchdog's own log is
-`~/.local/state/ah/update-watchdog.log`. `ah update --check` only looks.
+`~/.local/state/ah/update-watchdog.log`. `ah update --check` only looks. It compares GitHub
+with what the running server loaded, not the checkout: a checkout pulled by hand without a build
+and a restart (or a page built before it moved) is built and restarted into by `ah update` too.
 
 By hand, for an ah from before `ah update` or one that isn't running (nothing then undoes an
 update that doesn't start):
