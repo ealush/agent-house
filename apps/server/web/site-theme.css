@@ -43,7 +43,7 @@ body,
    at the end of a page title: <h1 class="page-title">Inbox<span class="period">.</span></h1>
    (Named .period because .dot is already the app's status dot.) */
 .brand-name {
-  font-size: 22px;
+  font-size: var(--type-22);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -57,7 +57,7 @@ body,
 
 .page-title {
   margin: 0;
-  font-size: clamp(36px, 4vw, 52px);
+  font-size: clamp(calc(36rem / 14), 4vw, calc(52rem / 14));
   line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -66,7 +66,7 @@ body,
 .tagline {
   max-width: 64ch;
   margin: 4px 0 0;
-  font-size: 17px;
+  font-size: var(--type-17);
   font-weight: 400;
   letter-spacing: -0.01em;
   color: var(--muted);
@@ -81,7 +81,7 @@ body,
   margin: 40px 0 14px;
   padding-bottom: 5px;
   border-bottom: 2px solid var(--brand);
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -92,7 +92,7 @@ body,
 }
 
 .side-label {
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -107,7 +107,7 @@ body,
   padding: 0 2px;
   border: 0;
   background: none;
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -137,13 +137,13 @@ body,
   transform: translateX(4px);
 }
 .list-row .title {
-  font-size: 16px;
+  font-size: var(--type-16);
   font-weight: 500;
 }
 .list-row .extra {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -161,7 +161,7 @@ body,
   border-radius: var(--radius-full);
   background: var(--badge-bg);
   color: var(--badge-text);
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 500;
   white-space: nowrap;
   transition: all var(--dur-2);
@@ -198,7 +198,7 @@ body,
   border-radius: var(--radius-full);
   background: var(--badge-bg);
   color: var(--badge-text);
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 600;
 }
 .pill.waiting {
@@ -357,7 +357,7 @@ button.pill {
   grid-template-columns: 24px minmax(160px, 1.1fr) minmax(0, 1.4fr) 13rem 72px;
   gap: 0 14px;
   padding: 0 10px 6px;
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
