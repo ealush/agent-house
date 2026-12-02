@@ -23,6 +23,8 @@ import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { appendSaid } from './dictation.ts';
+import { SnippetChips } from './SnippetChips.tsx';
+import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
 
 /** Touch only (a phone, an iPad without a pointer): no keys to name in hints, as keycaps drop there. */
 const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -72,6 +74,8 @@ export type ComposerHandle = { attach: (files: File[]) => void; focus: () => voi
 const drafts = new Map<string, string>();
 // Per session, like the text, so switching away and back keeps them.
 const attachments = new Map<string, Attachment[]>();
+/** Per session: the chips over the words (a quoted reply, a reused prompt, a long paste). */
+const snippetsBy = new Map<string, Snippet[]>();
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
@@ -149,15 +153,36 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       return next;
     });
   }
+  const [snippets, setSnippets] = useState(() => snippetsBy.get(target) ?? []);
+  function editSnippets(uid: string, edit: (list: Snippet[]) => Snippet[]) {
+    const next = edit(snippetsBy.get(uid) ?? []);
+    snippetsBy.set(uid, next);
+    if (uid === current.current) setSnippets(next);
+  }
+  // A quote, a reused prompt or a long paste added from elsewhere (a message's menu, a swipe): a chip here.
+  useEffect(() => {
+    const onSnippet = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; kind: SnippetKind; body: string; source?: string }>).detail;
+      if (d.uid !== target) return;
+      editSnippets(target, (list) => addSnippet(list, d.kind, d.body, d.source));
+      requestAnimationFrame(() => area.current?.focus({ preventScroll: true }));
+    };
+    window.addEventListener('ah:snippet', onSnippet);
+    return () => window.removeEventListener('ah:snippet', onSnippet);
+  }, [target]);
   const uploading = files.some((f) => !f.path);
   // The unsent text also lives on the host, so it follows you to your next device (and a
   // reload): as the message it would send, each uploaded file's path where its chip is, so
   // the box that takes it back has the files again, not chips naming files it doesn't have.
-  const draftSync = useDraftSync(client, target, withAttachments(files.filter((f) => f.path), text), restoreDraft);
-  /** A draft from the host in the box: its files as tiles and chips again; those still uploading here stay. */
-  function restoreDraft(draft: string) {
+  // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
+  const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
+  const draftSync = useDraftSync(client, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined);
+  /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
+  function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1]) {
+    const { snippets: chips, words } = fromDraft(draft, parts);
+    editSnippets(target, () => chips);
     const kept = (attachments.get(target) ?? []).filter((f) => !f.path);
-    const { uploads, text: rest } = placeUploads(draft, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
+    const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
     editFiles(target, () => [...kept, ...uploadedAttachments(uploads, client)]);
     setText(rest);
   }
@@ -262,14 +287,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     setText(drafts.get(target) ?? '');
     setFiles(attachments.get(target) ?? []);
+    setSnippets(snippetsBy.get(target) ?? []);
     cursor.current = -1;
   }, [target]);
   useEffect(() => {
     drafts.set(target, text);
   }, [target, text]);
   useEffect(() => {
-    if (!text.trim() && !files.length) requeueBefore.delete(target);
-  }, [target, text, files]);
+    if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
+  }, [target, text, files, snippets]);
   useEffect(() => {
     if (focusKey) area.current?.focus();
   }, [focusKey]);
@@ -306,9 +332,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   function submit() {
     const typed = text;
     const sentFiles = files;
-    if ((!typed.trim() && !sentFiles.length) || busy || uploading) return;
+    const sentSnippets = snippets;
+    if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy || uploading) return;
     haptic('tap');
-    const draft = withAttachments(sentFiles, typed);
+    const draft = combine(sentSnippets, withAttachments(sentFiles, typed));
     const before = requeueBefore.get(target);
     requeueBefore.delete(target);
     // A working agent queues it; anything else types it in now. The server decides,
@@ -326,6 +353,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setText('');
     setJustSent(true);
     editFiles(target, () => []);
+    editSnippets(target, () => []);
     draftSync.saveNow('');
     sending.current = sending.current.then(async () => {
       const took = async (result: SendResult) => {
@@ -360,6 +388,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         // Back into the box, unless something new was typed or attached there meanwhile.
         if (target === current.current) setText((t) => t || typed);
         editFiles(target, (list) => (list.length ? list : sentFiles));
+        editSnippets(target, (list) => (list.length ? list : sentSnippets));
         if (before && !requeueBefore.has(target)) requeueBefore.set(target, before);
         showError(e, "Couldn't send");
       }
@@ -436,7 +465,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched });
   useLaunchPalette(launch, active && !!w);
 
-  const empty = !text.trim() && !files.length;
+  const empty = !text.trim() && !files.length && !snippets.length;
   const canSend = !empty && !busy && !uploading;
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
@@ -470,6 +499,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <Icon name="send" size={12} /> Continued from {draftSync.from}
         </div>
       )}
+      {!isShell && <SnippetChips snippets={snippets} onChange={(edit) => editSnippets(target, edit)} />}
       <AttachmentTiles files={files} onRemove={removeFile} />
       <div className="composer-input">
         {isShell && <span className="prompt-sign">➜</span>}
@@ -498,7 +528,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             // The phone's Return is for paragraphs. Hardware keyboards retain Enter-to-send.
             if (touchOnly && e.key === 'Enter' && !e.metaKey && !e.ctrlKey) return;
             if (picker.onKey(e)) return;
-            if (e.key === 'Escape' && !text && !files.length && working && !isShell) {
+            if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
               // Like the agent's own Esc: an empty composer stops the turn.
               e.preventDefault();
               stop();
@@ -515,7 +545,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               recall(-1);
             }
           }}
-          onPaste={pasteFiles(attach)}
+          onPaste={pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))}
         />
         {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
       </div>

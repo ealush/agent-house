@@ -361,3 +361,102 @@ test('screenshots for the PR: a jump lit, the rail on every width', { skip: skip
       await ctx.close();
     }
 });
+
+/** A paste of `text` into the message box, as the clipboard gives it. */
+async function paste(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Message', exact: true }).evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+/** The next send's body, as the host gets it. */
+function nextSend(page: Page) {
+  return page.waitForRequest((r) => r.method() === 'POST' && /\/send$/.test(r.url()), { timeout: 15_000 }).then((r) => r.postDataJSON() as { text: string });
+}
+
+const LONG = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of the log: everything is fine here`).join('\n');
+
+test('desktop: a long paste is a chip, not a wall in the box; it opens to be changed and goes first in what is sent', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Pastes');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.click();
+  // Short text pastes as text.
+  await paste(page, 'just a few words');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.snippet').count(), 0);
+  await box.fill('');
+  await paste(page, LONG);
+  const chip = page.getByRole('button', { name: new RegExp(`^Pasted text, ${LONG.length} characters, line 1 of the log`) });
+  await chip.waitFor({ timeout: 5000 });
+  assert.equal(await box.inputValue(), '', 'the box keeps its room');
+  assert.match(await page.locator('.snippet.pill').innerText(), new RegExp(`Pasted text · ${LONG.length} chars`));
+  // Its two lines fit (a status .pill's 22 px height doesn't reach it).
+  assert.ok(await page.locator('.snippet.pill').evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientHeight >= 36), 'the pill holds its name and first words');
+  // Opened, changed, done.
+  await chip.click();
+  const editor = page.getByRole('dialog', { name: 'Pasted text' });
+  await editor.waitFor();
+  await editor.getByRole('textbox').fill('only the error line');
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await editor.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^Pasted text, 19 characters, only the error line/ }).waitFor();
+  // Sent: the chip, a blank line, the words.
+  await box.fill('What does this mean?');
+  const sent = nextSend(page);
+  await box.press('Enter');
+  assert.equal((await sent).text, 'only the error line\n\nWhat does this mean?');
+  await page.locator('.snippet').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: quotes are cards, the same one once, sent as quoted lines; a draft keeps its chips across a reload', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Quotes');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  const quote = (body: string, kind = 'quote') => page.evaluate(([uid, body, kind]) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid, kind, body } })), [uid, body, kind]);
+  await quote('Step 3 is done.\n\n- Memoized the selector');
+  await quote('Step 3 is done.\n\n- Memoized the selector');
+  await quote('Please do step 2.', 'reuse');
+  await page.locator('.snippet.quote').waitFor();
+  assert.equal(await page.locator('.snippet.quote').count(), 1, 'the same quote is one');
+  assert.equal(await page.locator('.snippet.quote').innerText(), 'Step 3 is done.\n• Memoized the selector');
+  await box.fill('Why?');
+  // Saved with its chips (draftParts), and back after a reload.
+  const saved = page.waitForRequest((r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && !!r.postDataJSON()?.parts, { timeout: 10_000 });
+  const body = (await saved).postDataJSON();
+  assert.equal(body.text, '> Step 3 is done.\n>\n> - Memoized the selector\n\nPlease do step 2.\n\nWhy?');
+  assert.deepEqual(body.parts, [{ kind: 'quote', body: 'Step 3 is done.\n\n- Memoized the selector' }, { kind: 'reuse', body: 'Please do step 2.' }]);
+  await page.waitForTimeout(500);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.snippet.quote').waitFor({ timeout: 15_000 });
+  await page.locator('.snippet.pill[data-kind="reuse"]').waitFor();
+  assert.equal(await box.inputValue(), 'Why?');
+  const sent = nextSend(page);
+  await box.press('Enter');
+  assert.equal((await sent).text, body.text);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a draft the app left with chips opens with them; changed elsewhere into plain words, it's words", { skip, timeout: 90_000 }, async () => {
+  const uid = await session('From the app');
+  const text = '> Use the second plan\n\nGo ahead.';
+  await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'iPhone', client: 'app-1', parts: [{ kind: 'quote', body: 'Use the second plan' }] } });
+  let { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await page.locator('.snippet.quote', { hasText: 'Use the second plan' }).waitFor({ timeout: 15_000 });
+  assert.equal(await box.inputValue(), 'Go ahead.');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  // Its text no longer starts with what the chip sends: all of it is words.
+  await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: 'Something else entirely', device: 'iPhone', client: 'app-1', parts: [{ kind: 'quote', body: 'Use the second plan' }] } });
+  ({ ctx, page, errors } = await open(desktop, uid));
+  await until(async () => (await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue()) === 'Something else entirely', 15_000, 'words');
+  assert.equal(await page.locator('.snippet').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

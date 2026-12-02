@@ -3,6 +3,8 @@ import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
 import { canDictate, useDictation } from './dictation.ts';
 import { Icon } from './icons.tsx';
+import { haptic } from './haptic.ts';
+import { isLargePaste } from './snippets.ts';
 
 // The one composer core (CMP-05), as the app's ComposerBox has roles: every box you write
 // to an agent in (a session's, New session's first message, a note) completes the same way,
@@ -95,12 +97,22 @@ export function useCompletionPicker<T>(completion: ReturnType<typeof useCompleti
   };
 }
 
-/** A paste that carries files (a screenshot, a copied file) attaches them; text pastes as text. */
-export function pasteFiles(attach: (files: File[]) => void) {
+/**
+ * A paste that carries files (a screenshot, a copied file) attaches them; text pastes as text,
+ * unless it's long (isLargePaste) and the box takes it as a chip (`large`).
+ */
+export function pasteFiles(attach: (files: File[]) => void, large?: (text: string) => void) {
   return (e: ClipboardEvent<HTMLTextAreaElement>) => {
     // Screenshots often arrive via items with an empty files list.
     const pasted = clipboardFiles(e.clipboardData);
-    if (!pasted.length) return;
+    if (!pasted.length) {
+      const text = large ? e.clipboardData.getData('text/plain') : '';
+      if (!large || !isLargePaste(text)) return;
+      e.preventDefault();
+      haptic('selection');
+      large(text);
+      return;
+    }
     e.preventDefault();
     attach(pasted);
   };
