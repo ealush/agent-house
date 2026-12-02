@@ -22,13 +22,13 @@ import { FileInventory, FilesMenu, ViewedProgress, useViewed } from './Files.tsx
 import { parsePatch } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
+import { toast } from '../toast.tsx';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
 /** Under a layer's context on a desktop: what it changes, what was said on it, what happened to it. */
 type View = 'changes' | 'talk' | 'history' | 'architecture';
 
-const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const when = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 
 const CHECK_ORDER = { bad: 0, run: 1, ok: 2, muted: 3 };

@@ -21,10 +21,10 @@ import { ReviewerSheet } from './ReviewerSheet.tsx';
 import { planStackMerge, type Method } from './stackMerge.ts';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import './review.css';
+import { toast } from '../toast.tsx';
 
 const api = reviewApi();
 const STATUS_WORDS: Record<string, string> = { busy: 'working', waiting: 'needs you', attention: 'done', idle: 'idle' };
-const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 const SHORT: Record<Layer['status'], string> = { unreviewed: 'To review', changes: 'To send', fixing: 'Agent fixing', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
 const ALERT_WORD: Record<ReviewAlert['kind'], string> = { rereview: 'came back', nopush: 'finished without a push', restack: 'needs a restack', ready: 'is ready to merge' };

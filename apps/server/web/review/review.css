@@ -3843,15 +3843,6 @@ button.findings-label {
   height: calc(var(--vh, 100dvh) - var(--safe-top, 0px) - 8px);
 }
 
-.reviewer-sheet.leaving {
-  transform: translate3d(0, 100%, 0);
-}
-
-.rs-scrim.leaving {
-  opacity: 0;
-  transition: opacity var(--dur-2) ease;
-}
-
 .rs-grabber {
   flex: none;
   align-self: center;
@@ -5048,6 +5039,26 @@ button.findings-label {
 .layer > .read-failed,
 .review-stack > .read-failed {
   margin: 12px 18px 0;
+}
+
+/* What was read before, still on show after a refresh failed (the toast said why). */
+.read-stale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.read-stale > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.layer > .read-stale,
+.review-stack > .read-stale {
+  margin: 8px 18px 0;
 }
 
 /* ---------- reply and resolve a GitHub thread */

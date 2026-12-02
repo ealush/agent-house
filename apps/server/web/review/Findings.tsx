@@ -5,7 +5,8 @@ import { age } from '../agents.ts';
 import { Icon } from '../icons.tsx';
 import { SeveritySeg, splitNote, type Severity } from './Diff.tsx';
 import { GitHubThread, commenter } from './GitHubText.tsx';
-import { SheetBar, useSheet } from '../sheet.tsx';
+import { SheetBar } from '../sheet.tsx';
+import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
 
 const SOURCE = (s: string) => (s === 'you' ? 'You' : s === 'reviewer' ? 'Reviewer' : commenter(s.replace(/^(bot|gh):/, '')));
@@ -269,7 +270,9 @@ export function FindingRow({
 function ResolveDialog({ f, api, stackId, onClose, onResolved }: { f: Finding; api: ReviewApi; stackId: string; onClose: () => void; onResolved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  // The page's dialog (dialog.tsx): a press that only ends on the backdrop (a selection dragged out
+  // of the reply) leaves it open, and Escape, the backdrop and × play its exit.
+  const { dismiss, props } = useAhDialog(dialog, onClose);
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -292,7 +295,15 @@ function ResolveDialog({ f, api, stackId, onClose, onResolved }: { f: Finding; a
     }
   };
   return (
-    <dialog ref={dialog} className="dialog review-resolve" aria-labelledby={`resolve-${f.id}`} onClose={onClose} onClick={(e) => e.target === dialog.current && !busy && onClose()}>
+    <dialog
+      ref={dialog}
+      className="dialog review-resolve"
+      aria-labelledby={`resolve-${f.id}`}
+      {...props}
+      // Not while a reply is on its way: its answer is said here.
+      onClick={(e) => !busy && props.onClick(e)}
+      onCancel={(e) => (busy ? e.preventDefault() : props.onCancel(e))}
+    >
       <SheetBar onClose={dismiss} />
       <form
         onSubmit={(e) => {
