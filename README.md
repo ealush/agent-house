@@ -17,9 +17,24 @@ phone / iPad / laptop ──https (tailscale serve)──▶ ah ──pty──�
 ## Install
 
 Agent House has two halves: **the host**, a server (`ah`) you run on your own computer next
-to your agents, and **the clients** you reach it from: the iPhone and iPad app, or any
-browser. Nothing runs in the cloud. Set up the host first; the app has nothing to connect to
-until it exists.
+to your agents, and **the clients** you reach it from: the iPhone and iPad app, the Mac app, or
+any browser. Nothing runs in the cloud. Set up the host first; the app has nothing to connect to
+until it exists. On a Mac, the Mac app can set it up for you.
+
+### The Mac app, and a Mac as the host
+
+The Mac app is `Agent-House-<version>.dmg` on [GitHub Releases](https://github.com/ealush/agent-house/releases)
+(signed with a Developer ID and notarized by Apple): open it and drag **Agent House** into
+**Applications**. Its first screen offers two ways in:
+
+- **This Mac** makes the Mac it runs on the host. It checks for `git`, `tmux`, Node 23.6+ and
+  `pnpm` (and installs what's missing with Homebrew, when Homebrew is there), clones ah into
+  `~/.local/share/ah/server` (or uses a checkout already at `~/code/ah`), builds it, and keeps it
+  running with two launchd agents in `~/Library/LaunchAgents` (`dev.ealush.ah-tmux`, `dev.ealush.ah`,
+  the Mac's version of the systemd units below), so your sessions outlive the app. Then it signs
+  itself in with a setup code from that host. ah still listens on `127.0.0.1:7681` only: to reach
+  it from your phone, Settings → Hosts and Security → Set Up Tailscale in the Mac app.
+- **Another Host** connects to a host somewhere else, as the iPhone and iPad app does (step 3).
 
 ### What you need
 

@@ -25,7 +25,10 @@ Xcode 26+, an iOS 26+ simulator runtime, XcodeGen 2.44+.
 brew install xcodegen
 ./scripts/bootstrap.sh          # generate AgentHubNative.xcodeproj, resolve packages
 ./scripts/verify.sh             # static checks + unit and UI tests on a simulator
+./scripts/mac-install.sh        # the Mac app, built and put in /Applications (--dmg: a DMG too)
 ```
+
+The Mac app ships outside the App Store, as a Developer ID-signed, notarized DMG on GitHub Releases: [docs/native/MAC-RELEASE.md](docs/native/MAC-RELEASE.md).
 
 Device builds sign with the owner's Personal Team (`Config/Base.xcconfig`); to use another, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` with your team and bundle ID. A Personal Team can't sign push, so the entitlements are empty for now (see RISKS). With a paid team, APNs also needs an auth key configured on the host (`apns` in its config: `teamId`, `keyId`, `keyFile`, `topic`).
 

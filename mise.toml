@@ -111,6 +111,21 @@ description = "verify.sh: static checks, Mac Catalyst build, unit and UI tests o
 dir = "apps/ios"
 run = "./scripts/verify.sh"
 
+[tasks."mac:install"]
+description = "Build Agent House for macOS (Mac Catalyst) and install Agent House.app into /Applications (macOS)"
+dir = "apps/ios"
+run = "./scripts/mac-install.sh"
+
+[tasks."mac:dmg"]
+description = "Build Agent House for macOS and package a drag-to-Applications .dmg (macOS)"
+dir = "apps/ios"
+run = "./scripts/mac-install.sh --dmg-only"
+
+[tasks."mac:release"]
+description = "Archive, Developer ID-sign, notarize, package .dmg + .sha256, and publish to GitHub Releases (macOS)"
+dir = "apps/ios"
+run = "./scripts/mac-release.sh --publish"
+
 # ---------- the contract between them (packages/protocol)
 
 [tasks."protocol:check"]

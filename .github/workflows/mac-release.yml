@@ -1,0 +1,142 @@
+name: mac-release
+
+# Builds, Developer ID-signs, notarizes, staples, and publishes Agent House for macOS
+# as a GitHub Releases .dmg (+ .sha256). Only by hand: pushing a `mac/v*` tag, or running it
+# (workflow_dispatch). Never on a pull request or a push to main, so CI (ci.yml) needs none of
+# its secrets. See apps/ios/docs/native/MAC-RELEASE.md for them.
+
+on:
+  push:
+    tags:
+      - 'mac/v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (default: mac/v<MARKETING_VERSION>)'
+        required: false
+        default: ''
+      publish:
+        description: 'Create/update the GitHub Release with the notarized DMG'
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Mark the GitHub Release as a prerelease'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-dmg:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Import Developer ID signing identity and profile
+        id: signing
+        env:
+          MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+          MAC_DEVELOPER_ID_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_PASSWORD }}
+          MAC_PROVISIONING_PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          for var in MAC_DEVELOPER_ID_P12 MAC_DEVELOPER_ID_PASSWORD MAC_PROVISIONING_PROFILE ASC_KEY_P8; do
+            if [[ -z "${!var}" ]]; then
+              echo "Missing required repository secret: $var (see apps/ios/docs/native/MAC-RELEASE.md)" >&2
+              exit 1
+            fi
+          done
+
+          keychain="$RUNNER_TEMP/ah-release.keychain-db"
+          keychain_pass="$(uuidgen)"
+          security create-keychain -p "$keychain_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pass" "$keychain"
+
+          p12="$RUNNER_TEMP/dev-id.p12"
+          echo "$MAC_DEVELOPER_ID_P12" | base64 --decode > "$p12"
+          security import "$p12" -P "$MAC_DEVELOPER_ID_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/{print $2; exit}')"
+          if [[ -z "$identity" ]]; then
+            echo "No 'Developer ID Application' identity found in MAC_DEVELOPER_ID_P12." >&2
+            exit 1
+          fi
+
+          profile_tmp="$RUNNER_TEMP/mac.provisionprofile"
+          echo "$MAC_PROVISIONING_PROFILE" | base64 --decode > "$profile_tmp"
+          profile_plist="$RUNNER_TEMP/profile.plist"
+          security cms -D -i "$profile_tmp" > "$profile_plist"
+          profile_uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$profile_plist")"
+          profile_name="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$profile_plist")"
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile_tmp" "$dir/${profile_uuid}.provisionprofile"
+          done
+          rm -f "$profile_tmp" "$profile_plist"
+
+          key_file="$RUNNER_TEMP/AuthKey.p8"
+          echo "$ASC_KEY_P8" | base64 --decode > "$key_file"
+          chmod 600 "$key_file"
+
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          echo "profile=$profile_name" >> "$GITHUB_OUTPUT"
+          echo "key_file=$key_file" >> "$GITHUB_OUTPUT"
+
+      - name: Build, sign, notarize, and package DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          MAC_PROVISIONING_PROFILE_SPECIFIER: ${{ steps.signing.outputs.profile }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ steps.signing.outputs.key_file }}
+          # Inputs reach the shell as variables, never pasted into the script.
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$EVENT" == "push" ]]; then
+            args+=(--tag "$GITHUB_REF_NAME" --publish)
+          else
+            if [[ -n "$INPUT_TAG" ]]; then
+              args+=(--tag "$INPUT_TAG")
+            fi
+            if [[ "$INPUT_PUBLISH" == "true" ]]; then
+              args+=(--publish)
+            fi
+            if [[ "$INPUT_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+          fi
+          apps/ios/scripts/mac-release.sh "${args[@]}"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-house-macos-dmg
+          path: |
+            apps/ios/DerivedData-mac-release/Agent-House-*.dmg
+            apps/ios/DerivedData-mac-release/Agent-House-*.dmg.sha256
+
+      - name: Clean up temporary signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ah-release.keychain-db" >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dev-id.p12"
