@@ -79,9 +79,10 @@ import { CreatingReview } from './CreatingReview.tsx';
 import { ReviewContext } from './reviewContext.ts';
 import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
-import { Finishes } from '../server/finishes.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
+import { AgentLogo } from './logos.tsx';
+import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
@@ -98,6 +99,7 @@ const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({
 // Not needed at first paint: they load right after, off the critical path.
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
+const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
@@ -335,14 +337,15 @@ export function App({ onLock }: { onLock: () => void }) {
   // Every pane on screen, so the sidebar can mark them all (split view shows several at once).
   const visibleKeys = layout ? leaves(layout) : selected ? [selected] : [];
   const pushActive = useRef(false);
-  const prevStatus = useRef(new Map<string, string>());
-  /** Which turns have truly ended (server/finishes.ts), and a look again when the next one could be due. */
-  const finishes = useRef(new Finishes());
-  const finishCheck = useRef<{ timer: number; windows: Win[] }>({ timer: 0, windows: [] });
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  // Who needs you, and how you're told (attention.ts): loaded just after the page. The list it
+  // first sees is its first look, which tells nothing.
+  const attention = useRef<typeof import('./attention.ts') | null>(null);
+  const lastState = useRef<State | null>(null);
 
-  const { state, error, refresh, clientFor, hostState, hide } = useHosts((s: State) => announce(s.windows));
+  const { state, error, refresh, clientFor, hostState, hide } = useHosts((s: State) => {
+    lastState.current = s;
+    attention.current?.observe(s);
+  });
   // Notes (web/notes.ts) live on this page's host; the stream's cursor says when to pull.
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
@@ -953,38 +956,6 @@ export function App({ onLock }: { onLock: () => void }) {
   /** A toast (toast.tsx): said too, and gone once it's been read. */
   const flash = (msg: string) => void toast(msg);
 
-  // In-page notifications are the fallback when Web Push isn't on (plain http).
-  function announce(windows: Win[]) {
-    const prev = prevStatus.current;
-    // "Finished" once a turn has stayed ended, not at every pause between two bursts of work.
-    const now = Date.now() / 1000;
-    const finished = new Set(finishes.current.observe(windows.map((w) => ({ uid: w.key, status: w.status, subagents: w.subagents })), now));
-    const check = finishCheck.current;
-    window.clearTimeout(check.timer);
-    check.windows = windows;
-    const next = finishes.current.next();
-    if (next !== null) check.timer = window.setTimeout(() => announce(check.windows), Math.max(0, next - now) * 1000 + 100);
-    for (const w of windows) {
-      const was = prev.get(w.key);
-      const alerting = (w.status === 'waiting' && was !== undefined && was !== w.status) || finished.has(w.key);
-      // Said aloud for every session, the open one too, in the app's words (SessionScreen,
-      // Overlays): with a screen reader on, a dot changing colour says nothing.
-      if (alerting) say(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`);
-      if (alerting && !pushActive.current && 'Notification' in window && Notification.permission === 'granted') {
-        if (document.hidden || w.key !== selectedRef.current) {
-          notifyFromPage(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`, { body: `${w.project} · ${look(w.agent).name}`, tag: w.key, url: `/#${w.key}` }, () => open(w.key));
-        }
-      }
-    }
-    prevStatus.current = new Map(windows.map((w) => [w.key, w.status]));
-    const waiting = windows.filter((w) => w.status === 'waiting').length;
-    // An installed app's icon (dock, home screen) shows the same count.
-    try {
-      if (waiting) void navigator.setAppBadge?.(waiting).catch(() => {});
-      else void navigator.clearAppBadge?.().catch(() => {});
-    } catch {}
-  }
-
   useEffect(() => {
     // Back/Forward, or a hash set from outside (a push notification): the URL has moved already.
     const onHash = () => {
@@ -1032,18 +1003,21 @@ export function App({ onLock }: { onLock: () => void }) {
     };
   }, []);
 
-  // Alerts that are done with go from the device's list: needing you once the session moved on
-  // (answered here or anywhere), finished once you've opened it. Asked when either changes, and
-  // when the device comes back to the page.
-  const waitingKey = state?.windows.filter((w) => w.status === 'waiting' && w.host === state.hostname).map((w) => w.uid).join(' ') ?? null;
-  const openUid = (selected && state?.windows.find((w) => w.key === selected && w.host === state.hostname)?.uid) || null;
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
-    if (waitingKey === null) return;
-    const tidy = () => document.visibilityState === 'visible' && void import('./pushCare.ts').then((m) => m.tidyNotifications(new Set(waitingKey.split(' ')), openUid), () => {});
-    tidy();
-    document.addEventListener('visibilitychange', tidy);
-    return () => document.removeEventListener('visibilitychange', tidy);
-  }, [waitingKey, openUid]);
+    void import('./attention.ts').then((m) => {
+      m.attend({ open: (key) => openRef.current(key), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, toast, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      attention.current = m;
+      m.showing(onScreenRef.current);
+      if (lastState.current) m.observe(lastState.current);
+    }, () => {});
+  }, []);
+  // What's on screen: the route's session, or every pane of a split.
+  const shownKey = visibleKeys.join(' ');
+  const onScreenRef = useRef<string[]>([]);
+  onScreenRef.current = visibleKeys;
+  useEffect(() => attention.current?.showing(shownKey ? shownKey.split(' ') : []), [shownKey]);
 
   // Fill the screen normally; shrink only while the software keyboard is open.
   useEffect(() => trackViewport(window, document), []);
@@ -1856,6 +1830,7 @@ export function App({ onLock }: { onLock: () => void }) {
       <Suspense fallback={null}>
         <UpdateOffer />
         <Reach error={error} host={state?.hostname ?? null} />
+        <Nudges />
       </Suspense>
     </div>
     </SessionActionsContext.Provider>

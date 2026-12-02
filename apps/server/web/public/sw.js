@@ -122,16 +122,54 @@ async function show(data) {
   const badge = Number(data.badge);
   if (Number.isFinite(badge) && 'setAppBadge' in self.navigator) void (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
   const answerable = !!(data.uid && data.ask);
+  // A page in front says it already: no banner for the session it shows, a quiet one (kept in the
+  // list) for another, which it nudges for (the app's AlertRules).
+  const where = data.tag ? await whereShown(data.tag) : null;
+  // Chrome and Firefox need no notification while a page of ah is in front; WebKit takes the
+  // subscription away from pushes that show none, so it gets one and it goes at once.
+  if (where === 'here' && !WEBKIT) return;
   await self.registration.showNotification(data.title || 'ah', {
     body: data.body || '',
     tag: data.tag,
-    renotify: true,
+    renotify: !where,
+    silent: !!where,
     icon: '/icon-512.png',
     // Android's status bar: one colour on nothing.
     badge: '/icon-badge-96.png',
     data: { url: data.url || '/', event: data.event || null, uid: data.uid || null, ask: data.ask || null },
     actions: answerable ? [{ action: 'deny', title: 'Deny' }, { action: 'approve', title: 'Approve…' }] : [],
   });
+  if (where === 'here') for (const n of await self.registration.getNotifications({ tag: data.tag })) n.close();
+}
+
+/** Safari (an iPhone's home-screen app included), whose push needs a notification every time. */
+const WEBKIT = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome\/|Chromium\//.test(self.navigator.userAgent);
+/** How long a page has to say what it shows before the alert goes ahead regardless. */
+const ASK_MS = 400;
+
+/**
+ * Whether a page in front shows this session ('here'), a page is in front at all ('front'), or
+ * none is (null). Each page in front is asked (attention.ts answers); one that doesn't answer
+ * in time shows nothing in particular.
+ */
+async function whereShown(tag) {
+  const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => c.visibilityState === 'visible' && new URL(c.url).origin === self.location.origin);
+  if (!open.length) return null;
+  const answers = await Promise.all(
+    open.map(
+      (client) =>
+        new Promise((resolve) => {
+          const channel = new MessageChannel();
+          const timer = setTimeout(() => resolve(false), ASK_MS);
+          channel.port1.onmessage = (e) => {
+            clearTimeout(timer);
+            resolve(!!e.data?.shows);
+          };
+          client.postMessage({ type: 'ah:shows', tag }, [channel.port2]);
+        }),
+    ),
+  );
+  return answers.some(Boolean) ? 'here' : 'front';
 }
 
 self.addEventListener('notificationclick', (event) => {

@@ -1,0 +1,112 @@
+// Who the page tells about, and how (web/attention.ts Attention, the app's SceneModel.notice):
+// a nudge in front for a session not on screen, the device's notification while away, held
+// until back when nothing can notify; never for what's on screen, a split pane's included.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Attention, type Row } from '../web/attention.ts';
+import { Finishes } from '../server/finishes.ts';
+
+const row = (key: string, status: string): Row => ({ key, title: key, agent: 'claude', status });
+const nothing = () => false;
+const front = { shown: nothing, front: true, notifies: true };
+
+test('the first look tells nothing; a session turning to needing you nudges, once', () => {
+  const a = new Attention();
+  assert.deepEqual(a.notice([row('a', 'waiting'), row('b', 'busy')], 0, front), []);
+  const told = a.notice([row('a', 'waiting'), row('b', 'waiting')], 1, front);
+  assert.deepEqual(
+    told.map((t) => [t.row.key, t.kind, t.how]),
+    [['b', 'needs', 'nudge']],
+  );
+  assert.deepEqual(
+    a.nudges.map((n) => [n.key, n.kind]),
+    [['b', 'needs']],
+  );
+  assert.deepEqual(a.notice([row('a', 'waiting'), row('b', 'waiting')], 2, front), [], 'still waiting is no news');
+});
+
+test('on screen, a split pane included, it is said and nothing more; opened later, its nudge goes', () => {
+  const a = new Attention();
+  const panes = new Set(['b', 'c']);
+  a.notice([row('b', 'busy'), row('c', 'busy'), row('d', 'busy')], 0, front);
+  const told = a.notice([row('b', 'waiting'), row('c', 'waiting'), row('d', 'waiting')], 1, { ...front, shown: (k) => panes.has(k) });
+  assert.deepEqual(
+    told.map((t) => [t.row.key, t.how]),
+    [
+      ['b', 'none'],
+      ['c', 'none'],
+      ['d', 'nudge'],
+    ],
+  );
+  a.prune((k) => k === 'd');
+  assert.deepEqual(a.nudges, []);
+});
+
+test('a needs-you nudge goes once it was answered anywhere, or its session went', () => {
+  const a = new Attention();
+  a.notice([row('a', 'busy'), row('b', 'busy')], 0, front);
+  a.notice([row('a', 'waiting'), row('b', 'waiting')], 1, front);
+  assert.equal(a.nudges.length, 2);
+  a.notice([row('a', 'busy')], 2, front);
+  assert.deepEqual(a.nudges, []);
+});
+
+test('a finished turn nudges once it has stayed done a while, and a finished nudge outlives the status', () => {
+  const a = new Attention(new Finishes(30, 180));
+  a.notice([row('a', 'busy')], 0, front);
+  assert.deepEqual(a.notice([row('a', 'attention')], 1, front), []);
+  assert.equal(a.next(), 31);
+  const told = a.notice([row('a', 'attention')], 31, front);
+  assert.deepEqual(
+    told.map((t) => [t.kind, t.how]),
+    [['finished', 'nudge']],
+  );
+  a.notice([row('a', 'idle')], 32, front);
+  assert.equal(a.nudges.length, 1, 'looked at elsewhere is no reason to take back "finished"');
+});
+
+test('away, a notification tells it; with none to make, it is held and shown once back', () => {
+  const a = new Attention();
+  a.notice([row('a', 'busy'), row('b', 'busy'), row('c', 'busy')], 0, front);
+  const told = a.notice([row('a', 'waiting'), row('b', 'busy'), row('c', 'busy')], 1, { shown: nothing, front: false, notifies: true });
+  assert.deepEqual(
+    told.map((t) => t.how),
+    ['notify'],
+  );
+  const held = a.notice([row('a', 'waiting'), row('b', 'waiting'), row('c', 'waiting')], 2, { shown: nothing, front: false, notifies: false });
+  assert.deepEqual(
+    held.map((t) => [t.row.key, t.how]),
+    [
+      ['b', 'held'],
+      ['c', 'held'],
+    ],
+  );
+  assert.deepEqual(a.nudges, [], 'nothing on a page nobody sees');
+  a.notice([row('a', 'waiting'), row('b', 'waiting'), row('c', 'busy')], 3, { shown: nothing, front: false, notifies: false });
+  a.front(nothing);
+  assert.deepEqual(
+    a.nudges.map((n) => n.key),
+    ['b'],
+    'c was answered meanwhile; a was told by its notification',
+  );
+});
+
+test('at most three, newest last; Undo puts one back unless it is on screen or nudged again', () => {
+  const a = new Attention();
+  const keys = ['a', 'b', 'c', 'd'];
+  a.notice(keys.map((k) => row(k, 'busy')), 0, front);
+  a.notice(keys.map((k) => row(k, 'waiting')), 1, front);
+  assert.deepEqual(
+    a.nudges.map((n) => n.key),
+    ['b', 'c', 'd'],
+  );
+  const d = a.nudges[2];
+  a.dismiss(d.id);
+  a.restore(d, (k) => k === 'd');
+  assert.equal(a.nudges.length, 2, 'on screen now: not back');
+  a.restore(d, nothing);
+  assert.deepEqual(
+    a.nudges.map((n) => n.key),
+    ['b', 'c', 'd'],
+  );
+});
