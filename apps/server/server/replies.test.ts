@@ -72,3 +72,26 @@ test('a session that just finished is read at once, the others left as they are'
   assert.equal(replies.peek('a')?.text, 'Fixed it.', 'its answer, without waiting for the next pass');
   assert.equal(replies.peek('b')?.text, 'Other.', 'a session not asked about is kept');
 });
+
+test("a Gemini session's last message is read from its conversation store, and again once the store changes", async () => {
+  const { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } = await import('../test/agy.ts');
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = await mkdtemp(join(tmpdir(), 'ah-replies-agy-'));
+  const t0 = Date.parse(at);
+  const conv = { ...agyFixture, id: 'gem1' };
+  const file = writeAgyConversation(dir, conv, [agyUserStep(0, 'fix the flaky test', t0), agyReplyStep(1, 'Fixed: the **retry** was racing.', t0 + 1000)]);
+  assert.deepEqual(await readLastSaid(file, 0, 'gemini'), { role: 'assistant', text: 'Fixed: the retry was racing.', at: t0 + 1000 });
+  const replies = new LastReplies();
+  const target = { uid: 'g', file, adapter: 'gemini' };
+  assert.equal(await replies.refresh([target]), true);
+  assert.equal(replies.peek('g')?.text, 'Fixed: the retry was racing.');
+  assert.equal(await replies.refresh([target]), false, 'unchanged: not read again');
+  // agy writes its next steps: the store changes, and its last message with it.
+  const db = new DatabaseSync(file);
+  const next = agyReplyStep(2, 'Pushed it.', t0 + 5000);
+  db.prepare('INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, ?, ?)').run(next.idx, next.type, next.status, Buffer.from(next.payload, 'base64'));
+  db.close();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await replies.refresh([target]), true);
+  assert.deepEqual(replies.peek('g'), { role: 'assistant', text: 'Pushed it.', at: t0 + 5000 });
+});
