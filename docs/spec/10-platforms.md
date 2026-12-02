@@ -171,6 +171,13 @@ this device's passkey in its autofill. The screen stays on while dictation
 listens (and while Read Aloud speaks, once the web has it), and lets go when it
 stops.
 
+**Foldables.** Where the browser reports a fold (the Viewport Segments API:
+Chrome on foldables, and any browser that adopts it), ah follows it as the app
+does on iPhone Duo. Open like a book, the sidebar is the left page and the page
+the right one, instead of sliding over; with the sidebar hidden, two panes side
+by side divide at the fold. Held like a laptop, panes one above the other divide
+at it. The split you saved is kept for when the screen is flat again.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

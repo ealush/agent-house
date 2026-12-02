@@ -9,6 +9,7 @@ import { glide, popIn } from './motion.ts';
 import { PanePicker } from './PanePicker.tsx';
 import { ShortcutHint } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
+import { foldLayout, type Fold, type ScreenBox } from './fold.ts';
 
 type Props = {
   layout: LayoutNode;
@@ -39,6 +40,8 @@ type Props = {
   onStartSession: (w: Win, prompt: string, preset?: string) => void;
   /** The single session this split was made from: it shrinks into its half instead of reappearing there. */
   origin?: string | null;
+  /** A foldable's hinge (fold.ts): the split that runs its way divides on it. */
+  fold?: Fold | null;
   /** History for a pane whose session ended, so it can offer Resume in place. */
   endedFor: (key: string) => HistoryItem | null;
   feedFor: (host: string, harness: string) => string | null;
@@ -56,6 +59,8 @@ export function Workspace(props: Props) {
   const [newIn, setNewIn] = useState<string | null>(null);
   const [dropPane, setDropPane] = useState<string | null>(null);
   const [paneDrag, setPaneDrag] = useState<Path | null>(null);
+  // Where the workspace sits on the screen, while there's a fold to divide at.
+  const [onScreen, setOnScreen] = useState<ScreenBox | null>(null);
 
   const savedGroups = useSavedGroups(props.multiHost);
   const orderedWindows = sidebarOrder(windows, props.multiHost, savedGroups);
@@ -282,7 +287,8 @@ export function Workspace(props: Props) {
   // Panes are drawn flat, each placed by its box, so one stays mounted (terminal
   // and all) while splits open and close around it. Every change of place
   // plays from where the pane was, like windows on a tiling desktop.
-  const { tiles, seams } = tileBoxes(layout);
+  // On a foldable, the split that runs the fold's way divides on it (as drawn; what's saved stays).
+  const { tiles, seams } = tileBoxes((!props.narrow && foldLayout(layout, props.fold ?? null, onScreen)) || layout);
   const seen = new Map<string, number>();
   const placed = tiles.map((t) => {
     const n = seen.get(t.sessionKey) ?? 0;
@@ -291,6 +297,18 @@ export function Workspace(props: Props) {
     return { ...t, id: `${t.sessionKey}#${n}`, box: zoom ? FULL : t.box, zoom, hidden: !!zoomed && !zoom };
   });
   const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || !props.fold) return setOnScreen(null);
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setOnScreen((was) => (was && was.left === r.left && was.top === r.top && was.width === r.width && was.height === r.height ? was : { left: r.left, top: r.top, width: r.width, height: r.height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [props.fold]);
   const shown = useRef<Map<string, Box> | null>(null);
   const resizing = useRef(false);
   const geometry = JSON.stringify(placed.map((t) => [t.id, t.box, t.hidden]));

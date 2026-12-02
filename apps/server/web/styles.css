@@ -265,6 +265,15 @@ code,
   display: none;
 }
 
+/* A foldable open like a book (App.tsx): the sidebar is the left page, the page starts past
+   the hinge. */
+.app.book > .sidebar {
+  width: calc(var(--fold-x) - 16px);
+}
+.app.book > .main {
+  margin-left: var(--fold-gap);
+}
+
 .side-nav {
   display: flex;
   flex-direction: column;
