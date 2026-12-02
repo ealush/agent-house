@@ -246,3 +246,49 @@ test('desktop: a diff line says what it is without colour: a sign you can see, a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** #3 with a long file (folded at first) and a finding deep in it. */
+async function deepFinding() {
+  await fetched(3);
+  const has = (await (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`)).json()).some((f: { title: string }) => f.title === 'Name the bound');
+  if (has) return;
+  await host.push(3, 'big.ts', Array.from({ length: 450 }, (_, i) => `export const v${i + 1} = ${i + 1};`).join('\n') + '\n');
+  await until(async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/layers/3/diff?mode=this`)).body.includes('big.ts'), 20_000, '#3 has big.ts');
+  await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 3, severity: 'blocking', title: 'Name the bound', path: 'big.ts', lineStart: 420, lineEnd: 420 } });
+}
+
+test('phone: a finding opens the diff at its line, unfolding its file', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  const card = page.locator('li.finding', { hasText: 'Name the bound' });
+  await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).tap();
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
+  await line.waitFor({ timeout: 20_000 });
+  await until(async () => line.evaluate((el) => el === document.activeElement), 10_000, 'the line has focus');
+  const box = (await line.boundingBox())!;
+  assert.ok(box.y > 0 && box.y + box.height < 844, `the line is on screen (${Math.round(box.y)})`);
+  if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: join(shots, 'phone-finding-jump.png') }));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the blocking-findings badge opens the findings, and a finding opens its line from any scope', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  // Folded away, then the badge brings the findings back into view.
+  const fold = page.getByRole('button', { name: /Comments & Findings/ });
+  await fold.waitFor({ timeout: 20_000 });
+  if ((await fold.getAttribute('aria-expanded')) === 'true') await fold.click();
+  await page.getByRole('button', { name: '1 blocking' }).click();
+  assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+  const card = page.locator('li.finding', { hasText: 'Name the bound' });
+  await card.waitFor();
+  // From main shows big.ts too; Since review wouldn't: jump from the cumulative scope works, by its line on the new side.
+  await page.getByRole('tablist', { name: 'Diff' }).getByRole('tab', { name: 'From main' }).click();
+  await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).click();
+  const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
+  await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the line has focus');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

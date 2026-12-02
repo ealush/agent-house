@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { parsePatch } from '../Git.tsx';
 import { Icon } from '../icons.tsx';
 import type { Finding } from '../reviewApi.ts';
@@ -21,6 +21,18 @@ export function isGeneratedFile(path: string): boolean {
   if (name.includes('bundle-size.baseline') || name.endsWith('.snap') || name.endsWith('.min.js') || name.endsWith('.min.css') || name.endsWith('.pb.go') || name.endsWith('.g.dart') || /\.generated\.[^.]+$/.test(name)) return true;
   if (p.startsWith('dist/') || p.includes('/dist/') || p.startsWith('generated/') || p.includes('/generated/')) return true;
   return false;
+}
+
+/**
+ * Scroll an element into view, and again a frame later if it isn't there: WebKit drops the
+ * first scroll while a phone's tab change is still settling (the line stayed 9,000 px down).
+ */
+export function bringIntoView(el: HTMLElement, block: ScrollLogicalPosition) {
+  el.scrollIntoView({ block });
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ block });
+  });
 }
 
 /** A finding's first line is its title; the rest is the why. */
@@ -60,6 +72,8 @@ export function ReviewDiff({
   onAsk,
   onAskFile,
   touch = false,
+  jump = null,
+  onJumpMissed,
 }: {
   patch: string;
   findings: Finding[];
@@ -72,6 +86,10 @@ export function ReviewDiff({
   onAskFile?: (path: string) => void;
   /** A finger, not a pointer: a second tap stretches the selection, and a bar at the bottom asks or files. */
   touch?: boolean;
+  /** A line to bring into view (a finding's), by its number on the new side; `n` tells one ask from the next. */
+  jump?: { path: string; line: number; n: number } | null;
+  /** The line asked for isn't in this patch. */
+  onJumpMissed?: () => void;
 }) {
   const files = useMemo(() => parsePatch(patch), [patch]);
   // The line you clicked, and the other end of a Shift+click range.
@@ -90,6 +108,28 @@ export function ReviewDiff({
     }
     return m;
   }, [findings]);
+
+  // Bring the asked-for line into view: its file unfolded first, then the line centred and focused.
+  const [landing, setLanding] = useState<{ path: string; line: number } | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    const file = files.find((f) => f.path === jump.path);
+    if (!file || !file.lines.some((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line)) return onJumpMissed?.();
+    setFolded((s) => (s.has(jump.path) ? new Set([...s].filter((x) => x !== jump.path)) : s));
+    setUnfolded((s) => (s.has(jump.path) ? s : new Set([...s, jump.path])));
+    setLanding({ path: jump.path, line: jump.line });
+  }, [jump?.n, files]);
+  useEffect(() => {
+    if (!landing) return;
+    const el = [...document.querySelectorAll<HTMLElement>('.review-diff section[data-path]')].find((x) => x.dataset.path === landing.path)?.querySelector<HTMLElement>(`.dl[data-n="${landing.line}"]`);
+    if (!el) return;
+    setLanding(null);
+    bringIntoView(el, 'center');
+    if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+  }, [landing, unfolded, folded]);
 
   if (!files.length) return <p className="panel-msg">No changes.</p>;
 
@@ -126,7 +166,7 @@ export function ReviewDiff({
           else setFolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
         };
         return (
-          <section key={f.path} className="diff-block">
+          <section key={f.path} className="diff-block" data-path={f.path}>
             <div className="diff-file-row">
               <button type="button" className="diff-file" onClick={toggle} aria-expanded={!shut}>
                 <span className={`fold-mark ${shut ? 'shut' : ''}`} aria-hidden>
@@ -178,6 +218,7 @@ export function ReviewDiff({
                     <div
                       className={`dl ${l.kind} ${pickable ? 'pickable' : ''} ${here ? 'marked' : ''} ${inRange ? 'picked' : ''}`}
                       tabIndex={pickable ? (stop ? 0 : -1) : undefined}
+                      data-n={l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? l.n : undefined}
                       role={pickable ? 'button' : undefined}
                       aria-pressed={pickable ? inRange : undefined}
                       aria-label={pickable && kind ? `${KIND_WORD[kind]} line ${l.n ?? ''}: ${l.text}${marked}` : undefined}

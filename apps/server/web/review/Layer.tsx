@@ -321,6 +321,9 @@ export function LayerView({
   const busy = busyLabel !== null;
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffTry, setDiffTry] = useState(0);
+  // A finding's line to bring into view in the diff (its Show in the diff).
+  const [jump, setJump] = useState<{ path: string; line: number; n: number } | null>(null);
+  const findingsRef = useRef<HTMLElement>(null);
   // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
   const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
   const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
@@ -343,6 +346,7 @@ export function LayerView({
     setView('changes');
     setSelected(new Set());
     setTab(firstTab());
+    setJump(null);
     setChecksOpen(layer.checks.fail > 0);
     fileJumpRef.current = -1;
     findingJumpRef.current = -1;
@@ -620,6 +624,27 @@ export function LayerView({
       throw e;
     }
   };
+  /** Open the diff at a finding's line: its tab, its file unfolded. A scope that doesn't have the line falls back to This PR. */
+  const showLocation = (f: Finding) => {
+    if (!f.path || !f.lineStart) return;
+    if (narrow) setTab('diff');
+    else setView('changes');
+    setJump({ path: f.path, line: f.lineStart, n: Date.now() });
+  };
+  const jumpMissed = () => {
+    if (diffMode !== 'this') return setMode('this');
+    toast(`${jump?.path}:${jump?.line} isn't in this diff any more`);
+    setJump(null);
+  };
+  /** The findings, brought up: unfolded, in view (the badges' destination). */
+  const showFindings = () => {
+    if (narrow) setTab('findings');
+    else {
+      setView('changes');
+      setFindingsOpen('open');
+    }
+    requestAnimationFrame(() => findingsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
   const discuss = (f: Finding) => {
     const ctx = { kind: 'finding' as const, id: f.id };
     onDiscuss({ ctx, label: f.title, key: attachKey(ctx) });
@@ -827,9 +852,13 @@ export function LayerView({
         <span className="glance-pill">No CI checks</span>
       )}
       {layer.blocking > 0 ? (
-        <span className="glance-pill bad">{layer.blocking} blocking</span>
+        <button type="button" className="glance-pill bad clickable" onClick={showFindings} title="Show the findings">
+          {layer.blocking} blocking
+        </button>
       ) : layer.open > 0 ? (
-        <span className="glance-pill warn">{layer.open} open finding{layer.open === 1 ? '' : 's'}</span>
+        <button type="button" className="glance-pill warn clickable" onClick={showFindings} title="Show the findings">
+          {layer.open} open finding{layer.open === 1 ? '' : 's'}
+        </button>
       ) : (
         <span className="glance-pill">No open findings</span>
       )}
@@ -1086,6 +1115,7 @@ export function LayerView({
       onImport={importThreads}
       importing={importing}
       onDiscuss={discuss}
+      onShowLocation={showLocation}
     />
   );
 
@@ -1108,7 +1138,7 @@ export function LayerView({
     </footer>
   );
   const findingsSection = (
-    <section className={`layer-findings ${findingsOpen === 'open' ? 'open' : ''}`} aria-label="Findings">
+    <section ref={findingsRef} className={`layer-findings ${findingsOpen === 'open' ? 'open' : ''}`} aria-label="Findings">
       <button className="findings-fold" aria-expanded={findingsOpen === 'open'} onClick={() => setFindingsOpen(findingsOpen === 'open' ? 'closed' : 'open')}>
         <span className="fold-mark" aria-hidden>
           <Icon name="back" size={14} />
@@ -1168,6 +1198,8 @@ export function LayerView({
           onSendLine={mode === 'cumulative' || layer.state !== 'open' ? undefined : sendLine}
           sessionName={sessionDisplay}
           touch={narrow}
+          jump={jump}
+          onJumpMissed={jumpMissed}
           onAsk={(x, note) => {
             const ctx = { kind: 'lines' as const, pr: layer.pr, path: x.path, start: x.start, end: x.end, text: x.text };
             const name = x.path.split('/').pop();
@@ -1245,7 +1277,7 @@ export function LayerView({
               {banner}
               {contextCard}
               {about}
-              <h3 className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>
+              <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>
               {findingsPane}
               <Gates layer={layer} />
             </>

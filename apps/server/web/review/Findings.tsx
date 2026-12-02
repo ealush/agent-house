@@ -42,6 +42,7 @@ export function FindingRow({
   verdict,
   followup,
   onDiscuss,
+  onShowLocation,
 }: {
   f: Finding;
   api: ReviewApi;
@@ -54,6 +55,8 @@ export function FindingRow({
   followup?: boolean;
   /** Bring it to the reviewer's conversation. */
   onDiscuss?: (f: Finding) => void;
+  /** Open the diff at its line. */
+  onShowLocation?: (f: Finding) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -117,7 +120,14 @@ export function FindingRow({
             {f.title}
           </button>
           <span className="finding-meta">
-            {where(f) && <span className="mono">{where(f)}</span>}
+            {where(f) &&
+              (onShowLocation && f.lineStart ? (
+                <button type="button" className="mono where-link" onClick={() => onShowLocation(f)} aria-label={`Show ${where(f)} in the diff`} title="Show it in the diff">
+                  {where(f)}
+                </button>
+              ) : (
+                <span className="mono">{where(f)}</span>
+              ))}
             <span>{SOURCE(f.source)}</span>
             {!followup && f.ownerPr !== f.foundOnPr && owner && <span>for {owner.role || `#${owner.pr}`}</span>}
             {f.ghUrl && (
@@ -416,6 +426,7 @@ export function FindingsList({
   onImport,
   importing,
   onDiscuss,
+  onShowLocation,
 }: {
   api: ReviewApi;
   stackId: string;
@@ -433,6 +444,7 @@ export function FindingsList({
   onImport: () => void;
   importing: boolean;
   onDiscuss?: (f: Finding) => void;
+  onShowLocation?: (f: Finding) => void;
 }) {
   const [showClosed, setShowClosed] = useState(false);
   const mine = findings.filter((f) => f.ownerPr === layer.pr || f.foundOnPr === layer.pr);
@@ -451,7 +463,7 @@ export function FindingsList({
     setSelected(next);
   };
   const row = (f: Finding, opts: { select?: boolean; followup?: boolean } = {}) => (
-    <FindingRow key={f.id} f={f} api={api} stackId={stackId} layers={layers} selected={selected.has(f.id)} onSelect={opts.select ? (on) => toggle(f.id, on) : undefined} onChanged={onChanged} verdict={verdicts.get(f.id)} followup={opts.followup} onDiscuss={onDiscuss} />
+    <FindingRow key={f.id} f={f} api={api} stackId={stackId} layers={layers} selected={selected.has(f.id)} onSelect={opts.select ? (on) => toggle(f.id, on) : undefined} onChanged={onChanged} verdict={verdicts.get(f.id)} followup={opts.followup} onDiscuss={onDiscuss} onShowLocation={onShowLocation} />
   );
   return (
     <div className="findings">
