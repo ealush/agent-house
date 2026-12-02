@@ -83,9 +83,13 @@ struct InboxView: View {
                         InboxListSwitch(showsNotes: $showsNotes, sessions: rows.count, notes: notes.count)
                             .transition(.opacity)
                     }
+                    #if targetEnvironment(macCatalyst)
+                    Spacer(minLength: 8)
+                    InboxMacActions(scene: scene, hub: hub, space: space)
+                    #endif
                 }
                 // Room over it: tucked, it rests clear of the bar's soft edge, which blurred it.
-                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: Self.titleTrailing))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .id(InboxScroll.title)
@@ -316,6 +320,12 @@ struct InboxView: View {
             if let asked, asked != search.query { search.query = asked }
         }
         .ahPage(project?.title ?? "Inbox")
+        #if targetEnvironment(macCatalyst)
+        // The Mac's actions are on the title's line (InboxMacActions): no bar of the phone's
+        // round buttons over the page, nor the band it took, nor the soft edge it fades under.
+        .toolbar(.hidden, for: .navigationBar)
+        .scrollEdgeEffectHidden(true, for: .top)
+        #endif
         .toolbar {
             // Bar glyphs in the label color; only the primary action (New) carries the tint, in
             // a glass of its own, as iOS 26 bars do.
@@ -449,7 +459,7 @@ struct InboxTitle: View {
         .accessibilityHint("Shows one Space's sessions, or makes a new Space")
         .accessibilityIdentifier("inbox-project")
         .accessibilityAddTraits(.isHeader)
-        let said = Text(summary).font(.custom(AhType.ui, size: 15, relativeTo: .subheadline)).foregroundStyle(theme.text2)
+        let said = Text(summary).font(InboxView.summaryFont).foregroundStyle(theme.text2)
             .contentTransition(.numericText())
         // Beside the title while both fit on its line, under it when they don't: a line of
         // its own pushed the sessions down for a few words.
@@ -764,7 +774,7 @@ struct SessionRowView: View {
             // Idle says nothing, so a list at rest is names and places, and what's working
             // or waiting stands out of it.
             HStack(spacing: 12) {
-                AgentMark(agent: row.dto.agent, size: 32)
+                AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         titleLine(onAccent: onAccent, scmMark: false)
@@ -1841,3 +1851,62 @@ extension SearchQuery {
         set { scope = newValue == "all" ? nil : newValue }
     }
 }
+
+extension InboxView {
+    /// A page row's agent mark: 32 pt on a phone and iPad, 24 on a Mac's denser rows.
+    static var rowMark: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 24
+        #else
+        return 32
+        #endif
+    }
+
+    /// The count beside the title ("6 idle."): 15 pt, the Mac's body size on a Mac.
+    static var summaryFont: Font {
+        #if targetEnvironment(macCatalyst)
+        return .ah(.body)
+        #else
+        return .custom(AhType.ui, size: 15, relativeTo: .subheadline)
+        #endif
+    }
+
+    /// The title row's end: the Mac's actions sit there, clear of the list's edge.
+    static var titleTrailing: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 16
+        #else
+        return 0
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+/// The Inbox's actions on a Mac, where a Mac window has them: on the title's line, a borderless
+/// Group By and a bordered New Session. The phone and iPad keep them in the bar.
+private struct InboxMacActions: View {
+    let scene: SceneModel
+    let hub: HubStore
+    let space: InboxProject?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: MacSpace.s) {
+            if let space {
+                SpaceMenu(scene: scene, hub: hub, project: space).tint(.primary)
+            }
+            Menu { InboxGroupingPicker(scene: scene) } label: { Image(systemName: "rectangle.3.group") }
+                .menuOrder(.fixed)
+                .buttonStyle(.borderless)
+                .tint(theme.text2)
+                .accessibilityLabel("Group By")
+                .help("Group By")
+            Button { scene.perform("new-session") } label: { Label("New Session", systemImage: "plus") }
+                .buttonStyle(.bordered)
+                .help("New Session")
+        }
+        .font(.ah(.body))
+        .fixedSize()
+    }
+}
+#endif

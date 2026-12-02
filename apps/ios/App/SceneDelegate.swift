@@ -30,6 +30,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let titlebar = windowScene.titlebar {
             titlebar.titleVisibility = .hidden
             titlebar.toolbar = nil
+            // One surface from the window's top edge down: no line under the title bar.
+            titlebar.separatorStyle = .none
         }
         #endif
         let window = KeyboardSensingWindow(windowScene: windowScene)
