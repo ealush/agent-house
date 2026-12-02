@@ -131,6 +131,15 @@ const parse = <T>(s: string | null | undefined, d: T): T => {
   }
 };
 
+/** What a session last said, as far as ah has read it (role, time, words); null when unknown. */
+const saidOf = (w: WindowView | undefined): string | null => (w?.reply ? `${w.reply.role}\u0000${w.reply.at}\u0000${w.reply.text}` : null);
+
+/**
+ * How long the same "finished" about a session whose words ah can't read is held back as a repeat:
+ * past it, it goes again (it may be a turn that said something ah couldn't see).
+ */
+const REPEAT_UNREAD_SECONDS = 600;
+
 /** What to look for in a transcript to know a message arrived: its longest line, as written. */
 function needle(text: string): string {
   const lines = text.split('\n').map((l) => l.trim());
@@ -194,6 +203,12 @@ export class Scheduler {
   private busySaid = new Map<string, string | null>();
   /** Last waiting episode fired per `${jobId}:${uid}`, so one prompt never triggers twice. */
   private waitingSeen = new Map<string, string>();
+  /**
+   * The last "finished" (`idle`) told to each session about each other one, `${target}\0${about}`:
+   * its words, what the session had last said then, and when. The same again, with nothing said
+   * since, isn't told twice (whatever trigger or job it came from).
+   */
+  private toldIdle = new Map<string, { text: string; said: string | null; at: number }>();
   /** Last overlap signature seen per `${jobId}:${pairKey}` so the same overlap fires once. */
   private overlapSeen = new Map<string, string>();
   private summary: JobsState = { next: [], running: [], waiting: [], uncertain: [] };
@@ -508,7 +523,7 @@ export class Scheduler {
           return;
         }
       }
-      await this.act(run, job, action);
+      await this.act(run, job, action, windows);
     } catch (err) {
       await this.fail(run.id, (err as Error).message, err instanceof JobError && err.code === 'missing_input' ? false : true);
     }
@@ -522,7 +537,7 @@ export class Scheduler {
     if (ok.count) await this.finished(run.id, 'skipped');
   }
 
-  private async act(run: RunRow, job: JobRow, action: LaunchAction | SendAction): Promise<void> {
+  private async act(run: RunRow, job: JobRow, action: LaunchAction | SendAction, windows: WindowView[] = []): Promise<void> {
     if (action.kind === 'launch') {
       const prompt = await this.fill(action.prompt, run);
       // The uid first: a restart finds out whether the launch happened by looking for it.
@@ -544,7 +559,20 @@ export class Scheduler {
       const about = action.about && (job.createdBy.startsWith('system:') || jobActor === uid) ? await this.fill(action.about, run).then((ref) => this.deps.resolveTarget(ref)).catch(() => null) : null;
       const event = about && action.event ? await this.fill(action.event, run).catch(() => null) : null;
       const from: Sender | undefined = about ? { kind: 'event', session: about, ...(event ? { event } : {}) } : undefined;
+      // The same "finished" as the last one told about that session, and nothing said there since
+      // (an agent pausing for its own subagents, a wake ah can't tell from a turn): not told again.
+      const told = about && event === 'idle' ? `${uid}\0${about}` : null;
+      const said = told ? saidOf(windows.find((w) => w.uid === about)) : null;
+      const last = told ? this.toldIdle.get(told) : undefined;
+      if (last && last.text === text && last.said === said && (said !== null || now() - last.at < REPEAT_UNREAD_SECONDS)) {
+        await this.skip(run, 'the same event was told just before, with nothing said since');
+        return;
+      }
       const out = await this.deps.send(uid, text, run.id, jobActor, from);
+      if (told) {
+        if (this.toldIdle.size > 1000) this.toldIdle.clear();
+        this.toldIdle.set(told, { text, said, at: now() });
+      }
       await this.setDelivery(run, { acceptedAt: now(), outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
     }
   }
@@ -781,7 +809,6 @@ export class Scheduler {
       };
       // A turn that ends on what the session had last said when it started is a wake (its background
       // task, a hook) that said nothing: not a turn to report. Unknown (nothing read) is reported.
-      const saidOf = (w: WindowView): string | null => (w.reply ? `${w.reply.role}\u0000${w.reply.at}\u0000${w.reply.text}` : null);
       const saidNothing = (w: WindowView, before: string | null | undefined) => before != null && saidOf(w) === before;
       const eventOf = (kind: SessionEventOutcome['kind'], w?: WindowView, rec?: SessionRecord, extra?: Partial<SessionEventOutcome>): Record<string, unknown> => ({
         event: {

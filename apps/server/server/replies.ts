@@ -3,7 +3,7 @@
 // again only when that file has grown. Lists used to show `detail`, the last tool the
 // agent ran ("$ git push …"), which says little once a turn is over.
 import { open, stat } from 'node:fs/promises';
-import { ADAPTERS } from './feed/feed.ts';
+import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
 
 /** `role`: who said it (the person, or the agent); `text`: its words, plain, clipped. */
@@ -41,10 +41,13 @@ export function lastSaid(entries: Entry[]): LastReply | null {
   return null;
 }
 
-/** The last message in the final `TAIL_BYTES` of a line transcript. */
+/** The last message in the final `TAIL_BYTES` of a line transcript, or in a whole document (a SQLite store: Gemini's). */
 export async function readLastSaid(file: string, size: number, adapter: string): Promise<LastReply | null> {
   const parse = ADAPTERS[adapter];
-  if (!parse) return null;
+  if (!parse) {
+    const doc = DOC_ADAPTERS[adapter];
+    return doc ? lastSaid((await doc(file)) ?? []) : null;
+  }
   const start = Math.max(0, size - TAIL_BYTES);
   const fh = await open(file, 'r');
   try {
@@ -69,9 +72,23 @@ export async function readLastSaid(file: string, size: number, adapter: string):
 
 export type ReplyTarget = { uid: string; file: string; adapter: string };
 
+/**
+ * How a conversation stands, to read it again only once it's changed: a line transcript's size; a
+ * document's store (without the `#<id>` of one many share) and its write-ahead log, by size and time.
+ */
+async function versionOf(t: ReplyTarget): Promise<{ size: number; version: string } | null> {
+  if (ADAPTERS[t.adapter]) {
+    const s = await stat(t.file).catch(() => null);
+    return s ? { size: s.size, version: String(s.size) } : null;
+  }
+  const store = t.file.includes('#') ? t.file.slice(0, t.file.lastIndexOf('#')) : t.file;
+  const [s, wal] = await Promise.all([store, `${store}-wal`].map((f) => stat(f).catch(() => null)));
+  return s ? { size: s.size, version: `${s.size}:${s.mtimeMs}:${wal?.size ?? 0}:${wal?.mtimeMs ?? 0}` } : null;
+}
+
 /** Each live session's last message, kept between ticks. */
 export class LastReplies {
-  private known = new Map<string, { file: string; size: number; reply: LastReply | null }>();
+  private known = new Map<string, { file: string; version: string; reply: LastReply | null }>();
   private running: Promise<boolean> | null = null;
 
   /** What `uid` last said, as far as read so far. */
@@ -102,12 +119,12 @@ export class LastReplies {
     const live = new Set(targets.map((t) => t.uid));
     if (prune) for (const uid of [...this.known.keys()]) if (!live.has(uid)) this.known.delete(uid);
     for (const t of targets) {
-      const s = await stat(t.file).catch(() => null);
-      if (!s) continue;
+      const v = await versionOf(t);
+      if (!v) continue;
       const before = this.known.get(t.uid);
-      if (before && before.file === t.file && before.size === s.size) continue;
-      const reply = await readLastSaid(t.file, s.size, t.adapter).catch(() => before?.reply ?? null);
-      this.known.set(t.uid, { file: t.file, size: s.size, reply });
+      if (before && before.file === t.file && before.version === v.version) continue;
+      const reply = await readLastSaid(t.file, v.size, t.adapter).catch(() => before?.reply ?? null);
+      this.known.set(t.uid, { file: t.file, version: v.version, reply });
       if (JSON.stringify(reply) !== JSON.stringify(before?.reply ?? null)) changed = true;
     }
     return changed;

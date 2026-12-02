@@ -498,6 +498,65 @@ test("scheduler: a sign-in screen's spinner turning wakes the manager once", asy
   }
 });
 
+test("scheduler: the same 'finished' about a session isn't told its manager again with nothing said there since (Claude, Gemini)", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T10:00:00Z') });
+  try {
+    for (const agent of ['claude', 'gemini']) {
+      const b = await bed();
+      b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+      b.sessions.set('worker', { uid: 'worker', status: 'idle', queue: [], transcript: [] });
+      // Gemini pausing for its own subagents: what it said, unread (null), or read and unchanged.
+      let reply: WindowView['reply'] = null;
+      const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, agent, feed: agent, reply } : w));
+      const settle = async () => {
+        for (let i = 0; i < 6; i++) {
+          await b.sched.tick(windows());
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      };
+      // As the Chief's own watch has it (system-made, about the worker), run by hand here.
+      const job = await b.sched.create({
+        name: 'Chief watch finished',
+        action: { kind: 'send', target: 'manager', text: 'Finished its turn.', about: 'worker', event: 'idle' },
+        trigger: { kind: 'manual' },
+        policy: { until: 'delivered' },
+        createdBy: 'system:chief:manager',
+      });
+      const told = () => b.sent.filter((x) => x.uid === 'manager').length;
+      const tell = async () => {
+        t.mock.timers.setTime(Date.now() + 1000);
+        await b.sched.runNow(job.id);
+        await settle();
+      };
+      await tell();
+      assert.equal(told(), 1, `${agent}: told once`);
+      await tell();
+      await tell();
+      assert.equal(told(), 1, `${agent}: the same again, nothing said since: not told again`);
+      const runs = (await b.sched.get(job.id)).runs;
+      assert.deepEqual(runs.map((r) => r.state).sort(), ['skipped', 'skipped', 'succeeded']);
+      assert.match(runs.find((r) => r.state === 'skipped')!.outcome.skippedBecause!, /same event/);
+      // It says something: told again, even in the same words.
+      reply = { role: 'assistant', text: 'Waiting on my subagents.', at: Date.now() };
+      await tell();
+      assert.equal(told(), 2, `${agent}: something said since`);
+      await tell();
+      assert.equal(told(), 2, `${agent}: and once`);
+      // What it says can't be read: a repeat is held back a while, never for good.
+      reply = null;
+      await tell();
+      assert.equal(told(), 3, `${agent}: unread now, which is a change`);
+      await tell();
+      assert.equal(told(), 3);
+      t.mock.timers.setTime(Date.now() + 11 * 60_000);
+      await tell();
+      assert.equal(told(), 4, `${agent}: past the hold, told again`);
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 test('scheduler: non-transcript harnesses settle cleanly without hanging on readTranscript', async () => {
   const b = await bed();
   b.sessions.set('shell1', { uid: 'shell1', status: 'idle', queue: [], transcript: [] });
