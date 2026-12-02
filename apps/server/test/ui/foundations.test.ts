@@ -727,7 +727,7 @@ test("desktop: New session's first message and a note are composers too: @ compl
   await ctx.close();
 });
 
-test("desktop: text follows the reader's text size: 14px at the browser's default, and the type tokens scale with their setting", { skip, timeout: 60_000 }, async () => {
+test("desktop: text follows the reader's text size: 14px at the browser's default, and the type tokens and icons scale with their setting", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
@@ -736,16 +736,18 @@ test("desktop: text follows the reader's text size: 14px at the browser's defaul
       const probe = document.createElement('span');
       probe.style.fontSize = 'var(--type-13)';
       document.body.append(probe);
-      const out = { root: getComputedStyle(document.documentElement).fontSize, body: getComputedStyle(document.body).fontSize, token13: getComputedStyle(probe).fontSize };
+      // An icon drawn at 18 (icons.tsx), not one a stylesheet sizes in its place.
+      const icon = [...document.querySelectorAll<SVGElement>('.sidebar svg[width="18"]')].find((el) => el.getBoundingClientRect().width > 0)!;
+      const out = { root: getComputedStyle(document.documentElement).fontSize, body: getComputedStyle(document.body).fontSize, token13: getComputedStyle(probe).fontSize, icon18: icon.getBoundingClientRect().width };
       probe.remove();
       return out;
     });
-  assert.deepEqual(await sizes(), { root: '14px', body: '14px', token13: '13px' }, 'as before at the default');
+  assert.deepEqual(await sizes(), { root: '14px', body: '14px', token13: '13px', icon18: 18 }, 'as before at the default');
   // The reader's browser set to larger text (20px for 16px).
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20 } });
   await page.reload({ waitUntil: 'networkidle' });
-  assert.deepEqual(await sizes(), { root: '17.5px', body: '17.5px', token13: '16.25px' }, 'grown with the reader\'s setting');
+  assert.deepEqual(await sizes(), { root: '17.5px', body: '17.5px', token13: '16.25px', icon18: 22.5 }, 'grown with the reader\'s setting, icons too');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

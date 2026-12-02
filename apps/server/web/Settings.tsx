@@ -124,7 +124,7 @@ function SettingsList() {
                 <li key={id}>
                   <button className="ios-row" onClick={() => openSection(id)}>
                     <span className="ios-tile" style={{ background: TILE[id] }}>
-                      <Icon name={s.icon} size={17} />
+                      <Icon name={s.icon} size={16} />
                     </span>
                     <span className="ios-label">{s.label}</span>
                     {id === 'appearance' && <span className="ios-value">{theme[0].toUpperCase() + theme.slice(1)}</span>}

@@ -149,7 +149,7 @@ export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }:
             }}
           >
             @
-            <Icon name="close" size={10} />
+            <Icon name="close" size={12} />
           </span>
           {text.slice(m.start + 1, m.end)}
           </>)}
