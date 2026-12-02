@@ -65,7 +65,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     private static var deviceName: String {
         #if targetEnvironment(macCatalyst)
-        return DeviceDescriptor.macName(hostName: ProcessInfo.processInfo.hostName)
+        return DeviceDescriptor.thisMacName
         #else
         return DeviceDescriptor.sanitizedName(UIDevice.current.model)
         #endif

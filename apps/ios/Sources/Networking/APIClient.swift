@@ -640,13 +640,15 @@ struct DeviceDescriptor: Sendable, Equatable {
         return trimmed.isEmpty ? "iPhone" : trimmed
     }
 
-    /// A Mac's name from its host name ("Evyatars-MacBook-Pro.local" → "Evyatars MacBook Pro"):
-    /// on a Mac the system calls the device an iPad.
-    static func macName(hostName: String) -> String {
-        var name = hostName
-        if name.hasSuffix(".local") { name = String(name.dropLast(".local".count)) }
-        let words = name.replacingOccurrences(of: "-", with: " ")
-        let cleaned = sanitizedName(words)
+    /// A Mac's name: its Computer Name (System Settings → General → About → Name,
+    /// "Evyatar’s MacBook Air" → "Evyatars MacBook Air"), else its host name without the
+    /// network's domain ("Evyatars-MacBook-Pro.local" → "Evyatars MacBook Pro", "Mac.lan" →
+    /// "Mac"): on a Mac the system calls the device an iPad.
+    static func macName(computerName: String? = nil, hostName: String) -> String {
+        // "iPhone" is what the filter answers for a name with nothing left in it.
+        if let computerName, case let named = sanitizedName(computerName), named != "iPhone" { return named }
+        let host = hostName.split(separator: ".", maxSplits: 1).first.map(String.init) ?? ""
+        let cleaned = sanitizedName(host.replacingOccurrences(of: "-", with: " "))
         return cleaned == "iPhone" ? "Mac" : cleaned
     }
 

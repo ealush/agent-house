@@ -336,6 +336,13 @@ import Testing
     #expect(DeviceDescriptor.macName(hostName: "Evyatars-MacBook-Pro.local") == "Evyatars MacBook Pro")
     #expect(DeviceDescriptor.macName(hostName: "studio") == "studio")
     #expect(DeviceDescriptor.macName(hostName: "") == "Mac")
+    // The network's domain is no part of the name (a Mac on a home router's DHCP was "Mac.lan").
+    #expect(DeviceDescriptor.macName(hostName: "Mac.lan") == "Mac")
+    #expect(DeviceDescriptor.macName(hostName: "evyatars-Air.lan") == "evyatars Air")
+    // The Computer Name from System Settings comes first, apostrophes and all dropped by the server's filter.
+    #expect(DeviceDescriptor.macName(computerName: "evyatar’s MacBook Air", hostName: "Mac.lan") == "evyatars MacBook Air")
+    #expect(DeviceDescriptor.macName(computerName: "", hostName: "studio.local") == "studio")
+    #expect(DeviceDescriptor.macName(computerName: "’’", hostName: "") == "Mac")
 }
 
 @Test func onlyStatusesThatNeedYouAskForWords() {
