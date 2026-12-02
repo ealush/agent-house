@@ -272,6 +272,9 @@ export function App({ onLock }: { onLock: () => void }) {
   const [focusPath, setFocusPath] = useState<Path | null>(null);
   // The single session a split was just made from, so its pane grows out of the full view.
   const splitOrigin = useRef<string | null>(null);
+  /** The session open last, which a note opened as a pane goes beside. */
+  const lastSession = useRef<string | null>(null);
+  if (selected) lastSession.current = selected;
   // Where the last pane of a closing split was, so the single view can grow out of it.
   const collapseFrom = useRef<DOMRect | null>(null);
   const reorders = useRef<Record<string, Promise<unknown>[]>>({});
@@ -851,6 +854,24 @@ export function App({ onLock }: { onLock: () => void }) {
     (!selected && !layout) || chooserFocused,
   );
 
+  /**
+   * A note in a pane beside the session open last (the app's Open as New Pane), or beside the
+   * first one in the sidebar; with no session at all, beside a pane that asks what goes there.
+   */
+  function openNoteAsPane(id: string) {
+    const note = `note:${id}`;
+    const live = (k: string | null) => !!k && !!state?.windows.some((w) => w.key === k);
+    const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups)[0]?.key ?? null);
+    if (!base) {
+      setLayout(splitLeaf({ type: 'session', sessionKey: note }, note, 'horizontal', pickKey()));
+      setFocusPath(['first']);
+      return go({ page: 'inbox', selected: null });
+    }
+    go({ page: 'inbox', selected: base });
+    splitFrom(base, 'right', note);
+    setFocusPath(['second']);
+  }
+
   /** Enter split view from the single session. Without a session to show, the new half asks what goes there. */
   function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string) {
     const other = otherKey ?? pickKey();
@@ -1269,7 +1290,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       ) : shown === 'notes' ? (
         <Suspense fallback={<div className="page" />}>
-          <NotesView state={state} narrow={narrow} client={clientFor(state.hostname)} onNewSession={(o) => setCreating(o)} onOpenSession={(key) => open(key)} />
+          <NotesView state={state} narrow={narrow} client={clientFor(state.hostname)} onNewSession={(o) => setCreating(o)} onOpenSession={(key) => open(key)} onOpenAsPane={openNoteAsPane} />
         </Suspense>
       ) : shown === 'jobs' ? (
         <Suspense fallback={<div className="page" />}>
@@ -1478,6 +1499,8 @@ export function App({ onLock }: { onLock: () => void }) {
           <Workspace
             layout={layout}
             fold={fold}
+            state={state}
+            onNoteSession={(o) => setCreating(o)}
             windows={state.windows}
             narrow={narrow}
             touch={touch}

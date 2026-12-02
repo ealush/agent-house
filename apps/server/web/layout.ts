@@ -16,6 +16,9 @@ export const pickKey = (previous = '') => `${PICK}${previous}`;
 export const isPick = (key: string) => key.startsWith(PICK);
 export const pickPrevious = (key: string) => (isPick(key) ? key.slice(PICK.length) || null : null);
 
+/** A pane showing a note (notes.ts `noteKey`), beside the sessions: its editor, not a window. */
+export const isNoteKey = (key: string) => key.startsWith('note:');
+
 export function paneLeaves(node: LayoutNode, path: Path = []): Array<{ sessionKey: string; path: Path }> {
   return node.type === 'session' ? [{ sessionKey: node.sessionKey, path }] : [
     ...paneLeaves(node.first, [...path, 'first']),

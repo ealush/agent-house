@@ -442,3 +442,48 @@ test("phone: a note row held lifts into the note's menu, swiped left it deletes 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: a note opens as a pane beside a session, is written in there, closes as a pane, and a new pane can choose it', { skip, timeout: 120_000 }, async () => {
+  const buddy = await launch(ah, 'claude', ah.project, 'Pane buddy');
+  const id = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Side note', markdown: 'Beside the session', project: null } });
+  assert.equal(put.status, 201, put.body);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  // The session last open: the note goes beside it.
+  await page.goto(`http://localhost:${ah.port}/#${buddy.uid}`, { waitUntil: 'networkidle' });
+  await page.locator('.term .xterm, .gui').first().waitFor();
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
+  await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Open as New Pane' }).click();
+
+  const panes = page.locator('.workspace .pane');
+  await until(async () => (await panes.count()) === 2, 10_000, 'two panes');
+  const notePane = page.locator('.workspace .pane', { has: page.locator('.note-editor') });
+  const text = notePane.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  assert.equal(await text.inputValue(), 'Beside the session');
+  await page.locator('.workspace .pane', { hasText: 'Pane buddy' }).first().waitFor();
+  await shot(page, 'notes-10-pane.png');
+  await text.click();
+  await text.press('End');
+  await text.pressSequentially(', in a pane');
+  await until(async () => (await hostNotes()).find((n) => n.id === id)?.markdown === 'Beside the session, in a pane', 10_000, 'written from the pane');
+
+  // Its menu closes the pane: the session alone again.
+  await notePane.locator('.note-bar').getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Close Pane' }).click();
+  await until(async () => (await page.locator('.workspace .pane').count()) === 0, 5000, 'no split');
+  await page.locator('.term .xterm, .gui').first().waitFor();
+
+  // A new pane's chooser lists notes too.
+  await page.getByRole('button', { name: 'More' }).first().click();
+  await page.getByRole('menuitem', { name: 'Split right' }).click();
+  const chooser = page.locator('.pane-picker');
+  await chooser.getByRole('option', { name: /Side note/ }).click();
+  await notePane.getByRole('textbox', { name: 'Note', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

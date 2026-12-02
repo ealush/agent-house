@@ -14,7 +14,7 @@ import { useCombobox } from './combobox.ts';
 // twice (two viewers fight over its size). Type to filter, ↑↓ to move, Enter
 // to choose, Esc to cancel.
 
-type Row = { kind: 'win'; w: Win } | { kind: 'shell' } | { kind: 'new' };
+type Row = { kind: 'win'; w: Win } | { kind: 'note'; key: string; title: string } | { kind: 'shell' } | { kind: 'new' };
 
 export function PanePicker({
   windows,
@@ -25,7 +25,10 @@ export function PanePicker({
   onNewShell,
   onNewSession,
   onCancel,
+  notes = [],
 }: {
+  /** Notes that can sit in a pane (the app's chooser lists them), those already shown left out. */
+  notes?: Array<{ key: string; title: string }>;
   /** Live sessions in sidebar order. */
   windows: Win[];
   /** Keys already in a pane. */
@@ -66,7 +69,15 @@ export function PanePicker({
         .sort((a, b) => b.s - a.s)
         .map((x) => x.w)
     : others;
-  const rows: Row[] = [{ kind: 'shell' }, { kind: 'new' }, ...matched.map((w) => ({ kind: 'win' as const, w }))];
+  const shownNotes = notes.filter((n) => !onScreen.includes(n.key));
+  const notesMatched = q.trim()
+    ? shownNotes
+        .map((n) => ({ n, s: score(q, n.title) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .map((x) => x.n)
+    : shownNotes;
+  const rows: Row[] = [{ kind: 'shell' }, { kind: 'new' }, ...matched.map((w) => ({ kind: 'win' as const, w })), ...notesMatched.map((n) => ({ kind: 'note' as const, ...n }))];
   const at = Math.min(i, rows.length - 1);
   // A combobox to a screen reader, its current row kept in view (combobox.ts).
   const cb = useCombobox(at, rows.length, { label: 'Sessions' });
@@ -74,6 +85,7 @@ export function PanePicker({
   const choose = (r: Row | undefined) => {
     if (!r) return;
     if (r.kind === 'win') onChoose(r.w.key);
+    else if (r.kind === 'note') onChoose(r.key);
     else if (r.kind === 'shell') onNewShell();
     else onNewSession();
   };
@@ -146,6 +158,18 @@ export function PanePicker({
                 </span>
               </li>
             );
+          if (r.kind === 'note')
+            return (
+              <li key={r.key} {...common}>
+                <span className="chip sm">
+                  <Icon name="note" size={14} />
+                </span>
+                <span className="pane-picker-text">
+                  <span className="name">{r.title}</span>
+                  <span className="hint">Note</span>
+                </span>
+              </li>
+            );
           const { color } = look(r.w.agent);
           return (
             <li key={r.w.key} {...common} style={{ '--agent': color } as React.CSSProperties}>
@@ -161,7 +185,7 @@ export function PanePicker({
           );
         })}
       </ul>
-      {q.trim() && matched.length === 0 && <p className="pane-picker-empty hint">No other session matches “{q}”.</p>}
+      {q.trim() && matched.length === 0 && notesMatched.length === 0 && <p className="pane-picker-empty hint">No other session matches “{q}”.</p>}
     </div>
   );
 }

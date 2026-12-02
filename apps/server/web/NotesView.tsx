@@ -141,10 +141,18 @@ export function NoteRow({ note, book, state, on, onOpen, press }: { note: Note; 
 }
 
 /** What a note can start: a session there (New session, the note as its first message or a file), or one it's handed to. */
-type Props = { state: State; narrow: boolean; client: HostApi; onNewSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void; onOpenSession: (key: string) => void };
+type Props = {
+  state: State;
+  narrow: boolean;
+  client: HostApi;
+  onNewSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
+  onOpenSession: (key: string) => void;
+  /** A note in a pane beside the session last open (the app's Open as New Pane); not on a phone. */
+  onOpenAsPane?: (id: string) => void;
+};
 
 /** Scratchpads (docs/spec/15-scratchpads.md): Markdown notes with no agent behind them. */
-export function NotesView({ state, narrow, client, onNewSession, onOpenSession }: Props) {
+export function NotesView({ state, narrow, client, onNewSession, onOpenSession, onOpenAsPane }: Props) {
   const book = useNotes();
   const [openId, go] = useOpenNote();
   const notes = book.list();
@@ -232,13 +240,55 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
       )}
       <div className="notes-body">
         {(!narrow || !open) && list}
-        {open && <NoteEditor key={open.id} note={open} book={book} narrow={narrow} offline={book.offline} state={state} client={client} onNewSession={onNewSession} onOpenSession={onOpenSession} onBack={() => (history.state?.back ? history.back() : go(null, { replace: true }))} onGone={() => go(null, { replace: true })} onOpen={(id) => go(id)} />}
+        {open && <NoteEditor key={open.id} note={open} book={book} narrow={narrow} offline={book.offline} state={state} client={client} onNewSession={onNewSession} onOpenSession={onOpenSession} onBack={() => (history.state?.back ? history.back() : go(null, { replace: true }))} onGone={() => go(null, { replace: true })} onOpen={(id) => go(id)} onOpenAsPane={!narrow && onOpenAsPane ? () => onOpenAsPane(open.id) : undefined} />}
       </div>
     </div>
   );
 }
 
-type EditorProps = Omit<Props, 'narrow'> & {
+/**
+ * A note in a pane beside sessions (Workspace.tsx, a `note:<id>` leaf): its editor, with the
+ * pane's own Replace and Close in its menu. Followed to its new id when it's kept under one.
+ */
+export function NotePane({ id, state, client, onNewSession, onOpenSession, onShow, onReplace, onClose }: Omit<Props, 'narrow' | 'onOpenAsPane'> & { id: string; onShow: (id: string) => void; onReplace: () => void; onClose: () => void }) {
+  const book = useNotes();
+  const note = book.get(book.current(id));
+  useEffect(() => {
+    for (const n of book.takeNotices()) toast(n);
+  });
+  if (!note)
+    return (
+      <div className="pane-note-gone">
+        <p className="hint">This note was deleted.</p>
+        <button className="btn small" onClick={onClose}>
+          Close pane
+        </button>
+      </div>
+    );
+  return (
+    <NoteEditor
+      key={note.id}
+      note={note}
+      book={book}
+      narrow={false}
+      offline={book.offline}
+      state={state}
+      client={client}
+      onNewSession={onNewSession}
+      onOpenSession={onOpenSession}
+      onBack={onClose}
+      onGone={onClose}
+      onOpen={onShow}
+      extra={[
+        { label: 'Replace Pane…', icon: 'pane', run: onReplace },
+        { label: 'Close Pane', icon: 'close', run: onClose },
+      ]}
+    />
+  );
+}
+
+type EditorProps = Omit<Props, 'narrow' | 'onOpenAsPane'> & {
+  onOpenAsPane?: () => void;
   note: Note;
   book: NotesBook;
   narrow: boolean;
@@ -251,7 +301,7 @@ type EditorProps = Omit<Props, 'narrow'> & {
 };
 
 /** A note open to write in, with what it does in its bar and menu: the Notes page's, and a Space's. */
-export function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, onOpenSession, onBack, onGone, onOpen, extra = [] }: EditorProps) {
+export function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, onOpenSession, onBack, onGone, onOpen, onOpenAsPane, extra = [] }: EditorProps) {
   const [preview, setPreview] = useState(false);
   const [sheet, setSheet] = useState<'send' | 'box' | 'file' | 'project' | null>(null);
   const word = book.syncWord(note);
@@ -334,6 +384,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
         <NoteMenu
           narrow={narrow}
           items={[
+            ...(onOpenAsPane ? [{ label: 'Open as New Pane', icon: 'pane', run: onOpenAsPane } satisfies MenuItem, null] : []),
             ...(extra.length ? [...extra, null] : []),
             { label: 'Send to an Agent…', icon: 'send', off: !ready, run: () => setSheet('send') },
             { label: "Put in a Session's Box…", icon: 'reply', off: !ready, run: () => setSheet('box') },
