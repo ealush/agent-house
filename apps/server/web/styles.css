@@ -2068,6 +2068,20 @@ a.btn {
   line-height: 1.45;
 }
 
+/* Shared to ah (ShareDialog.tsx): what came in, as it will be sent, long text scrolling. */
+.share-in-text {
+  margin: 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--raised);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
 /* Short confirm / alert / prompt. Same chrome, tighter than a form dialog. */
 .dialog.ask {
   width: min(400px, calc(100vw - 24px));
