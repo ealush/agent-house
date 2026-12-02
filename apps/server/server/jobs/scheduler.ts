@@ -188,8 +188,10 @@ export class Scheduler {
   private ticking: Promise<void> | null = null;
   private reconciled = false;
   private executing = new Set<string>();
-  /** For fleet-wide (`uid: '*'`) `idle` triggers: `${jobId}:${uid}` → timestamp first seen working. */
-  private fleetBusy = new Map<string, number>();
+  /** For fleet-wide (`uid: '*'`) `idle` triggers: `${jobId}:${uid}` → first seen working, and what it had last said then. */
+  private fleetBusy = new Map<string, { at: number; said: string | null }>();
+  /** For one session's `idle` trigger, by job id: what it had last said when first seen working. */
+  private busySaid = new Map<string, string | null>();
   /** Last waiting episode fired per `${jobId}:${uid}`, so one prompt never triggers twice. */
   private waitingSeen = new Map<string, string>();
   /** Last overlap signature seen per `${jobId}:${pairKey}` so the same overlap fires once. */
@@ -777,6 +779,10 @@ export class Scheduler {
         const silent = t - lastProgress;
         return silent >= stallAfter ? silent : null;
       };
+      // A turn that ends on what the session had last said when it started is a wake (its background
+      // task, a hook) that said nothing: not a turn to report. Unknown (nothing read) is reported.
+      const saidOf = (w: WindowView): string | null => (w.reply ? `${w.reply.role}\u0000${w.reply.at}\u0000${w.reply.text}` : null);
+      const saidNothing = (w: WindowView, before: string | null | undefined) => before != null && saidOf(w) === before;
       const eventOf = (kind: SessionEventOutcome['kind'], w?: WindowView, rec?: SessionRecord, extra?: Partial<SessionEventOutcome>): Record<string, unknown> => ({
         event: {
           kind,
@@ -839,12 +845,13 @@ export class Scheduler {
           for (const w of windows) {
             if (excluded.has(w.uid) || !matchesScope(w.uid, w)) continue;
             const bk = `${job.id}:${w.uid}`;
+            const busy = this.fleetBusy.get(bk);
             if (w.status === 'busy' || w.status === 'waiting') {
-              if (!this.fleetBusy.has(bk)) this.fleetBusy.set(bk, t);
-            } else if (this.fleetBusy.has(bk) && (w.status === 'idle' || w.status === 'attention') && t - this.fleetBusy.get(bk)! >= 2) {
-              const busyAt = this.fleetBusy.get(bk)!;
+              if (!busy) this.fleetBusy.set(bk, { at: t, said: saidOf(w) });
+            } else if (busy && (w.status === 'idle' || w.status === 'attention') && t - busy.at >= 2) {
               this.fleetBusy.delete(bk);
-              await this.fireOnce(job, `session:${job.id}:${w.uid}:idle:${busyAt}`, `session:${w.uid}`, eventOf('idle', w));
+              if (saidNothing(w, busy.said)) continue;
+              await this.fireOnce(job, `session:${job.id}:${w.uid}:idle:${busy.at}`, `session:${w.uid}`, eventOf('idle', w));
               if (!trig.repeat) break;
             }
           }
@@ -895,8 +902,17 @@ export class Scheduler {
       }
       // Seen at work since it was armed (kept, so a restart remembers), then settled: its turn
       // ended. Screen output alone (a redraw, a clock) is not work.
-      if (w && (w.status === 'busy' || w.status === 'waiting') && !job.sawBusyAt) await this.db.job.update({ where: { id: job.id }, data: { sawBusyAt: t } });
+      if (w && (w.status === 'busy' || w.status === 'waiting') && !job.sawBusyAt) {
+        this.busySaid.set(job.id, saidOf(w));
+        await this.db.job.update({ where: { id: job.id }, data: { sawBusyAt: t } });
+      }
       if (job.sawBusyAt && w && (w.status === 'idle' || w.status === 'attention') && t - job.sawBusyAt >= 2) {
+        const before = this.busySaid.get(job.id);
+        this.busySaid.delete(job.id);
+        if (saidNothing(w, before)) {
+          await this.db.job.update({ where: { id: job.id }, data: { sawBusyAt: null, updatedAt: now() } });
+          continue;
+        }
         const key = trig.repeat ? `session:${job.id}:${job.sawBusyAt}` : `session:${job.id}:${job.armedAt}`;
         await this.fireOnce(job, key, `session:${trig.uid}`, eventOf('idle', w), trig.repeat ? { sawBusyAt: null, armedAt: t } : undefined);
       }

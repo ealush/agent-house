@@ -495,7 +495,10 @@ export class Core {
       const targets: ReplyTarget[] = [];
       for (const w of windows) {
         const adapter = w.agent ? this.config.presets.find((p) => p.id === w.agent)?.feed : undefined;
-        const file = adapter && w.harnessId ? transcripts.find((t) => t.harness === adapter && t.harnessId === w.harnessId)?.file : undefined;
+        // Discovery leaves out a Claude conversation that opens with a message in ah's tag (a
+        // worker's, from its Chief): found by its id, as for subagents below.
+        const listed = adapter && w.harnessId ? transcripts.find((t) => t.harness === adapter && t.harnessId === w.harnessId)?.file : undefined;
+        const file = listed ?? (adapter === 'claude' && w.harnessId ? await claudeTranscriptOf(w.harnessId, expandHome(w.cwd)) : null);
         if (adapter && file) targets.push({ uid: w.uid, file, adapter });
         w.reply = this.replies.peek(w.uid);
         w.draft = this.draftOf?.(w.uid) ?? null;
@@ -549,12 +552,17 @@ export class Core {
       await this.queues.deliverDue(windows);
       // One that just stopped working: its answer read now rather than on the next pass, so its
       // "finished" alert and its Live Activity's last line are that answer, not what came before.
-      const stopped = targets.filter((t) => this.busyBefore.has(t.uid) && windows.find((w) => w.uid === t.uid)?.status !== 'busy');
+      // So too one that settled straight from a prompt: its turn ended (a Chief's idle event).
+      const stopped = targets.filter((t) => {
+        const status = windows.find((w) => w.uid === t.uid)?.status;
+        return (this.busyBefore.has(t.uid) && status !== 'busy') || (this.waitingBefore.has(t.uid) && (status === 'idle' || status === 'attention'));
+      });
       if (stopped.length) {
         await this.replies.readNow(stopped).catch(() => {});
         for (const w of windows) if (stopped.some((t) => t.uid === w.uid)) w.reply = this.replies.peek(w.uid);
       }
       this.busyBefore = new Set(windows.filter((w) => w.status === 'busy').map((w) => w.uid));
+      this.waitingBefore = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
       this.push.observe(windows, (id) => this.config.presets.find((p) => p.id === id)?.name ?? id);
       for (const w of windows) if (w.agent) w.recovery = this.views.recoveryOf(w);
       for (const w of windows) {
@@ -1488,6 +1496,8 @@ export class Core {
   readonly subagents = new SubagentService({ transcripts: (maxAgeMs) => discover(maxAgeMs) });
   /** Sessions working at the last tick: one that's stopped since has its answer read at once. */
   private busyBefore = new Set<string>();
+  /** Sessions waiting on a prompt at the last tick. */
+  private waitingBefore = new Set<string>();
 
   private justSent(uid: string): boolean {
     return Date.now() - (this.sentAt.get(uid) ?? 0) < 5000;

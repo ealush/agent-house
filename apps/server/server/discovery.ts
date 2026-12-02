@@ -221,15 +221,24 @@ export async function parseClaude(file: string, mtime: number): Promise<Transcri
 
 /**
  * Where a Claude conversation's transcript is, by its id alone: before discovery's next
- * scan has seen it (a session that just started). Null when no project holds it.
+ * scan has seen it (a session that just started), or one discovery leaves out. Null when no
+ * project holds it. `cwd`, where it was started: its project's folder, looked in first.
  */
 const claudeFiles = new Map<string, string>();
 /** Ids looked for and not found, and when: a session with no transcript yet isn't looked for on every pass. */
 const claudeMisses = new Map<string, number>();
-export async function claudeTranscriptOf(sessionId: string): Promise<string | null> {
+export async function claudeTranscriptOf(sessionId: string, cwd?: string): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
   const known = claudeFiles.get(sessionId);
   if (known && (await stat(known).catch(() => null))?.isFile()) return known;
+  // Claude Code names a project's folder after its directory, every other character a dash.
+  const own = cwd ? join(CLAUDE_DIR, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`) : null;
+  if (own && (await stat(own).catch(() => null))?.isFile()) {
+    if (claudeFiles.size > 1000) claudeFiles.clear();
+    claudeFiles.set(sessionId, own);
+    claudeMisses.delete(sessionId);
+    return own;
+  }
   if (Date.now() - (claudeMisses.get(sessionId) ?? 0) < 10_000) return null;
   if (claudeMisses.size > 1000) claudeMisses.clear();
   claudeMisses.set(sessionId, Date.now());
