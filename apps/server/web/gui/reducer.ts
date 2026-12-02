@@ -27,6 +27,9 @@ export const initialFeed: FeedState = { status: 'connecting', reason: null, harn
 
 function merge(a: Entry[], b: Entry[]): Entry[] {
   if (!b.length) return a;
+  // The usual append: everything after the newest entry, in order.
+  const top = a.at(-1)?.seq ?? -Infinity;
+  if (b.every((e, i) => e.seq > (i ? b[i - 1].seq : top))) return [...a, ...b];
   const bySeq = new Map(a.map((e) => [e.seq, e]));
   for (const e of b) bySeq.set(e.seq, e);
   return [...bySeq.values()].sort((x, y) => x.seq - y.seq);
@@ -107,36 +110,76 @@ export type Block =
  * they are folded into their call by id (see `results`).
  */
 export function project(entries: Entry[]): Block[] {
-  const blocks: Block[] = [];
-  let turn: Extract<Block, { kind: 'agent' }> | null = null;
+  return projectFrom(entries).map((p) => p.block);
+}
+
+/** The blocks with the entries each was made from. */
+function projectFrom(entries: Entry[]): { block: Block; from: Entry[] }[] {
+  const out: { block: Block; from: Entry[] }[] = [];
+  let turn: { block: Extract<Block, { kind: 'agent' }>; from: Entry[] } | null = null;
   for (const e of entries) {
     const notices = e.parts.filter((p): p is Extract<Part, { type: 'notice' }> => p.type === 'notice');
     const rest = e.parts.filter((p) => p.type !== 'notice' && p.type !== 'tool_result');
     notices.forEach((part, i) => {
       turn = null;
-      blocks.push({ kind: 'notice', key: `${e.seq}.n${i}`, at: e.at, part });
+      out.push({ block: { kind: 'notice', key: `${e.seq}.n${i}`, at: e.at, part }, from: [e] });
     });
     if (!rest.length) continue;
     if (e.role === 'user') {
       turn = null;
-      blocks.push(e.from ? { kind: 'from', key: String(e.seq), at: e.at, parts: rest, from: e.from } : { kind: 'user', key: String(e.seq), at: e.at, parts: rest });
+      out.push({ block: e.from ? { kind: 'from', key: String(e.seq), at: e.at, parts: rest, from: e.from } : { kind: 'user', key: String(e.seq), at: e.at, parts: rest }, from: [e] });
       continue;
     }
     if (!turn) {
-      turn = { kind: 'agent', key: String(e.seq), at: e.at, items: [] };
-      blocks.push(turn);
+      turn = { block: { kind: 'agent', key: String(e.seq), at: e.at, items: [] }, from: [] };
+      out.push(turn);
     }
+    const items = turn.block.items;
+    turn.from.push(e);
     rest.forEach((part, i) => {
-      const last = turn!.items.at(-1);
+      const last = items.at(-1);
       if (part.type === 'tool_call') {
         if (last?.kind === 'tools') last.calls.push(part.call);
-        else turn!.items.push({ kind: 'tools', key: `${e.seq}.${i}`, calls: [part.call] });
+        else items.push({ kind: 'tools', key: `${e.seq}.${i}`, calls: [part.call] });
       } else {
-        turn!.items.push({ kind: 'part', key: `${e.seq}.${i}`, part });
+        items.push({ kind: 'part', key: `${e.seq}.${i}`, part });
       }
     });
   }
-  return blocks;
+  return out;
+}
+
+const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * project(), keeping what didn't change: a block made of the same entries as last time is the
+ * same object, and so is each unchanged item of a turn that grew. The entries keep their identity
+ * across appends (merge), so a new message makes one new block and the memoized views of every
+ * other block skip it; projecting afresh made every block new on each message.
+ */
+export function projector(): (entries: Entry[]) => Block[] {
+  let last = new Map<string, { block: Block; from: Entry[] }>();
+  return (entries) => {
+    const next = new Map<string, { block: Block; from: Entry[] }>();
+    const blocks = projectFrom(entries).map(({ block, from }) => {
+      const was = last.get(block.key);
+      let kept = block;
+      if (was && was.block.kind === block.kind && sameList(was.from, from)) kept = was.block;
+      else if (was?.block.kind === 'agent' && block.kind === 'agent') {
+        const items = new Map(was.block.items.map((item) => [item.key, item]));
+        block.items = block.items.map((item) => {
+          const old = items.get(item.key);
+          if (!old || old.kind !== item.kind) return item;
+          if (old.kind === 'part' && item.kind === 'part') return old.part === item.part ? old : item;
+          return old.kind === 'tools' && item.kind === 'tools' && sameList(old.calls, item.calls) ? old : item;
+        });
+      }
+      next.set(block.key, { block: kept, from });
+      return kept;
+    });
+    last = next;
+    return blocks;
+  };
 }
 
 /**

@@ -1,6 +1,6 @@
 // Dispatch from typed content to components: part type → renderer here, tool name
 // → web/gui/tools.tsx, widget type → web/gui/widgets.tsx. No string matching on prose.
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import type { Part, ToolResult } from '../../server/feed/schema.ts';
 import type { Item } from './reducer.ts';
 import { Markdown } from './Markdown.tsx';
@@ -95,6 +95,15 @@ export function PartView({ part }: { part: Part }) {
   return <>{(PARTS[part.type] as (p: Part) => ReactNode)(part)}</>;
 }
 
-export function ItemView({ item, results }: { item: Item; results: Record<string, ToolResult> }) {
-  return item.kind === 'tools' ? <ToolGroup calls={item.calls} results={results} /> : <PartView part={item.part} />;
-}
+/** Whether `item`'s tool calls have the same results in both: the only ones it draws. */
+export const sameResults = (item: Item, a: Record<string, ToolResult>, b: Record<string, ToolResult>) =>
+  a === b || item.kind !== 'tools' || item.calls.every((c) => a[c.id] === b[c.id]);
+
+type ItemProps = { item: Item; results: Record<string, ToolResult> };
+/** Memoized: a turn that grew draws its new item, and a result draws the call it answers. */
+export const ItemView = memo(
+  function ItemView({ item, results }: ItemProps) {
+    return item.kind === 'tools' ? <ToolGroup calls={item.calls} results={results} /> : <PartView part={item.part} />;
+  },
+  (a: ItemProps, b: ItemProps) => a.item === b.item && sameResults(a.item, a.results, b.results),
+);
