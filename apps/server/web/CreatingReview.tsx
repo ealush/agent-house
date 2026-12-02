@@ -1,11 +1,12 @@
-import { useContext, useEffect, useRef } from 'react';
+import { memo, useContext, useEffect, useRef } from 'react';
 import { Icon } from './icons.tsx';
 import { dropCreation, leaveCreation, pullLabel, useCreation } from './pullLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 
 // A review being started from a pull request's link (web/pullLinks.ts): a dialog saying so while
 // GitHub answers, with the way back to the session; gone back, a notice when it's ready.
-export function CreatingReview() {
+// Memoized: what it shows is its own subscription (useCreation) and the review context.
+export const CreatingReview = memo(function CreatingReview() {
   const c = useCreation();
   const review = useContext(ReviewContext);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,4 +67,4 @@ export function CreatingReview() {
       </div>
     </dialog>
   );
-}
+});

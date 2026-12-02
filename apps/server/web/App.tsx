@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
@@ -1362,6 +1362,13 @@ export function App({ onLock }: { onLock: () => void }) {
         />
   );
   // What a list row's held-finger menu does in place (PressMenu.tsx).
+  // The same value until the host or its review state changes: a new one on every render redrew
+  // everything that reads it (the composer, the review dialog) with each state patch.
+  const openReviewRef = useRef(openReview);
+  openReviewRef.current = openReview;
+  const reviewHost = state?.hostname ?? '';
+  const reviewState = state?.review ?? null;
+  const reviewContext = useMemo(() => ({ host: reviewHost, state: reviewState, open: (stack: string, pr?: number | null) => openReviewRef.current(stack, pr) }), [reviewHost, reviewState]);
   const sessionActions: SessionActions = {
     open: (w) => open(w.key),
     pin: (w) => void clientFor(w.host).pin(w.uid, !w.pinned).then(() => refresh(w.host), (e) => showError(e, "Couldn't pin")),
@@ -1399,7 +1406,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <HostPresetsContext.Provider value={(host) => hostState(host)?.presets ?? []}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
-    <ReviewContext.Provider value={{ host: state?.hostname ?? '', state: state?.review ?? null, open: openReview }}>
+    <ReviewContext.Provider value={reviewContext}>
     <SessionActionsContext.Provider value={sessionActions}>
     <div className={`app ${narrow ? 'narrow' : ''}`}>
       <Shortcuts />

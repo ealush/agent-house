@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DecisionCard } from './DecisionCard.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
@@ -17,7 +17,8 @@ import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { statusClass, statusCounts, statusWord, unseen } from './status.ts';
 import { sessionLine } from './sessionLine.tsx';
-import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu } from './PressMenu.tsx';
+import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
+import { useNow } from './clock.ts';
 import { Swipe } from './Swipe.tsx';
 import { SearchResults } from './SearchResults.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
@@ -664,64 +665,89 @@ export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, in
   const actions = useContext(SessionActionsContext);
   const { bind, menu } = usePressMenu();
   const lookup = allWindows ?? windows;
+  // The rows are memoized: what they call reaches the latest props through here, so a state
+  // patch draws the row it changed, not every row (each new handler would draw them all).
+  const latest = useRef({ onOpen, actions, bind });
+  latest.current = { onOpen, actions, bind };
+  const api = useMemo<RowApi>(
+    () => ({
+      open: (w) => latest.current.onOpen(w),
+      bind: (items) => latest.current.bind(items),
+      actions: {
+        open: (w) => latest.current.actions?.open(w),
+        pin: (w) => latest.current.actions?.pin(w),
+        fork: (w) => latest.current.actions?.fork(w),
+        kill: (w) => latest.current.actions?.kill(w),
+      },
+    }),
+    [],
+  );
   return (
     <ul className="rows">
       {menu}
       {windows.map((w) => {
-        const { color } = look(w.agent);
-        const manager = w.supervision?.managedBy ? lookup.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) : null;
-        const place = inProject
-          ? [multiHost ? w.host : null, w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
-          : where(w, multiHost);
-        const pill = <span className={`pill ${statusClass(w) === 'idle' ? '' : statusClass(w)}`}>{statusWord(w)}</span>;
-        return (
-          <li key={w.key} data-flip={w.key}>
-            <Swipe actions={actions ? sessionSwipes(w, actions) : []}>
-              <button className={`row ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`} style={{ '--agent': color } as React.CSSProperties} onClick={() => onOpen(w)} {...(actions ? bind(() => sessionItems(w, actions)) : {})}>
-                <span className="chip">
-                  <AgentLogo id={w.agent} />
-                </span>
-                {narrow ? (
-                  <>
-                    <span className="stack">
-                      <span className="name">
-                        {w.title}
-                        {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
-                      </span>
-                      <span className="sub">
-                        {manager ? `Under ${manager.title || manager.name} · ` : ''}
-                        {sessionLine(w, { project: !inProject, host: multiHost })}
-                      </span>
-                    </span>
-                    <span className="when">
-                      <ScmMark scm={w.scm} />
-                      {pill}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {/* With nothing to say in Detail, the title takes its column. */}
-                    <span className={`name ${w.detail ? '' : 'solo'}`}>{w.title}</span>
-                    {w.detail && <span className="detail">{w.detail}</span>}
-                    <span className="meta">
-                      {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
-                      {manager && <span className="worker-pill" title={`Supervised by ${manager.title || manager.name}`}>↳ {manager.title || manager.name}</span>}
-                      {pill}
-                      {w.queued > 0 && <span className="pill waiting">⇥ {w.queued} queued</span>}
-                      <ScmMark scm={w.scm} />
-                      {place && <span className="where" title={place}>{place}</span>}
-                    </span>
-                    <span className="when">{age(lastActive(w))}</span>
-                  </>
-                )}
-              </button>
-            </Swipe>
-          </li>
-        );
+        const manager = w.supervision?.managedBy ? (lookup.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null) : null;
+        return <SessionRow key={w.key} w={w} manager={manager} multiHost={multiHost} narrow={narrow} quiet={!!quiet} inProject={!!inProject} acts={!!actions} api={api} />;
       })}
     </ul>
   );
 }
+
+type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
+
+/** One session in the Inbox: drawn again when it changed, or when its age's clock moves. */
+const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, quiet, inProject, acts, api }: { w: Win; manager: Win | null; multiHost: boolean; narrow: boolean; quiet: boolean; inProject: boolean; acts: boolean; api: RowApi }) {
+  const now = useNow();
+  const { color } = look(w.agent);
+  const place = inProject
+    ? [multiHost ? w.host : null, w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
+    : where(w, multiHost);
+  const pill = <span className={`pill ${statusClass(w) === 'idle' ? '' : statusClass(w)}`}>{statusWord(w)}</span>;
+  return (
+    <li data-flip={w.key}>
+      <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
+        <button className={`row ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`} style={{ '--agent': color } as React.CSSProperties} onClick={() => api.open(w)} {...(acts ? api.bind(() => sessionItems(w, api.actions)) : {})}>
+          <span className="chip">
+            <AgentLogo id={w.agent} />
+          </span>
+          {narrow ? (
+            <>
+              <span className="stack">
+                <span className="name">
+                  {w.title}
+                  {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
+                </span>
+                <span className="sub">
+                  {manager ? `Under ${manager.title || manager.name} · ` : ''}
+                  {sessionLine(w, { project: !inProject, host: multiHost })}
+                </span>
+              </span>
+              <span className="when">
+                <ScmMark scm={w.scm} />
+                {pill}
+              </span>
+            </>
+          ) : (
+            <>
+              {/* With nothing to say in Detail, the title takes its column. */}
+              <span className={`name ${w.detail ? '' : 'solo'}`}>{w.title}</span>
+              {w.detail && <span className="detail">{w.detail}</span>}
+              <span className="meta">
+                {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
+                {manager && <span className="worker-pill" title={`Supervised by ${manager.title || manager.name}`}>↳ {manager.title || manager.name}</span>}
+                {pill}
+                {w.queued > 0 && <span className="pill waiting">⇥ {w.queued} queued</span>}
+                <ScmMark scm={w.scm} />
+                {place && <span className="where" title={place}>{place}</span>}
+              </span>
+              <span className="when">{age(lastActive(w), now)}</span>
+            </>
+          )}
+        </button>
+      </Swipe>
+    </li>
+  );
+});
 
 /** The Inbox by project or host: the sidebar's blocks in its order (pinned first, then as you arranged them), a block only for sessions it still has. A phone has no sidebar, so this is its list of every session too. */
 function Grouped({ windows, allWindows, by, multiHost, narrow, onOpen, below }: { windows: Win[]; allWindows?: Win[]; by: 'host' | 'project'; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; /** Under the Needs you cards: the first block isn't the page's first heading. */ below: boolean }) {

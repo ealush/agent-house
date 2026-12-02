@@ -1,5 +1,5 @@
 import { useNotes } from './useNotes.ts';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu, useFitMenu } from './contextMenu.ts';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
@@ -101,11 +101,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   const sections = sidebarSections(windows, multiHost, savedGroups);
   const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'));
 
-  function lowerHalf(e: React.DragEvent<HTMLElement>) {
-    const box = e.currentTarget.getBoundingClientRect();
-    return e.clientY >= box.top + box.height / 2;
-  }
-
   function dropSession(group: Win[], target: Win, after: boolean) {
     if (drag?.kind !== 'session') return;
     // Cross-group drags never mutate project/host metadata (F43 v1): ignore them.
@@ -140,167 +135,51 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
     setGroupList(multiHost ? 'host' : 'project', saveGroupMove(sections.map((section) => section.id), savedGroups, drag.id, targetId, after));
   }
 
-  function row(w: Win, group: Win[]) {
-    const menu = menuKey === w.key;
+  // The rows are memoized (SideRow): a state patch draws the row it changed, not every row.
+  // What they do reaches the latest state and props through here.
+  const latest = useRef({ drag, sections, onSelect, onKill, onFork, onDragSession, dropSession, nudgeSession });
+  latest.current = { drag, sections, onSelect, onKill, onFork, onDragSession, dropSession, nudgeSession };
+  const rowApi = useMemo<SideRowApi>(() => {
+    const groupOf = (w: Win) => latest.current.sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [];
+    return {
+      menuRow,
+      rowMenuEl,
+      setMenuKey,
+      select: (key) => latest.current.onSelect(key),
+      kill: (w) => latest.current.onKill(w),
+      fork: (w) => latest.current.onFork?.(w),
+      dragStart: (w) => {
+        setMenuKey(null);
+        setDrag({ kind: 'session', key: w.key });
+        latest.current.onDragSession?.(w);
+      },
+      dragEnd: () => {
+        setDrag(null);
+        setOverKey(null);
+        setOverGroup(null);
+      },
+      groupDrag: () => latest.current.drag?.kind === 'group',
+      dragOver: (w, after) => {
+        const d = latest.current.drag;
+        if (d?.kind !== 'session' || d.key === w.key) return false;
+        setOverKey(w.key);
+        setOverAfter(after);
+        return true;
+      },
+      dragLeave: (w) => setOverKey((k) => (k === w.key ? null : k)),
+      drop: (w, after) => {
+        setOverKey(null);
+        latest.current.dropSession(groupOf(w), w, after);
+      },
+      nudge: (w, dir) => latest.current.nudgeSession(groupOf(w), w, dir),
+    };
+  }, []);
+
+  function row(w: Win) {
     // The dot pops when the status changes, not every time the sidebar draws it.
     if (shown.current.has(w.key) && shown.current.get(w.key) !== w.status) popped.current.set(w.key, w.status);
-    const pop = popped.current.get(w.key) === w.status;
-    const { color } = look(w.agent);
-    const modelLabel = shortModel(w.model);
-    const active = w.key === selected;
-    const seen = visible.has(w.key);
-    // Its ··· menu, from a secondary click or a finger held on the row too.
-    const press = contextMenu(() => setMenuKey(w.key));
-    return (
-      <div
-        key={w.key}
-        ref={menu ? menuRow : undefined}
-        data-flip={w.key}
-        className={`side-row ${overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : ''} ${drag?.kind === 'session' && drag.key === w.key ? 'dragging' : ''}`}
-        {...press}
-        draggable
-        onDragStart={(e) => {
-          press.onDragStart();
-          setMenuKey(null);
-          setDrag({ kind: 'session', key: w.key });
-          onDragSession?.(w);
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/ah-session', w.key);
-        }}
-        onDragEnd={() => {
-          setDrag(null);
-          setOverKey(null);
-          setOverGroup(null);
-        }}
-        onDragOver={(e) => {
-          if (drag?.kind === 'group') return;
-          if (drag?.kind === 'session' && drag.key !== w.key) {
-            e.preventDefault();
-            e.stopPropagation();
-            setOverKey(w.key);
-            setOverAfter(lowerHalf(e));
-          }
-        }}
-        onDragLeave={() => setOverKey((k) => (k === w.key ? null : k))}
-        onDrop={(e) => {
-          if (drag?.kind === 'group') return;
-          e.preventDefault();
-          e.stopPropagation();
-          setOverKey(null);
-          dropSession(group, w, lowerHalf(e));
-        }}
-      >
-        <button
-          className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}`}
-          style={{ '--agent': color } as React.CSSProperties}
-          onClick={() => onSelect(w.key)}
-          onKeyDown={(e) => {
-            if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-            e.preventDefault();
-            nudgeSession(group, w, e.key === 'ArrowUp' ? -1 : 1);
-          }} aria-current={active ? true : undefined} title={`${w.title} — ${w.cwd}${modelLabel ? ` — ${modelLabel}` : ''}${w.launch ? ` — ${w.launch}` : ''}`}>
-          <span className="grip" aria-hidden>
-            ⠿
-          </span>
-          <span className="chip sm">
-            <AgentLogo id={w.agent} size={13} />
-          </span>
-          <span key={w.status} className={`dot ${w.status} ${pop ? 'pop' : ''}`} />
-          <span className="name">
-            {w.pinned ? '★ ' : ''}
-            {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
-          </span>
-          {w.supervision?.role === 'chief' && (
-            <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
-              CoS
-            </span>
-          )}
-          {/* The model is in the title's tooltip and the session's header: the row keeps its room for the title. */}
-          {/* The group already names the project; a shell elsewhere in it says where. */}
-          {/* Its last folder ("…/components"): the end of a path is the part that tells them apart. */}
-          {!w.agent && subdir(w) && <span className="side-model mono" title={subdir(w)}>{lastFolder(subdir(w))}</span>}
-          {w.fork && (
-            <span className="count" title={w.fork.parentTitle ? `Fork of ${w.fork.parentTitle}` : `${w.fork.forks} fork${w.fork.forks === 1 ? '' : 's'}`}>
-              ⑂{w.fork.forks > 0 ? w.fork.forks : ''}
-            </span>
-          )}
-          <ScmMark scm={w.scm} />
-          {w.queued > 0 && <span className="count">⇥{w.queued}</span>}
-          {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
-        </button>
-        <button
-          className="row-kill"
-          title={`Terminate session (kill ${w.id})`}
-          aria-label={`Terminate ${w.title}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            void confirmTerminate(w).then((ok) => {
-              if (ok) onKill(w);
-            });
-          }}
-        >
-          <Icon name="trash" size={14} />
-        </button>
-        <button className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => setMenuKey(menu ? null : w.key)}>
-          <Icon name="more" size={14} />
-        </button>
-        {menu && (
-          <div className="menu row-menu" ref={rowMenuEl} onMouseLeave={() => setMenuKey(null)}>
-            {/* The session menu's own rows and words: opening the session, then the command, as its ··· would. */}
-            <button
-              onClick={() => {
-                setMenuKey(null);
-                onSelect(w.key);
-              }}
-            >
-              Open
-            </button>
-            {(['panel-terminal', 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => (
-              <button
-                key={id}
-                onClick={() => {
-                  setMenuKey(null);
-                  onSelect(w.key);
-                  runCommandSoon(id);
-                }}
-              >
-                {id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id)}
-              </button>
-            ))}
-            {/* To paste into another session's box. */}
-            <button
-              onClick={() => {
-                setMenuKey(null);
-                copySessionLink(w.key);
-              }}
-            >
-              Copy Link
-            </button>
-            {onFork && w.agent && (
-              <button
-                onClick={() => {
-                  setMenuKey(null);
-                  onFork(w);
-                }}
-              >
-                {commandLabel('fork')}
-              </button>
-            )}
-            <button
-              className="danger"
-              onClick={() => {
-                setMenuKey(null);
-                void confirmTerminate(w).then((ok) => {
-                  if (ok) onKill(w);
-                });
-              }}
-            >
-              {commandLabel('terminate')}
-            </button>
-          </div>
-        )}
-      </div>
-    );
+    const over = overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : '';
+    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} api={rowApi} />;
   }
 
   return (
@@ -499,7 +378,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                   </button>
                 )}
               </div>
-              {ws.map((w) => row(w, ws))}
+              {ws.map((w) => row(w))}
             </section>
           );
         })}
@@ -520,3 +399,175 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   );
 }
 
+type SideRowApi = {
+  menuRow: React.RefObject<HTMLDivElement | null>;
+  rowMenuEl: React.RefObject<HTMLDivElement | null>;
+  setMenuKey: (key: string | null) => void;
+  select: (key: string) => void;
+  kill: (w: Win) => void;
+  fork: (w: Win) => void;
+  dragStart: (w: Win) => void;
+  dragEnd: () => void;
+  /** A Space's block is being dragged: rows let it through. */
+  groupDrag: () => boolean;
+  /** A session dragged over this row: true when it may drop here. */
+  dragOver: (w: Win, after: boolean) => boolean;
+  dragLeave: (w: Win) => void;
+  drop: (w: Win, after: boolean) => void;
+  nudge: (w: Win, dir: -1 | 1) => void;
+};
+
+function lowerHalf(e: React.DragEvent<HTMLElement>) {
+  const box = e.currentTarget.getBoundingClientRect();
+  return e.clientY >= box.top + box.height / 2;
+}
+
+type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; api: SideRowApi };
+
+/** A session in the sidebar: drawn again when it, or how it's shown (open, its menu, a drag over it), changed. */
+const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, api }: SideRowProps) {
+  const { color } = look(w.agent);
+  const modelLabel = shortModel(w.model);
+  // Its ··· menu, from a secondary click or a finger held on the row too.
+  const press = contextMenu(() => api.setMenuKey(w.key));
+  return (
+    <div
+      ref={menu ? api.menuRow : undefined}
+      data-flip={w.key}
+      className={`side-row ${over} ${dragging ? 'dragging' : ''}`}
+      {...press}
+      draggable
+      onDragStart={(e) => {
+        press.onDragStart();
+        api.dragStart(w);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/ah-session', w.key);
+      }}
+      onDragEnd={api.dragEnd}
+      onDragOver={(e) => {
+        if (api.groupDrag()) return;
+        if (api.dragOver(w, lowerHalf(e))) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDragLeave={() => api.dragLeave(w)}
+      onDrop={(e) => {
+        if (api.groupDrag()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        api.drop(w, lowerHalf(e));
+      }}
+    >
+      <button
+        className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}`}
+        style={{ '--agent': color } as React.CSSProperties}
+        onClick={() => api.select(w.key)}
+        onKeyDown={(e) => {
+          if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+          e.preventDefault();
+          api.nudge(w, e.key === 'ArrowUp' ? -1 : 1);
+        }} aria-current={active ? true : undefined} title={`${w.title} — ${w.cwd}${modelLabel ? ` — ${modelLabel}` : ''}${w.launch ? ` — ${w.launch}` : ''}`}>
+        <span className="grip" aria-hidden>
+          ⠿
+        </span>
+        <span className="chip sm">
+          <AgentLogo id={w.agent} size={13} />
+        </span>
+        <span key={w.status} className={`dot ${w.status} ${pop ? 'pop' : ''}`} />
+        <span className="name">
+          {w.pinned ? '★ ' : ''}
+          {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
+        </span>
+        {w.supervision?.role === 'chief' && (
+          <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
+            CoS
+          </span>
+        )}
+        {/* The model is in the title's tooltip and the session's header: the row keeps its room for the title. */}
+        {/* The group already names the project; a shell elsewhere in it says where. */}
+        {/* Its last folder ("…/components"): the end of a path is the part that tells them apart. */}
+        {!w.agent && subdir(w) && <span className="side-model mono" title={subdir(w)}>{lastFolder(subdir(w))}</span>}
+        {w.fork && (
+          <span className="count" title={w.fork.parentTitle ? `Fork of ${w.fork.parentTitle}` : `${w.fork.forks} fork${w.fork.forks === 1 ? '' : 's'}`}>
+            ⑂{w.fork.forks > 0 ? w.fork.forks : ''}
+          </span>
+        )}
+        <ScmMark scm={w.scm} />
+        {w.queued > 0 && <span className="count">⇥{w.queued}</span>}
+        {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
+      </button>
+      <button
+        className="row-kill"
+        title={`Terminate session (kill ${w.id})`}
+        aria-label={`Terminate ${w.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          void confirmTerminate(w).then((ok) => {
+            if (ok) api.kill(w);
+          });
+        }}
+      >
+        <Icon name="trash" size={14} />
+      </button>
+      <button className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => api.setMenuKey(menu ? null : w.key)}>
+        <Icon name="more" size={14} />
+      </button>
+      {menu && (
+        <div className="menu row-menu" ref={api.rowMenuEl} onMouseLeave={() => api.setMenuKey(null)}>
+          {/* The session menu's own rows and words: opening the session, then the command, as its ··· would. */}
+          <button
+            onClick={() => {
+              api.setMenuKey(null);
+              api.select(w.key);
+            }}
+          >
+            Open
+          </button>
+          {(['panel-terminal', 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => (
+            <button
+              key={id}
+              onClick={() => {
+                api.setMenuKey(null);
+                api.select(w.key);
+                runCommandSoon(id);
+              }}
+            >
+              {id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id)}
+            </button>
+          ))}
+          {/* To paste into another session's box. */}
+          <button
+            onClick={() => {
+              api.setMenuKey(null);
+              copySessionLink(w.key);
+            }}
+          >
+            Copy Link
+          </button>
+          {canFork && w.agent && (
+            <button
+              onClick={() => {
+                api.setMenuKey(null);
+                api.fork(w);
+              }}
+            >
+              {commandLabel('fork')}
+            </button>
+          )}
+          <button
+            className="danger"
+            onClick={() => {
+              api.setMenuKey(null);
+              void confirmTerminate(w).then((ok) => {
+                if (ok) api.kill(w);
+              });
+            }}
+          >
+            {commandLabel('terminate')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
