@@ -161,7 +161,8 @@ test('desktop: with nothing asked, scrolling up shows Latest, not the question',
   const uid = await session('Quiet');
   const { ctx, page, errors } = await open(desktop, uid);
   await toTop(page);
-  await page.getByRole('button', { name: 'Jump to the newest message' }).waitFor({ timeout: 5000 });
+  // (With ", new output" when the new session's conversation is still coming in.)
+  await page.getByRole('button', { name: /^Jump to the newest message/ }).waitFor({ timeout: 5000 });
   assert.equal(await page.getByRole('button', { name: "Jump to the agent's pending question" }).count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -177,6 +178,183 @@ test('screenshots for the PR: Jump to the question', { skip: skip || (!shots && 
       await page.locator('.gui-latest').waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(shots!, `question-${w}-${theme}.png`) });
+      await ctx.close();
+    }
+});
+
+/** A finger on the screen through CDP: down at the first point, along the rest, up. */
+async function touchPath(page: Page, path: Array<{ x: number; y: number }>, apart = 30, hold?: () => Promise<void>) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [path[0]] });
+  for (const p of path.slice(1)) {
+    await page.waitForTimeout(apart);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+  }
+  await hold?.();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/** The message nearest the top of the room, and how far below that top it sits. */
+async function reading(page: Page) {
+  return page.locator('.gui-scroll').evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const top = el.getBoundingClientRect().top + (parseFloat(cs.scrollPaddingTop) || 0);
+    const msg = [...el.querySelectorAll<HTMLElement>('.gui-feed > .msg[data-seq]')].find((m) => m.getBoundingClientRect().bottom > top + 1)!;
+    return { seq: msg.dataset.seq!, at: Math.round(msg.getBoundingClientRect().top - top) };
+  });
+}
+
+let quietUid = '';
+async function quiet() {
+  quietUid ||= await session('Reads');
+  return quietUid;
+}
+
+test('phone: the message rail is there; a finger slides along it, a bubble above the finger says which, and the message it lands on lights up', { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(phone, uid);
+  const rail = page.getByRole('navigation', { name: 'Your messages' });
+  await rail.waitFor({ timeout: 10_000 });
+  const ticks = rail.locator('.gui-rail-tick');
+  const box = (await ticks.first().boundingBox())!;
+  assert.ok(box.width >= 26, `a tick is a finger's column, ${box.width} px wide`);
+  const win = (await rail.locator('.gui-rail-window').boundingBox())!;
+  const x = win.x + 12;
+  // Down near the top of the rail, then slide down a few ticks: the bubble rides above the finger.
+  let tip: { y: number; height: number; text: string } | null = null;
+  const from = { x, y: win.y + 8 };
+  const to = { x, y: win.y + 8 + 12 * 4 };
+  await touchPath(page, [from, { x, y: from.y + 20 }, { x, y: from.y + 36 }, to], 40, async () => {
+    const t = page.locator('.gui-rail-tip');
+    await t.waitFor({ timeout: 2000 });
+    tip = { ...(await t.boundingBox())!, text: await t.innerText() };
+  });
+  assert.ok(tip, 'a bubble while scrubbing');
+  assert.ok(tip!.y + tip!.height <= to.y - 16, `the bubble is above the finger (bottom ${tip!.y + tip!.height}, finger ${to.y})`);
+  assert.match(tip!.text, /Please do step \d+\./);
+  // Let go: that message comes to the top of the room, lit.
+  const lit = page.locator('.gui-feed .jump-mark');
+  await lit.waitFor({ timeout: 5000 });
+  assert.match(await lit.innerText(), new RegExp(tip!.text.replace(/[.]/g, '\\.')));
+  await until(async () => Math.abs((await reading(page)).at - 12) <= 4, 5000, 'the message 12 px under the bar');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a rail jump lights the message in the accent, in two beats; a search jump lights it deeper; Reduce Motion keeps it still', { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  for (const motion of ['no-preference', 'reduce'] as const) {
+    const { ctx, page, errors } = await open(desktop, uid);
+    await page.emulateMedia({ reducedMotion: motion });
+    const rail = page.getByRole('navigation', { name: 'Your messages' });
+    await rail.waitFor({ timeout: 10_000 });
+    // The keyboard on the rail: Home, then Enter takes you to the first message.
+    await rail.locator('.gui-rail-tick[tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    const lit = page.locator('.gui-feed .jump-mark');
+    await lit.waitFor({ timeout: 5000 });
+    const look = await lit.evaluate((el) => {
+      const a = el.getAnimations().map((x) => (x as CSSAnimation).animationName);
+      const bar = getComputedStyle(el, '::before');
+      return { a, bg: getComputedStyle(el).backgroundColor, bar: bar.content !== 'none' && bar.width };
+    });
+    if (motion === 'reduce') {
+      assert.deepEqual(look.a, [], 'nothing moves');
+      assert.notEqual(look.bg, 'rgba(0, 0, 0, 0)', 'a still wash');
+    } else assert.ok(look.a.some((n) => /jump-mark/.test(n)), `two beats: ${look.a}`);
+    assert.ok(look.bar, 'a bar at its leading edge');
+    assert.doesNotMatch(look.bg, /245, 181, 68/, 'not the old amber');
+    await lit.waitFor({ state: 'detached', timeout: 5000 });
+    // A link to a message (the app's Copy Link: #<session>?m=<seq>), as a search result, lights deeper.
+    const seq = Number(await page.locator('.gui-feed > .msg.user').nth(3).getAttribute('data-seq'));
+    await page.evaluate(([uid, seq]) => (location.hash = `#${uid}?m=${seq}`), [uid, seq] as const);
+    await page.locator('.gui-feed .jump-mark.deep').waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('desktop: each session keeps where you were reading, across a switch and a reload', { skip, timeout: 120_000 }, async () => {
+  const uid = await quiet();
+  const other = await waiting();
+  const { ctx, page, errors } = await open(desktop, uid);
+  await page.locator('.gui-scroll').evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    el.scrollTo({ top: el.scrollHeight * 0.4, behavior: 'instant' });
+  });
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(800);
+  const was = await reading(page);
+  await page.evaluate((u) => (location.hash = `#${u}`), other);
+  await page.locator('.approval .ask-panel').waitFor({ timeout: 15_000 });
+  await page.evaluate((u) => (location.hash = `#${u}`), uid);
+  await until(async () => JSON.stringify(await reading(page).catch(() => null)) === JSON.stringify(was), 8000, `back at ${JSON.stringify(was)}`);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  await until(async () => JSON.stringify(await reading(page).catch(() => null)) === JSON.stringify(was), 8000, `after a reload, at ${JSON.stringify(was)}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: output arriving while you read above tints Latest and says so', { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -2000);
+  const latest = page.getByRole('button', { name: 'Jump to the newest message' });
+  await latest.waitFor({ timeout: 5000 });
+  await say(uid, 'More output please');
+  const fresh = page.getByRole('button', { name: 'Jump to the newest message, new output' });
+  await fresh.waitFor({ timeout: 15_000 });
+  assert.match(String(await fresh.getAttribute('class')), /\bunseen\b/);
+  await fresh.click();
+  await page.getByRole('button', { name: /^Jump to the newest message/ }).waitFor({ state: 'detached', timeout: 5000 });
+  await page.mouse.wheel(0, -600);
+  await page.getByRole('button', { name: 'Jump to the newest message' }).waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: only you scroll the feed off its end; the message you read holds still as one above it grows', { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  const scroller = page.locator('.gui-scroll');
+  await page.waitForTimeout(1000);
+  // A scroll nobody made (a script, a focus): the feed still follows the end.
+  await scroller.evaluate((el) => (el.scrollTop -= 300));
+  await page.waitForTimeout(300);
+  await say(uid, 'Follow me');
+  await page.locator('.gui-feed .msg.agent', { hasText: 'Got it: Follow me' }).waitFor({ timeout: 15_000 });
+  await until(async () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 4), 5000, 'still at the end');
+  // Your wheel takes it off the end; a turn above the one you read grows: yours stays where it was.
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -1500);
+  await page.waitForTimeout(600);
+  const was = await reading(page);
+  await scroller.evaluate((el, seq) => {
+    const above = [...el.querySelectorAll<HTMLElement>('.gui-feed > .msg[data-seq]')].filter((m) => Number(m.dataset.seq) < Number(seq)).at(-2)!;
+    above.style.paddingTop = '240px';
+  }, was.seq);
+  await page.waitForTimeout(400);
+  assert.deepEqual(await reading(page), was);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('screenshots for the PR: a jump lit, the rail on every width', { skip: skip || (!shots && 'set AH_SESSION_SHOTS'), timeout: 240_000 }, async () => {
+  const uid = await quiet();
+  for (const theme of ['light', 'dark'] as const)
+    for (const [w, options] of WIDTHS) {
+      const { ctx, page } = await open(options, uid, theme);
+      await page.waitForTimeout(1500);
+      const seq = await page.locator('.gui-feed > .msg.user').nth(5).getAttribute('data-seq');
+      await page.evaluate(([uid, seq]) => (location.hash = `#${uid}?m=${seq}`), [uid, seq] as const);
+      // At the jump's first peak.
+      await page.waitForTimeout(260);
+      await page.screenshot({ path: join(shots!, `jump-${w}-${theme}.png`) });
       await ctx.close();
     }
 });

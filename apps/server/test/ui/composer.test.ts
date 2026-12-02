@@ -568,8 +568,8 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     const header = page.locator('.mobile-session-chrome');
     const dock = page.locator('.mobile-composer-dock');
     await page.waitForFunction(() => {
-      const el = document.querySelector('.gui-scroll')!;
-      return el.scrollHeight > el.clientHeight * 2;
+      const el = document.querySelector('.gui-scroll');
+      return !!el && el.scrollHeight > el.clientHeight * 2;
     });
     const top = (await header.boundingBox())!;
     const viewport = (await scroll.boundingBox())!;
@@ -577,7 +577,8 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     const field = (await composer.boundingBox())!;
     assert.ok(viewport.y + viewport.height > field.y + field.height - 1, 'the actual feed extends behind the composer');
     assert.match(await composer.evaluate((el) => getComputedStyle(el, '::before').backdropFilter), /blur\(/);
-    await scroll.evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
+    // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
+    await scroll.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
     await page.locator('.gui-latest').waitFor();
     const reading = await scroll.evaluate((el) => el.scrollTop);
     await input.fill('A draft with room to think.\n'.repeat(15));
@@ -600,7 +601,8 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(last.y + last.height <= (await dock.boundingBox())!.y, 'last message clears the composer');
     await input.fill('');
 
-    await scroll.evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
+    // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
+    await scroll.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
     await page.locator('.gui-latest').waitFor();
     const textBox = (await composer.boundingBox())!;
     const textPoints = Array.from({ length: 80 }, (_, i) => ({ x: textBox.x + textBox.width * .4 + (i % 20) * textBox.width * .025, y: textBox.y + 8 + Math.floor(i / 20) * 6 }));

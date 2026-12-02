@@ -100,7 +100,7 @@ async function shownAt(page: Page, n: number) {
       if (!el || !box) return false;
       const r = el.getBoundingClientRect();
       const b = box.getBoundingClientRect();
-      return r.top >= b.top && r.bottom <= b.bottom && !!el.closest('.jump-flash');
+      return r.top >= b.top && r.bottom <= b.bottom && !!el.closest('.jump-mark.deep');
     },
     `Message ${n}`,
     { timeout: 15_000 },

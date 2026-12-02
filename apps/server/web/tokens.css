@@ -134,6 +134,8 @@
   --dur-pulse: 1.4s; /* the working dot's ring (the app's PulseRing) */
   --dur-breathe: 1.6s; /* a placeholder's shimmer, a slow pulse */
   --dur-flash: 2.4s; /* a place you jumped to, flashing once */
+  --dur-mark: 1.19s; /* a message a rail jump took you to, lit in two beats (the app's JumpHighlight, light) */
+  --dur-mark-deep: 1.39s; /* the same for a search result or a link to the message */
   --dur-undo: 6s; /* time to reach an Undo */
   --dur-glow: 12s; /* the brand mark's slow turn */
   --spring-snappy: linear(0, 0.0637, 0.2032, 0.3651, 0.5198, 0.6532, 0.7605, 0.8423, 0.9018, 0.9432, 0.9707, 0.988, 0.9981, 1.0035, 1.0058, 1.0063, 1.0058, 1.0049, 1.0039, 1.0029, 1.0021, 1.0015, 1);

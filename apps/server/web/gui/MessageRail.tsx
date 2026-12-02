@@ -2,9 +2,13 @@
 // edge. The bright tick is the turn in view; a tick takes you to its message.
 // Past MAX ticks the rail becomes a window that slides with the scroll, its
 // edges fading where more messages lie beyond. Like an iPhone's section index,
-// the rail is one control: press, slide to the message you want, let go.
+// the rail is one control: press, slide to the message you want, let go. A finger
+// sees which message in a bubble above it; the one you land on lights up.
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { calm } from '../motion.ts';
+import { haptic } from '../haptic.ts';
+import { markJump } from './jumpMark.ts';
+import { room } from './room.ts';
 
 const PITCH = 12; // px per tick: matches .gui-rail-tick's height
 const MAX = 15;
@@ -34,6 +38,17 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
   const chosen = useRef<string | null>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const scrub = useRef<number | null>(null);
+  // Where a finger scrubbing the rail is (px below the rail's top): the bubble rides above it.
+  const [finger, setFinger] = useState<number | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  // The rail's drag is its own: not the edge's scroll (edges.ts) nor the page's.
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    const take = (e: TouchEvent) => e.cancelable && e.preventDefault();
+    el.addEventListener('touchmove', take, { passive: false });
+    return () => el.removeEventListener('touchmove', take);
+  }, []);
 
   useEffect(() => {
     const el = scroller.current;
@@ -91,8 +106,10 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       if (item.seq !== undefined) onSeek(item.seq);
       return;
     }
-    const top = el.scrollTop + msg.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    // 12 px under the bar, lit (the app's show(seq, mark: true, light: true)).
+    const top = el.scrollTop + msg.getBoundingClientRect().top - room(el).top - 12;
     el.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' });
+    markJump(msg);
   };
 
   const n = items.length;
@@ -106,18 +123,24 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
     if (!box) return null;
     return Math.max(0, Math.min(n - 1, first + Math.floor((y - box.top) / PITCH)));
   };
+  const follow = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') setFinger(e.clientY - (nav.current?.getBoundingClientRect().top ?? 0));
+  };
   const onScrub = (e: React.PointerEvent) => {
     if (scrub.current === null) return;
+    follow(e);
     const i = at(e.clientY);
     if (i !== null && i !== scrub.current) {
       scrub.current = i;
       setHover(i);
+      haptic('tick');
     }
   };
 
   return (
     <nav
-      className="gui-rail"
+      ref={nav}
+      className={`gui-rail ${scrub.current !== null ? 'scrubbing' : ''}`}
       aria-label="Your messages"
       data-rove
       onPointerDown={(e) => {
@@ -127,18 +150,25 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         scrub.current = i;
+        follow(e);
         setHover(i);
+        haptic('tick');
       }}
       onPointerMove={onScrub}
       onPointerUp={() => {
         const i = scrub.current;
         scrub.current = null;
         setHover(null);
-        if (i !== null) jump(i);
+        setFinger(null);
+        if (i !== null) {
+          haptic('tap');
+          jump(i);
+        }
       }}
       onPointerCancel={() => {
         scrub.current = null;
         setHover(null);
+        setFinger(null);
       }}
     >
       <div ref={windowRef} className={`gui-rail-window${first > 0 ? ' more-above' : ''}${first + MAX < n ? ' more-below' : ''}`} style={{ height: Math.min(n, MAX) * PITCH }}>
@@ -146,7 +176,7 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
           {items.map((it, i) => (
             <button
               key={it.key}
-              className="gui-rail-tick"
+              className={`gui-rail-tick ${scrub.current === i ? 'scrubbed' : ''}`}
               tabIndex={i === lit ? 0 : -1}
               aria-current={i === lit ? 'true' : undefined}
               aria-label={`Message ${i + 1} of ${n}: ${it.text.slice(0, 120)}`}
@@ -163,8 +193,9 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
         </div>
       </div>
       {tip !== null && items[tip] && (
-        <div className="gui-rail-tip" style={{ top: (tip - first) * PITCH + PITCH / 2 }} aria-hidden>
-          {items[tip].text.replace(/\s+/g, ' ').trim() || 'Attachment'}
+        // Beside the tick for a pointer; above the finger for a touch, where the finger would hide it.
+        <div className={`gui-rail-tip ${finger !== null ? 'above' : ''}`} style={{ top: finger ?? (tip - first) * PITCH + PITCH / 2 }} aria-hidden>
+          {items[tip].text.replace(/\s+/g, ' ').trim().slice(0, 160) || 'Attachment'}
         </div>
       )}
     </nav>

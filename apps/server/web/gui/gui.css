@@ -18,6 +18,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The place you read is held by GuiSurface (holdAnchor), the same in every browser. */
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 
@@ -30,21 +32,89 @@
   gap: 14px;
 }
 
-/* Search jump target (issue #9): the entry a result opened at. */
-.gui .jump-flash {
-  animation: gui-jump-flash var(--dur-flash) ease-out;
-  border-radius: 12px;
+/* Where a jump took you (the rail, a search result, a link to a message): an accent wash with a bar at
+   its leading edge, in two beats, as the app's JumpHighlight: up to its peak, down to a third, back
+   up, then gone. A search result or a link lights deeper than the rail. Reduce Motion: a still wash. */
+@property --mark {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
 }
 
-@keyframes gui-jump-flash {
-  0%,
-  60% {
-    box-shadow: 0 0 0 2px #f5b544;
-    background: rgba(245, 181, 68, 0.16);
+.gui .jump-mark {
+  --peak: 0.16;
+  position: relative;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  animation: jump-mark var(--dur-mark) ease-out both;
+}
+
+.gui .jump-mark.deep {
+  --peak: 0.24;
+  animation-name: jump-mark-deep;
+  animation-duration: var(--dur-mark-deep);
+}
+
+.gui .jump-mark::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: min(0.95, calc(var(--mark) * 5));
+  pointer-events: none;
+}
+
+/* The app's beats: 0.18 s up, 0.24 s down to a third, 0.22 s back up, 0.55 s (0.75 s deep) out. */
+@keyframes jump-mark {
+  0% {
+    --mark: 0;
+  }
+  15% {
+    --mark: var(--peak);
+  }
+  35% {
+    --mark: calc(var(--peak) * 0.35);
+  }
+  54% {
+    --mark: calc(var(--peak) * 0.9);
   }
   100% {
-    box-shadow: none;
-    background: transparent;
+    --mark: 0;
+  }
+}
+
+@keyframes jump-mark-deep {
+  0% {
+    --mark: 0;
+  }
+  13% {
+    --mark: var(--peak);
+  }
+  30% {
+    --mark: calc(var(--peak) * 0.35);
+  }
+  46% {
+    --mark: calc(var(--peak) * 0.9);
+  }
+  100% {
+    --mark: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gui .jump-mark {
+    --mark: 0.14;
+    animation: none;
+  }
+  .gui .jump-mark.deep {
+    --mark: 0.2;
+  }
+  .gui .jump-mark::before {
+    opacity: 0.85;
   }
 }
 
@@ -1277,12 +1347,14 @@
 }
 
 /* A question waiting below: the same button, in the accent, pointing at it (the app's hand). */
-.gui .gui-latest.ask {
+.gui .gui-latest.ask,
+.gui .gui-latest.unseen {
   background: var(--accent-strong);
   color: var(--accent-ink);
 }
 
-:where(:root:not([data-touch])) .gui .gui-latest.ask:hover {
+:where(:root:not([data-touch])) .gui .gui-latest.ask:hover,
+:where(:root:not([data-touch])) .gui .gui-latest.unseen:hover {
   background: linear-gradient(var(--glass-press), var(--glass-press)), var(--accent-strong);
 }
 
@@ -1345,20 +1417,28 @@
 
 .gui .gui-rail-tick::before {
   content: '';
-  width: 10px;
-  height: 2px;
+  width: 8px;
+  height: 2.5px;
   border-radius: 2px;
-  background: var(--faint);
+  background: color-mix(in srgb, var(--faint) 55%, transparent);
 }
 
 :where(:root:not([data-touch])) .gui .gui-rail-tick:hover::before,
 .gui .gui-rail-tick:focus-visible::before {
-  background: var(--muted);
+  width: 14px;
+  background: var(--faint);
 }
 
 .gui .gui-rail-tick[aria-current]::before {
   width: 14px;
-  background: var(--text);
+  background: var(--accent);
+}
+
+/* The tick under a scrubbing finger. */
+.gui .gui-rail-tick.scrubbed::before {
+  width: 18px;
+  height: 3.5px;
+  background: var(--accent);
 }
 
 .gui .gui-rail-tick:focus-visible {
@@ -1396,8 +1476,20 @@
   }
 }
 
-.narrow .gui .gui-rail {
-  display: none;
+/* A finger's bubble: above it, two lines, the app's RailBubble. */
+.gui .gui-rail-tip.above {
+  left: 12px;
+  width: min(280px, calc(100vw - 32px));
+  max-width: none;
+  padding: 8px 12px;
+  border-radius: 16px;
+  transform: translateY(calc(-100% - 28px));
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--type-14);
+  box-shadow: var(--elev-2);
 }
 
 .gui .gui-conn {
