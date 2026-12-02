@@ -55,3 +55,101 @@ test('phone: a layer that came back opens on what changed since your review; a f
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// GitHub or the host failing a read: said as a failure, with Try again, never as "nothing here".
+const fail = (route: import('playwright-core').Route) => route.fulfill({ status: 502, json: { error: 'GitHub had trouble answering' } });
+
+test('desktop: a list that could not be read says so and tries again, instead of "Nothing to review yet"', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, 'review');
+  await page.route('**/api/review/stacks', fail);
+  await page.route('**/api/review/repos', fail);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const failed = page.getByRole('alert').filter({ hasText: "Couldn't read your reviews" });
+  await failed.waitFor({ timeout: 20_000 });
+  assert.match(await failed.innerText(), /GitHub had trouble answering/);
+  assert.equal(await page.getByText('Nothing to review yet.').count(), 0, 'a failure is not an empty list');
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-list-failed.png') });
+  await page.unroute('**/api/review/stacks');
+  await page.unroute('**/api/review/repos');
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.stack-card-wrap').filter({ hasText: 'me/proj' }).waitFor({ timeout: 20_000 });
+  await failed.waitFor({ state: 'detached', timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: findings, conversation and history that could not be read say so, and Try again reads them', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 3, severity: 'should', title: 'Name the trunk' } });
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  await page.route(`**/stacks/${host.stackId}/findings`, fail);
+  await page.route('**/layers/3/context', fail);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const findings = page.getByRole('region', { name: 'Findings' });
+  const noFindings = findings.getByRole('alert').filter({ hasText: "Couldn't read the findings" });
+  await noFindings.waitFor({ timeout: 20_000 });
+  assert.equal(await findings.getByText(/No findings yet/).count(), 0, 'a failure is not "no findings"');
+  // The card, the conversation and the history each say GitHub didn't answer, not "Reading…".
+  const about = page.getByRole('region', { name: 'About this pull request' });
+  await about.getByRole('alert').filter({ hasText: "Couldn't read it on GitHub" }).waitFor();
+  await page.getByRole('tab', { name: /Conversation/ }).click();
+  const talk = page.getByRole('alert').filter({ hasText: "Couldn't read the conversation" });
+  await talk.waitFor();
+  assert.equal(await page.getByText('Reading the conversation on GitHub…').count(), 0);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-context-failed.png') });
+  await page.getByRole('tab', { name: /History/ }).click();
+  await page.getByRole('alert').filter({ hasText: "Couldn't read its history" }).waitFor();
+
+  await page.unroute('**/layers/3/context');
+  await page.unroute(`**/stacks/${host.stackId}/findings`);
+  await page.getByRole('alert').filter({ hasText: "Couldn't read its history" }).getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.history-day').first().waitFor({ timeout: 20_000 });
+  await page.getByRole('tab', { name: /Changes/ }).click();
+  await noFindings.getByRole('button', { name: 'Try again' }).click();
+  await findings.locator('.finding-title', { hasText: 'Name the trunk' }).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByRole('alert').filter({ hasText: "Couldn't read" }).count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: when GitHub itself fails to answer, the layer says it couldn\'t read GitHub, not that GitHub had nothing to say', { skip, timeout: 120_000 }, async () => {
+  await fetched(1);
+  host.gh((st) => (st.contextDown = true));
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/1`);
+  const about = page.getByRole('region', { name: 'About this pull request' });
+  const failed = about.getByRole('alert').filter({ hasText: "Couldn't read it on GitHub" });
+  await failed.waitFor({ timeout: 20_000 });
+  assert.match(await failed.innerText(), /GitHub had trouble answering|502/);
+  assert.equal(await about.getByText('GitHub had nothing to say about it.').count(), 0, 'a failure is not "nothing to say"');
+  await page.getByRole('tab', { name: /Conversation/ }).click();
+  await page.getByRole('alert').filter({ hasText: "Couldn't read the conversation" }).waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-github-down.png') });
+  // GitHub answers again: Try again reads it.
+  host.gh((st) => (st.contextDown = false));
+  await page.getByRole('tab', { name: /Changes/ }).click();
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await failed.waitFor({ state: 'detached', timeout: 20_000 });
+  await about.getByText('GitHub had nothing to say about it.').waitFor();
+  // Nothing on GitHub (no failure) isn't said as one in the conversation either.
+  await page.getByRole('tab', { name: /Conversation/ }).click();
+  await page.getByText('GitHub has nothing on this pull request.').waitFor({ timeout: 10_000 });
+  assert.equal(await page.getByText("Couldn't read the conversation on GitHub.").count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a stack that stops refreshing keeps what it read and says so', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.locator('.layer.phone').waitFor({ timeout: 20_000 });
+  await page.route(`**/api/review/stacks/${host.stackId}`, fail);
+  // The next refresh (every 15 s, or the host's watcher) fails: what was read stays, marked old.
+  const stale = page.getByRole('alert').filter({ hasText: "Couldn't refresh the stack" });
+  await stale.waitFor({ timeout: 30_000 });
+  assert.equal(await page.locator('.layer.phone header.layer-head h2').innerText(), 'Document c', 'the layer is still there');
+  if (shots) await page.screenshot({ path: join(shots, 'phone-stack-stale.png') });
+  await page.unroute(`**/api/review/stacks/${host.stackId}`);
+  await stale.getByRole('button', { name: 'Try again' }).tap();
+  await stale.waitFor({ state: 'detached', timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

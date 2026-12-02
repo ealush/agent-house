@@ -16,6 +16,7 @@ import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
 import { ContextCard, Conversation, History } from './Context.tsx';
 import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
+import { ReadFailed, failed } from './ReadFailed.tsx';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
@@ -240,6 +241,10 @@ export function LayerView({
   stack,
   layer,
   findings,
+  findingsRead,
+  onRetryFindings,
+  refresh,
+  notice,
   narrow,
   menu,
   onBack,
@@ -257,6 +262,13 @@ export function LayerView({
   stack: Stack;
   layer: Layer;
   findings: Finding[];
+  /** Whether the stack's findings were read yet, and why the last read failed. */
+  findingsRead: { read: boolean; error: string | null };
+  onRetryFindings: () => void;
+  /** Bumped by Refresh from GitHub: what the layer read from GitHub is read again. */
+  refresh: number;
+  /** Over the layer: the stack's own news (a refresh that failed). */
+  notice?: React.ReactNode;
   narrow: boolean;
   /** The layer's own menu items (label, order, skip, take out), from the stack page. */
   menu: (close: () => void) => React.ReactNode;
@@ -301,11 +313,14 @@ export function LayerView({
   const briefOpen = card === 'briefing';
   const [view, setView] = useState<View>('changes');
   // Who opened it, when and why, and what happened to it: read when the layer opens, kept per head.
-  const [ctx, setCtx] = useState<{ key: string; data: LayerContext } | { key: string; error: string } | null>(null);
-  const context = ctx?.key.startsWith(`${layer.pr}:`) && 'data' in ctx ? ctx.data : null;
+  // A read that fails keeps the last one's answer on show (marked old), and says why.
+  const [ctx, setCtx] = useState<{ key: string; data: LayerContext | null; error: string | null } | null>(null);
+  const [ctxTry, setCtxTry] = useState(0);
+  const context = ctx?.key.startsWith(`${layer.pr}:`) ? ctx.data : null;
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const busy = busyLabel !== null;
   const [diffLoading, setDiffLoading] = useState(false);
+  const [diffTry, setDiffTry] = useState(0);
   // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
   const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
   const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
@@ -414,7 +429,7 @@ export function LayerView({
     return () => {
       live = false;
     };
-  }, [diffKey]);
+  }, [diffKey, diffTry]);
 
   // The briefing is made once per patch, in the background; the next layer's is prepared too.
   useEffect(() => {
@@ -950,18 +965,23 @@ export function LayerView({
       setTimeout(poll, 2000);
     });
 
-  const ctxKey = `${layer.pr}:${layer.headSha}`;
+  const ctxKey = `${layer.pr}:${layer.headSha}:${refresh}:${ctxTry}`;
+  const [ctxLoading, setCtxLoading] = useState(false);
   useEffect(() => {
     if (ctx?.key === ctxKey) return;
     let live = true;
+    setCtxLoading(true);
     api.context(stack.id, layer.pr).then(
-      (data) => live && setCtx({ key: ctxKey, data }),
-      (e) => live && setCtx({ key: ctxKey, error: e instanceof Error ? e.message : String(e) }),
+      (data) => live && (setCtx({ key: ctxKey, data, error: null }), setCtxLoading(false)),
+      (e) => live && (setCtx((c) => ({ key: ctxKey, data: c?.key.startsWith(`${layer.pr}:`) ? c.data : null, error: failed(e) })), setCtxLoading(false)),
     );
     return () => {
       live = false;
     };
   }, [ctxKey, stack.id]);
+  // The host couldn't be asked, or GitHub didn't answer it (the host says so beside its own record).
+  const ctxError = ctx?.key === ctxKey ? (ctx.error ?? ctx.data?.githubError ?? null) : null;
+  const ctxFailed = (what: string) => ctxError && <ReadFailed what={what} error={ctxError} stale={!!context?.github} busy={ctxLoading} onRetry={() => setCtxTry((n) => n + 1)} />;
   const image = (src: string) => api.imageUrl(stack.id, src);
   const viewsRef = useRef<HTMLDivElement>(null);
   // From the comment count in the context card: the conversation, brought up to read.
@@ -975,7 +995,7 @@ export function LayerView({
       stack={stack}
       layer={layer}
       ctx={context}
-      error={ctx?.key === ctxKey && 'error' in ctx ? ctx.error : null}
+      failure={ctxFailed("Couldn't read it on GitHub.")}
       image={image}
       narrow={narrow}
       onNavigate={onNavigate}
@@ -1054,6 +1074,8 @@ export function LayerView({
       layer={layer}
       layers={stack.layers}
       findings={findings}
+      read={findingsRead.read}
+      failure={findingsRead.error && <ReadFailed what="Couldn't read the findings." error={findingsRead.error} stale={findingsRead.read} onRetry={onRetryFindings} />}
       followups={followups}
       selected={selected}
       setSelected={setSelected}
@@ -1128,7 +1150,7 @@ export function LayerView({
       </div>
       {!narrow && summary}
       {diffError ? (
-        <p className="panel-msg">{diffError}</p>
+        <ReadFailed what="Couldn't read the diff." error={diffError} busy={diffLoading} onRetry={() => setDiffTry((n) => n + 1)} />
       ) : !diff ? (
         <p className="panel-msg">Loading diff…</p>
       ) : diff.kind === 'range' ? (
@@ -1203,6 +1225,7 @@ export function LayerView({
     return (
       <div ref={layerBoxRef} className="layer phone">
         {head}
+        {notice}
         {verdictBar}
         {checksTray}
         <Seg<PhoneTab>
@@ -1233,8 +1256,8 @@ export function LayerView({
               {diffPane}
             </>
           )}
-          {tab === 'talk' && <Conversation ctx={context} image={image} />}
-          {tab === 'history' && <History ctx={context} stack={stack} onNavigate={onNavigate} />}
+          {tab === 'talk' && <Conversation ctx={context} failure={ctxFailed("Couldn't read the conversation on GitHub.")} image={image} />}
+          {tab === 'history' && <History ctx={context} failure={ctxFailed("Couldn't read its history.")} stack={stack} onNavigate={onNavigate} />}
         </div>
         <footer className="merge-bar layer-bar">
           {nav(prev, 'prev', true)}
@@ -1263,6 +1286,7 @@ export function LayerView({
   return (
     <div ref={layerBoxRef} className="layer">
       {head}
+      {notice}
       {verdictBar}
       {banner}
       <div className="layer-main">
@@ -1282,8 +1306,8 @@ export function LayerView({
           />
         </div>
         {view === 'changes' && diffPane}
-        {view === 'talk' && <Conversation ctx={context} image={image} />}
-        {view === 'history' && <History ctx={context} stack={stack} onNavigate={onNavigate} />}
+        {view === 'talk' && <Conversation ctx={context} failure={ctxFailed("Couldn't read the conversation on GitHub.")} image={image} />}
+        {view === 'history' && <History ctx={context} failure={ctxFailed("Couldn't read its history.")} stack={stack} onNavigate={onNavigate} />}
         </div>
         {layer.state === 'open' && <Gates layer={layer} />}
       </div>

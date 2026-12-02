@@ -476,6 +476,23 @@ test('review: a layer\'s context reads who, when and why from GitHub, its conver
     const calls = (await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length;
     await t.svc.context(v.id, 2);
     assert.equal((await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length, calls, 'a second look within the minute reads no GitHub');
+    // GitHub failing the read is said as a failure, with what was read before (not "nothing to say").
+    await t.setState((st) => void ((st as Record<string, unknown>).contextDown = true));
+    await t.svc.sync(v.id, true);
+    const down = await t.svc.context(v.id, 2);
+    assert.match(down.githubError ?? '', /GitHub/, 'why GitHub has nothing here');
+    assert.equal(down.github?.author.login, 'me', 'the last answer, kept');
+    assert.ok(down.events.some((e) => e.source === 'review'), "Review's own record still comes");
+    await t.setState((st) => void ((st as Record<string, unknown>).contextDown = false));
+    // Refresh from GitHub (a forced sync) reads it again: comments and labels change without a push.
+    const reads = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length;
+    await t.svc.context(v.id, 2);
+    const before = await reads();
+    await t.svc.context(v.id, 2);
+    assert.equal(await reads(), before, 'read again within the minute: no GitHub');
+    await t.svc.sync(v.id, true);
+    await t.svc.context(v.id, 2);
+    assert.equal(await reads(), before + 1, 'a refresh reads GitHub again');
   });
 });
 

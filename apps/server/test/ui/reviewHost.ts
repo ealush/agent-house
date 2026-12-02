@@ -28,6 +28,8 @@ export type ReviewHost = {
   agentUid: string | null;
   /** The reviews posted on the stand-in GitHub. */
   reviews: () => { n: number; body: string; comments: { path: string; line: number; body: string }[] }[];
+  /** Change what the stand-in GitHub has (its threads, its PRs). */
+  gh: (fn: (st: Record<string, any>) => void) => void;
   /** Push a commit to a layer's branch, as its agent would: GitHub's head moves, and the stack syncs. */
   push: (n: number, file: string, text: string) => Promise<void>;
   open: (options: BrowserContextOptions, hash: string, theme?: string) => Promise<{ ctx: import('playwright-core').BrowserContext; page: import('playwright-core').Page; errors: string[] }>;
@@ -105,6 +107,11 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     prs: () => JSON.parse(readFileSync(w.stateFile, 'utf8')).prs,
     reviews: () => JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? [],
     ghLog: () => (existsSync(`${w.stateFile}.log`) ? readFileSync(`${w.stateFile}.log`, 'utf8') : ''),
+    gh: (fn) => {
+      const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+      fn(st);
+      writeFileSync(w.stateFile, JSON.stringify(st));
+    },
     push: async (n, file, text) => {
       const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
       const p = st.prs.find((x: GhPr & { headRefName: string }) => x.number === n);
