@@ -12,6 +12,7 @@ import { sidebarOrder } from './sessionOrder.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { StatusDot } from './states.tsx';
+import { useCombobox } from './combobox.ts';
 
 type Props = {
   windows: Win[];
@@ -180,12 +181,14 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     else if (content[n - results.length]) onContent(content[n - results.length].host, content[n - results.length]);
   };
 
+  const cb = useCombobox(Math.min(i, navCount - 1), navCount, { label: 'Results' });
   return (
     <dialog ref={ref} className="dialog switcher" aria-label="Search or jump" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <input
         autoFocus
         aria-label="Search or jump"
+        {...cb.input}
         value={q}
         // The filter syntax is a keyboard hint; a phone's narrow field shows just the purpose.
         placeholder={tile ? 'Open as a new pane…' : matchMedia('(hover: none)').matches ? 'Jump, resume or search…' : 'Jump, resume, or search conversations  ·  h:claude p:space in:chats'}
@@ -205,16 +208,18 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         }}
       />
       {navCount === 0 && <p className="switch-empty">Nothing matches. Try h:claude or p:ah.</p>}
+      {contentNote && <p className="switch-note">{contentNote}</p>}
+      <div {...cb.list}>
       {liveRows.length > 0 && (
-        <>
-          {histRows.length > 0 && <div className="switch-head">Sessions</div>}
-          <ul>
+        <div {...cb.group('Sessions')}>
+          {histRows.length > 0 && <div className="switch-head" aria-hidden>Sessions</div>}
+          <ul role="presentation">
             {liveRows.map((r, j) => {
               if (r.kind !== 'win') return null;
               const { color } = look(r.w.agent);
               return (
-                <li key={r.w.key}>
-                  <button className={`switch-item ${j === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(j)} onClick={() => choose(r)}>
+                <li key={r.w.key} role="presentation">
+                  <button {...cb.option(j)} className={`switch-item ${j === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(j)} onClick={() => choose(r)}>
                     <span className="chip">
                       <AgentLogo id={r.w.agent} />
                     </span>
@@ -231,19 +236,19 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               );
             })}
           </ul>
-        </>
+        </div>
       )}
       {histRows.length > 0 && (
-        <>
-          <div className="switch-head">History</div>
-          <ul>
+        <div {...cb.group('History')}>
+          <div className="switch-head" aria-hidden>History</div>
+          <ul role="presentation">
             {histRows.map((r, j) => {
               if (r.kind !== 'hist') return null;
               const idx = liveRows.length + j;
               const { color } = look(r.h.harness);
               return (
-                <li key={`${r.h.host}:${r.h.ref}`}>
-                  <button className={`switch-item ${idx === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(idx)} onClick={() => choose(r)}>
+                <li key={`${r.h.host}:${r.h.ref}`} role="presentation">
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(idx)} onClick={() => choose(r)}>
                     <span className="chip">
                       <AgentLogo id={r.h.harness} />
                     </span>
@@ -262,19 +267,18 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               );
             })}
           </ul>
-        </>
+        </div>
       )}
-      {(content.length > 0 || contentNote) && (
-        <>
-          <div className="switch-head">In conversations</div>
-          {contentNote && <p className="switch-note">{contentNote}</p>}
-          <ul>
+      {content.length > 0 && (
+        <div {...cb.group('In conversations')}>
+          <div className="switch-head" aria-hidden>In conversations</div>
+          <ul role="presentation">
             {content.map((hit, j) => {
               const idx = results.length + j;
               const first = hit.excerpts[0];
               return (
-                <li key={`${hit.host}:${hit.kind}:${hit.ref ?? hit.uid}`}>
-                  <button className={`switch-item ${idx === i ? 'on' : ''}`} onMouseEnter={() => setI(idx)} onClick={() => onContent(hit.host, hit)}>
+                <li key={`${hit.host}:${hit.kind}:${hit.ref ?? hit.uid}`} role="presentation">
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseEnter={() => setI(idx)} onClick={() => onContent(hit.host, hit)}>
                     <span className="chip">
                       <AgentLogo id={hit.harness} />
                     </span>
@@ -294,8 +298,9 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               );
             })}
           </ul>
-        </>
+        </div>
       )}
+      </div>
       {parseQuery(q).text.trim().length >= 2 && (
         <button className="switch-all" onClick={() => onShowAll(parseQuery(q).text.trim())}>
           See all results for “{parseQuery(q).text.trim()}” →

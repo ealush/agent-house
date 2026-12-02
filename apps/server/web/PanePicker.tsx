@@ -6,6 +6,7 @@ import { Icon } from './icons.tsx';
 import { score } from './Switcher.tsx';
 import { sessionLine } from './sessionLine.tsx';
 import { StatusDot } from './states.tsx';
+import { useCombobox } from './combobox.ts';
 
 // What goes in a new or replaced pane, chosen inside the pane itself (not a
 // modal): your other sessions, a new shell, or a new session with options.
@@ -67,10 +68,8 @@ export function PanePicker({
     : others;
   const rows: Row[] = [{ kind: 'shell' }, { kind: 'new' }, ...matched.map((w) => ({ kind: 'win' as const, w }))];
   const at = Math.min(i, rows.length - 1);
-
-  useEffect(() => {
-    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [at]);
+  // A combobox to a screen reader, its current row kept in view (combobox.ts).
+  const cb = useCombobox(at, rows.length, { label: 'Sessions' });
 
   const choose = (r: Row | undefined) => {
     if (!r) return;
@@ -97,7 +96,7 @@ export function PanePicker({
         placeholder="Filter sessions…"
         enterKeyHint="go"
         aria-label="Filter sessions"
-        aria-controls="pane-picker-list"
+        {...cb.input}
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
@@ -119,10 +118,10 @@ export function PanePicker({
           e.stopPropagation();
         }}
       />
-      <ul ref={list} id="pane-picker-list" className="pane-picker-list" role="listbox">
+      <ul ref={list} className="pane-picker-list" {...cb.list}>
         {rows.map((r, idx) => {
           const on = idx === at;
-          const common = { role: 'option' as const, 'aria-selected': on, className: `pane-picker-row ${on ? 'on' : ''}`, onMouseMove: () => idx !== at && setI(idx), onClick: () => choose(r) };
+          const common = { ...cb.option(idx), className: `pane-picker-row ${on ? 'on' : ''}`, onMouseMove: () => idx !== at && setI(idx), onClick: () => choose(r) };
           if (r.kind === 'shell')
             return (
               <li key="shell" {...common}>
@@ -161,8 +160,8 @@ export function PanePicker({
             </li>
           );
         })}
-        {q.trim() && matched.length === 0 && <li className="pane-picker-empty hint">No other session matches “{q}”.</li>}
       </ul>
+      {q.trim() && matched.length === 0 && <p className="pane-picker-empty hint">No other session matches “{q}”.</p>}
     </div>
   );
 }
