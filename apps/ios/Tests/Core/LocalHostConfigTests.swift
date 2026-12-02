@@ -1,6 +1,10 @@
 import Foundation
 import Testing
+#if SWIFT_PACKAGE
 @testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
 
 struct LocalHostConfigTests {
     @Test func nodeVersionParsingAndMinimumCheck() {
