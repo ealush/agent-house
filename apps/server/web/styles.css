@@ -196,6 +196,31 @@ html {
   --safe-top: max(env(safe-area-inset-top, 0px), 32px);
 }
 
+/* The installed desktop app with its title bar hidden (Window Controls Overlay, Chrome and Edge):
+   the window's buttons sit over the page's top, in a strip of the theme's colour. ah takes that
+   strip as an iPadOS window's (--safe-top) and lays a bar over it to move the window by, where
+   the buttons leave room (titlebar-area-*). The browser's own title bar otherwise. */
+.titlebar {
+  display: none;
+}
+
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --safe-top: env(titlebar-area-height, 33px);
+  }
+  .titlebar {
+    display: block;
+    position: fixed;
+    z-index: 1;
+    top: env(titlebar-area-y, 0px);
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 33px);
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+}
+
 .main {
   flex: 1;
   min-width: 0;
