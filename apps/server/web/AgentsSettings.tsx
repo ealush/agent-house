@@ -4,6 +4,7 @@ import { askConfirm, showError } from './ask.tsx';
 import { age, look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { AgentLogo } from './logos.tsx';
+import { Loading } from './states.tsx';
 
 const ANOTHER = '';
 
@@ -71,7 +72,7 @@ export function AgentsPanel() {
           modes and effort levels show up, and ones it dropped go.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {!data && !error && <p className="hint">Loading…</p>}
+        {!data && !error && <Loading />}
         {agents.length > 0 && (
           <ul className="rows agent-rows">
             {agents.map((a) => (

@@ -19,6 +19,7 @@ import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
 import { unseen } from './status.ts';
+import { StatusDot } from './states.tsx';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
 
@@ -501,7 +502,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         <span className="chip sm">
           <AgentLogo id={w.agent} size={13} />
         </span>
-        <span key={w.status} className={`dot ${w.status} ${pop ? 'pop' : ''}`} />
+        <StatusDot key={w.status} w={w} pop={pop} />
         <span className="name">
           {w.pinned ? '★ ' : ''}
           {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}

@@ -11,6 +11,7 @@ import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
+import { StatusDot } from './states.tsx';
 
 type Props = {
   windows: Win[];
@@ -224,7 +225,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       </span>
                       <span className="sub">{sessionLine(r.w, { project: true, host: hosts.length > 1 })}</span>
                     </span>
-                    <span className={`dot ${r.w.status}`} />
+                    <StatusDot w={r.w} />
                   </button>
                 </li>
               );

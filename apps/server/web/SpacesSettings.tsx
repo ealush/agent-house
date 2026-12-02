@@ -3,6 +3,7 @@ import { api, type SpacesList } from './api.ts';
 import { age } from './agents.ts';
 import { errorText } from './errors.ts';
 import { KIND_LABEL } from './spaces.ts';
+import { Loading } from './states.tsx';
 
 // Settings → Spaces (docs/spec/17-spaces.md, SPC-6): where plain Spaces live on this host,
 // and the Spaces taken off the list, each to put back.
@@ -40,7 +41,7 @@ export function SpacesPanel() {
           <code>{list?.root ?? '~/spaces'}</code> (<code>spaces.root</code> in the host's config). Make one from the Inbox's title menu.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {!list && !error && <p className="hint">Loading…</p>}
+        {!list && !error && <Loading />}
         {list && (plain.length ? (
           <ul className="worktrees">
             {plain.map((s) => (

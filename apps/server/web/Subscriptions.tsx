@@ -10,6 +10,7 @@ import { blank, OTHER, PROVIDERS, providerFor, switchProvider, type Form } from 
 import { reviewApi } from './reviewApi.ts';
 import { radioGridMove } from './rove.ts';
 import { SubscriptionMark } from './SubscriptionPicker.tsx';
+import { Loading } from './states.tsx';
 
 const review = reviewApi();
 
@@ -90,7 +91,7 @@ export function SubscriptionsPanel() {
         </p>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!list && !error && <p className="hint">Loading…</p>}
+      {!list && !error && <Loading />}
       {list && list.length > 0 && (
         <ul className="worktrees subs" role={list.length > 1 ? 'radiogroup' : undefined} aria-label="Active subscription">
           {list.map((s) => (

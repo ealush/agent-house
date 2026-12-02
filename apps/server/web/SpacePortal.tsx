@@ -36,6 +36,7 @@ import {
 } from './spacePortal.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
+import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
@@ -495,7 +496,7 @@ function SpaceChiefCard({
           <span className="chip sm" style={{ '--agent': color } as React.CSSProperties}>
             <AgentLogo id={chief.agent} size={14} />
           </span>
-          <span className={`dot ${chief.status}`} />
+          <StatusDot w={chief} />
           <span className="space-chief-info">
             <span className="space-chief-name-row">
               <span className="name">{chief.title || chief.name}</span>
@@ -517,7 +518,7 @@ function SpaceChiefCard({
         <div className="space-chief-workers" aria-label="Supervised workers">
           {workers.map((w) => (
             <button key={w.key} type="button" className="worker-chip" onClick={() => onOpen(w)} title={`Open worker ${w.title || w.name}`}>
-              <span className={`dot ${w.status}`} />
+              <StatusDot w={w} />
               <span>{w.title || w.name}</span>
               {w.space && w.space !== w.project && <span className="worker-chip-repo">{w.project}</span>}
             </button>
@@ -1199,13 +1200,13 @@ function SpaceMemoryPane({
             </div>
           </>
         ) : (
-          <p className="hint">Loading…</p>
+          <Loading />
         )}
       </section>
       <section className="space-section">
         <h3>Shared Knowledge &amp; Memory (memory/)</h3>
         {memory === null ? (
-          <p className="hint">Loading…</p>
+          <Loading />
         ) : memory.length === 0 ? (
           <p className="hint">No memory files yet.</p>
         ) : (

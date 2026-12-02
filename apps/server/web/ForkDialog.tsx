@@ -6,6 +6,7 @@ import { ModelPicker, Popover, effectiveModel, effortsFor, usePreset, type Pick 
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
+import { Loading } from './states.tsx';
 
 export type ForkTarget = { ref: string; host: string; harness: string | null; title: string };
 
@@ -261,7 +262,7 @@ export function ForksDialog({
         <header className="ns-head">
           <h2>Forks</h2>
         </header>
-        {lines.length === 0 && <p className="hint">Loading…</p>}
+        {lines.length === 0 && <Loading />}
         <ul className="rows">
           {lines.map((l) => (
             <li key={l.key || l.title}>

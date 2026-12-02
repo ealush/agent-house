@@ -3,6 +3,7 @@ import type { HostApi, PreviewInfo } from './api.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { every } from './poll.ts';
+import { Loading } from './states.tsx';
 
 /**
  * The session's dev server in a browser pane (server/preview.ts). It runs on the
@@ -57,7 +58,7 @@ export function PreviewPanel({ client, uid }: { client: HostApi; uid: string }) 
       </div>
     );
   }
-  if (!info) return <div className="preview-panel"><p className="hint preview-empty">Loading…</p></div>;
+  if (!info) return <div className="preview-panel"><Loading className="hint preview-empty" /></div>;
 
   const p = info.preview;
   const url = p ? `${location.protocol}//${location.hostname}:${p.port}/` : '';

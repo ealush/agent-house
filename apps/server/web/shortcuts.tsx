@@ -32,6 +32,7 @@ import {
 import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AgentLogo } from './logos.tsx';
+import { Loading } from './states.tsx';
 
 export function useShortcutRevision() {
   const [n, setN] = useState(0);
@@ -594,7 +595,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         })}
       </ul>
       {root && rows.length === 0 && <p className="cmd-empty">{query ? `Nothing in ${here?.label ?? 'here'} matches “${query}”.` : 'Nothing to run here right now.'}</p>}
-      {!root && <p className="cmd-empty">Loading…</p>}
+      {!root && <Loading className="cmd-empty" />}
       <footer className="palette-keys" aria-hidden>
         <span><Keycaps keys={['↑', '↓']} /> move</span>
         <span><Keycaps keys={['→']} /> open</span>
