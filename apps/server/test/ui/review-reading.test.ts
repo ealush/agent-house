@@ -292,3 +292,49 @@ test('desktop: the blocking-findings badge opens the findings, and a finding ope
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: Overview says what changed, by folder and size, and a file opens in the diff', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`, 'dark');
+  const changed = page.getByRole('region', { name: 'What changed' });
+  await changed.waitFor({ timeout: 20_000 });
+  // The biggest first: big.ts (+450) before README.md (+1).
+  assert.deepEqual(await changed.locator('.inv-file .inv-name').allInnerTexts(), ['big.ts', 'README.md']);
+  if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-what-changed.png') }));
+  await changed.getByRole('button', { name: /^README\.md/ }).tap();
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  const head = page.locator('.review-diff section[data-path="README.md"] .diff-file');
+  await until(async () => head.evaluate((el) => el === document.activeElement), 10_000, "README.md's header has focus");
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, and a new head starts over', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  const diff = page.locator('.layer-diff');
+  const progress = diff.getByRole('progressbar', { name: 'Files viewed' });
+  await progress.waitFor({ timeout: 20_000 });
+  assert.match(await diff.locator('.viewed-progress').innerText(), /0 of 2 viewed/);
+  const readme = diff.locator('section[data-path="README.md"]');
+  assert.equal(await readme.locator('.dl').count() > 0, true, 'README.md starts open');
+  await readme.getByRole('checkbox', { name: 'Viewed README.md' }).check();
+  assert.equal(await readme.locator('.dl').count(), 0, 'a viewed file folds');
+  assert.match(await diff.locator('.viewed-progress').innerText(), /1 of 2 viewed/);
+  assert.equal(await progress.evaluate((el) => (el as HTMLProgressElement).value), 1);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-viewed.png') });
+  // Kept for this head while the tab lives.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await diff.locator('.viewed-progress', { hasText: '1 of 2 viewed' }).waitFor({ timeout: 20_000 });
+  // The Files menu: by folder, with what you've viewed; picking one brings its header up.
+  await diff.getByRole('button', { name: 'Files' }).click();
+  const menu = page.getByRole('menu', { name: 'Files' });
+  await menu.getByRole('menuitem', { name: /big\.ts/ }).click();
+  await until(async () => diff.locator('section[data-path="big.ts"] .diff-file').evaluate((el) => el === document.activeElement), 10_000, "big.ts's header has focus");
+  // A new revision: nothing of it has been viewed yet.
+  await host.push(3, 'README.md', '# c\n\nIt returns 1.\n');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await diff.locator('.viewed-progress', { hasText: '0 of 2 viewed' }).waitFor({ timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

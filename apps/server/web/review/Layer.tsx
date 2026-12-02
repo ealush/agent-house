@@ -17,6 +17,8 @@ import { RejectDialog, type Rejection } from './Reject.tsx';
 import { ContextCard, Conversation, History } from './Context.tsx';
 import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
+import { FileInventory, FilesMenu, ViewedProgress, useViewed } from './Files.tsx';
+import { parsePatch } from '../patch.ts';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
@@ -322,7 +324,7 @@ export function LayerView({
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffTry, setDiffTry] = useState(0);
   // A finding's line to bring into view in the diff (its Show in the diff).
-  const [jump, setJump] = useState<{ path: string; line: number; n: number } | null>(null);
+  const [jump, setJump] = useState<{ path: string; line: number | null; n: number } | null>(null);
   const findingsRef = useRef<HTMLElement>(null);
   // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
   const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
@@ -409,6 +411,9 @@ export function LayerView({
   const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
   const diffError = loaded?.key === diffKey && 'error' in loaded ? loaded.error : null;
+  const files = useMemo(() => (diff?.kind === 'patch' ? parsePatch(diff.text) : []), [diff]);
+  // Files you've marked viewed, for this layer at this head.
+  const [viewed, setViewed] = useViewed(`${stack.id}:${layer.pr}:${rev?.headSha ?? layer.headSha}`);
   useEffect(() => {
     if (!rev) return;
     let live = true;
@@ -631,9 +636,15 @@ export function LayerView({
     else setView('changes');
     setJump({ path: f.path, line: f.lineStart, n: Date.now() });
   };
+  /** Open the diff at a file's header (from What changed or the Files menu). */
+  const openFile = (path: string) => {
+    if (narrow) setTab('diff');
+    else setView('changes');
+    setJump({ path, line: null, n: Date.now() });
+  };
   const jumpMissed = () => {
     if (diffMode !== 'this') return setMode('this');
-    toast(`${jump?.path}:${jump?.line} isn't in this diff any more`);
+    toast(jump?.line ? `${jump.path}:${jump.line} isn't in this diff any more` : `${jump?.path} isn't in this diff`);
     setJump(null);
   };
   /** The findings, brought up: unfolded, in view (the badges' destination). */
@@ -1093,6 +1104,7 @@ export function LayerView({
       )}
       {toggles}
       {summary}
+      <FileInventory files={files} viewed={viewed} onOpen={openFile} />
     </section>
   );
 
@@ -1175,6 +1187,8 @@ export function LayerView({
           </span>
         )}
         <span className="spacer" />
+        <ViewedProgress files={files} viewed={viewed} />
+        <FilesMenu files={files} viewed={viewed} onOpen={openFile} />
         {diff?.truncated && <span className="hint">First 400 KB</span>}
         {!narrow && toggles}
       </div>
@@ -1192,7 +1206,9 @@ export function LayerView({
         <p className="panel-msg">Nothing changed since your review.</p>
       ) : (
         <ReviewDiff
-          patch={diff.text}
+          files={files}
+          viewed={viewed}
+          onViewed={setViewed}
           findings={layerFindings}
           onFile={mode === 'cumulative' ? undefined : addFinding}
           onSendLine={mode === 'cumulative' || layer.state !== 'open' ? undefined : sendLine}
