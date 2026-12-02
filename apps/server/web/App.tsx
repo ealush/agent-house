@@ -46,7 +46,7 @@ import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { HandoffOffer } from './Handoff.tsx';
 import { Workspace, focusPaneNow } from './Workspace.tsx';
-import { closeLeaf, isPick, pickKey, leaves, moveLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
+import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { Switcher } from './Switcher.tsx';
@@ -484,6 +484,13 @@ export function App({ onLock }: { onLock: () => void }) {
     // In split view the sidebar points the focused pane at the session (F46);
     // otherwise it navigates the single view.
     if (layout && key) {
+      // Already in a pane: go there. Two viewers of one session fight over its size.
+      const shown = paneLeaves(layout).find((p) => p.sessionKey === key);
+      if (shown) {
+        focusPaneNow(shown.path.join('/'));
+        setFocusPath(shown.path);
+        return;
+      }
       const target = focused?.type === 'session' && focusPath ? focusPath : paneLeaves(layout)[0]?.path;
       if (target) {
         setLayout(replaceLeaf(layout, target, key));
@@ -551,6 +558,35 @@ export function App({ onLock }: { onLock: () => void }) {
     setFocusPath(next.path);
   };
 
+  /** Trade places with the pane that way; the focus goes with the session that moved. */
+  const swapPane = (dir: PaneDir) => {
+    if (!layout) return;
+    const next = swapLeaf(layout, focusPath ?? paneLeaves(layout)[0]?.path ?? [], dir);
+    setLayout(next.layout);
+    setFocusPath(next.path);
+    focusPaneNow(next.path.join('/'));
+  };
+
+  /** The next or previous pane in reading order, wrapping around. */
+  const cyclePane = (step: 1 | -1) => {
+    if (!layout) return;
+    const paths = paneLeaves(layout).map((p) => p.path);
+    const at = paths.findIndex((p) => p.join('/') === focusPath?.join('/'));
+    const next = paths[(Math.max(0, at) + step + paths.length) % paths.length];
+    focusPaneNow(next.join('/'));
+    setFocusPath(next);
+  };
+
+  /** A new pane on the focused one's left or above it (the single session's, outside a split): a chooser, which takes the focus. */
+  const splitBefore = (dir: 'horizontal' | 'vertical') => {
+    if (layout) {
+      const at = focusPath ?? paneLeaves(layout)[0]?.path ?? [];
+      setZoom(false);
+      setLayout(splitLeaf(layout, at, dir, pickKey(), 'before'));
+      setFocusPath([...at, 'first']);
+    } else if (selected) splitFrom(selected, dir === 'horizontal' ? 'right' : 'below', undefined, true);
+  };
+
   const flipSplit = () => {
     if (!layout) return;
     const from = focusPath ?? paneLeaves(layout)[0]?.path ?? [];
@@ -596,6 +632,16 @@ export function App({ onLock }: { onLock: () => void }) {
   useCommand('move-pane-up', () => movePane('up'), splitOpen);
   useCommand('move-pane-down', () => movePane('down'), splitOpen);
   useCommand('toggle-split', flipSplit, splitOpen);
+  useCommand('swap-pane-left', () => swapPane('left'), splitOpen);
+  useCommand('swap-pane-right', () => swapPane('right'), splitOpen);
+  useCommand('swap-pane-up', () => swapPane('up'), splitOpen);
+  useCommand('swap-pane-down', () => swapPane('down'), splitOpen);
+  useCommand('focus-pane-next', () => cyclePane(1), splitOpen);
+  useCommand('focus-pane-prev', () => cyclePane(-1), splitOpen);
+  useCommand('balance-panes', () => layout && setLayout(balanced(layout)), splitOpen);
+  // A phone has no room for panes beside each other.
+  useCommand('split-left', () => splitBefore('horizontal'), !!layout || (!!selected && !narrow));
+  useCommand('split-above', () => splitBefore('vertical'), !!layout || (!!selected && !narrow));
   useCommand('exit-split', exitSplit, !!layout);
   // A chooser pane holds no session, so nothing in it answers the pane commands a session
   // does: split, close (and pane mode's v, s, x) act on it here instead of doing nothing.
@@ -854,6 +900,7 @@ export function App({ onLock }: { onLock: () => void }) {
       agent: w.agent,
       detail: [statusWord(w), w.agent ? look(w.agent).name : 'Shell', multi ? w.host : null, w.project].filter(Boolean).join(' · '),
       run: () => open(w.key),
+      beside: () => openTile(w.key),
     }));
   });
 
@@ -904,7 +951,7 @@ export function App({ onLock }: { onLock: () => void }) {
   function openNoteAsPane(id: string) {
     const note = `note:${id}`;
     const live = (k: string | null) => !!k && !!state?.windows.some((w) => w.key === k);
-    const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups)[0]?.key ?? null);
+    const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort)[0]?.key ?? null);
     if (!base) {
       setLayout(splitLeaf({ type: 'session', sessionKey: note }, note, 'horizontal', pickKey()));
       setFocusPath(['first']);
@@ -915,12 +962,12 @@ export function App({ onLock }: { onLock: () => void }) {
     setFocusPath(['second']);
   }
 
-  /** Enter split view from the single session. Without a session to show, the new half asks what goes there. */
-  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string) {
+  /** Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on its left, or above. */
+  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false) {
     const other = otherKey ?? pickKey();
-    setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', other));
+    setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', other, before ? 'before' : 'after'));
     splitOrigin.current = key;
-    setFocusPath(otherKey ? ['first'] : ['second']);
+    setFocusPath(otherKey ? [before ? 'second' : 'first'] : [before ? 'first' : 'second']);
   }
 
   /** The session nearest a chooser pane (its split sibling first): where a new shell or session starts. */

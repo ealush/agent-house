@@ -22,6 +22,8 @@ export type PaletteNode = {
   command?: CommandId;
   /** Any other action. Runs after the palette closes. */
   run?: () => void;
+  /** ⌘↵ (Ctrl+↵): the other way to run it, beside what's on screen (a session, as a new pane). */
+  beside?: () => void;
   /** A category. */
   children?: PaletteNode[];
 };
@@ -84,9 +86,10 @@ export const TREE: Spec = {
       children: [
         'pane-mode',
         { key: 'tiles', label: 'Open as a new pane', icon: 'split-right', detail: 'Beside the focused pane, along its longer side', children: ['open-in-pane', { provider: 'tiles' }] },
-        { key: 'split', label: 'Split', icon: 'split-right', detail: 'Open, replace, flip, close panes', terms: ['pane'], children: ['split-right', 'split-below', 'replace-pane', 'toggle-split', 'close-pane', 'exit-split'] },
-        { key: 'focus', label: 'Focus pane', icon: 'pane-left', children: ['focus-pane-left', 'focus-pane-right', 'focus-pane-up', 'focus-pane-down'] },
+        { key: 'split', label: 'Split', icon: 'split-right', detail: 'Open, replace, flip, close panes', terms: ['pane'], children: ['split-right', 'split-below', 'split-left', 'split-above', 'replace-pane', 'toggle-split', 'close-pane', 'exit-split'] },
+        { key: 'focus', label: 'Focus pane', icon: 'pane-left', children: ['focus-pane-next', 'focus-pane-prev', 'focus-pane-left', 'focus-pane-right', 'focus-pane-up', 'focus-pane-down'] },
         { key: 'move', label: 'Move pane', icon: 'pane-right', children: ['move-pane-left', 'move-pane-right', 'move-pane-up', 'move-pane-down'] },
+        { key: 'swap', label: 'Swap pane', icon: 'pane-right', detail: 'Trade places with a neighbour', terms: ['exchange'], children: ['swap-pane-left', 'swap-pane-right', 'swap-pane-up', 'swap-pane-down'] },
         {
           key: 'workspaces',
           label: 'Workspaces',
@@ -94,7 +97,7 @@ export const TREE: Spec = {
           detail: 'Hyprland-style 1–9: go to one, or send the focused session there',
           children: [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((d) => [`workspace-${d}`, `to-workspace-${d}`] as CommandId[]),
         },
-        { key: 'resize', label: 'Resize', icon: 'split-right', detail: 'Dividers and the side panel, by key', children: ['resize-mode', 'resize-left', 'resize-right', 'resize-up', 'resize-down', 'maximize-pane'] },
+        { key: 'resize', label: 'Resize', icon: 'split-right', detail: 'Dividers and the side panel, by key', children: ['resize-mode', 'balance-panes', 'resize-left', 'resize-right', 'resize-up', 'resize-down', 'maximize-pane'] },
         'toggle-sidebar',
       ],
     },
@@ -186,7 +189,7 @@ export type Hit = {
  * A label match beats a breadcrumb match, and categories and commands compete
  * on equal terms, so "panels" finds the category and "diff" the command inside it.
  */
-export function searchTree(scope: PaletteNode, query: string): Hit[] {
+export function searchTree(scope: PaletteNode, query: string, recency: (node: PaletteNode, trail: PaletteNode[]) => number = () => Infinity): Hit[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const hits: Hit[] = [];
@@ -207,11 +210,60 @@ export function searchTree(scope: PaletteNode, query: string): Hit[] {
     }
   };
   visit(scope, []);
-  // Name matches first. Equal scores keep tree order.
+  // Name matches first. Among equal scores, what you ran recently, then tree order: a recent
+  // row never jumps a better match.
   return hits
-    .map((h, i) => ({ h, i }))
-    .sort((a, b) => Number(a.h.related) - Number(b.h.related) || b.h.score - a.h.score || a.i - b.i)
+    .map((h, i) => ({ h, i, r: recency(h.node, h.trail) }))
+    .sort((a, b) => Number(a.h.related) - Number(b.h.related) || b.h.score - a.h.score || a.r - b.r || a.i - b.i)
     .map(({ h }) => h);
+}
+
+// ---------- Recent: rows the palette ran, newest first (the app's PaletteTree.recent)
+
+const RECENT_KEY = 'ah.palette.recent.v1';
+const RECENT_KEEP = 12;
+/** How many the palette shows on opening. */
+export const RECENT_SHOWN = 5;
+
+/**
+ * How Recent remembers a row it ran: a command by its id; a session, a note, a settings row or
+ * a Space's "New …" by where it sits (`path`: the keys from the top, the row's own last). Null
+ * for one-off rows: a queued message, a model, a pane, a hand-off.
+ */
+export function recentKey(node: PaletteNode, path: string[]): string | null {
+  if (node.children) return null;
+  if (node.command) return node.command === 'command-palette' ? null : `command:${node.command}`;
+  if (/^(session|note):/.test(node.key) || path[0] === 'settings' || path[0] === 'run') return path.join('/');
+  return null;
+}
+
+export function loadRecent(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function noteRecent(key: string) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([key, ...loadRecent().filter((k) => k !== key)].slice(0, RECENT_KEEP)));
+  } catch {}
+}
+
+/** The rows Recent names that can still run here, newest first, each with the categories above it. */
+export function recentRows(tree: PaletteNode, keys: string[], limit = RECENT_SHOWN): Array<{ node: PaletteNode; trail: PaletteNode[] }> {
+  const found = new Map<string, { node: PaletteNode; trail: PaletteNode[] }>();
+  const walk = (node: PaletteNode, trail: PaletteNode[]) => {
+    for (const child of node.children ?? []) {
+      const key = recentKey(child, [...trail, child].map((n) => n.key));
+      if (key && !found.has(key)) found.set(key, { node: child, trail });
+      if (child.children) walk(child, [...trail, child]);
+    }
+  };
+  walk(tree, []);
+  return keys.flatMap((k) => found.get(k) ?? []).slice(0, limit);
 }
 
 /** Count of runnable leaves under a category (shown beside it). */

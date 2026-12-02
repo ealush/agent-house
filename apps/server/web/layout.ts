@@ -119,6 +119,38 @@ export function nudgeDivider(root: LayoutNode, path: Path, dir: PaneDir, step = 
   return root;
 }
 
+/**
+ * Even out the dividers: each side of a split gets room in proportion to the panes it holds
+ * along that split's axis, so three columns come out as thirds (the app's balanced()).
+ */
+export function balanced(node: LayoutNode): LayoutNode {
+  if (node.type !== 'split') return node;
+  const a = weight(node.first, node.direction);
+  const b = weight(node.second, node.direction);
+  return { ...node, ratio: Math.min(0.85, Math.max(0.15, a / (a + b))), first: balanced(node.first), second: balanced(node.second) };
+}
+
+function weight(node: LayoutNode, direction: 'horizontal' | 'vertical'): number {
+  return node.type === 'split' && node.direction === direction ? weight(node.first, direction) + weight(node.second, direction) : 1;
+}
+
+/** Trade places with the pane in `dir` (Hyprland's swapwindow). The path is where the moved session ended up, so focus can follow it. */
+export function swapLeaf(root: LayoutNode, path: Path, dir: PaneDir): { layout: LayoutNode; path: Path } {
+  const mine = nodeAt(root, path);
+  const other = neighborPane(root, path, dir);
+  const theirs = other && nodeAt(root, other);
+  if (mine?.type !== 'session' || !other || theirs?.type !== 'session') return { layout: root, path };
+  return { layout: replaceLeaf(replaceLeaf(root, path, theirs.sessionKey), other, mine.sessionKey), path: other };
+}
+
+/** The smallest a pane gets (the app's WorkspaceModel.minimumPane): below it, the panes show one at a time. */
+export const MIN_PANE = { w: 300, h: 220 };
+
+/** Whether every pane keeps MIN_PANE in a workspace this size (CSS pixels). */
+export function fits(root: LayoutNode, width: number, height: number, min = MIN_PANE): boolean {
+  return tileBoxes(root).tiles.every((t) => t.box.w * width >= min.w && t.box.h * height >= min.h);
+}
+
 export type Box = { x: number; y: number; w: number; h: number };
 
 export type Tile = { sessionKey: string; path: Path; box: Box };
