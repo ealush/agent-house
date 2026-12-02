@@ -172,9 +172,11 @@ function readScreen(tail: string[], gates: CompiledGates, above: string[], gener
     // A trust prompt is accepted from the row that trusts, once its picker shows it.
     const row = own.kind === 'trust' && pickerUp && gates.accept ? picker!.options.find((o) => gates.accept!.test(o.label)) : undefined;
     if (row) accept = row.key;
-  } else if (generic && SIGNIN.test(bottomText)) {
+  } else if (generic && SIGNIN.test(bottomText) && !promptBoxBelow(lines, lines.findLastIndex((l) => SIGNIN.test(l)))) {
     // A picker is a sign-in only by its rows: a permission prompt to run `gh auth
-    // login` (a link in its command, "Esc to cancel" under it) is not one.
+    // login` (a link in its command, "Esc to cancel" under it) is not one. Nor are its
+    // words above the agent's prompt box: a message about logging in, echoed while agy
+    // works ("esc to cancel" under its ">" box, which would read as pi's field).
     const footed = FOOTER.test(foot) || (!!input && foot.includes(input));
     if (pickerUp ? picker!.options.some((o) => SIGNIN_ROW.test(o.label)) : (links.length || code || input) && footed) kind = 'signin';
   }
