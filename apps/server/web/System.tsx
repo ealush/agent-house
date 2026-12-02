@@ -364,7 +364,7 @@ function DesktopCard() {
       </div>
       <p className="hint">For a key of its own, add this to ~/.config/hypr/bindings.conf:</p>
       <div className="bind-line">
-        <code className="mono">{status.bind}</code>
+        <code className="mono" tabIndex={0} aria-label="The binding to add">{status.bind}</code>
         <button className="btn small ghost" onClick={() => void copyText(status.bind)}>
           Copy
         </button>
@@ -476,7 +476,7 @@ function DeveloperCard() {
       </p>
       {status && (
         <div className="bind-line">
-          <code className="mono">{status.dir}</code>
+          <code className="mono" tabIndex={0} aria-label="The folder">{status.dir}</code>
           <button className="btn small ghost" onClick={() => void copyText(status.dir)}>
             Copy
           </button>

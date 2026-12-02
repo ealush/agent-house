@@ -174,3 +174,23 @@ export function keepListFocus(): () => void {
     document.removeEventListener('focusin', onIn);
   };
 }
+
+/**
+ * A radio group or a row of tabs is one stop for Tab, as a native one is (A11Y-19): its chosen
+ * item (or its first) takes Tab, the rest only the arrows (pickKey above). Set as Tab is
+ * pressed, before the browser moves focus, so a group drawn a moment ago is one stop too, and
+ * nothing has to watch the page change.
+ */
+export function singleTabStops(root: ParentNode = document) {
+  for (const group of root.querySelectorAll<HTMLElement>('[role="radiogroup"], [role="tablist"]')) {
+    const items = [...group.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].filter((el) => el.closest('[role="radiogroup"], [role="tablist"]') === group && !el.hasAttribute('disabled'));
+    if (!items.length) continue;
+    const on = items.find((el) => el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true') ?? items[0];
+    const focused = items.find((el) => el === document.activeElement);
+    for (const el of items) el.tabIndex = el === (focused ?? on) ? 0 : -1;
+  }
+}
+
+export function installTabStops() {
+  window.addEventListener('keydown', (e) => e.key === 'Tab' && singleTabStops(), true);
+}

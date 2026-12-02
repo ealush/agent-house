@@ -489,24 +489,21 @@
   padding-left: 1.4em;
 }
 
-.gui .md h1,
-.gui .md h2,
-.gui .md h3,
-.gui .md h4 {
+.gui .md :is(h1, h2, h3, h4, h5, h6) {
   margin: 0.9em 0 0.4em;
   line-height: 1.3;
 }
 
-.gui .md h1 {
+/* By what the agent wrote (# …), not by the tag it became (Markdown.tsx: # is an h3). */
+.gui .md :is(h1, .md-h1) {
   font-size: 1.3em;
 }
 
-.gui .md h2 {
+.gui .md :is(h2, .md-h2) {
   font-size: 1.15em;
 }
 
-.gui .md h3,
-.gui .md h4 {
+.gui .md :is(.md-h3, .md-h4) {
   font-size: 1em;
 }
 
