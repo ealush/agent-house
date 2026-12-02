@@ -7,8 +7,8 @@ import UIKit
 /// - `AH_DEBUG_PAIR="<origin>|<setup code>"` pairs with that host at launch when there's
 ///   no host yet (a demo host from `scripts/demo/host.mjs`).
 /// - `AH_SNAPSHOT_DIR=<folder>`: each `notifyutil -p dev.ealush.ah.native.snapshot` writes
-///   every window, as the app draws it, to `<folder>/window-N.png` (no screen recording
-///   permission involved).
+///   every window, as the app draws it, to `<folder>/window-N.png`, and its topmost sheet to
+///   `window-N-sheet.png` (no screen recording permission involved).
 @MainActor
 enum DebugHooks {
     static func install(app: AppModel) {
@@ -63,6 +63,15 @@ enum DebugHooks {
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             try? image.pngData()?.write(to: folder.appendingPathComponent("window-\(index + 1).png"))
+            // A sheet (Settings, Add a Host) is its own window on a Mac: the topmost one too.
+            var top = window.rootViewController
+            while let next = top?.presentedViewController { top = next }
+            if let sheet = top?.view, top !== window.rootViewController, sheet.bounds.width > 0 {
+                let image = UIGraphicsImageRenderer(bounds: sheet.bounds).image { _ in
+                    sheet.drawHierarchy(in: sheet.bounds, afterScreenUpdates: true)
+                }
+                try? image.pngData()?.write(to: folder.appendingPathComponent("window-\(index + 1)-sheet.png"))
+            }
         }
     }
 }

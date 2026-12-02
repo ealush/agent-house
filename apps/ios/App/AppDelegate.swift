@@ -82,9 +82,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         #endif
     }
 
-    /// Loopback hosts are for debug builds in the simulator or on a Mac, against a local `ah`.
+    /// Loopback hosts (`http://127.0.0.1:<port>` / `http://localhost:<port>`): allowed on the
+    /// Mac desktop app so it can connect to a local `ah` server on the same machine, and in
+    /// simulator Debug builds. iPhone and iPad Release builds allow HTTPS `.ts.net` only.
     private static var allowLoopback: Bool {
-        #if DEBUG && (targetEnvironment(simulator) || targetEnvironment(macCatalyst))
+        #if targetEnvironment(macCatalyst) || (DEBUG && targetEnvironment(simulator))
         return true
         #else
         return false
