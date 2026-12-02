@@ -41,11 +41,31 @@ function fontPreload(): Plugin {
   };
 }
 
+/**
+ * The build's name, in index.html: a hash of every file it emitted (their names carry their
+ * contents' hashes). An open page compares its own with the one the host serves now, and offers
+ * the new build after a deploy (web/update.tsx). None in dev: Vite serves what is on disk.
+ */
+function buildId(): Plugin {
+  return {
+    name: 'ah-build-id',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_html, ctx) => {
+        const names = Object.keys(ctx.bundle ?? {}).sort();
+        const id = createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 12);
+        return [{ tag: 'meta', attrs: { name: 'ah-build', content: id }, injectTo: 'head-prepend' }];
+      },
+    },
+  };
+}
+
 const api = `http://127.0.0.1:${process.env.AH_PORT ?? 7681}`;
 
 export default defineConfig({
   root: 'web',
-  plugins: [react(), themeBoot(), fontPreload()],
+  plugins: [react(), themeBoot(), fontPreload(), buildId()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

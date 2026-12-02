@@ -126,6 +126,13 @@ iOS can start a home-screen app with its page a little short of the screen
 screen anyway, and keeps it filled while you type on a hardware keyboard: the
 app doesn't move when a field takes focus.
 
+**Updates.** A page left open (the home-screen app, an iPad) notices when the
+host serves a newer build: when the host comes back after a drop (a deploy
+restarts it), when you return to the page, and every 15 minutes in front. It
+shows "ah was updated" with Reload; every draft reaches the host before the
+reload, and comes back in its box after it. Put down, the page reloads by
+itself, but never with a dialog open or a draft the host hasn't got.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

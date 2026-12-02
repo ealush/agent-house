@@ -3267,6 +3267,41 @@ a.btn {
 .stale-banner .grow {
   flex: 1;
 }
+/* "ah was updated": a glass pill where the toast shows (web/update.tsx), there until Reload or
+   Later. Over every layout's header, as the toast is: a banner in the page went under the
+   phone's and the iPad's glass session bar. */
+.update-offer {
+  position: fixed;
+  left: 50%;
+  top: calc(10px + var(--safe-top));
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 6px 6px 6px 16px;
+  border-radius: 999px;
+  /* Solid: it sits over the header's title, which must stay out of its words. */
+  background: var(--surface);
+  box-shadow: var(--glass-depth), var(--elev-1);
+  color: var(--text);
+  font-size: 13px;
+  animation: toast-in var(--dur-2) var(--ease);
+}
+.update-offer .words {
+  min-width: 0;
+}
+.update-offer .words small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.update-offer .btn {
+  flex: none;
+  border-radius: 999px;
+}
 
 /* ---------- lock & security */
 

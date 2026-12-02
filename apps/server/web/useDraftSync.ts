@@ -57,6 +57,21 @@ function retrySaves(target?: string) {
 
 if (typeof window !== 'undefined') window.addEventListener('online', () => retrySaves());
 
+/** Every open box's save that's still waiting for typing to stop. */
+const flushes = new Set<() => void>();
+
+/**
+ * Before the page goes away (a reload for a new build): every box's text sent to the host now,
+ * and each save under way waited for. True once the host has all of it; false if a save failed
+ * or `ms` passed, and the page should stay.
+ */
+export async function settleDrafts(ms = 5000): Promise<boolean> {
+  for (const flush of flushes) flush();
+  const until = Date.now() + ms;
+  while (saving.size && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  return !saving.size && !unsaved.size;
+}
+
 /**
  * Keeps a composer's unsent text on the host (server/drafts.ts), so a message
  * started on one device is there on the next, and survives a reload. The
@@ -76,6 +91,10 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     pending.current = null;
     save(p);
   };
+  useEffect(() => {
+    flushes.add(flush);
+    return () => void flushes.delete(flush);
+  }, []);
 
   // Pull: on open, and whenever this device comes back to the foreground.
   useEffect(() => {
