@@ -469,6 +469,35 @@ test('scheduler: a turn that ends on the reply it started with (a background wak
   }
 });
 
+test("scheduler: a sign-in screen's spinner turning wakes the manager once", async () => {
+  for (const uid of ['*', 'worker']) {
+    const b = await bed();
+    b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+    b.sessions.set('worker', { uid: 'worker', status: 'waiting', queue: [], transcript: [] });
+    const watch = await b.sched.create({
+      name: 'Worker waiting',
+      action: { kind: 'send', target: 'manager', text: '{{trigger.event}}: {{trigger.ask}}' },
+      trigger: { kind: 'session', uid, on: 'waiting', repeat: true },
+      createdBy: 't',
+    });
+    const show = async (frame: string) => {
+      const ask = { kind: 'screen' as const, text: `Welcome to the Antigravity CLI. You are currently not signed in.\n${frame}  Signing in...` };
+      const askId = askFingerprint(ask);
+      const windows = b.windows().map((w) => (w.uid === 'worker' ? { ...w, agent: 'gemini', ask, askId } : w));
+      for (let i = 0; i < 4; i++) {
+        await b.sched.tick(windows);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return askId;
+    };
+    const first = await show('⣟');
+    assert.equal(await show('⣽'), first, 'the next frame is the same prompt');
+    await show('⣻');
+    assert.equal(b.sent.length, 1, `${uid}: one manager wake`);
+    assert.equal((await b.sched.get(watch.id)).runs.length, 1, 'one waiting event recorded');
+  }
+});
+
 test('scheduler: non-transcript harnesses settle cleanly without hanging on readTranscript', async () => {
   const b = await bed();
   b.sessions.set('shell1', { uid: 'shell1', status: 'idle', queue: [], transcript: [] });
