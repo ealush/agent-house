@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { blockingMoves } from './touchMoves.ts';
 import { EDGE } from './edges.ts';
 
 /** How far (of its width) or how fast (px/ms) a released drag must have gone to finish. */
@@ -42,6 +43,8 @@ export function useSideSwipe(
   // a finger can take the sidebar again while it is still settling.
   const isOpen = useRef(open);
   isOpen.current = open;
+  // The swipe's blocking touchmove listener (touchMoves.ts), kept on while the sidebar is open.
+  const blocking = useRef<ReturnType<typeof blockingMoves> | null>(null);
   const [peek, setPeek] = useState(false);
   // The drag's translateX (px, ≤ 0), painted onto the sheet whenever it is mounted.
   const at = useRef<number | null>(null);
@@ -72,6 +75,7 @@ export function useSideSwipe(
     let settling: (() => void) | null = null;
 
     const onStart = (e: TouchEvent) => {
+      moves.disarm();
       start = null;
       following = false;
       settling?.();
@@ -84,6 +88,7 @@ export function useSideSwipe(
       if (!open && t.clientX > EDGE) return;
       if (open && sheet.current && !sheet.current.contains(target) && !target?.closest('.side-scrim')) return;
       start = { x: t.clientX, y: t.clientY };
+      moves.arm();
       last = { x: t.clientX, t: e.timeStamp };
       speed = 0;
     };
@@ -95,7 +100,10 @@ export function useSideSwipe(
       const x = t.clientX - start.x;
       const y = t.clientY - start.y;
       if (!following) {
-        if (Math.abs(y) > 14 && Math.abs(y) > Math.abs(x)) return void (start = null);
+        if (Math.abs(y) > 14 && Math.abs(y) > Math.abs(x)) {
+          start = null;
+          return moves.disarm();
+        }
         const far = open ? -x : x;
         if (far < 10 || far < Math.abs(y) * 1.3) return;
         following = true;
@@ -113,6 +121,7 @@ export function useSideSwipe(
     };
 
     const onEnd = (e: TouchEvent) => {
+      moves.disarm();
       if (!start || !following) return void (start = null);
       start = null;
       following = false;
@@ -159,19 +168,33 @@ export function useSideSwipe(
         set.current(false);
       }
     };
+    // Moves are listened to only from a touch that may slide the sidebar (touchMoves.ts): a scroll never waits.
+    const armed = blockingMoves(window, onMove);
+    // Open, the sidebar keeps it: WebKit treats a listener added once a touch has started as
+    // passive for that touch, and a drag across the open sidebar to put it away would scroll its
+    // list too. The page under it is out of reach then (inert), so nothing there waits on it.
+    const moves = { arm: armed.arm, disarm: () => (isOpen.current ? undefined : armed.disarm()) };
+    blocking.current = armed;
+    if (isOpen.current) armed.arm();
     window.addEventListener('touchstart', onStart, { capture: true, passive: true });
-    window.addEventListener('touchmove', onMove, { capture: true, passive: false });
     window.addEventListener('touchend', onEnd, true);
     window.addEventListener('touchcancel', onEnd, true);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('touchstart', onStart, true);
-      window.removeEventListener('touchmove', onMove, true);
+      moves.disarm();
       window.removeEventListener('touchend', onEnd, true);
       window.removeEventListener('touchcancel', onEnd, true);
       window.removeEventListener('keydown', onKey);
+      armed.disarm();
+      blocking.current = null;
     };
   }, [enabled, sheet, scrim]);
+  // Opened (by its button too) or closed: on or off with it.
+  useEffect(() => {
+    if (open) blocking.current?.arm();
+    else blocking.current?.disarm();
+  }, [open, enabled]);
 
   return enabled && peek;
 }
