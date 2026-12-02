@@ -420,6 +420,55 @@ test('scheduler: countdown ticks on the same parsed permission prompt wake the m
   }
 });
 
+test('scheduler: a turn that ends on the reply it started with (a background wake) is no idle event; a new reply is', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T08:00:00Z') });
+  try {
+    for (const uid of ['*', 'worker']) {
+      const b = await bed();
+      b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+      b.sessions.set('worker', { uid: 'worker', status: 'idle', queue: [], transcript: [] });
+      let reply: WindowView['reply'] = null;
+      const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, feed: 'claude', reply } : w));
+      const watch = await b.sched.create({
+        name: 'Worker finished',
+        action: { kind: 'send', target: 'manager', text: 'Finished. Latest reply: {{trigger.reply}}' },
+        trigger: { kind: 'session', uid, on: 'idle', repeat: true },
+        createdBy: 't',
+      });
+      /** A turn: working for a few seconds, then settled with `said` as its last message. */
+      const turn = async (said: WindowView['reply']) => {
+        b.sessions.get('worker')!.status = 'busy';
+        for (let i = 0; i < 2; i++) await b.sched.tick(windows());
+        t.mock.timers.setTime(Date.now() + 3000);
+        reply = said;
+        b.sessions.get('worker')!.status = 'idle';
+        for (let i = 0; i < 4; i++) {
+          await b.sched.tick(windows());
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      };
+      const at = Math.floor(Date.now() / 1000);
+      await turn({ role: 'assistant', text: 'Opened #380; watching its checks.', at });
+      assert.deepEqual(b.sent.filter((s) => s.uid === 'manager').map((s) => s.text), ['Finished. Latest reply: Opened #380; watching its checks.']);
+      // Its background task wakes it twice; it works and settles with nothing new said.
+      await turn({ role: 'assistant', text: 'Opened #380; watching its checks.', at });
+      await turn({ role: 'assistant', text: 'Opened #380; watching its checks.', at });
+      assert.equal(b.sent.filter((s) => s.uid === 'manager').length, 1, `${uid}: one event for one reply`);
+      assert.equal((await b.sched.get(watch.id)).runs.length, 1, `${uid}: no run recorded for a wake`);
+      // It says something: news again, even in the same words at a later time.
+      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 20 });
+      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 40 });
+      assert.deepEqual(b.sent.filter((s) => s.uid === 'manager').map((s) => s.text).slice(1), ['Finished. Latest reply: Checks are green.', 'Finished. Latest reply: Checks are green.']);
+      // What it said unknown (no transcript read): every turn end is still reported.
+      await turn(null);
+      await turn(null);
+      assert.equal(b.sent.filter((s) => s.uid === 'manager').length, 5, `${uid}: unknown is reported`);
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 test('scheduler: non-transcript harnesses settle cleanly without hanging on readTranscript', async () => {
   const b = await bed();
   b.sessions.set('shell1', { uid: 'shell1', status: 'idle', queue: [], transcript: [] });

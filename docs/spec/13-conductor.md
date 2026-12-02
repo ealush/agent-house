@@ -358,6 +358,9 @@ one, and records which (`sessionUid`).
   when that session (or `*` for any session in the fleet, automatically excluding a `send`
   action's own target) finishes a turn (`idle`), enters `waiting`, ends (`ended`), or stays
   `busy` without visible screen progress for `afterSeconds` (`stalled`, default 300 s, min 30 s).
+  A turn that ends on the same last message it started with (a background task or hook
+  woke the agent, and it settled without saying anything) isn't an `idle`; when ah can't
+  read what the session said, every turn end counts.
   One-shot by default; `repeat: true` re-arms after each distinct event. Exposes
   `{{trigger.session}}`, `{{trigger.title}}`, `{{trigger.agent}}`, `{{trigger.event}}`,
   `{{trigger.ask}}`, `{{trigger.stalledSeconds}}`, and `{{trigger.reply}}`.

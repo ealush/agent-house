@@ -16,6 +16,9 @@
 //                        thread) that work for ms each; BG starts them in the background
 //                        (Claude: an async acknowledgement, then a task notification),
 //                        NEST has the first one spawn a child of its own
+//   BGTASK <n>           (Claude Code) answers, then starts a background task that wakes it n
+//                        times once idle: a task notification, a turn of work, idle again
+//                        with nothing said (a `gh pr checks --watch` or a Monitor)
 // FAKE_HARNESS_LOG, when set, gets one line per prompt received (for duplicate checks).
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -219,6 +222,7 @@ function submit(text) {
   const limit = first.match(/^RATELIMIT (\d+)/);
   const crash = first.match(/^CRASH(?: (\d+))?/);
   const kids = first.match(/^SPAWN (\d+) (\d+)((?: BG| NEST)*)/);
+  const bgtask = first.match(/^BGTASK (\d+)/);
   const spawning = kids ? spawn(Number(kids[1]), Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
   setTimeout(async () => {
     await spawning;
@@ -233,7 +237,23 @@ function submit(text) {
     state('idle');
     console.log(`DONE ${first.slice(0, 40)}`);
     if (queue.length) submit(queue.shift());
+    if (bgtask && kind === 'claude') void wake(Number(bgtask[1]));
   }, slow ? Number(slow[1]) : crash?.[1] ? Number(crash[1]) : 150);
+}
+
+/** A background task's wake-ups: Claude Code types its notification in, works a turn and settles, saying nothing. */
+async function wake(times) {
+  for (let i = 1; i <= times; i++) {
+    await sleep(1500);
+    if (busy) continue;
+    busy = true;
+    state('working');
+    claudeLine('user', `<task-notification>\n<task-id>bg${i}</task-id>\n<status>running</status>\n<summary>Background command still running</summary>\n</task-notification>`);
+    await sleep(2500);
+    busy = false;
+    state('idle');
+    if (queue.length) submit(queue.shift());
+  }
 }
 
 process.stdin.on('data', (chunk) => {
