@@ -49,9 +49,13 @@ export function agyUserStep(idx: number, text: string, at: number): AgyStep {
   return { idx, type: 14, status: 3, payload: b64([...int(1, 14), ...int(4, 3), ...bytes(5, stamp(1, at)), ...bytes(19, [...bytes(2, text), ...bytes(3, bytes(1, text))])]) };
 }
 
-/** Its reply (PLANNER_RESPONSE, DONE). */
-export function agyReplyStep(idx: number, text: string, at: number): AgyStep {
-  return { idx, type: 15, status: 3, payload: b64([...int(1, 15), ...int(4, 3), ...bytes(5, stamp(1, at)), ...bytes(20, [...bytes(1, text), ...bytes(8, text)])]) };
+/**
+ * Its reply (PLANNER_RESPONSE, DONE). With `thinking`, what it thought first; status 8
+ * (GENERATING) with no text yet is the reply as agy writes it before a word of it is out.
+ */
+export function agyReplyStep(idx: number, text: string, at: number, { thinking = '', status = 3 } = {}): AgyStep {
+  const reply = [...(text ? [...bytes(1, text), ...bytes(8, text)] : []), ...(thinking ? bytes(3, thinking) : [])];
+  return { idx, type: 15, status, payload: b64([...int(1, 15), ...int(4, status), ...bytes(5, stamp(1, at)), ...bytes(20, reply)]) };
 }
 
 /** What agy showed you in red (ERROR_MESSAGE, DONE): `shown` false is one it kept from you. */

@@ -389,6 +389,21 @@ test('DocumentFeed rebuilds on same-length edits and tool-result updates', async
   assert.ok(feed.entries[0].parts.some((p) => p.type === 'tool_result'));
 });
 
+test('DocumentFeed rebuilds when an entry shows up among those already sent', async () => {
+  // agy's parallel tools: the second finishes first, and the first's result lands above it.
+  const [call, first, second] = said(['call', 'first result', 'second result']);
+  let doc = [call, second];
+  const feed = new DocumentFeed('mem-insert', async () => doc);
+  await feed.update();
+  doc = [call, first, second];
+  await feed.update();
+  assert.equal(feed.generation, 1, 'an append from the head on would never carry it');
+  assert.deepEqual(feed.entries.map((e) => e.seq), [1, 2, 3]);
+  doc = [call, first, second, ...said(['', '', '', 'next']).slice(3)];
+  await feed.update();
+  assert.equal(feed.generation, 1, 'growing at the end is an append');
+});
+
 test('DocumentFeed retains its generation when a capped document grows and resets its floor on replacement', async () => {
   let entries = Array.from({ length: 5001 }, (_, i) => ({ seq: i + 1, id: String(i), role: 'user' as const, step: 'message' as const, at: 0, parts: [{ type: 'text' as const, text: String(i) }] }));
   const feed = new DocumentFeed('mem-cap', async () => entries);
