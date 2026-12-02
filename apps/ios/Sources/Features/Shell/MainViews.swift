@@ -79,16 +79,7 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
-            .background {
-                // Glass that floats over the ground: tinted, blurred, with a lit rim.
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.glassTint)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-                    .shadow(color: theme.shadow, radius: 20, y: 10)
-            }
-            .padding(8)
-            .background(theme.background.ignoresSafeArea())
+            .modifier(SidebarGround())
             // The keyboard is for the panes; the sidebar keeps its height under it.
             .ignoresSafeArea(.keyboard)
         }
@@ -348,9 +339,28 @@ struct DetailView: View {
         // The scratchpad drops in from the top and goes back up: its transition was written,
         // and nothing ever ran it.
         .animation(reduceMotion ? .smooth(duration: 0.15) : .snappy(duration: 0.28), value: scene.workspace.scratchVisible)
+        #if targetEnvironment(macCatalyst)
+        // The Mac's detail is the panel itself, edge to edge and up under the title bar, with a
+        // hairline where it meets the sidebar.
+        .background(theme.surface.ignoresSafeArea())
+        .overlay(alignment: .leading) { MacColumnDivider() }
+        #else
         .background(theme.background)
+        #endif
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// One device pixel of the theme's hairline, full height, between the sidebar and the detail.
+struct MacColumnDivider: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle().fill(theme.line).frame(width: 1 / displayScale).ignoresSafeArea().allowsHitTesting(false)
+    }
+}
+#endif
 
 /// One session filling the detail: drop another session (or drag the sidebar's) on an edge
 /// to split beside it.
@@ -980,5 +990,31 @@ private struct ScrollWhenTall: ViewModifier {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+    }
+}
+
+/// What the sidebar stands on. iPhone and iPad: glass that floats over the ground, tinted,
+/// blurred, with a lit rim. The Mac: the window's own sidebar, edge to edge and under the
+/// window's buttons (the split's `.sidebar` background), as a Mac app's is.
+private struct SidebarGround: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // ah's ground, edge to edge and up under the title bar, where the window's buttons sit
+        // in its corner; the detail beside it is the raised surface, a hairline between them.
+        content.background(theme.background.ignoresSafeArea())
+        #else
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(theme.glassTint)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+                    .shadow(color: theme.shadow, radius: 20, y: 10)
+            }
+            .padding(8)
+            .background(theme.background.ignoresSafeArea())
+        #endif
     }
 }

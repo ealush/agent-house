@@ -767,7 +767,9 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         super.init(style: .doubleColumn)
         delegate = self
         preferredSplitBehavior = .tile
-        // The sidebar draws its own floating glass panel over ah's ground (ah's design system).
+        // The sidebar draws its own ground: a floating glass panel (iPhone, iPad) or the window's
+        // edge-to-edge sidebar (Mac), in ah's colors either way. The system's `.sidebar` style lays
+        // the detail out under the sidebar on a Mac, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
         preferredPrimaryColumnWidth = 300
