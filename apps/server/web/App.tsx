@@ -83,6 +83,8 @@ const UsageView = lazy(() => import('./UsageView.tsx').then((m) => ({ default: m
 const NotesView = lazy(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazy(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
 const MoveDialog = lazy(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
+// Not needed at first paint: it loads right after, off the critical path.
+const UpdateOffer = lazy(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const ChatSearchDialog = lazy(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
 
 function scratchKey(): string | null {
@@ -1722,6 +1724,9 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       <CreatingReview />
+      <Suspense fallback={null}>
+        <UpdateOffer />
+      </Suspense>
       {toast && (
         <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} aria-hidden>
           {toast}

@@ -1003,6 +1003,8 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   let closed = false;
   /** The stream is delivering: its drops and returns go in the device's log once each. */
   let up = false;
+  /** It was up, then dropped: the next connect is a return. */
+  let dropped = false;
   let shared: State | null = null;
   /** The stream's latest state, which patches apply to. */
   let last: State | null = null;
@@ -1036,7 +1038,10 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     last = null;
     const onFull = (e: Event) => {
       if (!up) clientLog.event('stream', { host: client.base || 'local', phase: 'connected' });
+      // Back after a drop: the host may have restarted on a new build (web/update.tsx asks).
+      if (!up && dropped && client.base === api.base) window.dispatchEvent(new Event('ah:host-back'));
       up = true;
+      dropped = false;
       events++;
       clearInterval(poll);
       poll = undefined;
@@ -1067,6 +1072,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     }
     es.onerror = () => {
       if (up) clientLog.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
+      dropped ||= up;
       up = false;
       // EventSource reconnects by itself; poll meanwhile so the UI never goes stale.
       poll ??= window.setInterval(fetchOnce, 3000);
