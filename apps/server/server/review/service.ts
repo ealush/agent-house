@@ -1282,6 +1282,8 @@ export class ReviewService {
 
   /** Refresh one stack from GitHub and fetch its revisions. One at a time per stack. */
   sync(id: string, force = false): Promise<void> {
+    // Refresh from GitHub reads each layer's context again too: comments and labels change without a push.
+    if (force) for (const k of this.contexts.keys()) if (k.startsWith(`${id}:`)) this.contexts.delete(k);
     const running = this.syncs.get(id);
     if (running) return running;
     const task = this.doSync(id, force).finally(() => this.syncs.delete(id));

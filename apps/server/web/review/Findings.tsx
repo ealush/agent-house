@@ -341,6 +341,8 @@ export function FindingsList({
   layer,
   layers,
   findings,
+  read = true,
+  failure,
   followups,
   selected,
   setSelected,
@@ -354,6 +356,10 @@ export function FindingsList({
   layer: Layer;
   layers: Layer[];
   findings: Finding[];
+  /** Whether the findings were read yet: until then (or when the read failed) none isn't "no findings". */
+  read?: boolean;
+  /** Why the last read failed, with Try again. */
+  failure?: React.ReactNode;
   followups: Finding[];
   selected: Set<number>;
   setSelected: (s: Set<number>) => void;
@@ -390,7 +396,9 @@ export function FindingsList({
           </button>
         </div>
       )}
-      {!mine.length && !followups.length && <p className="panel-msg">No findings yet. Click a line in the diff, ask the reviewer, or bring in GitHub's threads.</p>}
+      {failure}
+      {!mine.length && !followups.length && read && <p className="panel-msg">No findings yet. Click a line in the diff, ask the reviewer, or bring in GitHub's threads.</p>}
+      {!read && !failure && <p className="panel-msg">Reading the findings…</p>}
       {proposed.length > 0 && (
         <section>
           <h3 className="findings-label">

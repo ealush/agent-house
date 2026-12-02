@@ -17,6 +17,7 @@ import { StackAbout } from './Context.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
 import { ReviewerSheet } from './ReviewerSheet.tsx';
 import { planStackMerge, type Method } from './stackMerge.ts';
+import { ReadFailed, failed } from './ReadFailed.tsx';
 import './review.css';
 
 const api = reviewApi();
@@ -154,13 +155,31 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
     setQuickInput('');
     onPick();
   };
+  // A read that failed is said as one, never as an empty list; what was read before stays.
+  const [listError, setListError] = useState<{ stacks: string | null; repos: string | null }>({ stacks: null, repos: null });
+  const [retrying, setRetrying] = useState(false);
+  const readStacks = () =>
+    api.stacks().then(
+      (v) => (setStacks(v), setListError((x) => ({ ...x, stacks: null }))),
+      (e) => setListError((x) => ({ ...x, stacks: failed(e) })),
+    );
+  const readRepos = () =>
+    api.repos().then(
+      (v) => (setRepos(v), setListError((x) => ({ ...x, repos: null }))),
+      (e) => setListError((x) => ({ ...x, repos: failed(e) })),
+    );
   const reviewKey = JSON.stringify(state.review?.alerts ?? []);
   useEffect(() => {
-    api.stacks().then(setStacks, () => setStacks([]));
+    void readStacks();
   }, [reviewKey]);
   useEffect(() => {
-    api.repos().then(setRepos, () => setRepos([]));
+    void readRepos();
   }, []);
+  const retryList = () => {
+    setRetrying(true);
+    void Promise.all([listError.stacks ? readStacks() : null, listError.repos ? readRepos() : null]).finally(() => setRetrying(false));
+  };
+  const listFailed = listError.stacks ?? listError.repos;
   const removeStack = async (s: StackSummary) => {
     if (removing.has(s.id)) return;
     const ok = await askConfirm({
@@ -200,7 +219,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
   const open = stacks?.filter((s) => s.state === 'open') ?? [];
   const done = stacks?.filter((s) => s.state !== 'open') ?? [];
   // No stacks and no GitHub repository to start one from.
-  const nothing = repos?.length === 0 && open.length === 0 && done.length === 0;
+  const nothing = !listFailed && stacks !== null && repos?.length === 0 && open.length === 0 && done.length === 0;
   return (
     <div className="page review-list" data-title="Review" data-rove="button.stack-card, button.project-card">
       <header className="page-head">
@@ -209,7 +228,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
             Review<span className="period">.</span>
           </h1>
           <p className="tagline">
-            {stacks === null ? 'Loading…' : open.length ? (
+            {stacks === null ? (listError.stacks ? 'Not read' : 'Loading…') : open.length ? (
               <>
                 {open.length} stack{open.length > 1 ? 's' : ''} in review
                 {alerts.length > 0 && (
@@ -245,6 +264,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
           {openingQuick ? 'Opening…' : parsePullLink(quickInput) ? 'Open PR' : 'Browse repo'}
         </button>
       </form>
+      {listFailed && <ReadFailed what={listError.stacks ? "Couldn't read your reviews." : "Couldn't read your repositories."} error={listFailed} stale={listError.stacks ? stacks !== null : repos !== null} busy={retrying} onRetry={retryList} />}
       {nothing && (
         <div className="empty-state">
           <p className="empty-title">Nothing to review yet.</p>
@@ -361,7 +381,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
           <h2 className={`section-label ${open.length ? '' : 'first'}`}>Start from a repository</h2>
           <span className="hint">Open pull requests in your repositories and Spaces</span>
         </div>
-        {repos === null && <p className="hint">Looking at your Spaces…</p>}
+        {repos === null && !listError.repos && <p className="hint">Looking at your Spaces…</p>}
         {repos?.length === 0 && <p className="hint">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in.</p>}
         {repos && repos.length > 0 && (
           <div className="project-cards">
@@ -826,7 +846,12 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onPick
 function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }: { client: HostApi; state: State; id: string; pr: number | null; pick: boolean; narrow: boolean; go: (stack: string | null, pr: number | null, opts?: { replace?: boolean; pick?: boolean }) => void; onOpenSession: (uid: string) => void }) {
   const [stack, setStack] = useState<Stack | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
+  // Whether the findings were read yet, and why the last read failed: none read is not "no findings".
+  const [findingsRead, setFindingsRead] = useState<{ read: boolean; error: string | null }>({ read: false, error: null });
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  // Bumped by Refresh from GitHub: the layer reads its context again too.
+  const [fresh, setFresh] = useState(0);
   const [syncing, setSyncing] = useState(false);
   // On a phone the reviewer is a sheet on the overview and a tab on a layer; on a desktop it's a panel beside both.
   const [asking, setAsking] = useState(false);
@@ -860,12 +885,18 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     };
   }, []);
 
-  const load = useCallback(() => {
-    api.stack(id).then((s) => live.current && (setStack(s), setError(null)), (e) => live.current && setError(e.message));
-  }, [id]);
-  const loadFindings = useCallback(() => {
-    api.findings(id).then((f) => live.current && setFindings(f), () => {});
-  }, [id]);
+  const load = useCallback(
+    () => api.stack(id).then((s) => void (live.current && (setStack(s), setError(null))), (e) => void (live.current && setError(failed(e)))),
+    [id],
+  );
+  const loadFindings = useCallback(
+    () =>
+      api.findings(id).then(
+        (f) => void (live.current && (setFindings(f), setFindingsRead({ read: true, error: null }))),
+        (e) => void (live.current && setFindingsRead((x) => ({ read: x.read, error: failed(e) }))),
+      ),
+    [id],
+  );
 
   // The host's watcher moves things on (a fix lands, a check passes): reload when its alerts change, and now and then.
   const reviewKey = JSON.stringify(state.review ?? null);
@@ -941,7 +972,9 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     setSyncing(true);
     try {
       setStack(await api.sync(stack.id));
-      loadFindings();
+      setError(null);
+      setFresh((n) => n + 1);
+      void loadFindings();
       toast('Refreshed from GitHub');
     } catch (e) {
       showError(e, "Couldn't refresh from GitHub");
@@ -1141,6 +1174,20 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     }
   };
 
+  // A refresh that failed leaves what was read on show, and says it's old.
+  const stale = error && (
+    <ReadFailed
+      what="Couldn't refresh the stack."
+      error={error}
+      stale
+      busy={retrying}
+      onRetry={() => {
+        setRetrying(true);
+        void Promise.all([load(), loadFindings()]).finally(() => setRetrying(false));
+      }}
+    />
+  );
+
   const reviewer = (
     <Thread
       client={client}
@@ -1280,6 +1327,10 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       stack={stack}
       layer={layer}
       findings={findings}
+      findingsRead={findingsRead}
+      onRetryFindings={() => loadFindings()}
+      refresh={fresh}
+      notice={stale}
       narrow={narrow}
       menu={layerItems(layer)}
       onBack={() => (narrow ? history.back() : open(null))}
@@ -1306,6 +1357,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     ) : (
       <div className="review-stack page phone" data-title={stack.title}>
         {head}
+        {stale}
         <Cockpit stack={stack} alerts={alerts} narrow onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onPick={() => go(stack.id, null, { pick: true })} onMerge={() => setMergingAll(true)} />
         {asking && <ReviewerSheet onClose={() => setAsking(false)}>{reviewer}</ReviewerSheet>}
         {handoff}
@@ -1324,6 +1376,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         ) : (
           <div className="review-main">
             {head}
+            {stale}
             <Cockpit stack={stack} alerts={alerts} narrow={false} onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onPick={() => go(stack.id, null, { pick: true })} onMerge={() => setMergingAll(true)} />
           </div>
         )}

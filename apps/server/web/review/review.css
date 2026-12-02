@@ -4990,3 +4990,41 @@ button.findings-label {
 .gh-finding .sev.blocking {
   color: var(--danger);
 }
+
+/* ---------- a read that failed: what didn't come, why, and Try again */
+
+.read-failed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--text);
+  font-size: 14px;
+}
+
+.read-failed > svg {
+  flex: none;
+  color: var(--danger);
+}
+
+.read-failed > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.read-failed .why {
+  color: var(--muted);
+}
+
+.read-failed .btn {
+  flex: none;
+}
+
+.layer > .read-failed,
+.review-stack > .read-failed {
+  margin: 12px 18px 0;
+}

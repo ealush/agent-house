@@ -476,6 +476,10 @@ test('review: a layer\'s context reads who, when and why from GitHub, its conver
     const calls = (await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length;
     await t.svc.context(v.id, 2);
     assert.equal((await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length, calls, 'a second look within the minute reads no GitHub');
+    // Refresh from GitHub (a forced sync) reads it again: comments and labels change without a push.
+    await t.svc.sync(v.id, true);
+    await t.svc.context(v.id, 2);
+    assert.equal((await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((l) => l.includes('timelineItems')).length, calls + 1, 'a refresh reads GitHub again');
   });
 });
 

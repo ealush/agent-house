@@ -138,7 +138,7 @@ export function ContextCard({
   stack,
   layer,
   ctx,
-  error,
+  failure,
   image,
   narrow,
   onNavigate,
@@ -147,7 +147,8 @@ export function ContextCard({
   stack: Stack;
   layer: Layer;
   ctx: LayerContext | null;
-  error: string | null;
+  /** Why GitHub's half couldn't be read, with Try again. */
+  failure?: React.ReactNode;
   image: ImageUrl;
   narrow: boolean;
   onNavigate: (pr: number) => void;
@@ -183,9 +184,10 @@ export function ContextCard({
               <Icon name="chat" size={14} /> {said ? `${g.comments} comment${g.comments === 1 ? '' : 's'}${g.threads.total ? ` · ${g.threads.open} of ${g.threads.total} threads open` : ''}${g.reviews.length ? ` · ${g.reviews.length} review${g.reviews.length === 1 ? '' : 's'}` : ''}` : 'No comments on GitHub'}
             </button>
           </p>
-        ) : (
-          <p className="ctx-meta hint">{error ? `Couldn't read GitHub: ${error}` : ctx ? 'GitHub had nothing to say about it.' : 'Reading it on GitHub…'}</p>
+        ) : failure && !ctx ? null : (
+          <p className="ctx-meta hint">{ctx ? 'GitHub had nothing to say about it.' : 'Reading it on GitHub…'}</p>
         )}
+        {failure}
         {(closes.length > 0 || stackRefs.length > 0 || other.length > 0) && (
           <div className="ctx-refs">
             {closes.length > 0 && (
@@ -287,8 +289,18 @@ function BotBody({ body, image }: { body: string; image: ImageUrl }) {
   );
 }
 
+/** What people and bots said on the PR, under why it couldn't be read when it couldn't (and what was read before, if anything was). */
+export function Conversation({ ctx, image, failure }: { ctx: LayerContext | null; image: ImageUrl; failure?: React.ReactNode }) {
+  return (
+    <>
+      {failure}
+      {(ctx || !failure) && <ConversationBody ctx={ctx} image={image} />}
+    </>
+  );
+}
+
 /** What people and bots said on the PR: its comments and reviews in order, and its threads on lines, open ones first. */
-export function Conversation({ ctx, image }: { ctx: LayerContext | null; image: ImageUrl }) {
+function ConversationBody({ ctx, image }: { ctx: LayerContext | null; image: ImageUrl }) {
   const g = ctx?.github;
   if (!ctx) return <p className="panel-msg">Reading the conversation on GitHub…</p>;
   if (!g) return <p className="panel-msg">Couldn't read the conversation on GitHub.</p>;
@@ -366,8 +378,18 @@ const KIND_ICON: Record<ContextEvent['kind'], Parameters<typeof Icon>[0]['name']
   decision: 'pin',
 };
 
+/** Everything that happened to the layer, under why it couldn't be read when it couldn't. */
+export function History({ ctx, stack, onNavigate, failure }: { ctx: LayerContext | null; stack: Stack; onNavigate: (pr: number) => void; failure?: React.ReactNode }) {
+  return (
+    <>
+      {failure}
+      {(ctx || !failure) && <HistoryBody ctx={ctx} stack={stack} onNavigate={onNavigate} />}
+    </>
+  );
+}
+
 /** Everything that happened to the layer, on GitHub and in Review, newest day first. */
-export function History({ ctx, stack, onNavigate }: { ctx: LayerContext | null; stack: Stack; onNavigate: (pr: number) => void }) {
+function HistoryBody({ ctx, stack, onNavigate }: { ctx: LayerContext | null; stack: Stack; onNavigate: (pr: number) => void }) {
   const [quiet, setQuiet] = useState(true);
   if (!ctx) return <p className="panel-msg">Reading its history…</p>;
   // Mentions from the other layers of the stack are the stack talking to itself: folded unless asked for.
