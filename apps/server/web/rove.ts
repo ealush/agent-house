@@ -136,12 +136,22 @@ export function keepListFocus(): () => void {
     const box = el.closest<HTMLElement>('[data-rove]');
     if (!box) return void (last = null);
     // Its place in the list: the item it is, or the nearest one before it (a card's
-    // option buttons sit under the card's title, which is the list item).
-    const list = items(box);
-    let index = -1;
-    list.forEach((item, i) => {
-      if (item === el || item.contains(el) || item.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) index = i;
-    });
+    // option buttons sit under the card's title, which is the list item). By document
+    // order only: measuring every item here (items()) laid out a whole review diff,
+    // 12,000 lines in files off screen, on every click into it.
+    const list = [...box.querySelectorAll<HTMLElement>(selector(box))];
+    const own = el.closest<HTMLElement>(selector(box));
+    let index = own ? list.indexOf(own) : -1;
+    if (index < 0) {
+      let lo = 0;
+      let hi = list.length - 1;
+      // The last item before it, by a binary search on document position.
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid].compareDocumentPosition(el) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)) (index = mid), (lo = mid + 1);
+        else hi = mid - 1;
+      }
+    }
     last = { el, box, index };
   };
   const mo = new MutationObserver(() => {
@@ -150,8 +160,12 @@ export function keepListFocus(): () => void {
     last = null;
     if (!box.isConnected || index < 0) return;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const list = items(box);
-    list[Math.min(index, list.length - 1)]?.focus();
+    // The item now in its place, or the nearest after it (else before it) that can take focus.
+    const list = [...box.querySelectorAll<HTMLElement>(selector(box))];
+    const usable = (x: HTMLElement) => !x.hasAttribute('disabled') && x.getClientRects().length > 0 && x.closest('[data-rove]') === box;
+    const at = Math.min(index, list.length - 1);
+    const next = list.slice(at).find(usable) ?? list.slice(0, at).reverse().find(usable);
+    next?.focus();
   });
   mo.observe(document.body, { childList: true, subtree: true });
   document.addEventListener('focusin', onIn);

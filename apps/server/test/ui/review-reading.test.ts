@@ -534,3 +534,58 @@ test('phone: a strip of the stack’s layers stays under the header on Diff and 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: picking a line in a 40-file patch measures only what it must, not every line of every file', { skip, timeout: 180_000 }, async () => {
+  await fetched(3);
+  const file = (k: number) => `diff --git a/src/f${k}.ts b/src/f${k}.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/f${k}.ts\n@@ -0,0 +1,350 @@\n` + Array.from({ length: 350 }, (_, i) => `+export const v${k}_${i} = ${i};`).join('\n') + '\n';
+  const text = Array.from({ length: 40 }, (_, k) => file(k)).join('');
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
+  await page.route('**/layers/3/diff?*', (r) => r.fulfill({ json: { kind: 'patch', text, truncated: false, from: 'a', to: 'b' } }));
+  await page.evaluate((id) => (location.hash = `#review/${id}/3`), host.stackId);
+  await page.locator('section[data-path="src/f39.ts"] .dl').first().waitFor({ timeout: 60_000 });
+  const line = page.locator('section[data-path="src/f0.ts"] .dl').nth(5);
+  await line.scrollIntoViewIfNeeded();
+  // Every getClientRects() on a line in a file off screen lays that whole file out
+  // (content-visibility: auto): the ~300 ms of style and layout a pick took.
+  await page.evaluate(() => {
+    const w = window as unknown as { rects: number };
+    w.rects = 0;
+    const real = Element.prototype.getClientRects;
+    Element.prototype.getClientRects = function (this: Element) {
+      w.rects++;
+      return real.call(this);
+    };
+  });
+  await line.click();
+  await page.locator('section[data-path="src/f0.ts"] form.comment-box textarea').waitFor();
+  await page.waitForTimeout(300);
+  const rects = await page.evaluate(() => (window as unknown as { rects: number }).rects);
+  assert.ok(rects < 100, `a pick measured ${rects} elements`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a list keeps the keyboard when its focused item goes: the one in its place takes focus, not the page', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 800 } }, 'review');
+  await page.locator('.review-list').waitFor({ timeout: 20_000 });
+  // A list as the app's are (data-rove): its second item focused, then gone.
+  await page.evaluate(() => {
+    const ol = document.createElement('ol');
+    ol.dataset.rove = 'true';
+    ol.id = 'probe';
+    for (const n of ['one', 'two', 'three']) {
+      const b = document.createElement('button');
+      b.textContent = n;
+      ol.append(b);
+    }
+    document.querySelector('.review-list')!.prepend(ol);
+  });
+  await page.locator('#probe button', { hasText: 'two' }).focus();
+  await page.evaluate(() => document.querySelector('#probe button:nth-child(2)')!.remove());
+  await until(async () => (await page.evaluate(() => document.activeElement?.textContent)) === 'three', 5_000, 'focus on the item in its place');
+  // The last one gone: the one before it.
+  await page.evaluate(() => document.querySelector('#probe button:last-child')!.remove());
+  await until(async () => (await page.evaluate(() => document.activeElement?.textContent)) === 'one', 5_000, 'focus on the one before');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
