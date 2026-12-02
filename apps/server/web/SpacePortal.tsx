@@ -6,6 +6,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
+import { holdKeyboard } from './keepKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
 import {
@@ -278,6 +279,8 @@ export function SpacePortal({
 
   const createSpaceNote = () => {
     if (!absPath) return toast('This Space has no folder on disk yet.');
+    // Inside the tap, so a phone's keyboard comes up for the note that mounts after it.
+    holdKeyboard();
     const n = book.create({ project: { host, path: absPath } });
     setTab('notes');
     if (narrow) return onOpenNote(n.id, { focus: true });

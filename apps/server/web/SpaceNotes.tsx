@@ -7,7 +7,9 @@ import type { HostApi, State, Win } from './api.ts';
 import { AhMenu } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
-import { NoteEditor, NoteRow, type MenuItem } from './NotesView.tsx';
+import { askOnOpen, noteRowItems, NoteEditor, NoteRow, removeNote, type MenuItem, type NoteAsk } from './NotesView.tsx';
+import { usePressMenu } from './PressMenu.tsx';
+import { Swipe } from './Swipe.tsx';
 import { noteTitle, type Note } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 
@@ -65,8 +67,20 @@ export function SpaceNotesPane({ spaceName, notes, openId, setOpenId, onCreate, 
     ];
   };
 
+  // A finger held on a row: the Space's items, then the note's (as the app's); swiped: Promote, Delete.
+  const { bind, menu } = usePressMenu();
+  const openRow = (n: Note, ask?: NoteAsk) => {
+    if (ask) askOnOpen(n.id, ask);
+    if (narrow) onOpenNote(n.id);
+    else setOpenId(n.id);
+  };
+  const remove = async (n: Note) => {
+    if ((await removeNote(book, n)) && selected?.id === n.id) setOpenId(null);
+  };
+
   return (
     <div className={`space-pane space-notes-pane ${selected ? 'has-note' : ''}`}>
+      {menu}
       <div className="space-notes-list">
         <div className="space-pane-head">
           <span className="hint">
@@ -91,7 +105,29 @@ export function SpaceNotesPane({ spaceName, notes, openId, setOpenId, onCreate, 
               const empty = !n.markdown.trim();
               return (
                 <li key={n.id} className="space-note-row">
-                  <NoteRow note={n} book={book} state={state} on={selected?.id === n.id} onOpen={() => (narrow ? onOpenNote(n.id) : setOpenId(n.id))} />
+                  <Swipe
+                    actions={[
+                      ...(canPromote && !empty ? [{ label: 'Promote', icon: 'sparkle' as const, tone: 'accent' as const, run: () => void promote(n) }] : []),
+                      { label: 'Delete', icon: 'trash', tone: 'danger', run: () => void remove(n) },
+                    ]}
+                  >
+                    <NoteRow
+                      note={n}
+                      book={book}
+                      state={state}
+                      on={selected?.id === n.id}
+                      onOpen={() => openRow(n)}
+                      press={bind(() =>
+                        noteRowItems(n, book, {
+                          open: (ask) => openRow(n, ask),
+                          remove: () => void remove(n),
+                          head: spaceItems(n)
+                            .filter((it): it is NonNullable<MenuItem> => !!it && !it.off)
+                            .map((it) => ({ label: it.label, icon: it.icon, run: it.run })),
+                        }),
+                      )}
+                    />
+                  </Swipe>
                   {chiefs.length === 1 && (
                     <button className="icon-btn small" title={`Send to ${chiefs[0].title}`} aria-label={`Send ${title} to ${chiefs[0].title}`} disabled={empty} onClick={() => void sendToChief(n, chiefs[0])}>
                       <Icon name="send" size={16} />

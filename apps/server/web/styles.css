@@ -11742,7 +11742,8 @@ button.note-went {
   align-items: center;
   gap: 2px;
 }
-.space-note-row > .note-row {
+.space-note-row > .note-row,
+.space-note-row > .swipe {
   flex: 1;
   min-width: 0;
 }

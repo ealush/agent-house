@@ -9,6 +9,9 @@ import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './Note
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 import { canShare, shareLink } from './share.ts';
+import { holdKeyboard } from './keepKeyboard.ts';
+import { usePressMenu, type PressItem } from './PressMenu.tsx';
+import { Swipe, type SwipeAction } from './Swipe.tsx';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -74,12 +77,48 @@ function wentTo(n: Note, state: State): { title: string; key: string | null; via
 
 const SYNC_WORD = { synced: 'On the host', pending: 'Saved here', conflict: 'Changed elsewhere too', refused: 'Kept here only' } as const;
 
+/** What a row's menu asks of the note it opens: one of its sheets, or a session started from it. */
+export type NoteAsk = 'send' | 'box' | 'file' | 'project' | 'start';
+const asks = new Map<string, NoteAsk>();
+/** Its editor, as it opens, does what the row's menu asked (once). */
+export const askOnOpen = (id: string, ask: NoteAsk) => asks.set(id, ask);
+
+/**
+ * A note row's long-press menu, as the app's (NoteRowMenu): Open, then what the note's own
+ * menu does. `open` opens it (with what to do once it's open); `head`: what its place adds.
+ */
+export function noteRowItems(note: Note, book: NotesBook, o: { open: (ask?: NoteAsk) => void; remove: () => void; head?: PressItem[] }): PressItem[] {
+  const ready = !!note.markdown.trim();
+  return [
+    { label: 'Open', icon: 'external', run: () => o.open() },
+    ...(o.head ?? []),
+    ...(ready
+      ? ([
+          { label: 'Send to an Agent…', icon: 'send', run: () => o.open('send') },
+          { label: "Put in a Session's Box…", icon: 'reply', run: () => o.open('box') },
+          { label: 'Start a Session from This…', icon: 'plus', run: () => o.open('start') },
+          { label: 'Save as File…', icon: 'file', run: () => o.open('file') },
+        ] satisfies PressItem[])
+      : []),
+    { label: note.project ? `Space: ${folder(note.project.path)}…` : 'File Under a Space…', icon: 'files', run: () => o.open('project') },
+    { label: 'Duplicate', icon: 'copy', run: () => void book.duplicate(note.id) },
+    { label: 'Delete', icon: 'trash', danger: true, run: o.remove },
+  ];
+}
+
+/** Asks first when the note has words in it: it goes from every device. True once it's gone. */
+export async function removeNote(book: NotesBook, note: Note): Promise<boolean> {
+  if (note.markdown.trim() && !(await askConfirm({ title: `Delete “${noteTitle(note)}”?`, body: 'It goes from every device.', confirm: 'Delete', danger: true }))) return false;
+  book.remove(note.id);
+  return true;
+}
+
 /** A note in a list: its name, when it changed, its sync when that needs saying, and where it went (SCR-8). */
-export function NoteRow({ note, book, state, on, onOpen }: { note: Note; book: NotesBook; state: State; on: boolean; onOpen: () => void }) {
+export function NoteRow({ note, book, state, on, onOpen, press }: { note: Note; book: NotesBook; state: State; on: boolean; onOpen: () => void; /** A finger held on it (usePressMenu's bind). */ press?: object }) {
   const word = book.syncWord(note);
   const went = wentTo(note, state);
   return (
-    <button className={`row note-row ${on ? 'on' : ''}`} aria-current={on || undefined} onClick={onOpen}>
+    <button className={`row note-row ${on ? 'on' : ''}`} aria-current={on || undefined} onClick={onOpen} {...press}>
       <Icon name="note" size={16} />
       <span className="stack grow">
         <span className="name">{noteTitle(note)}</span>
@@ -124,9 +163,21 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
   }, [narrow, openId, notes[0]?.id]);
 
   const create = () => {
+    // Inside the tap, so a phone's keyboard comes up for the note that mounts after it.
+    holdKeyboard();
     const n = book.create();
     go(n.id);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-text')?.focus());
+  };
+  // A finger held on a row: the note's menu; swiped left: Delete (as the app's list).
+  const { bind, menu } = usePressMenu();
+  const remove = async (n: Note) => {
+    if ((await removeNote(book, n)) && openId === n.id) go(null, { replace: true });
+  };
+  const swipes = (n: Note): SwipeAction[] => [{ label: 'Delete', icon: 'trash', tone: 'danger', run: () => void remove(n) }];
+  const openRow = (n: Note, ask?: NoteAsk) => {
+    if (ask) askOnOpen(n.id, ask);
+    go(n.id, { replace: !narrow && !!openId });
   };
 
   const list = (
@@ -151,7 +202,9 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
             <ul className="rows">
               {g.notes.map((n) => (
                 <li key={n.id}>
-                  <NoteRow note={n} book={book} state={state} on={open?.id === n.id} onOpen={() => go(n.id, { replace: !narrow && !!openId })} />
+                  <Swipe actions={swipes(n)}>
+                    <NoteRow note={n} book={book} state={state} on={open?.id === n.id} onOpen={() => openRow(n)} press={bind(() => noteRowItems(n, book, { open: (ask) => openRow(n, ask), remove: () => void remove(n) }))} />
+                  </Swipe>
                 </li>
               ))}
             </ul>
@@ -163,6 +216,7 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
 
   return (
     <div className={`page notes-page ${open ? 'has-note' : ''}`} data-title="Notes">
+      {menu}
       {(!narrow || !open) && (
         <header className="page-head">
           <div className="grow">
@@ -217,6 +271,13 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
   };
   // A message can't go while one of its files is still on its way.
   const ready = !!note.markdown.trim() && !files.uploading;
+  // Opened from a row's menu to do something: done as it opens.
+  useEffect(() => {
+    const ask = asks.get(note.id);
+    asks.delete(note.id);
+    if (ask === 'start') void startSession();
+    else if (ask) setSheet(ask);
+  }, []);
 
   /** New session there: the project and host chosen, the note its first message, or a Markdown file of it when long. */
   const startSession = async () => {
@@ -233,9 +294,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
   };
 
   const remove = async () => {
-    if (note.markdown.trim() && !(await askConfirm({ title: `Delete “${noteTitle(note)}”?`, body: 'It goes from every device.', confirm: 'Delete', danger: true }))) return;
-    book.remove(note.id);
-    onGone();
+    if (await removeNote(book, note)) onGone();
   };
 
   return (
