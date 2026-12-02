@@ -185,7 +185,7 @@ test('phone: add menu uploads a real file, and failed sends return text and atta
   await input.fill('Send with the attachment');
   await page.route('**/api/sessions/*/send', (route) => route.abort('failed'));
   await composer.getByRole('button', { name: 'Send', exact: true }).tap();
-  await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).waitFor();
+  await page.locator('.toast.error', { hasText: "Couldn't send" }).waitFor();
   assert.equal(await input.inputValue(), 'Send with the attachment');
   assert.equal(await composer.locator('.composer-file').count(), 1);
   assert.deepEqual(errors, []);
@@ -262,7 +262,7 @@ test('desktop: a send whose answer was lost is asked again under its id, and typ
   await until(async () => (await hostHas(said)) > 0, 20_000, 'the host has it');
   await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
   await page.waitForTimeout(3000);
-  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await page.locator('.toast.error', { hasText: "Couldn't send" }).count(), 0, 'no failure');
   assert.equal(await input.inputValue(), '', 'not back in the box');
   assert.ok(bodies.length >= 2, 'asked again');
   assert.match(bodies[0].id ?? '', /^[\w-]{1,40}$/, 'the send carries its outbox id');
@@ -281,10 +281,10 @@ test('desktop: a send that never reached the host comes back to the box, and sen
   await page.route('**/api/sessions/*/send', offline);
   await input.fill(said);
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
-  const failed = page.getByRole('dialog').filter({ hasText: "Couldn't send" });
+  const failed = page.locator('.toast.error', { hasText: "Couldn't send" });
   await failed.waitFor({ timeout: 20_000 });
   assert.equal(await input.inputValue(), said, 'back in the box');
-  await failed.getByRole('button').first().click();
+  await failed.getByRole('button', { name: 'Dismiss' }).click();
   await page.unroute('**/api/sessions/*/send', offline);
   page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) ids.push(r.postDataJSON().id); });
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
@@ -307,7 +307,7 @@ test('desktop: the same words said a moment ago are no proof a lost send arrived
   // Said again; this time the request never reaches the host, and the next ask does.
   await sendWithFirst(page, composer, input, said, neverArrived);
   await until(async () => (await hostHas(said)) === 2, 20_000, 'said twice, as asked');
-  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0);
+  assert.equal(await page.locator('.toast.error', { hasText: "Couldn't send" }).count(), 0);
   assert.equal(await input.inputValue(), '');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -319,7 +319,7 @@ test('desktop, an older host (no sendId): a lost answer is read off its conversa
   const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
   await until(async () => (await hostHas(said)) > 0, 20_000, 'the host has it');
   await page.waitForTimeout(5000);
-  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await page.locator('.toast.error', { hasText: "Couldn't send" }).count(), 0, 'no failure');
   assert.equal(await input.inputValue(), '', 'not back in the box');
   assert.equal(bodies.length, 1, 'not asked again: an older host would type it twice');
   assert.equal(bodies[0].id, undefined, 'no id for a host that takes none');
@@ -337,7 +337,7 @@ test('desktop, an older host: the same words said a moment ago are no proof; the
   await until(async () => (await hostHas(said)) === 1, 20_000, 'said once');
   await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
   await sendWithFirst(page, composer, input, said, neverArrived);
-  await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).waitFor({ timeout: 20_000 });
+  await page.locator('.toast.error', { hasText: "Couldn't send" }).waitFor({ timeout: 20_000 });
   assert.equal(await input.inputValue(), said, 'back in the box, not shown as sent');
   await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
   assert.ok((await received(said)) <= 1, 'never typed twice');
@@ -770,7 +770,7 @@ test('desktop, an older host: a queued send whose answer was lost is found in it
   const bodies = await sendWithFirst(page, composer, input, said, lostAnswer);
   await until(async () => (await queue()).some((q) => q.text === said), 20_000, 'queued on the host');
   await page.waitForTimeout(5000);
-  assert.equal(await page.getByRole('dialog').filter({ hasText: "Couldn't send" }).count(), 0, 'no failure');
+  assert.equal(await page.locator('.toast.error', { hasText: "Couldn't send" }).count(), 0, 'no failure');
   assert.equal(await input.inputValue(), '', 'not back in the box to queue again');
   assert.equal(bodies.length, 1);
   assert.equal((await queue()).filter((q) => q.text === said).length, 1, 'queued once');

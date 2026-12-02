@@ -2,6 +2,7 @@ import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
+import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { clipboardFiles } from './clipboard.ts';
@@ -578,17 +579,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             </button>
           )}
           {showStop ? (
-            <button type="button" className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={stop}>
+            <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={stop}>
               <span className="stop-square" />
-            </button>
+            </Pressable>
           ) : (
             // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
-            <button type="submit" className="send-btn" disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel}
+            <Pressable type="submit" className="send-btn" disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel}
               onMouseDown={(e) => e.preventDefault()}>
               {/* "Queue" only with something to queue: an empty box (just sent, the agent not yet working)
                   keeps the round button, so the mic beside it doesn't move under the thumb. */}
               {compact && queues && !empty ? <><Icon name="queue" size={18} /><span>Queue</span></> : isShell ? 'Run' : <Icon name="up" size={compact ? 22 : 18} />}
-            </button>
+            </Pressable>
           )}
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { errorText } from './errors.ts';
+import { toast, toastsShown } from './toast.tsx';
 
 // In-app stand-in for alert, confirm, and prompt. One dialog at a time,
 // drawn with the same chrome as the other dialogs.
@@ -46,9 +47,20 @@ export function showNotice(title: string, body?: string) {
   });
 }
 
-/** An error from a failed request. The title says what failed; the body is the reason. */
-export function showError(error: unknown, title = "Couldn't do that") {
-  return showNotice(title, errorText(error));
+/** A reason longer than this is behind the toast's Details, in a notice. */
+const LONG = 160;
+
+/**
+ * An error from a failed request, as the app shows one: an error toast that doesn't stop you
+ * (toast.tsx), the title saying what failed and the reason under it. A long reason (a command's
+ * output) is a Details away, in a notice. With no toast region on the page, a notice.
+ */
+export function showError(error: unknown, title = "Couldn't do that"): Promise<void> {
+  const reason = errorText(error);
+  if (!toastsShown()) return showNotice(title, reason);
+  const long = reason.length > LONG || reason.includes('\n');
+  toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => void showNotice(title, reason) } : undefined });
+  return Promise.resolve();
 }
 
 export function askConfirm(opts: { title: string; body?: string; confirm?: string; cancel?: string; danger?: boolean }) {

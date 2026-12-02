@@ -2861,39 +2861,54 @@ a.btn {
   }
 }
 
-/* A banner at the top, as macOS and iOS place them: clear of the composer and the
-   tab bar, where a toast at the bottom covered the controls you were using. */
-.toast {
+/* Toasts (toast.tsx): banners at the top, as macOS and iOS place them, clear of the composer
+   and the tab bar, where a toast at the bottom covered the controls you were using. Up to
+   four, newest at the bottom, in the top layer (a popover) so they show over an open sheet. */
+.toast-stack {
   position: fixed;
   left: 50%;
   top: calc(14px + var(--safe-top));
   transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100vw - 32px);
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid transparent;
-  box-shadow: var(--glass-depth), var(--elev-1);
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   z-index: 50;
 }
 
-/* In the top layer (a popover, App.tsx) so a toast shows over an open sheet: none of the
-   browser's popover box, just the toast. */
-.toast[popover] {
+/* None of the browser's popover box, just the toasts. */
+.toast-stack[popover] {
   right: auto;
   bottom: auto;
-  width: auto;
   height: auto;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   overflow: visible;
   color: var(--text);
 }
 
 .toast {
-  animation: toast-in var(--dur-2) var(--ease);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--material-chrome);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  border: 1px solid transparent;
+  box-shadow: var(--material-depth), var(--elev-1);
+  font-size: 13px;
+  /* A finger swipes it away; the page under it doesn't scroll. */
+  touch-action: none;
+  user-select: none;
+  animation: toast-in var(--dur-snappy) var(--spring-snappy);
   transition:
     opacity var(--dur-2) var(--ease),
     translate var(--dur-2) var(--ease);
@@ -2902,6 +2917,89 @@ a.btn {
 .toast.out {
   opacity: 0;
   translate: 0 -6px;
+}
+
+/* A failure has the app's danger rim and glyph; a success its green check. */
+.toast.error {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 60%, transparent), var(--material-depth), var(--elev-1);
+}
+
+.toast-glyph {
+  display: grid;
+  flex: none;
+  color: var(--accent);
+}
+
+.toast.error .toast-glyph {
+  color: var(--danger);
+}
+
+.toast.success .toast-glyph {
+  color: var(--done);
+}
+
+.toast-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.toast-act {
+  position: relative;
+  flex: none;
+  margin: -4px -6px -4px 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Undo counts down the time it has left, a ring that empties (the app's countdown). */
+.toast-undo {
+  padding-left: 28px;
+}
+
+.toast-undo::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--left), color-mix(in srgb, currentColor 20%, transparent) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+  animation: toast-count var(--ms, 6s) linear forwards;
+  animation-play-state: var(--play, running);
+}
+
+@property --left {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+
+@keyframes toast-count {
+  to {
+    --left: 0%;
+  }
+}
+
+.toast-x {
+  flex: none;
+  margin-right: -8px;
 }
 
 @keyframes toast-in {
@@ -11886,4 +11984,36 @@ button.note-went {
 
 .pr-pills .gh-pill {
   padding-inline: 8px;
+}
+
+/* ---------- a control's press (Pressable.tsx), as the app's AhPressStyle: smaller while it's
+   held by a finger, a mouse or a key, and a spring back when let go. */
+.ah-press {
+  transition:
+    scale var(--dur-press) var(--spring-press),
+    background-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    opacity var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease),
+    border-color var(--dur-1),
+    filter var(--dur-1);
+}
+
+/* Its press is the scale below, not the stylesheet's older :active dip on top of it. */
+:is(.btn, .icon-btn, .send-btn).ah-press:active:not(:disabled) {
+  transform: none;
+}
+
+.ah-press[data-pressed]:not(:disabled, [aria-disabled='true']) {
+  scale: 0.94;
+  transition-duration: var(--dur-1);
+  transition-timing-function: var(--ease);
+}
+
+/* Reduce Motion: it dims instead of moving. */
+@media (prefers-reduced-motion: reduce) {
+  .ah-press[data-pressed]:not(:disabled, [aria-disabled='true']) {
+    scale: none;
+    opacity: 0.7;
+  }
 }
