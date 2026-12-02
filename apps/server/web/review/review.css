@@ -5028,3 +5028,15 @@ button.findings-label {
 .review-stack > .read-failed {
   margin: 12px 18px 0;
 }
+
+/* ---------- reply and resolve a GitHub thread */
+
+.review-resolve textarea {
+  width: 100%;
+}
+
+.review-resolve .dialog-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 14px;
+}

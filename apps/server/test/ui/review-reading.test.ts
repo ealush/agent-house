@@ -189,3 +189,31 @@ test('desktop: a reviewer question that failed is asked again with its own layer
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: resolving a GitHub thread asks what to reply, and a failed reply keeps what you wrote', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  host.gh((st) => {
+    st.threads = [{ id: 'PRRT_doc1', isResolved: false, isOutdated: false, path: 'README.md', line: 1, startLine: null, comments: { nodes: [{ author: { login: 'sam' }, body: 'Say what c returns.', url: 'https://github.com/me/proj/pull/3#discussion_r1', createdAt: '2026-11-27T10:00:00Z' }] } }];
+  });
+  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/3/threads`)).status, 200);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`, 'dark');
+  const card = page.locator('li.finding', { hasText: 'Say what c returns.' });
+  await card.locator('.finding-title').tap();
+  await card.getByRole('button', { name: 'Resolve on GitHub' }).tap();
+  const dialog = page.getByRole('dialog', { name: /Reply and resolve/ });
+  await dialog.waitFor();
+  const reply = dialog.getByRole('textbox', { name: 'Your reply' });
+  // The first try fails: the dialog stays, with your words in it.
+  await page.route('**/findings/*/resolve', (route) => route.fulfill({ status: 502, json: { error: 'GitHub had trouble answering' } }));
+  await reply.fill('It returns 1; the guide says so now.');
+  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'phone-resolve-reply.png') }));
+  await dialog.getByRole('button', { name: 'Reply and resolve' }).tap();
+  await dialog.getByRole('alert').filter({ hasText: 'GitHub had trouble answering' }).waitFor({ timeout: 20_000 });
+  assert.equal(await reply.inputValue(), 'It returns 1; the guide says so now.');
+  await page.unroute('**/findings/*/resolve');
+  await dialog.getByRole('button', { name: 'Reply and resolve' }).tap();
+  await dialog.waitFor({ state: 'detached', timeout: 20_000 });
+  await until(async () => /addPullRequestReviewThreadReply.*-f id=PRRT_doc1 -f body=It returns 1; the guide says so now\./.test(host.ghLog()) && /resolveReviewThread.*-f id=PRRT_doc1/.test(host.ghLog()), 20_000, 'replied and resolved on GitHub');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
