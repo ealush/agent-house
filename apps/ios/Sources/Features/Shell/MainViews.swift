@@ -147,6 +147,8 @@ struct AhWordmark: View {
                 .background(theme.accentStrong, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             (Text("ah").foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
                 .font(.custom(AhType.ui, size: 22, relativeTo: .title3).weight(.bold))
+                .lineLimit(1)
+                .fixedSize()
         }
         // The name grows a little with the text, not past where the sidebar's bar has room.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -216,6 +218,10 @@ struct MoreMenu: View {
             }
         }
         .menuOrder(.fixed)
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
     }
 }
 

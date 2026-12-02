@@ -53,7 +53,9 @@ private struct MediaPlayerPresenter: UIViewControllerRepresentable {
         }
         // Heard with the ringer switch off, as a video you chose to play is, and over nothing.
         MessageReader.shared.stop(handingOver: true)
+        #if !targetEnvironment(macCatalyst)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #endif
         top.present(shown, animated: true) { player.play() }
         let binding = $stream
         DispatchQueue.main.async { binding.wrappedValue = nil }

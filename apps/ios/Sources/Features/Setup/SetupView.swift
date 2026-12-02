@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SwiftUI
 import UIKit
 
@@ -10,8 +11,16 @@ struct SetupView: View {
     let done: (AccountSession) -> Void
     @State private var address = ""
     @State private var code = ""
-    @State private var label = UIDevice.current.name
+    @State private var label = Self.defaultDeviceName
     @State private var busy = false
+
+    private static var defaultDeviceName: String {
+        #if targetEnvironment(macCatalyst)
+        return DeviceDescriptor.macName(hostName: ProcessInfo.processInfo.hostName)
+        #else
+        return UIDevice.current.name
+        #endif
+    }
     @State private var error: String?
     @FocusState private var field: Field?
     @Environment(\.theme) private var theme
@@ -194,7 +203,7 @@ struct SignInView: View {
                 Button {
                     Task { await account.signIn() }
                 } label: {
-                    Label("Sign in", systemImage: "faceid").frame(maxWidth: 280)
+                    Label("Sign in", systemImage: Self.authSymbol).frame(maxWidth: 280)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -234,6 +243,18 @@ struct SignInView: View {
         .task {
             // Arriving locked from launch: ask for Face ID straight away, once.
             if case .needsSignIn(nil) = account.status { await account.signIn() }
+        }
+    }
+
+    /// The way this device signs in: Face ID on a phone, Touch ID on a Mac (or an iPad with it).
+    private static var authSymbol: String {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .faceID: return "faceid"
+        case .touchID: return "touchid"
+        case .opticID: return "opticid"
+        default: return "lock.open"
         }
     }
 }

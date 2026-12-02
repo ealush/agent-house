@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The Mac app (Mac Catalyst). The iPhone and iPad app's entitlements
+         (AgentHubNative.entitlements) are untouched: this file is only for the macosx SDK.
+         Not sandboxed, as the Mac build always was: it isn't a Mac App Store app. -->
+    <!-- The app's Keychain group, as on iPhone and iPad: sign-ins and the device key's blob. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)$(AH_BUNDLE_IDENTIFIER)</string>
+    </array>
+    <!-- Dictation: the hardened runtime a notarized build needs refuses the microphone without it. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>

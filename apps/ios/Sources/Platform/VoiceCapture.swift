@@ -47,6 +47,10 @@ final class VoiceCapture: DictationCapture {
         guard !cancelled else { throw CancellationError() }
         // A message being read aloud would be heard as what you say.
         MessageReader.shared.stop(handingOver: true)
+        #if targetEnvironment(macCatalyst)
+        active = true
+        Self.holding += 1
+        #else
         let session = AVAudioSession.sharedInstance()
         do {
             // Other audio ducks while you speak, and comes back after.
@@ -59,6 +63,7 @@ final class VoiceCapture: DictationCapture {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw CaptureError.failed("Couldn’t use the microphone: \(error.localizedDescription)")
         }
+        #endif
 
         let source = Self.debugSource
         let format = try source.map { try AVAudioFile(forReading: $0).processingFormat } ?? engine.inputNode.outputFormat(forBus: 0)
@@ -145,11 +150,13 @@ final class VoiceCapture: DictationCapture {
         }
         started = true
         keepAwake(true)
+        #if !targetEnvironment(macCatalyst)
         // A call, Siri, or another app taking the microphone: what was said so far goes in.
         interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { note in
             guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began else { return }
             MainActor.assumeIsolated { events(.interrupted) }
         }
+        #endif
     }
 
     private var interruption: (any NSObjectProtocol)?
@@ -248,7 +255,9 @@ final class VoiceCapture: DictationCapture {
         guard active else { return }
         active = false
         Self.holding -= 1
+        #if !targetEnvironment(macCatalyst)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     /// A transcriber's words: the finished phrases, with the one still being heard after them,

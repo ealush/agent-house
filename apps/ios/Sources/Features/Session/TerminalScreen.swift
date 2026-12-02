@@ -377,6 +377,11 @@ final class AppTerminalView: TerminalView {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.allowedScrollTypesMask = .all
         pan.maximumNumberOfTouches = 1
+        #if targetEnvironment(macCatalyst)
+        // A Mac scrolls with the trackpad or wheel only (`allowedScrollTypesMask`): no touch
+        // type at all, so a click-drag (a direct touch on a Mac) stays SwiftTerm's selection.
+        pan.allowedTouchTypes = []
+        #endif
         addGestureRecognizer(pan)
         scrollPan = pan
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))

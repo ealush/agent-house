@@ -431,6 +431,10 @@ private struct SessionHeader: View {
                     } label: {
                         Image(systemName: pane == nil ? "rectangle.split.2x1" : "rectangle.split.2x2").headerGlyph()
                     }
+                    #if targetEnvironment(macCatalyst)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    #endif
                     .accessibilityLabel(pane == nil ? "Split" : "Pane")
                 }
                 SessionMenu(session: session, scene: scene)
@@ -658,6 +662,10 @@ private struct PanelsMenu: View {
         } label: {
             Image(systemName: "sidebar.right").headerGlyph().modifier(PanelsGlyphDot(session: session))
         }
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
         .accessibilityLabel("Panels")
     }
 }
@@ -690,6 +698,10 @@ struct PermissionShield: View {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(theme.danger).headerGlyph()
             }
             .menuOrder(.fixed)
+            #if targetEnvironment(macCatalyst)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            #endif
             .accessibilityLabel("Permissions, \(launch.mode?.name ?? "")")
             .accessibilityHint(warning)
         }
@@ -725,6 +737,10 @@ struct SessionMenu: View {
             // The bars' "more" glyph, as the phone's session bar and every page's has it.
             Image(systemName: "ellipsis").headerGlyph()
         }
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
         .accessibilityLabel("Session menu")
     }
 }

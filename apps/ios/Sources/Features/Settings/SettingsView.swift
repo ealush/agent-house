@@ -134,7 +134,13 @@ private struct SettingsDetail: View {
                     device: account.api.device.name,
                     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                     build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-                    os: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
+                    os: {
+                        #if targetEnvironment(macCatalyst)
+                        return "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+                        #else
+                        return "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
+                        #endif
+                    }()
                 )
             ), scene: scene)
             }
@@ -200,7 +206,11 @@ private struct SecuritySection: View {
             } header: {
                 Text("This device on \(account.hostname)")
             } footer: {
+                #if targetEnvironment(macCatalyst)
+                Text("Locking ends this sign-in; Touch ID or your password signs back in. Removing ends every sign-in from this device and deletes its key.")
+                #else
                 Text("Locking ends this sign-in; Face ID signs back in. Removing ends every sign-in from this device and deletes its key.")
+                #endif
             }
             Section {
                 if let code = model.code {
@@ -878,7 +888,12 @@ private struct NotificationsSection: View {
                 Banner(text: "This host has no APNs key configured, so it can’t notify this device yet. Its owner adds one under `apns` in the host’s config.", tone: .warning).formBanner()
             }
             if push.authorization == .denied {
-                Banner(text: "Notifications are off for Agent House in iOS Settings.", tone: .warning, action: ("Open Settings", {
+                #if targetEnvironment(macCatalyst)
+                let deniedText = "Notifications are off for Agent House in System Settings."
+                #else
+                let deniedText = "Notifications are off for Agent House in iOS Settings."
+                #endif
+                Banner(text: deniedText, tone: .warning, action: ("Open Settings", {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                 })).formBanner()
             }
