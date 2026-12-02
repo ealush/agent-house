@@ -10,7 +10,9 @@ import type { Entry } from './feed/schema.ts';
 import { agyCatalog } from './catalog.ts';
 import { modelSwitch } from './launch.ts';
 import { DOC_ADAPTERS } from './feed/feed.ts';
-import { agyAskedCommandStep, agyErrorStep, agyFixture, agyUserStep, writeAgyConversation } from '../test/agy.ts';
+import { streamFeed } from './feed/stream.ts';
+import type { FeedMessage } from './feed/schema.ts';
+import { agyAskedCommandStep, agyErrorStep, agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 
 const fixture = agyFixture;
 
@@ -83,6 +85,34 @@ test('agy: a tool still running shows no result yet; nothing to read is null, no
     assert.equal(await loadAgy(join(dir, 'missing.db')), null);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('agy: a device that saw a reply while it was only thinking gets the whole reply when it comes back', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-agy-'));
+  const earlier = await mkdtemp(join(tmpdir(), 'ah-agy-'));
+  try {
+    const at = Date.parse('2026-12-02T11:02:37Z');
+    const asked = agyUserStep(0, 'So what are the next steps?', at);
+    // What the device last saw: agy writes the reply's step as it thinks, before any of its text.
+    const draft = (await loadAgy(writeAgyConversation(earlier, agyFixture, [asked, agyReplyStep(1, '', at + 200, { thinking: 'Weighing the App Store against a DMG.', status: 8 })])))!;
+    assert.deepEqual(draft.at(-1)!.parts.map((p) => p.type), ['reasoning'], 'thinking only: a view hiding steps shows nothing of it');
+    // The same step, done: the reply under the same seq and id.
+    const file = writeAgyConversation(dir, agyFixture, [asked, agyReplyStep(1, 'Ship a notarized DMG on GitHub.', at + 200, { thinking: 'Weighing the App Store against a DMG.' })]);
+    const sent: FeedMessage[] = [];
+    const done = new AbortController();
+    await streamFeed(async () => ({ adapter: 'gemini', harness: 'gemini', file }), (m) => {
+      sent.push(m);
+      done.abort();
+    }, done.signal, { after: draft.at(-1)!.seq, id: draft.at(-1)!.id, harness: 'gemini' });
+    const [resumed] = sent;
+    assert.equal(resumed.type === 'snapshot' && resumed.reason, 'resume');
+    const reply = resumed.type === 'snapshot' ? resumed.entries.find((e) => e.seq === draft.at(-1)!.seq) : undefined;
+    assert.ok(reply, 'the entry the device holds comes again');
+    assert.deepEqual(reply.parts.at(-1), { type: 'text', text: 'Ship a notarized DMG on GitHub.' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(earlier, { recursive: true, force: true });
   }
 });
 

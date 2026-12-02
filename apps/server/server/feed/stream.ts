@@ -2,7 +2,7 @@
 // re-resolved every few seconds, so a fresh session whose transcript appears later,
 // or a /clear that starts a new one, turns into a new snapshot rather than a stall.
 import type { Entry, FeedMessage, FeedPage, FeedPrompt } from './schema.ts';
-import { feedFor, type AnyFeed } from './feed.ts';
+import { DocumentFeed, feedFor, type AnyFeed } from './feed.ts';
 
 /** `from`: the first line that is this conversation's (server/subagents' spawned Codex threads). */
 export type Source = { adapter: string; harness: string; file: string | null; from?: number } | 'no-adapter' | null;
@@ -11,6 +11,8 @@ export type Resolve = (fresh: boolean) => Promise<Source>;
 const POLL_MS = 400;
 const RESOLVE_MS = 2500;
 export const SNAPSHOT = 200;
+/** How far back from a viewer's newest entry a document's resume sends again (`resumeFrom`). */
+export const REWRITTEN = 10;
 
 type Open = { feed: AnyFeed; harness: string } | { reason: 'no-adapter' | 'no-transcript' | 'not-found' };
 
@@ -29,12 +31,17 @@ async function openFeed(resolve: Resolve, fresh: boolean): Promise<Open> {
  */
 export type Resume = { after: number; id: string; harness: string };
 
-/** Only what came after `resume`, when that entry is still this transcript's and not too much came since. */
+/**
+ * Only what came after `resume`, when that entry is still this transcript's and not too much came since.
+ * A document's entries are rewritten where they stand (agy's reply streams into the step it began as, its
+ * thinking first; a tool's result lands among entries already sent), so the viewer's newest few may be an
+ * earlier draft under the same seq and id: those go again, and replace the viewer's copy of each.
+ */
 export function resumeFrom(feed: AnyFeed, harness: string, resume: Resume | null): Entry[] | null {
   if (!resume || resume.harness !== harness) return null;
-  const at = feed.entries.find((e) => e.seq === resume.after);
-  if (!at || at.id !== resume.id) return null;
-  const since = feed.after(resume.after);
+  const i = feed.entries.findIndex((e) => e.seq === resume.after);
+  if (i < 0 || feed.entries[i].id !== resume.id) return null;
+  const since = feed instanceof DocumentFeed ? feed.entries.slice(Math.max(0, i + 1 - REWRITTEN)) : feed.after(resume.after);
   return since.length <= SNAPSHOT ? since : null;
 }
 
