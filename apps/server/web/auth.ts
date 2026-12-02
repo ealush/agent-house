@@ -99,6 +99,8 @@ export const authApi = {
   /** An app device's key deleted, and every sign-in it made ended. */
   removeDevice: (id: string) => call('DELETE', `/api/auth/devices/${encodeURIComponent(id)}`),
   removeToken: (id: string) => call('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),
+  /** An API token for a script or tool: its secret, shown once (the host keeps only its hash). */
+  newToken: (name: string) => call<{ token: string }>('POST', '/api/auth/tokens', { name }),
 };
 
 /** WebAuthn errors are cryptic; say what actually happened. */

@@ -13,6 +13,8 @@ export function SystemPanel() {
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'restart' | 'rebuild' | null>(null);
   const [uploadsNote, setUploadsNote] = useState<string | null>(null);
+  /** A rebuild's build that failed: its output, as the app shows it (the server wasn't restarted). */
+  const [buildLog, setBuildLog] = useState<string | null>(null);
 
   async function restart() {
     setBusy(true);
@@ -22,7 +24,8 @@ export function SystemPanel() {
 
   async function rebuild() {
     setBusy(true);
-    const ok = await rebuildServer(() => setPhase('rebuild'));
+    setBuildLog(null);
+    const ok = await rebuildServer(() => setPhase('rebuild'), setBuildLog);
     setPhase(ok ? 'restart' : null);
     setBusy(false);
   }
@@ -46,6 +49,14 @@ export function SystemPanel() {
         </p>
         {phase === 'restart' && <p className="panel-msg">Restarting… this page reconnects when the server is back.</p>}
         {phase === 'rebuild' && <p className="panel-msg">Clearing the old build and rebuilding… the server restarts when the build finishes, and this page reconnects.</p>}
+        {buildLog !== null && (
+          <div className="build-failed" role="alert">
+            <p className="form-error">The build failed; the server wasn't restarted.</p>
+            <pre className="build-log" tabIndex={0} aria-label="The build's output">
+              {buildLog}
+            </pre>
+          </div>
+        )}
         <div className="system-actions">
           <button className="btn" disabled={busy || phase !== null} onClick={() => void restart()}>
             Restart server

@@ -765,14 +765,23 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
       const s = getComputedStyle(document.documentElement);
       return { theme: document.documentElement.dataset.theme, bg: s.getPropertyValue('--bg').trim(), limited: s.getPropertyValue('--limited').trim(), term: s.getPropertyValue('--term-bg').trim() };
     });
-  // Everforest, mapped as the app maps it: background, amber from its yellow, the terminal on its background.
-  assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
+  // Everforest, mapped as the app maps it: background, amber from its yellow, the terminal on its background
+  // (a frame after the pick, inside its cross-fade: Appearance.tsx).
+  const everforest = { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' };
+  await until(async () => JSON.stringify(await painted()) === JSON.stringify(everforest), 3000, 'Everforest painted');
+  assert.deepEqual(await painted(), everforest);
+  // The cross-fade's end: while it plays the page takes no clicks (a view transition), so the next pick waits for it.
+  const faded = () => page.waitForFunction(() => !document.getAnimations().some((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? '').startsWith('::view-transition')), null, { timeout: 3000 });
+  await faded();
   assert.equal(await group.getByRole('radio', { name: 'Everforest' }).getAttribute('aria-checked'), 'true');
   await page.getByText('Wearing Everforest on this device').waitFor();
   // A light one turns the page light.
   await group.getByRole('radio', { name: /Latte|Light/ }).first().click();
-  assert.equal((await painted()).theme, 'light');
+  await until(async () => (await painted()).theme === 'light', 3000, 'light');
+  await faded();
   await group.getByRole('radio', { name: 'Everforest' }).click();
+  // Kept at once (the fade only paints it): the reload finds it saved.
+  assert.equal(await group.getByRole('radio', { name: 'Everforest' }).evaluate(() => JSON.parse(localStorage.getItem('ah.palette') ?? 'null')?.name ?? localStorage.getItem('ah.palette')), 'Everforest');
   // The first paint after a reload is already the palette's (theme-boot.js), and it stays.
   await page.reload({ waitUntil: 'commit' });
   assert.equal(await page.evaluate(() => document.documentElement.style.background), 'rgb(45, 53, 59)');
@@ -780,7 +789,7 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
   // Back to ah's own: nothing of the palette is left on the page.
   await page.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark' }).click();
-  assert.notEqual((await painted()).bg, '#2d353b');
+  await until(async () => (await painted()).bg !== '#2d353b', 3000, "ah's own");
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -99,8 +99,11 @@ export async function restartServer(): Promise<boolean> {
   }
 }
 
-/** Confirm, then rebuild the UI and restart. `onBuilding` runs once confirmed, while the build runs. */
-export async function rebuildServer(onBuilding?: () => void): Promise<boolean> {
+/**
+ * Confirm, then rebuild the UI and restart. `onBuilding` runs once confirmed, while the build
+ * runs; `onFailed` takes a failed build's output (the build's own log) instead of an error box.
+ */
+export async function rebuildServer(onBuilding?: () => void, onFailed?: (log: string) => void): Promise<boolean> {
   if (
     !(await askConfirm({
       title: 'Rebuild and restart?',
@@ -115,7 +118,8 @@ export async function rebuildServer(onBuilding?: () => void): Promise<boolean> {
     await api.rebuild();
     return true;
   } catch (e) {
-    showError(e, "Couldn't rebuild the server");
+    if (onFailed) onFailed(e instanceof Error ? e.message : String(e));
+    else showError(e, "Couldn't rebuild the server");
     return false;
   }
 }
