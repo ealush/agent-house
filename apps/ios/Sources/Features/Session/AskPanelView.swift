@@ -514,14 +514,59 @@ private struct ApproveDenyView: View {
     }
 }
 
+/// One row of a screen choice picker. Swapping the keycap's glyph for the spinner in place
+/// keeps the text's width identical while sending, so multi-line choices never re-wrap or slide.
+struct ScreenChoiceRow: View {
+    let keyLabel: String
+    let label: String
+    let description: String?
+    let first: Bool
+    let sending: Bool
+    let focused: Bool
+    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var keycap: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(keyLabel)
+                .font(.ahMono(.caption).weight(.bold))
+                .foregroundStyle(theme.text)
+                .opacity(sending ? 0 : 1)
+                // Square at any text size: a fixed 22 points cut the digit at the largest.
+                .frame(minWidth: keycap, minHeight: keycap)
+                .overlay {
+                    if sending {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.8)
+                            .tint(theme.muted)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            // Every choice reads in full, even with the keyboard up: the transcript gives way.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AskParts.keepingPaths(AskParts.choiceLabel(label))).foregroundStyle(theme.text)
+                if let description {
+                    Text(description).font(.ah(.footnote)).foregroundStyle(theme.muted)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
+        .background(first ? theme.accent.opacity(0.1) : theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .modifier(CursorRing(on: focused))
+    }
+}
+
 /// A permission picker's rows as buttons; digits (or a row's own hotkey) pick, arrows move.
 private struct ScreenChoicesView: View {
     let target: AskTarget
     let options: [AskDTO.ScreenOption]
     let keys: AskKeyInput
     let leave: () -> Void
-    @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .caption) private var keycap: CGFloat = 22
     @State private var cursor = RowCursor()
 
     var body: some View {
@@ -530,27 +575,14 @@ private struct ScreenChoicesView: View {
                 Button {
                     Self.pick(option, cursor: cursor, target: target)
                 } label: {
-                    HStack(spacing: 10) {
-                        Text(option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased())
-                            .font(.ahMono(.caption).weight(.bold))
-                            // Square at any text size: a fixed 22 points cut the digit at the largest.
-                            .frame(minWidth: keycap, minHeight: keycap)
-                            .background(theme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        // Every choice reads in full, even with the keyboard up: the transcript gives way.
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(AskParts.keepingPaths(AskParts.choiceLabel(option.label))).foregroundStyle(theme.text)
-                            if let description = option.description {
-                                Text(description).font(.ah(.footnote)).foregroundStyle(theme.muted)
-                            }
-                        }
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        if cursor.sent == option.key { ProgressView().controlSize(.small) }
-                    }
-                    .padding(10)
-                    .background(index == 0 ? theme.accent.opacity(0.1) : theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .modifier(CursorRing(on: keys.focused && cursor.index == index))
+                    ScreenChoiceRow(
+                        keyLabel: option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased(),
+                        label: option.label,
+                        description: option.description,
+                        first: index == 0,
+                        sending: cursor.sent == option.key,
+                        focused: keys.focused && cursor.index == index
+                    )
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
