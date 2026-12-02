@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AhMenu, type MenuEntry } from './AhMenu.tsx';
+import { Icon } from './icons.tsx';
+import { AfterABeat, EmptyState } from './states.tsx';
+import { age } from './agents.ts';
+import { noteTitle } from './notes.ts';
+import { useNotes } from './useNotes.ts';
+import { filterLive, filterPast, filtersOn as countOn, keepFilters, keptFilters, NO_FILTERS, rangeOf, searchNotes, SINCE, STATUS_PICKS, statusLabel, type SearchFilters } from './searchFilter.ts';
 import type { HistoryItem, HostApi, SearchHit, SearchResponse, State, Win } from './api.ts';
 import { AgentLogo } from './logos.tsx';
 import { Highlighted } from './Switcher.tsx';
@@ -22,7 +29,9 @@ const matches = (words: string[], fields: (string | null | undefined)[]) => {
 // here in the page. From two letters on, it also searches what was said (issue #9),
 // the thorough path behind Cmd-K's "See all results": one call to the hub's
 // /api/search/all fans out to every host; results are grouped per session by the
-// server, paginated here, and can be narrowed by scope, role, and date.
+// server, paginated here. Chips narrow both (searchFilter.ts): where the sessions stand (the
+// lists alone), where the words are and who said them (what was said alone), since when and on
+// which host (both), always in sight, a phone's too, as the app's are (#213).
 export function SearchResults({
   query,
   project,
@@ -36,6 +45,7 @@ export function SearchResults({
   onForget,
   onFork,
   onMove,
+  onOpenNote,
 }: {
   query: string;
   /** The Inbox's chosen project: what was said is searched in it only (the lists come filtered). */
@@ -50,19 +60,23 @@ export function SearchResults({
   onForget: (h: HistoryItem) => void;
   onFork?: (h: HistoryItem) => void;
   onMove?: (h: HistoryItem) => void;
+  /** Opens one of this device's notes; absent where the host keeps none (no Notes section then). */
+  onOpenNote?: (id: string) => void;
 }) {
-  const [scope, setScope] = useState<'all' | 'transcripts' | 'chats'>('all');
-  const [role, setRole] = useState<'' | 'user' | 'agent'>('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [filters, setFilters] = useState<SearchFilters>(keptFilters);
+  const { scope, role, since, from, to, host } = filters;
+  const set = (f: Partial<SearchFilters>) =>
+    setFilters((was) => {
+      const next = { ...was, ...f };
+      keepFilters(next);
+      return next;
+    });
   const [resp, setResp] = useState<SearchResponse | null>(null);
   const [extra, setExtra] = useState<SearchHit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const runId = useRef(0);
-  // A phone's four filters would push the first result off the screen: they wait behind a button.
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersOn = [scope !== 'all', !!role, !!from, !!to].filter(Boolean).length;
+  const filtersOn = countOn(filters);
 
   const queryText = query.trim();
   const run = useCallback(
@@ -76,9 +90,10 @@ export function SearchResults({
       }
       setBusy(true);
       setError(null);
+      const range = rangeOf({ since, from, to });
       try {
         const out = await client.search(
-          { q: queryText, ...(project ? { project: project.name, host: project.host } : {}), ...(scope !== 'all' ? { scope } : {}), ...(role ? { role } : {}), limit: 20, offset, ...(from ? { from: Date.parse(`${from}T00:00:00Z`) } : {}), ...(to ? { to: Date.parse(`${to}T23:59:59.999Z`) } : {}) },
+          { q: queryText, ...(project ? { project: project.name, host: project.host } : host ? { host } : {}), ...(scope !== 'all' ? { scope } : {}), ...(role ? { role } : {}), limit: 20, offset, ...(range.from !== null ? { from: range.from } : {}), ...(range.to !== null ? { to: range.to } : {}) },
           true,
         );
         if (runId.current !== id) return;
@@ -94,7 +109,7 @@ export function SearchResults({
         if (runId.current === id) setBusy(false);
       }
     },
-    [client, queryText, scope, role, from, to, project?.name, project?.host],
+    [client, queryText, scope, role, since, from, to, host, project?.name, project?.host],
   );
 
   useEffect(() => {
@@ -104,19 +119,122 @@ export function SearchResults({
 
   const multiHost = state.hosts.length > 1;
   const words = queryText.toLowerCase().split(/\s+/).filter(Boolean);
-  const live = state.windows
-    .filter((w) => !words.length || matches(words, [w.title, w.project, w.agent, look(w.agent).name, w.model, w.host, w.cwd]))
+  // A chosen project is on its own host already.
+  const applied = project ? { ...filters, host: null } : filters;
+  const live = filterLive(state.windows, applied)
+    .filter((w) => !words.length || matches(words, [w.title, w.project, w.agent, look(w.agent).name, w.model, w.host, w.cwd, w.branch]))
     .sort((a, b) => lastActive(b) - lastActive(a));
-  const past = words.length ? state.history.filter((h) => matches(words, [h.title, h.project, h.harness, h.model, h.host, h.cwd])) : state.history;
+  const past = filterPast(state.history, applied).filter((h) => !words.length || matches(words, [h.title, h.project, h.harness, h.model, h.host, h.cwd]));
+  // This device's notes, by their words (found offline too); after the live sessions, as the app has them.
+  const book = useNotes();
+  const notes = onOpenNote ? searchNotes(book.list(), queryText) : [];
   const content = queryText.length >= 2;
   const hits = content ? [...(resp?.results ?? []), ...extra] : [];
   const loaded = (resp?.results.length ?? 0) + extra.length;
   const nothingYet = !state.windows.length && !state.history.length;
+  // The chips left no session (nothing interrupted, say), whatever was typed.
+  const chipsLeftNone = filtersOn > 0 && !nothingYet && !live.length && !past.length && !notes.length;
   // Nothing in either list, and nothing said either (or too short a query to look).
-  const noMatches = !!words.length && !live.length && !past.length && (!content || (!!resp && !busy && !hits.length));
+  const noMatches = !chipsLeftNone && !!words.length && !live.length && !past.length && !notes.length && (!content || (!!resp && !busy && !hits.length));
+
+  const chips = (
+    <div className="search-chips" role="group" aria-label="Filters">
+      <FilterChip
+        title="Status"
+        label={statusLabel(filters.statuses)}
+        on={filters.statuses.length > 0}
+        sheet={narrow}
+        items={[
+          { id: 'any', label: 'Any status', onAction: () => set({ statuses: [] }), keepOpen: true },
+          { separator: true },
+          ...STATUS_PICKS.map(([s, label]) => ({
+            id: s,
+            label,
+            checked: filters.statuses.includes(s),
+            keepOpen: true,
+            onAction: () => setFilters((was) => {
+              const next = { ...was, statuses: was.statuses.includes(s) ? was.statuses.filter((x) => x !== s) : [...was.statuses, s] };
+              keepFilters(next);
+              return next;
+            }),
+          })),
+        ]}
+      />
+      <FilterChip
+        title="Look in"
+        label={scope === 'transcripts' ? 'Conversations' : scope === 'chats' ? 'Side chats' : 'Everything'}
+        on={scope !== 'all'}
+        sheet={narrow}
+        items={[{ section: '', id: 'scope', label: 'Look in', radio: true, items: ([['all', 'Everything'], ['transcripts', 'Conversations'], ['chats', 'Side chats']] as const).map(([v, label]) => ({ id: v, label, checked: scope === v, onAction: () => set({ scope: v }) })) }]}
+      />
+      <FilterChip
+        title="Who said it"
+        label={role === 'user' ? 'You' : role === 'agent' ? 'The agent' : 'Anyone'}
+        on={!!role}
+        sheet={narrow}
+        items={[{ section: '', id: 'role', label: 'Who said it', radio: true, items: ([['', 'Anyone'], ['user', 'You'], ['agent', 'The agent']] as const).map(([v, label]) => ({ id: v || 'anyone', label, checked: role === v, onAction: () => set({ role: v }) })) }]}
+      />
+      <FilterChip
+        title="When"
+        label={since === 'custom' ? (from || to ? `${from || '…'} – ${to || '…'}` : 'Custom range') : SINCE.find(([v]) => v === since)![1]}
+        on={since !== 'any'}
+        sheet={narrow}
+        items={[
+          {
+            section: '',
+            id: 'since',
+            label: 'When',
+            radio: true,
+            // The app's presets, then the exact days the web's date fields always allowed.
+            items: [...SINCE.map(([v, label]) => ({ id: v, label, checked: since === v, onAction: () => set({ since: v }) })), { id: 'custom', label: 'Custom range…', checked: since === 'custom', onAction: () => set({ since: 'custom' }) }],
+          },
+        ]}
+      />
+      {multiHost && !project && (
+        <FilterChip
+          title="Host"
+          label={host ?? 'Every host'}
+          on={!!host}
+          sheet={narrow}
+          items={[{ section: '', id: 'host', label: 'Host', radio: true, items: [{ id: '*', label: 'Every host', checked: !host, onAction: () => set({ host: null }) }, ...state.hosts.map((h) => ({ id: h.name, label: h.name, checked: host === h.name, onAction: () => set({ host: h.name }) }))] }]}
+        />
+      )}
+      {/* A new query on its way while the last one's answers still show. */}
+      {busy && (
+        <AfterABeat ms={250}>
+          <span className="spinner search-busy" role="status" aria-label="Searching" />
+        </AfterABeat>
+      )}
+    </div>
+  );
 
   return (
     <div className="search-mode">
+      {!nothingYet && chips}
+      {since === 'custom' && (
+        <div className="search-range">
+          <label className="field">
+            <span>From</span>
+            <input type="date" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>To</span>
+            <input type="date" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value })} />
+          </label>
+        </div>
+      )}
+      {chipsLeftNone && (
+        <EmptyState
+          icon="search"
+          title="No matching sessions"
+          detail="No session or past conversation is in what the chips ask for."
+          action={
+            <button className="btn" onClick={() => { setFilters(NO_FILTERS); keepFilters(NO_FILTERS); }}>
+              Clear filters
+            </button>
+          }
+        />
+      )}
       {nothingYet && (
         <div className="empty-state">
           <p className="empty-title">No sessions or past conversations yet.</p>
@@ -134,9 +252,29 @@ export function SearchResults({
             <Rows windows={live} multiHost={multiHost} narrow={narrow} onOpen={onOpen} />
           </section>
         )}
-        {past.length > 0 && (
+        {notes.length > 0 && (
           <section>
             <h2 className={`section-label ${live.length ? '' : 'first'}`}>
+              Notes <span className="count">{notes.length}</span>
+            </h2>
+            <ul className="rows">
+              {notes.map((n) => (
+                <li key={n.id}>
+                  <button className="row note-row" onClick={() => onOpenNote?.(n.id)}>
+                    <Icon name="note" size={16} />
+                    <span className="stack grow">
+                      <span className="name">{noteTitle(n)}</span>
+                      <span className="sub">{[n.project?.path.split('/').pop(), age(n.updatedAt) === 'now' ? 'just now' : `${age(n.updatedAt)} ago`].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {past.length > 0 && (
+          <section>
+            <h2 className={`section-label ${live.length || notes.length ? '' : 'first'}`}>
               History <span className="count">{past.length}</span>
             </h2>
             <HistoryRows
@@ -157,44 +295,9 @@ export function SearchResults({
       {/* With nothing found anywhere, "No matches" says it once; the content filters stay while one is on, to undo it. */}
       {content && (!noMatches || filtersOn > 0) && (
         <section className="search-content">
-          <h2 className={`section-label ${live.length || past.length ? '' : 'first'}`}>
+          <h2 className={`section-label ${live.length || past.length || notes.length ? '' : 'first'}`}>
             In conversations {!!resp?.enabled && resp.total > 0 && <span className="count">{resp.total}</span>}
           </h2>
-          {/* These narrow what was said, not the lists above: they sit with the results they filter. */}
-          {narrow && (
-            <button className="btn small search-filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
-              {filtersOpen ? 'Hide filters' : `Filter what was said${filtersOn ? ` · ${filtersOn} on` : ''}`}
-            </button>
-          )}
-          {(filtersOpen || !narrow) && (
-            <div className="search-controls">
-              <label className="field">
-                <span>In</span>
-                <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} aria-label="Scope">
-                  <option value="all">Everything</option>
-                  <option value="transcripts">Conversations only</option>
-                  <option value="chats">Side chats only</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Who</span>
-                <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="Role">
-                  <option value="">Anyone</option>
-                  <option value="user">You</option>
-                  <option value="agent">The agent</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>From</span>
-                <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>To</span>
-                <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-              </label>
-            </div>
-          )}
-
           {error && <p className="panel-msg">{error}</p>}
           {resp && !resp.enabled && <p className="panel-msg">Content search is off. Turn it on in Settings → Search.</p>}
           {resp?.building && <p className="panel-msg">Indexing conversations; results may still be partial…</p>}
@@ -246,5 +349,20 @@ export function SearchResults({
         </section>
       )}
     </div>
+  );
+}
+
+/** A chip that says what it's set to, in the accent once it narrows, and opens its menu. */
+function FilterChip({ title, label, on, items, sheet }: { title: string; label: string; on: boolean; items: MenuEntry[]; sheet: boolean }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button ref={ref} type="button" className={`filter-chip ${on ? 'on' : ''}`} aria-label={`${title}: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>{label}</span>
+        <Icon name="chevron-down" size={12} />
+      </button>
+      <AhMenu label={title} trigger={ref} open={open} onOpenChange={setOpen} sheet={sheet} items={items} />
+    </>
   );
 }

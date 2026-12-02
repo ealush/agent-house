@@ -3,7 +3,7 @@ import type { Win } from './api.ts';
 import { look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
-import { score } from './Switcher.tsx';
+import { score } from './fuzzy.ts';
 import { sessionLine } from './sessionLine.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';

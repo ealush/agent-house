@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { whenIdle } from './idle.ts';
 import { lazyRetry } from './hostReach.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
@@ -40,7 +41,7 @@ const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
   ],
 };
 import { cycleKey } from './keyboard.ts';
-import { Inbox, type InboxGroup, type InboxSearch } from './Inbox.tsx';
+import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
@@ -49,7 +50,6 @@ import { Workspace, focusPaneNow } from './Workspace.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
-import { Switcher } from './Switcher.tsx';
 import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
@@ -102,6 +102,10 @@ const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Re
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
+// The switcher (⌘K): asked for once the page is idle, so its first open doesn't wait.
+const loadSwitcher = () => import('./Switcher.tsx');
+const Switcher = lazyRetry(() => loadSwitcher().then((m) => ({ default: m.Switcher })));
+whenIdle(() => void loadSwitcher().catch(() => {}));
 const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
 
 /**
@@ -257,7 +261,11 @@ export function App({ onLock }: { onLock: () => void }) {
   const [keymap, setKeymap] = useState(false);
   // The palette and the shortcut table load on demand (warmed when idle), drawn as soon as they are here.
   const commandViews = useCommandViews(palette || keymap);
-  const [inboxSearch, setInboxSearch] = useState<InboxSearch>(() => ({ open: searchLink(), query: '' }));
+  const [inboxSearch, setInboxSearch] = useState<InboxSearch>(() => {
+    const kept = keptSearch();
+    return { open: searchLink() || kept.open, query: kept.query };
+  });
+  useEffect(() => keepSearch(inboxSearch), [inboxSearch]);
   const [focusSearch, setFocusSearch] = useState(0);
   const [pastChatJump, setPastChatJump] = useState<{ host: string; uid: string; msgId: number } | null>(null);
   const [dialog, setDialog] = useState<'worktrees' | null>(null);
@@ -1815,6 +1823,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {switching && state && (
+        <Suspense fallback={null}>
         <Switcher
           windows={state.windows}
           history={state.history}
@@ -1830,6 +1839,14 @@ export function App({ onLock }: { onLock: () => void }) {
             resume(host, ref);
           }}
           onContent={(host, hit) => void openSearchHit(host, hit)}
+          onNote={
+            notesOn
+              ? (id) => {
+                  setSwitching(false);
+                  openNote(id);
+                }
+              : undefined
+          }
           tile={switchTile}
           onSplit={(key) => {
             setSwitching(false);
@@ -1849,6 +1866,7 @@ export function App({ onLock }: { onLock: () => void }) {
             setSwitchTile(false);
           }}
         />
+        </Suspense>
       )}
 
       {pastChatJump && (
