@@ -512,3 +512,25 @@ test('phone: Architecture sits in the overview, and a removed line opens in the 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: a strip of the stack’s layers stays under the header on Diff and Comments: where you are, and a tap to another', { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
+  const tabs = page.getByRole('tablist', { name: 'Layer' });
+  for (const tab of ['Diff', 'Comments']) {
+    await tabs.getByRole('tab', { name: new RegExp(`^${tab}`) }).tap();
+    const strip = page.getByRole('navigation', { name: 'Layers in this stack' });
+    await strip.waitFor({ timeout: 20_000 });
+    const segs = strip.getByRole('link');
+    assert.equal(await segs.count(), 3);
+    assert.equal(await strip.locator('[aria-current="page"]').count(), 1);
+    assert.match((await strip.locator('[aria-current="page"]').getAttribute('aria-label')) ?? '', /#2.*this layer/);
+    assert.match(await strip.innerText(), /2 of 3 · on #1 · #3 builds on it/);
+    for (const s of await segs.all()) assert.ok(((await s.boundingBox())?.height ?? 0) >= 24, 'a finger-sized target');
+  }
+  if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-layer-strip.png') }));
+  await page.getByRole('navigation', { name: 'Layers in this stack' }).getByRole('link', { name: /^#3/ }).tap();
+  await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -5603,3 +5603,58 @@ button.findings-label {
   flex: 1;
   min-width: 0;
 }
+
+/* ---------- a phone's layer strip: the stack in merge order under the header, this layer taller */
+
+.layer-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.layer-strip .ls-segs {
+  display: flex;
+  gap: 3px;
+}
+
+.layer-strip .ls-seg {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.layer-strip .ls-seg > span {
+  width: 100%;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--faint);
+  opacity: 0.45;
+}
+
+.layer-strip .ls-seg.here > span {
+  height: 10px;
+  opacity: 1;
+}
+
+.layer-strip .ls-seg.needs > span {
+  background: var(--accent);
+}
+
+.layer-strip .ls-seg.busy > span {
+  background: var(--run);
+}
+
+.layer-strip .ls-seg.ready > span {
+  background: var(--done);
+}
+
+.layer-strip .ls-seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.layer-strip .ls-line {
+  font-size: 12px;
+}

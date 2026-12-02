@@ -17,6 +17,7 @@ import { RejectDialog, type Rejection } from './Reject.tsx';
 import { ContextCard, Conversation, History } from './Context.tsx';
 import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
+import { LayerStrip } from './Spine.tsx';
 import { FileInventory, FilesMenu, ViewedProgress, useViewed } from './Files.tsx';
 import { parsePatch } from '../patch.ts';
 import { ArchitectureSection } from './Architecture.tsx';
@@ -1302,6 +1303,7 @@ export function LayerView({
     return (
       <div ref={layerBoxRef} className="layer phone">
         {head}
+        <LayerStrip stack={stack} layer={layer} onNavigate={onNavigate} />
         {notice}
         {verdictBar}
         {checksTray}

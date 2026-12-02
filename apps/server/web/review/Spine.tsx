@@ -2,7 +2,7 @@
 // order, each with one dot in the shared status vocabulary. Wide beside the
 // overview, a column of labels beside a layer, a bar on the list.
 import { useEffect, useRef } from 'react';
-import { toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
+import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { look } from '../agents.ts';
 
@@ -127,5 +127,47 @@ export function SpineBar({ spine }: { spine: { pr: number; role: string; status:
         <span key={x.pr} className={`seg-${toneOf(x.status)}`} />
       ))}
     </span>
+  );
+}
+
+/**
+ * Where you are, in sight under a phone's layer header whatever you're reading: the stack as a
+ * row of segments in merge order (this one taller, each coloured by where it stands), each a
+ * tap from opening, and a line saying what it sits on and what's built on it. The app's
+ * ReviewOrientationStrip.
+ */
+export function LayerStrip({ stack, layer, onNavigate }: { stack: Stack; layer: Layer; onNavigate: (pr: number) => void }) {
+  const order = stack.layers.filter((l) => l.state !== 'closed');
+  if (order.length < 2) return null;
+  const name = (l: Layer) => l.role || `#${l.pr}`;
+  const at = order.findIndex((l) => l.pr === layer.pr);
+  const under = stack.layers.find((l) => l.headRef === layer.baseRef);
+  const above = stack.layers.filter((l) => l.baseRef === layer.headRef && l.pr !== layer.pr);
+  const line = [at >= 0 ? `${name(layer)} · ${at + 1} of ${order.length}` : null, `on ${under ? name(under) : layer.baseRef}`, above.length ? `${above.map(name).join(', ')} ${above.length === 1 ? 'builds' : 'build'} on it` : null].filter(Boolean).join(' · ');
+  return (
+    <nav className="layer-strip" aria-label="Layers in this stack">
+      <span className="ls-segs">
+        {order.map((l) => {
+          const here = l.pr === layer.pr;
+          return (
+            <a
+              key={l.pr}
+              href={`#${reviewHash(stack.id, l.pr)}`}
+              className={`ls-seg ${toneOf(l.status)} ${here ? 'here' : ''}`}
+              aria-current={here ? 'page' : undefined}
+              aria-label={here ? `${name(l)}, this layer` : `${name(l)}: ${l.title}`}
+              title={`${name(l)} · ${l.title}`}
+              onClick={(e) => {
+                e.preventDefault();
+                if (!here) onNavigate(l.pr);
+              }}
+            >
+              <span aria-hidden />
+            </a>
+          );
+        })}
+      </span>
+      <span className="ls-line hint">{line}</span>
+    </nav>
   );
 }
