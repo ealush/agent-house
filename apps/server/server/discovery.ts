@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { agyEntry, agyMeta } from './feed/adapters/agy.ts';
+import { isEnvelopeLine } from './envelope.ts';
 
 export type Transcript = {
   harness: string;
@@ -141,7 +142,11 @@ export function promptTitle(text: unknown): string | null {
   if (typeof text !== 'string') return null;
   // A paste is yours, not injected: Claude Code wraps it in <pasted_content>. Without
   // this, a session opened with a paste is never discovered and its GUI stays empty.
-  const t = text.replace(/<\/?pasted_content\b[^>]*>/g, '').trim();
+  let t = text.replace(/<\/?pasted_content\b[^>]*>/g, '').trim();
+  // A message ah typed for another session, in its tag (server/envelope.ts: a worker's first,
+  // from its Chief), is a prompt too: its words, without the tag's own lines.
+  const lines = t.split('\n');
+  if (isEnvelopeLine(lines[0])) t = lines.slice(1).filter((l) => !isEnvelopeLine(l)).join('\n').trim();
   // A leading absolute path (an attached screenshot) is yours too, not a slash command:
   // it's left out of the title, but the prompt still counts.
   const path = /^\/[^\s/]*\//.test(t);

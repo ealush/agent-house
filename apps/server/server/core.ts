@@ -495,8 +495,8 @@ export class Core {
       const targets: ReplyTarget[] = [];
       for (const w of windows) {
         const adapter = w.agent ? this.config.presets.find((p) => p.id === w.agent)?.feed : undefined;
-        // Discovery leaves out a Claude conversation that opens with a message in ah's tag (a
-        // worker's, from its Chief): found by its id, as for subagents below.
+        // One discovery's last scan hasn't seen yet (a quick first turn): found by its id, as for
+        // subagents below.
         const listed = adapter && w.harnessId ? transcripts.find((t) => t.harness === adapter && t.harnessId === w.harnessId)?.file : undefined;
         const file = listed ?? (adapter === 'claude' && w.harnessId ? await claudeTranscriptOf(w.harnessId, expandHome(w.cwd)) : null);
         if (adapter && file) targets.push({ uid: w.uid, file, adapter });
