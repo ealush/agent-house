@@ -419,6 +419,10 @@ test('phone: with no model to ask, the reviewer sheet gives focus to where you a
   await add.waitFor({ timeout: 10_000 });
   // The question can't be asked (it's disabled): focus doesn't fall out of the sheet to the page.
   await until(async () => add.evaluate((el) => el === document.activeElement), 10_000, 'the Settings link has focus');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // The app's orbit-api #102 (test/reviewArchitecture.test.ts has the same): a new route, a new export it uses, a dropped import.
 const ORBIT = `diff --git a/src/routes/users.ts b/src/routes/users.ts
 --- a/src/routes/users.ts
