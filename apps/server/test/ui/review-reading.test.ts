@@ -130,6 +130,10 @@ test('desktop: when GitHub itself fails to answer, the layer says it couldn\'t r
   await failed.getByRole('button', { name: 'Try again' }).click();
   await failed.waitFor({ state: 'detached', timeout: 20_000 });
   await about.getByText('GitHub had nothing to say about it.').waitFor();
+  // Nothing on GitHub (no failure) isn't said as one in the conversation either.
+  await page.getByRole('tab', { name: /Conversation/ }).click();
+  await page.getByText('GitHub has nothing on this pull request.').waitFor({ timeout: 10_000 });
+  assert.equal(await page.getByText("Couldn't read the conversation on GitHub.").count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

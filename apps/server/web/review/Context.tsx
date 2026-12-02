@@ -303,7 +303,7 @@ export function Conversation({ ctx, image, failure }: { ctx: LayerContext | null
 function ConversationBody({ ctx, image }: { ctx: LayerContext | null; image: ImageUrl }) {
   const g = ctx?.github;
   if (!ctx) return <p className="panel-msg">Reading the conversation on GitHub…</p>;
-  if (!g) return <p className="panel-msg">Couldn't read the conversation on GitHub.</p>;
+  if (!g) return <p className="panel-msg">GitHub has nothing on this pull request.</p>;
   const said = ctx.events
     .filter((e) => e.source === 'github' && (e.kind === 'comment' || (e.kind === 'review' && (e.body.trim() || e.state !== 'COMMENTED'))))
     .toSorted((a, b) => Number(a.bot) - Number(b.bot));
