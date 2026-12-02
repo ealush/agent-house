@@ -55,6 +55,7 @@ import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
+import { useFold } from './fold.ts';
 import { useSwipeBack } from './useSwipeBack.ts';
 import { edgeGesture } from './edges.ts';
 import { useSideSwipe } from './useSideSwipe.ts';
@@ -265,7 +266,11 @@ export function App({ onLock }: { onLock: () => void }) {
   // Too narrow to keep the sidebar beside the page, too wide for the phone's layout: an iPad in
   // portrait, a Stage Manager window, a narrow desktop window. The sidebar slides over the page
   // instead, as iPadOS apps' do (the same widths are in web/styles.css).
-  const tight = useMedia('(min-width: 761px) and (max-width: 1099px)') && !narrow;
+  // A foldable open like a book (iPhone Duo): the sidebar is the left page and the page the right
+  // one, as the app's split follows the fold, instead of sliding over at this width.
+  const fold = useFold();
+  const book = fold?.axis === 'x' && !narrow;
+  const tight = useMedia('(min-width: 761px) and (max-width: 1099px)') && !narrow && !book;
   const [sideOver, setSideOver] = useState(false);
   useEffect(() => {
     if (!tight) setSideOver(false);
@@ -1461,7 +1466,10 @@ export function App({ onLock }: { onLock: () => void }) {
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <SessionActionsContext.Provider value={sessionActions}>
-    <div className={`app ${narrow ? 'narrow' : ''}`}>
+    <div
+      className={`app ${narrow ? 'narrow' : ''} ${book && sideOpen ? 'book' : ''}`}
+      style={book && sideOpen ? ({ '--fold-x': `${fold!.at}px`, '--fold-gap': `${fold!.gap}px` } as React.CSSProperties) : undefined}
+    >
       <Shortcuts />
       <WhichKey />
       {!tight && sideOpen ? (
@@ -1501,6 +1509,7 @@ export function App({ onLock }: { onLock: () => void }) {
         {layout && state ? (
           <Workspace
             layout={layout}
+            fold={fold}
             windows={state.windows}
             narrow={narrow}
             touch={touch}

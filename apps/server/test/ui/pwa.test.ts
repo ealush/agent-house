@@ -706,3 +706,90 @@ test('the master-password field offers this device’s passkey in its autofill',
     await ctx.close();
   }
 });
+
+/** A foldable open like a book (iPhone Duo's inner screen, 951×669 pt): a hinge `mask` px wide at `at`, as Chromium emulates one. */
+async function folded(o: { at?: number; mask?: number; vertical?: boolean; init?: (page: Page) => Promise<void> } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 951, height: 669 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await o.init?.(page);
+  const cdp = await ctx.newCDPSession(page);
+  const fold = async (on: boolean) => {
+    // As DevTools emulates a foldable: the hinge is part of the screen's metrics, the posture folded.
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 951,
+      height: 669,
+      deviceScaleFactor: 3,
+      mobile: true,
+      ...(on ? { displayFeature: { orientation: o.vertical === false ? 'horizontal' : 'vertical', offset: o.at ?? 475, maskLength: o.mask ?? 0 }, devicePosture: { type: 'folded' } } : { devicePosture: { type: 'continuous' } }),
+    } as any);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
+  await fold(true);
+  await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
+  await page.getByRole('form', { name: 'Message composer' }).first().waitFor();
+  const box = async (sel: string) => {
+    const b = await page.locator(sel).first().boundingBox();
+    return b && { left: Math.round(b.x), right: Math.round(b.x + b.width) };
+  };
+  return { ctx, page, fold, box };
+}
+
+test('a foldable open like a book: the sidebar is the left page, the session the right one', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, fold, box } = await folded({ mask: 6 });
+  try {
+    assert.equal(await page.evaluate(() => (window as any).viewport?.segments?.length), 2, 'Chromium reports two segments');
+    const side = (await box('.app > .sidebar'))!;
+    const main = (await box('.app > .main'))!;
+    assert.ok(side, 'the sidebar is docked, not slid over');
+    assert.ok(side.right <= 475 && side.right >= 475 - 16, `the sidebar ends at the fold: ${JSON.stringify(side)}`);
+    assert.ok(main.left >= 481 && main.left <= 481 + 2, `the session starts past the hinge: ${JSON.stringify(main)}`);
+    // Laid flat (no fold): as on any screen this size, the sidebar slides over.
+    await fold(false);
+    await until(async () => (await page.locator('.app > .sidebar').count()) === 0, 5000, 'the sidebar back to sliding over');
+    await fold(true);
+    await page.locator('.app > .sidebar').waitFor({ timeout: 5000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a foldable, sidebar hidden: two panes side by side divide at the fold; their saved split stays', { skip, timeout: 60_000 }, async () => {
+  const layout = { type: 'split', direction: 'horizontal', ratio: 0.3, first: { type: 'session', sessionKey: uid }, second: { type: 'session', sessionKey: uid } };
+  const { ctx, page, fold } = await folded({
+    init: (page) => page.addInitScript((layout) => (localStorage.setItem('ah.layout.v1', JSON.stringify(layout)), localStorage.setItem('ah.side', '0')), layout),
+  });
+  try {
+    const divider = page.getByRole('separator').first();
+    await divider.waitFor({ timeout: 10_000 });
+    const at = async () => {
+      const b = (await divider.boundingBox())!;
+      return Math.round(b.x + b.width / 2);
+    };
+    await until(async () => Math.abs((await at()) - 475) <= 3, 5000, 'the divider on the fold');
+    assert.equal(JSON.parse((await page.evaluate(() => localStorage.getItem('ah.layout.v1')))!).ratio, 0.3, 'what was saved is kept for an unfolded screen');
+    await fold(false);
+    await until(async () => (await at()) < 400, 5000, 'back to the saved split, flat');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a foldable held like a laptop: panes one above the other divide at the fold', { skip, timeout: 60_000 }, async () => {
+  const layout = { type: 'split', direction: 'vertical', ratio: 0.7, first: { type: 'session', sessionKey: uid }, second: { type: 'session', sessionKey: uid } };
+  const { ctx, page } = await folded({
+    vertical: false,
+    at: 330,
+    init: (page) => page.addInitScript((layout) => (localStorage.setItem('ah.layout.v1', JSON.stringify(layout)), localStorage.setItem('ah.side', '0')), layout),
+  });
+  try {
+    const divider = page.getByRole('separator').first();
+    await divider.waitFor({ timeout: 10_000 });
+    await until(async () => {
+      const b = (await divider.boundingBox())!;
+      return Math.abs(Math.round(b.y + b.height / 2) - 330) <= 3;
+    }, 5000, 'the divider on the fold');
+  } finally {
+    await ctx.close();
+  }
+});
