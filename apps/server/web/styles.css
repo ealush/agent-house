@@ -11809,3 +11809,14 @@ button.note-went {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The session's pull request: its review on a click, GitHub beside it. */
+.pr-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pr-pills .gh-pill {
+  padding-inline: 8px;
+}

@@ -7,6 +7,7 @@ import { reviewApi, toneOf, type SessionStack, type Tone } from '../reviewApi.ts
 import { ReviewContext } from '../reviewContext.ts';
 import { showError } from '../ask.tsx';
 import { Dot } from './Spine.tsx';
+import { GitHubLink, PullAnchor } from '../PullAnchor.tsx';
 import './review.css';
 import { every } from '../poll.ts';
 
@@ -121,9 +122,12 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
                 <span className="ss-top">
                   <span className="mono faint">{r.layer?.role || i + 1}</span>
                   {r.pr ? (
-                    <a className="ss-title" href={r.pr.url} target="_blank" rel="noreferrer" title={`#${r.pr.number} on GitHub`}>
-                      <span className="mono faint">#{r.pr.number}</span> {r.pr.title}
-                    </a>
+                    <>
+                      <PullAnchor className="ss-title" url={r.pr.url} number={r.pr.number} from={uid}>
+                        <span className="mono faint">#{r.pr.number}</span> {r.pr.title}
+                      </PullAnchor>
+                      <GitHubLink url={r.pr.url} number={r.pr.number} />
+                    </>
                   ) : (
                     <span className="ss-title">
                       <span className="faint">{r.branch}</span>

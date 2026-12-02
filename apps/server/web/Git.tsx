@@ -6,6 +6,7 @@ import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { SheetBar, useSheet } from './sheet.tsx';
 import { errorText } from './errors.ts';
+import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
 
 // The diff parser is its own module (web/patch.ts): plain TypeScript, so tests can load it.
 export { parsePatch } from './patch.ts';
@@ -310,9 +311,14 @@ export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { clie
       <p className="branch-now">
         <Icon name="branch" size={14} /> <span className="mono">{branch}</span>
         {pr?.url && (
-          <a className="btn small" href={pr.url} target="_blank" rel="noreferrer">
-            Pull request #{pr.number}
-          </a>
+          <>
+            <PullAnchor className="btn small primary" url={pr.url} number={pr.number!} label={`Open #${pr.number} in Review`} from={uid}>
+              Review #{pr.number}
+            </PullAnchor>
+            <GitHubLink className="btn small" url={pr.url} number={pr.number!}>
+              GitHub <Icon name="external" size={12} />
+            </GitHubLink>
+          </>
         )}
       </p>
       <BranchMenu client={client} uid={uid} close={dismiss} onSwitched={onSwitched} />
@@ -320,7 +326,7 @@ export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { clie
   );
 }
 
-/** PR number for the session's branch, linked when one exists. Otherwise nothing. */
+/** PR number for the session's branch when one exists: its review here on a click, and GitHub beside it. Otherwise nothing. */
 export function PrLink({ client, uid, branch }: { client: HostApi; uid: string; branch: string }) {
   const [pr, setPr] = useState<PullInfo | null>(null);
   useEffect(() => {
@@ -332,9 +338,12 @@ export function PrLink({ client, uid, branch }: { client: HostApi; uid: string; 
   }, [client, uid, branch]);
   if (!pr?.number || !pr.url) return null;
   return (
-    <a className="pill" href={pr.url} target="_blank" rel="noreferrer" title={`Pull request #${pr.number}`}>
-      #{pr.number}
-    </a>
+    <span className="pr-pills">
+      <PullAnchor className="pill" url={pr.url} number={pr.number} label={`Open #${pr.number} in Review`} from={uid}>
+        #{pr.number}
+      </PullAnchor>
+      <GitHubLink className="pill gh-pill" url={pr.url} number={pr.number} />
+    </span>
   );
 }
 
