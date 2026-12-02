@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyUpdate, checkUpdate, hostVersion, lastUpdate, missingFeatures, parseRequires, updateFailedAtStartup, updateInProgress, updateRecordFile, UpdateError } from '../server/update.ts';
@@ -105,6 +105,56 @@ test('already on the newest main: nothing moves and nothing builds', async () =>
   const result = await applyUpdate(w.host, { capabilities: 1 }, API, build);
   assert.deepEqual(result, { updated: false, from: w.first, to: w.first });
   assert.deepEqual(runs, []);
+});
+
+test('what runs, not the checkout, is what GitHub is compared with: a checkout moved by hand is built where it is', async () => {
+  const w = world();
+  const running = { commit: w.first, startedAt: '2026-12-02T12:44:00.000Z' };
+  const second = publish(w.dev, { capabilities: 1, notes: 2 }, 'notes 2');
+  git(w.host, 'pull', '--quiet', '--ff-only', 'origin', 'main');
+  // As the checkout alone tells it: up to date. As the server runs: a commit behind, and stale.
+  assert.equal((await checkUpdate(w.host, {}, API)).behind, 0);
+  const check = await checkUpdate(w.host, {}, API, { running });
+  assert.deepEqual([check.running, check.behind, check.rebuild?.code], [running, 1, 'checkout_moved']);
+  const { runs, build } = recorder();
+  const moves: Array<[string, string]> = [];
+  const result = await applyUpdate(w.host, {}, API, build, async (from, to) => void moves.push([from, to]), { running });
+  assert.deepEqual(result, { updated: true, from: w.first, to: second });
+  assert.deepEqual(runs, [second], 'built where it is: nothing to fetch into it');
+  assert.deepEqual(moves, [[w.first, second]], 'its migrations are counted from what ran');
+  // A build of it that fails goes back to what ran, and builds that again.
+  const third = publish(w.dev, { capabilities: 1, notes: 2 }, 'third');
+  git(w.host, 'pull', '--quiet', '--ff-only', 'origin', 'main');
+  const failing = recorder((n) => n === 1);
+  await assert.rejects(applyUpdate(w.host, {}, API, failing.build, undefined, { running: { ...running, commit: second } }), /pnpm build/);
+  assert.equal(git(w.host, 'rev-parse', 'HEAD'), second);
+  assert.deepEqual(failing.runs, [third, second]);
+});
+
+test('a running commit the checkout doesn\'t hold, or none, is the checkout: as before', async () => {
+  const w = world();
+  for (const running of [undefined, null, { commit: '0'.repeat(40), startedAt: '2026-12-02T12:44:00.000Z' }]) {
+    const check = await checkUpdate(w.host, {}, API, { running });
+    assert.equal(check.running.commit, w.first);
+    assert.equal(check.behind, 0);
+    assert.equal(check.rebuild, undefined);
+  }
+});
+
+test('a page older than the checkout\'s last move is built again; one built since is not', async () => {
+  const w = world();
+  const dist = join(w.base, 'dist');
+  mkdirSync(dist);
+  writeFileSync(join(dist, 'index.html'), '<!doctype html>');
+  const running = { commit: w.first, startedAt: '2026-12-02T12:44:00.000Z' };
+  assert.equal((await checkUpdate(w.host, {}, API, { running, dist })).rebuild, undefined, 'built after the clone');
+  const old = new Date(Date.now() - 3600_000);
+  utimesSync(join(dist, 'index.html'), old, old);
+  assert.equal((await checkUpdate(w.host, {}, API, { running, dist })).rebuild?.code, 'build_older');
+  const { runs, build } = recorder();
+  assert.deepEqual(await applyUpdate(w.host, {}, API, build, undefined, { running, dist }), { updated: true, from: w.first, to: w.first });
+  assert.deepEqual(runs, [w.first]);
+  assert.equal((await checkUpdate(w.host, {}, API, { running, dist: join(w.base, 'none') })).rebuild, undefined, 'no page to compare: nothing to say');
 });
 
 test('a main that would not serve the app is refused, and the checkout stays', async () => {

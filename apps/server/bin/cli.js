@@ -1312,13 +1312,22 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const short = (sha) => sha.slice(0, 8);
       const check = await call('POST', '/api/system/update', { check: true });
       const blocked = check.blocked?.message ?? (check.missing.length ? `GitHub's main doesn't serve this host's API (${check.missing.join(', ')}).` : null);
-      if (args.includes('--check') || blocked || !check.behind) {
+      // What runs is what the server loaded (an older host doesn't say: then the checkout).
+      const running = check.running?.commit ?? check.current.commit;
+      if (args.includes('--check') || blocked || (!check.behind && !check.rebuild)) {
         if (json) return console.log(JSON.stringify(check, null, 2));
         console.log(`${short(check.current.commit)} on ${check.current.branch ?? 'a detached commit'}: ${check.current.subject}`);
+        if (running !== check.current.commit) console.log(`The host runs ${short(running)}, from before its checkout moved.`);
         if (blocked) fail(blocked);
-        return console.log(check.behind ? `GitHub's main is ${check.behind} commit${check.behind === 1 ? '' : 's'} ahead: ${short(check.target.commit)} ${check.target.subject}` : 'Up to date with GitHub.');
+        if (check.rebuild) console.log(check.rebuild.message);
+        if (check.behind) return console.log(`GitHub's main is ${check.behind} commit${check.behind === 1 ? '' : 's'} ahead: ${short(check.target.commit)} ${check.target.subject}`);
+        if (!check.rebuild) console.log('Up to date with GitHub.');
+        return;
       }
-      if (!json) console.log(`Updating ${short(check.current.commit)} → ${short(check.target.commit)} (${check.behind} commit${check.behind === 1 ? '' : 's'}): installing and building…`);
+      if (!json) {
+        if (check.behind) console.log(`Updating ${short(running)} → ${short(check.target.commit)} (${check.behind} commit${check.behind === 1 ? '' : 's'}): installing and building…`);
+        else console.log(`${check.rebuild.message}\nBuilding ${short(check.current.commit)}…`);
+      }
       const r = await call('POST', '/api/system/update', {});
       if (!r.restarting) return console.log(json ? JSON.stringify(r, null, 2) : 'Already up to date; nothing restarted.');
       if (!json) console.log('Built. Restarting into it, and waiting for the new server to start…');

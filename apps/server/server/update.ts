@@ -7,6 +7,12 @@
 // wouldn't serve the app is refused before anything moves. The contract is additive
 // (packages/protocol/README.md), so the newest main that announces enough is the one to run.
 //
+// What runs is what the server loaded when it started (`Running`), which needn't be the
+// checkout's commit: a checkout moved on by hand (`git pull`) without a build and a restart
+// still runs the old code, and a page built before the checkout last moved is the old page.
+// GitHub is compared with what runs, and either of those is built and restarted into by an
+// update (`rebuild`), as GitHub's newer main is, through the same watchdog.
+//
 // Only a fast-forward of a clean `main`: a checkout with local changes, on another branch, or
 // ahead of GitHub is the owner's to sort out, and is refused with why. A build that fails puts
 // the checkout back where it was and builds that again, so the host keeps running what it ran.
@@ -21,6 +27,7 @@
 // Store build came from: that commit pins the app and the server it was tested with.
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DomainError } from './errors.ts';
@@ -48,12 +55,23 @@ export type HostVersion = {
   appReleases: string[];
 };
 
+/** What this server loaded: the checkout's commit when it started, and when (ISO 8601). */
+export type Running = { commit: string; startedAt: string };
+
+/** Why the checkout as it is needs building and restarting into, though GitHub has nothing newer. */
+export type Rebuild = { code: 'checkout_moved' | 'build_older'; message: string };
+
 export type UpdateCheck = {
+  /** The checkout. */
   current: HostVersion;
+  /** What the server runs: the commit it started from. */
+  running: Running;
   /** origin/main as just fetched. */
   target: { commit: string; committedAt: string; subject: string };
-  /** Commits the checkout is behind it. 0: up to date. */
+  /** Commits what runs is behind it. 0: up to date. */
   behind: number;
+  /** The checkout differs from what runs (moved on without a restart), or the page is older than the checkout's last move: an update builds and restarts into it. */
+  rebuild?: Rebuild;
   /** What the target lacks of `requires`, as "name version": empty when it serves the client. */
   missing: string[];
   /** Why the checkout can't be moved to it, when it can't. */
@@ -86,6 +104,41 @@ function byVersion(a: string, b: string): number {
     if (d) return d;
   }
   return 0;
+}
+
+/** What the server loads now: the checkout's commit, read once at its start. Null outside a checkout. */
+export async function startedFrom(repo: string): Promise<Running | null> {
+  const commit = await git(repo, ['rev-parse', 'HEAD']).catch(() => '');
+  return commit ? { commit, startedAt: new Date().toISOString() } : null;
+}
+
+/** When the checkout's HEAD last moved (its reflog), else its commit's time: seconds. */
+async function movedAt(repo: string): Promise<number> {
+  const reflog = await git(repo, ['log', '-g', '-1', '--format=%ct', 'HEAD']).catch(() => '');
+  return Number(reflog || (await git(repo, ['log', '-1', '--format=%ct'])));
+}
+
+/** When the page was last built (its index.html), ms; null when there's none to compare. */
+async function builtAt(dist: string | undefined): Promise<number | null> {
+  return dist ? ((await stat(`${dist}/index.html`).catch(() => null))?.mtimeMs ?? null) : null;
+}
+
+/** Does the checkout hold `commit` (HEAD descends from it)? */
+async function contains(repo: string, commit: string): Promise<boolean> {
+  return git(repo, ['merge-base', '--is-ancestor', commit, 'HEAD']).then(() => true, () => false);
+}
+
+/** Why the checkout as it is must be built and restarted into: it isn't what runs, or the page predates its last move. */
+async function rebuildOf(repo: string, current: HostVersion, running: Running, dist?: string): Promise<Rebuild | undefined> {
+  const short = (sha: string) => sha.slice(0, 8);
+  if (running.commit !== current.commit) {
+    return { code: 'checkout_moved', message: `The host runs ${short(running.commit)}, but its checkout is at ${short(current.commit)}: it moved without a build and a restart. Updating builds it and restarts into it.` };
+  }
+  const built = await builtAt(dist);
+  if (built !== null && built < (await movedAt(repo)) * 1000) {
+    return { code: 'build_older', message: `The host's page was built before its checkout last moved to ${short(current.commit)}. Updating builds it again and restarts.` };
+  }
+  return undefined;
 }
 
 export async function hostVersion(repo: string): Promise<HostVersion> {
@@ -137,8 +190,11 @@ function localBlock(current: HostVersion): { code: string; message: string } | u
   return undefined;
 }
 
+/** What runs, and the page the host serves (its built `dist`), as the server knows them. */
+export type Serving = { running?: Running | null; dist?: string };
+
 /** Fetch origin's main and say whether the checkout can move to it, and whether it serves `requires`. Moves nothing. */
-export async function checkUpdate(repo: string, requires: Requires, api: number): Promise<UpdateCheck> {
+export async function checkUpdate(repo: string, requires: Requires, api: number, serving: Serving = {}): Promise<UpdateCheck> {
   try {
     await git(repo, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${UPDATE_BRANCH}:refs/remotes/origin/${UPDATE_BRANCH}`, '+refs/tags/ios/*:refs/tags/ios/*'], 90_000);
   } catch (err) {
@@ -160,18 +216,23 @@ export async function checkUpdate(repo: string, requires: Requires, api: number)
   }
   const missing = missingFeatures(requires, announced);
   if (announced.api !== api) missing.unshift(`api ${api}`);
-  const behind = Number(await git(repo, ['rev-list', '--count', `HEAD..${remote}`]));
+  // What runs, when the checkout still holds it (else, as before the server knew, the checkout).
+  const known = serving.running && (serving.running.commit === current.commit || (await contains(repo, serving.running.commit)));
+  const running: Running = known ? serving.running! : { commit: current.commit, startedAt: serving.running?.startedAt ?? new Date().toISOString() };
+  const behind = Number(await git(repo, ['rev-list', '--count', `${running.commit}..${remote}`]));
   const ahead = Number(await git(repo, ['rev-list', '--count', `${remote}..HEAD`]));
   const blocked =
     localBlock(current) ??
     (ahead > 0 ? { code: 'diverged', message: `The host's checkout has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub's ${UPDATE_BRANCH} doesn't: push or drop them to update.` } : undefined);
-  return { current, target: { commit, committedAt, subject: subject ?? '' }, behind, missing, ...(blocked ? { blocked } : {}) };
+  const rebuild = await rebuildOf(repo, current, running, serving.dist);
+  return { current, running, target: { commit, committedAt, subject: subject ?? '' }, behind, missing, ...(rebuild ? { rebuild } : {}), ...(blocked ? { blocked } : {}) };
 }
 
 /**
- * Move the checkout to origin's main and build it, when that serves `requires`. Already
- * there: nothing moves (`updated: false`). The caller restarts ah after an update.
- * A failed build is undone: the checkout goes back to `from` and that is built again.
+ * Move the checkout to origin's main and build it, when that serves `requires`; or build the
+ * checkout as it is when what runs isn't it (`rebuild`). Already there and running it: nothing
+ * moves (`updated: false`). The caller restarts ah after an update. `from` is what runs: a
+ * failed build is undone, the checkout back on it and that built again.
  */
 export async function applyUpdate(
   repo: string,
@@ -180,20 +241,23 @@ export async function applyUpdate(
   build: (repo: string) => Promise<void>,
   /** Runs before the checkout moves (copying the database); throwing refuses the update. */
   before: (from: string, to: string) => Promise<void> = async () => {},
+  serving: Serving = {},
 ): Promise<UpdateResult> {
   // Refused before GitHub is asked anything, when the checkout couldn't move anyway.
   const early = localBlock(await hostVersion(repo));
   if (early) throw new UpdateError(409, early.message, early.code);
-  const check = await checkUpdate(repo, requires, api);
+  const check = await checkUpdate(repo, requires, api, serving);
   if (check.blocked) throw new UpdateError(409, check.blocked.message, check.blocked.code);
   if (check.missing.length) {
     throw new UpdateError(409, `No server on GitHub serves this app yet: ${UPDATE_BRANCH} lacks ${check.missing.join(', ')}.`, 'no_matching_server');
   }
-  const from = check.current.commit;
-  const to = check.target.commit;
-  if (check.behind === 0) return { updated: false, from, to };
+  const from = check.running.commit;
+  if (check.behind === 0 && !check.rebuild) return { updated: false, from, to: check.target.commit };
+  // GitHub's main, unless the checkout already holds it (moved on by hand): then as it is.
+  const moves = Number(await git(repo, ['rev-list', '--count', `HEAD..${check.target.commit}`])) > 0;
+  const to = moves ? check.target.commit : check.current.commit;
   await before(from, to);
-  await git(repo, ['merge', '--ff-only', '--quiet', to], 60_000);
+  if (moves) await git(repo, ['merge', '--ff-only', '--quiet', to], 60_000);
   try {
     await build(repo);
   } catch (err) {

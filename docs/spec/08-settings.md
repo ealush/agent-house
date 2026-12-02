@@ -91,7 +91,11 @@ Rebuild.
   announces API 28 and every feature the client `requires` (the app sends the
   ones it gates on). A failed build puts the checkout back, builds that again,
   and nothing restarts (`GET /api/system/version`, `POST /api/system/update`;
-  codes in `packages/protocol/errors.md`).
+  codes in `packages/protocol/errors.md`). GitHub is compared with what the
+  server runs (`running`: the commit it started from), not the checkout: a
+  checkout moved on by hand without a build and a restart, or a page built
+  before the checkout last moved, is said (`rebuild`) and built and restarted
+  into by an update, through the same watchdog.
 - **Uploads**: size of the uploads folder; Clear.
 
 - **Developer**: logs for debugging, each switched on here and off by default.
