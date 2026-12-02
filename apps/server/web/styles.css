@@ -8369,7 +8369,7 @@ ul.queue-items {
   border: 1px solid var(--line-2);
   border-radius: 12px;
   background: var(--raised);
-  animation: handoff-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: handoff-in 0.3s var(--ease);
 }
 
 .handoff-open {
@@ -8567,7 +8567,7 @@ ul.queue-items {
 }
 
 ::view-transition-new(ah-main) {
-  animation: 160ms cubic-bezier(0.2, 0.8, 0.2, 1) 50ms both vt-in;
+  animation: 160ms var(--ease) 50ms both vt-in;
 }
 
 @keyframes vt-out {
@@ -9028,7 +9028,7 @@ button.tool-chip:active,
 .icon-btn.round,
 .narrow .session-head > .icon-btn,
 .sheet-bar .sheet-x {
-  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--dur-1);
+  transition: transform var(--dur-press) var(--spring-press), box-shadow var(--dur-1);
 }
 
 .icon-btn.round:active:not(:disabled),
