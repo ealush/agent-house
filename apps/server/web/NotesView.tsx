@@ -74,6 +74,33 @@ function wentTo(n: Note, state: State): { title: string; key: string | null; via
 
 const SYNC_WORD = { synced: 'On the host', pending: 'Saved here', conflict: 'Changed elsewhere too', refused: 'Kept here only' } as const;
 
+/** A note in a list: its name, when it changed, its sync when that needs saying, and where it went (SCR-8). */
+export function NoteRow({ note, book, state, on, onOpen }: { note: Note; book: NotesBook; state: State; on: boolean; onOpen: () => void }) {
+  const word = book.syncWord(note);
+  const went = wentTo(note, state);
+  return (
+    <button className={`row note-row ${on ? 'on' : ''}`} aria-current={on || undefined} onClick={onOpen}>
+      <Icon name="note" size={16} />
+      <span className="stack grow">
+        <span className="name">{noteTitle(note)}</span>
+        <span className="sub">
+          {ago(note.updatedAt)}
+          {word !== 'synced' && <span className={`note-sync ${word}`}> · {SYNC_WORD[word]}</span>}
+          {went && (
+            <>
+              {' · '}
+              <span className="note-went" title={`${went.via === 'start' ? 'Started' : 'Sent to'} ${went.title}`}>
+                <Icon name="chat" size={12} />
+                {went.title}
+              </span>
+            </>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** What a note can start: a session there (New session, the note as its first message or a file), or one it's handed to. */
 type Props = { state: State; narrow: boolean; client: HostApi; onNewSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void; onOpenSession: (key: string) => void };
 
@@ -122,33 +149,11 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
               </h2>
             )}
             <ul className="rows">
-              {g.notes.map((n) => {
-                const word = book.syncWord(n);
-                const went = wentTo(n, state);
-                return (
-                  <li key={n.id}>
-                    <button className={`row note-row ${open?.id === n.id ? 'on' : ''}`} aria-current={open?.id === n.id || undefined} onClick={() => go(n.id, { replace: !narrow && !!openId })}>
-                      <Icon name="note" size={16} />
-                      <span className="stack grow">
-                        <span className="name">{noteTitle(n)}</span>
-                        <span className="sub">
-                          {ago(n.updatedAt)}
-                          {word !== 'synced' && <span className={`note-sync ${word}`}> · {SYNC_WORD[word]}</span>}
-                          {went && (
-                            <>
-                              {' · '}
-                              <span className="note-went" title={`${went.via === 'start' ? 'Started' : 'Sent to'} ${went.title}`}>
-                                <Icon name="chat" size={12} />
-                                {went.title}
-                              </span>
-                            </>
-                          )}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
+              {g.notes.map((n) => (
+                <li key={n.id}>
+                  <NoteRow note={n} book={book} state={state} on={open?.id === n.id} onOpen={() => go(n.id, { replace: !narrow && !!openId })} />
+                </li>
+              ))}
             </ul>
           </section>
         ))
@@ -173,15 +178,26 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession }
       )}
       <div className="notes-body">
         {(!narrow || !open) && list}
-        {open && <NoteEditor key={open.id} note={open} book={book} narrow={narrow} offline={book.offline} state={state} client={client} onNewSession={onNewSession} onOpenSession={onOpenSession} onBack={() => (history.state?.back?.page === 'notes' ? history.back() : go(null, { replace: true }))} onGone={() => go(null, { replace: true })} onOpen={(id) => go(id)} />}
+        {open && <NoteEditor key={open.id} note={open} book={book} narrow={narrow} offline={book.offline} state={state} client={client} onNewSession={onNewSession} onOpenSession={onOpenSession} onBack={() => (history.state?.back ? history.back() : go(null, { replace: true }))} onGone={() => go(null, { replace: true })} onOpen={(id) => go(id)} />}
       </div>
     </div>
   );
 }
 
-type EditorProps = Omit<Props, 'narrow'> & { note: Note; book: NotesBook; narrow: boolean; offline: boolean; onBack: () => void; onGone: () => void; onOpen: (id: string) => void };
+type EditorProps = Omit<Props, 'narrow'> & {
+  note: Note;
+  book: NotesBook;
+  narrow: boolean;
+  offline: boolean;
+  onBack: () => void;
+  onGone: () => void;
+  onOpen: (id: string) => void;
+  /** What its place adds at the head of its menu (a Space's: send to its Chief, promote). */
+  extra?: MenuItem[];
+};
 
-function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, onOpenSession, onBack, onGone, onOpen }: EditorProps) {
+/** A note open to write in, with what it does in its bar and menu: the Notes page's, and a Space's. */
+export function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, onOpenSession, onBack, onGone, onOpen, extra = [] }: EditorProps) {
   const [preview, setPreview] = useState(false);
   const [sheet, setSheet] = useState<'send' | 'box' | 'file' | 'project' | null>(null);
   const word = book.syncWord(note);
@@ -226,7 +242,7 @@ function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, 
     <article className="note-editor" aria-label={noteTitle(note)}>
       <div className="note-bar">
         {narrow && (
-          <button className="icon-btn" onClick={onBack} aria-label="Notes">
+          <button className="icon-btn" onClick={onBack} aria-label={history.state?.back && history.state.back.page !== 'notes' ? 'Back' : 'Notes'}>
             <Icon name="back" />
           </button>
         )}
@@ -259,6 +275,7 @@ function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, 
         <NoteMenu
           narrow={narrow}
           items={[
+            ...(extra.length ? [...extra, null] : []),
             { label: 'Send to an Agent…', icon: 'send', off: !ready, run: () => setSheet('send') },
             { label: "Put in a Session's Box…", icon: 'reply', off: !ready, run: () => setSheet('box') },
             { label: 'Start a Session from This…', icon: 'plus', off: !ready, run: () => void startSession() },
@@ -334,7 +351,7 @@ function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, 
   );
 }
 
-type MenuItem = { label: string; icon: Parameters<typeof Icon>[0]['name']; run: () => void; off?: boolean; danger?: boolean } | null;
+export type MenuItem = { label: string; icon: Parameters<typeof Icon>[0]['name']; run: () => void; off?: boolean; danger?: boolean } | null;
 
 /** The note's ••• menu (AhMenu): a dropdown on a desktop, an action sheet on a phone. */
 function NoteMenu({ items, narrow }: { items: MenuItem[]; narrow: boolean }) {

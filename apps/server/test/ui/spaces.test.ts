@@ -253,8 +253,8 @@ test("desktop: Send to Chief says what the host says: no answer and maybe sent k
   await page.locator('button.title-pick').click();
   await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Brief/ }).click();
   await page.getByRole('tablist', { name: 'Brief: sessions or notes' }).getByRole('tab', { name: /Notes/ }).click();
-  await page.locator('.note-row', { hasText: 'Ship plan' }).click();
-  const send = page.getByRole('button', { name: 'Send to Chief' });
+  // The row's own button, as the app's: Send to the Space's Chief.
+  const send = page.locator('.space-notes-list li', { hasText: 'Ship plan' }).getByRole('button', { name: 'Send Ship plan to Brief Chief' });
   const toast = page.locator('.toast');
 
   // No answer: said, and pressed again it's the same hand-off (the host never delivers one twice).
@@ -280,6 +280,116 @@ test("desktop: Send to Chief says what the host says: no answer and maybe sent k
   assert.equal(asked[1].resend, undefined, 'not sent again on its own');
   assert.notEqual(asked[2].id, asked[1].id, 'a new hand-off after one that failed');
   assert.deepEqual(asked[3], { id: asked[2].id, resend: true }, 'the same hand-off, sent again on purpose');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/** A Space with a Chief and a note in it, made on the host as another device would. */
+async function seedSpace(name: string, note: { title: string; markdown: string }) {
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name } })).status, 201);
+  const dir = join(ah.dir, 'home', 'spaces', name);
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: dir, label: `${name} Chief`, space: name, supervision: { role: 'chief', space: name } } });
+  assert.equal(made.status, 201, made.body);
+  const { hostname } = (await http(ah, 'GET', '/api/state')).json();
+  const id = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), ...note, project: { host: hostname, path: dir } } });
+  assert.equal(put.status, 201, put.body);
+  return { dir, id, hostname };
+}
+
+const hostNote = async (id: string) => ((await http(ah, 'GET', '/api/notes?since=0')).json().notes as Array<{ id: string; markdown: string; revision: number; sessions?: Array<{ title: string }> }>).find((n) => n.id === id)!;
+
+test("desktop: a Space's notes are the notes editor (lists go on, its sync, a conflict to settle), and a row sends to the Chief or promotes", { skip, timeout: 150_000 }, async () => {
+  const { dir, id } = await seedSpace('Specs', { title: '', markdown: '# Spec one\n\n- first' });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  const handed: Array<{ text: string }> = [];
+  await page.route('**/api/notes/handoffs', async (route) => {
+    if (route.request().method() === 'POST') handed.push(route.request().postDataJSON());
+    await route.continue();
+  });
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Specs/ }).click();
+  await page.getByRole('tablist', { name: 'Specs: sessions or notes' }).getByRole('tab', { name: /Notes/ }).click();
+
+  // The row: its name, and what it does from there (as the app's: send to the Chief, promote).
+  const row = page.locator('.space-notes-list li', { hasText: 'Spec one' });
+  await row.waitFor();
+  await row.getByRole('button', { name: 'Send Spec one to Specs Chief' }).waitFor();
+  await row.getByRole('button', { name: 'Promote Spec one to Space Knowledge' }).waitFor();
+
+  // The editor beside it is the Notes page's: a list goes on with Return; the host has it.
+  const text = page.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  await text.click();
+  await text.press('Control+End');
+  await text.press('Enter');
+  await text.pressSequentially('second');
+  assert.equal(await text.inputValue(), '# Spec one\n\n- first\n- second');
+  await until(async () => (await hostNote(id)).markdown.endsWith('- second'), 10_000, 'the edit on the host');
+  await page.locator('.note-foot', { hasText: 'On the host' }).waitFor();
+  await shot(page, 'spaces-13-notes-editor.png');
+
+  // Changed on another device while this one couldn't reach the host: both kept, asked.
+  await page.route('**/api/notes/**', (r) => (r.request().url().includes('/handoffs') ? r.fallback() : r.abort()));
+  await text.press('Control+End');
+  await text.pressSequentially(' (laptop)');
+  await page.waitForTimeout(1600);
+  const theirs = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: (await hostNote(id)).revision, writeId: randomUUID(), title: '', markdown: '# Spec one\n\n- first\n- second (phone)', project: { host: (await http(ah, 'GET', '/api/state')).json().hostname, path: dir } } });
+  assert.equal(theirs.status, 200, theirs.body);
+  await page.unroute('**/api/notes/**');
+  const banner = page.locator('.space-notes-pane .note-conflict');
+  await banner.waitFor({ timeout: 15_000 });
+  await shot(page, 'spaces-14-notes-conflict.png');
+  await banner.getByRole('button', { name: 'Keep theirs' }).click();
+  await banner.waitFor({ state: 'detached' });
+  assert.equal(await text.inputValue(), '# Spec one\n\n- first\n- second (phone)');
+
+  // From the row: Promote writes it into the Space's memory; the crown hands it to the Chief.
+  await row.getByRole('button', { name: 'Promote Spec one to Space Knowledge' }).click();
+  await page.locator('.toast', { hasText: /Promoted to Space memory/ }).waitFor();
+  await row.getByRole('button', { name: 'Send Spec one to Specs Chief' }).click();
+  await page.locator('.toast', { hasText: 'Sent "Spec one" to Specs Chief' }).waitFor();
+  // Where it went, on the row as on the Notes page.
+  await row.locator('.note-went', { hasText: 'Specs Chief' }).waitFor();
+  assert.equal(handed.at(-1)?.text, '# Spec one\n\n- first\n- second (phone)');
+
+  // Too long to type: it goes to the Chief as a file of it, as Send to… sends one.
+  const long = await http(ah, 'PUT', `/api/notes/${randomUUID()}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Long spec', markdown: `# Long spec\n\n${'word '.repeat(7000)}`, project: { host: (await http(ah, 'GET', '/api/state')).json().hostname, path: dir } } });
+  assert.equal(long.status, 201, long.body);
+  const longRow = page.locator('.space-notes-list li', { hasText: 'Long spec' });
+  await longRow.getByRole('button', { name: 'Send Long spec to Specs Chief' }).click();
+  // (Queued while the Chief still works on the first.)
+  await page.locator('.toast', { hasText: /^(Sent "Long spec" to|Queued "Long spec" for) Specs Chief/ }).waitFor({ timeout: 30_000 });
+  assert.match(handed.at(-1)!.text, /long-spec\.md Long spec$/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("phone: a Space's note opens as a note, and Back comes back to the Space's notes", { skip, timeout: 90_000 }, async () => {
+  const { id } = await seedSpace('Briefs', { title: 'Kickoff', markdown: 'Agenda' });
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Briefs/ }).click();
+  const tabs = page.getByRole('tablist', { name: 'Briefs: sessions or notes' });
+  await tabs.getByRole('tab', { name: /Notes/ }).click();
+  await page.locator('.space-notes-list li', { hasText: 'Kickoff' }).getByRole('button', { name: /Kickoff/ }).first().click();
+  const text = page.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  assert.equal(await text.inputValue(), 'Agenda');
+  assert.match(page.url(), new RegExp(`#notes/${id}$`));
+  await shot(page, 'spaces-15-phone-note.png');
+  await page.locator('.note-bar').getByRole('button', { name: 'Back' }).click();
+  await tabs.getByRole('tab', { name: /Notes/, selected: true }).waitFor();
+  await page.locator('.space-notes-list li', { hasText: 'Kickoff' }).waitFor();
+  await page.locator('button.title-pick', { hasText: 'Briefs' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

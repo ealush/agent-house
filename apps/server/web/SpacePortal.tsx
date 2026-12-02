@@ -5,7 +5,8 @@ import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
-import { HandToSession } from './NoteActions.tsx';
+import { handoffText } from './NoteActions.tsx';
+import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
 import {
   waitForWindow,
@@ -22,7 +23,6 @@ import {
 import { askConfirm } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
-import { noteTitle, type Note } from './notes.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
@@ -40,6 +40,8 @@ import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
+// Its notes are the Notes page's rows and editor: with that page's code, when the tab shows.
+const SpaceNotesPane = lazyRetry(() => import('./SpaceNotes.tsx').then((m) => ({ default: m.SpaceNotesPane })));
 
 /** What the Space's list shows: its sessions, or its notes. */
 export type PortalTab = 'overview' | 'notes';
@@ -54,7 +56,40 @@ const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast',
  * or an uncertain one, it's the same hand-off, which the host never delivers twice.
  */
 const chiefHandoffs = new Map<string, string>();
-const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
+
+/**
+ * Hands a note to a Chief and says what the host answers (its `outcome`, as Send to… does): on
+ * the note only once it's there. Too long to type, it goes as a file of it. `resend`: the same
+ * hand-off, sent again because you said so.
+ */
+async function sendToChief(client: HostApi, book: NotesBook, host: string, note: Note, chief: Win, resend = false): Promise<void> {
+  const key = `${host}\n${note.id}\n${chief.uid}\n${note.markdown}`;
+  let id = chiefHandoffs.get(key);
+  if (!id) chiefHandoffs.set(key, (id = crypto.randomUUID()));
+  try {
+    const text = await handoffText(note, client);
+    const h = await client.handNote({ id, noteId: note.id, revision: note.revision, target: chief.uid, text, ...(resend ? { resend: true } : {}) });
+    if (h.outcome !== 'uncertain') chiefHandoffs.delete(key);
+    if (h.outcome === 'failed') {
+      toast(h.error ? `It didn't reach ${chief.title}: ${h.error}` : `It didn't reach ${chief.title}. Nothing was sent; try again.`);
+      return;
+    }
+    if (h.outcome === 'uncertain') {
+      // Cut off mid-send: the host can't tell whether it went. Sent again only when asked, as
+      // the same hand-off (the host never delivers one id twice on its own).
+      const again = await askConfirm({ title: `“${noteTitle(note)}” may have reached ${chief.title}`, body: "The host can't tell whether it went. Send it again?", confirm: 'Send again' });
+      if (again) await sendToChief(client, book, host, note, chief, true);
+      return;
+    }
+    book.recordSession(note.id, { uid: chief.uid, host, title: chief.title, via: 'handoff', at: Math.floor(Date.now() / 1000) });
+    toast(h.outcome === 'queued' ? `Queued "${noteTitle(note)}" for ${chief.title}` : `Sent "${noteTitle(note)}" to ${chief.title}`);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Each Space's tab as it was left, so coming Back from a note opened from it finds its notes. */
+const lastTab = new Map<string, PortalTab>();
 
 const TASK_STATUSES: Array<{ id: FleetTaskStatus; label: string }> = [
   { id: 'todo', label: 'To do' },
@@ -71,12 +106,6 @@ const PRIORITIES: Array<{ value: number; label: string }> = [
   { value: 2, label: 'P2 Normal' },
   { value: 3, label: 'P3 Low' },
 ];
-
-function shortHome(p: string, home: string): string {
-  const clean = home.replace(/\/+$/, '');
-  if (clean && (p === clean || p.startsWith(`${clean}/`))) return `~${p.slice(clean.length)}`;
-  return p;
-}
 
 type Props = {
   space: SpaceView | null;
@@ -96,6 +125,10 @@ type Props = {
   onOpen: (w: Win) => void;
   onOpenKey: (key: string) => void;
   onNewSession: () => void;
+  /** A session started from one of its notes (the note its first message). */
+  onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
+  /** A note on the Notes page: a phone opens one there, a step Back returns from. */
+  onOpenNote: (id: string, o?: { focus?: boolean }) => void;
   /** What the Space's menu (in the page's header) asked for; null once it's closed. */
   tool: SpaceTool | null;
   onTool: (tool: SpaceTool | null) => void;
@@ -181,13 +214,20 @@ export function SpacePortal({
   onOpen,
   onOpenKey,
   onNewSession,
+  onNoteSession,
+  onOpenNote,
   tool,
   onTool,
   refresh,
   children,
 }: Props) {
   const effectiveHostState = hostState ?? state;
-  const [tab, setTab] = useState<PortalTab>('overview');
+  const tabKey = `${host}\n${spaceName}`;
+  const [tab, setTabState] = useState<PortalTab>(() => lastTab.get(tabKey) ?? 'overview');
+  const setTab = (t: PortalTab) => {
+    lastTab.set(tabKey, t);
+    setTabState(t);
+  };
   const [tasks, setTasks] = useState<FleetTask[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
@@ -195,7 +235,7 @@ export function SpacePortal({
 
   // Reset to Overview and clear stale Space task state when switching Spaces.
   useEffect(() => {
-    setTab('overview');
+    setTabState(lastTab.get(tabKey) ?? 'overview');
     setTasks([]);
     setTasksLoaded(false);
     setTaskError(null);
@@ -238,9 +278,10 @@ export function SpacePortal({
   const createSpaceNote = () => {
     if (!absPath) return toast('This Space has no folder on disk yet.');
     const n = book.create({ project: { host, path: absPath } });
-    setOpenNoteId(n.id);
     setTab('notes');
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.space-note-textarea')?.focus());
+    if (narrow) return onOpenNote(n.id, { focus: true });
+    setOpenNoteId(n.id);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.space-notes-pane .note-text')?.focus());
   };
   // New note, from the Space's menu: made here, then the menu's ask is done.
   useEffect(() => {
@@ -314,24 +355,25 @@ export function SpacePortal({
       )}
 
       {tab === 'notes' && absPath && (
-        <SpaceNotesPane
-          spaceName={spaceName}
-          host={host}
-          absPath={absPath}
-          displayPath={shortHome(absPath, home)}
-          notes={spaceNotes}
-          openId={openNoteId}
-          setOpenId={setOpenNoteId}
-          onCreate={createSpaceNote}
-          state={state}
-          client={client}
-          narrow={narrow}
-          chiefs={chiefs}
-          selectedChief={activeChief}
-          onSelectChief={setSelectedChiefUid}
-          canPromote={supportsSpaceContext}
-          onOpenKey={onOpenKey}
-        />
+        <Suspense fallback={<Loading />}>
+          <SpaceNotesPane
+            spaceName={spaceName}
+            host={host}
+            notes={spaceNotes}
+            openId={openNoteId}
+            setOpenId={setOpenNoteId}
+            onCreate={createSpaceNote}
+            state={state}
+            client={client}
+            narrow={narrow}
+            chiefs={chiefs}
+            canPromote={supportsSpaceContext}
+            onOpenKey={onOpenKey}
+            onOpenNote={onOpenNote}
+            onNewSession={onNoteSession}
+            sendToChief={(note, chief) => sendToChief(client, book, host, note, chief)}
+          />
+        </Suspense>
       )}
 
       {tool === 'files' && filesRoot && (
@@ -558,228 +600,6 @@ function SpaceChiefCard({
           {sending ? 'Sending…' : 'Send'}
         </button>
       </form>
-    </div>
-  );
-}
-
-/** Space-scoped Notes workspace: notes created here belong to this Space automatically. */
-function SpaceNotesPane({
-  spaceName,
-  host,
-  absPath,
-  displayPath,
-  notes,
-  openId,
-  setOpenId,
-  onCreate,
-  state,
-  client,
-  narrow,
-  chiefs,
-  selectedChief,
-  onSelectChief,
-  canPromote,
-  onOpenKey,
-}: {
-  spaceName: string;
-  host: string;
-  absPath: string;
-  displayPath: string;
-  notes: Note[];
-  openId: string | null;
-  setOpenId: (id: string | null) => void;
-  onCreate: () => void;
-  state: State;
-  client: HostApi;
-  narrow: boolean;
-  chiefs: Win[];
-  selectedChief: Win | null;
-  onSelectChief: (uid: string) => void;
-  canPromote: boolean;
-  onOpenKey: (key: string) => void;
-}) {
-  const book = useNotes();
-  const [preview, setPreview] = useState(false);
-  const [handoff, setHandoff] = useState(false);
-  const [promoting, setPromoting] = useState(false);
-  const selected = (openId ? notes.find((n) => n.id === openId) : null) ?? (!narrow ? notes[0] ?? null : null);
-
-  async function promote(note: Note) {
-    setPromoting(true);
-    try {
-      const res = await client.promoteSpaceKnowledge(spaceName, {
-        title: noteTitle(note),
-        markdown: note.markdown,
-        source: `note:${note.id}`,
-      });
-      toast(`Promoted to Space memory (${res.file.name})`);
-    } catch (e) {
-      toast(errorText(e));
-    } finally {
-      setPromoting(false);
-    }
-  }
-
-  /**
-   * Hands the note to the Chief and says what the host answers (its `outcome`, as Send to… does):
-   * on the note only once it's there. `again`: the same hand-off, sent again because you said so.
-   */
-  async function sendToChief(note: Note, chief: Win, resend = false) {
-    const key = `${host}\n${note.id}\n${chief.uid}\n${note.markdown}`;
-    let id = chiefHandoffs.get(key);
-    if (!id) chiefHandoffs.set(key, (id = crypto.randomUUID()));
-    try {
-      const h = await client.handNote({ id, noteId: note.id, revision: note.revision, target: chief.uid, text: note.markdown, ...(resend ? { resend: true } : {}) });
-      if (h.outcome !== 'uncertain') chiefHandoffs.delete(key);
-      if (h.outcome === 'failed') return toast(h.error ? `It didn't reach ${chief.title}: ${h.error}` : `It didn't reach ${chief.title}. Nothing was sent; try again.`);
-      if (h.outcome === 'uncertain') {
-        // Cut off mid-send: the host can't tell whether it went. Sent again only when asked, as
-        // the same hand-off (the host never delivers one id twice on its own).
-        const resend = await askConfirm({ title: `“${noteTitle(note)}” may have reached ${chief.title}`, body: "The host can't tell whether it went. Send it again?", confirm: 'Send again' });
-        if (resend) await sendToChief(note, chief, true);
-        return;
-      }
-      book.recordSession(note.id, { uid: chief.uid, host, title: chief.title, via: 'handoff', at: Math.floor(Date.now() / 1000) });
-      toast(h.outcome === 'queued' ? `Queued "${noteTitle(note)}" for ${chief.title}` : `Sent "${noteTitle(note)}" to ${chief.title}`);
-    } catch (e) {
-      toast(errorText(e));
-    }
-  }
-
-  async function remove(note: Note) {
-    if (note.markdown.trim() && !(await askConfirm({ title: `Delete “${noteTitle(note)}”?`, body: 'It goes from every device.', confirm: 'Delete', danger: true }))) return;
-    book.remove(note.id);
-    if (openId === note.id) setOpenId(null);
-  }
-
-  return (
-    <div className="space-pane space-notes-pane">
-      {(!narrow || !selected) && (
-        <div className="space-notes-list">
-          <div className="space-pane-head">
-            <span className="hint">
-              Notes in <strong>{spaceName}</strong> ({notes.length})
-            </span>
-            <button className="btn primary small" onClick={onCreate}>
-              New note
-            </button>
-          </div>
-          {notes.length === 0 ? (
-            <div className="empty-state compact">
-              <p className="empty-title">No notes in {spaceName} yet.</p>
-              <p className="hint">Create specs, briefs, or scratchpads scoped to this Space and hand them straight to its Chief of Staff or any session.</p>
-              <button className="btn primary small" onClick={onCreate}>
-                New note in {spaceName}
-              </button>
-            </div>
-          ) : (
-            <ul className="rows">
-              {notes.map((n) => (
-                <li key={n.id}>
-                  <button className={`row note-row ${selected?.id === n.id ? 'on' : ''}`} onClick={() => setOpenId(n.id)}>
-                    <Icon name="note" size={16} />
-                    <span className="stack grow">
-                      <span className="name">{noteTitle(n)}</span>
-                      <span className="sub">{ago(n.updatedAt)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {selected && (
-        <div className="space-note-editor">
-          <div className="space-note-head">
-            {narrow && (
-              <button className="icon-btn small" onClick={() => setOpenId(null)} aria-label="Back to notes">
-                <Icon name="back" size={16} />
-              </button>
-            )}
-            <input
-              className="note-title"
-              value={selected.title}
-              placeholder={noteTitle({ title: '', markdown: selected.markdown })}
-              aria-label="Note title"
-              maxLength={200}
-              onChange={(e) => book.edit(selected.id, { title: e.target.value })}
-            />
-            <div className="seg" role="radiogroup" aria-label="Show">
-              <button role="radio" aria-checked={!preview} className={preview ? '' : 'on'} onClick={() => setPreview(false)}>
-                Edit
-              </button>
-              <button role="radio" aria-checked={preview} className={preview ? 'on' : ''} onClick={() => setPreview(true)}>
-                Preview
-              </button>
-            </div>
-          </div>
-          <div className="space-note-actions">
-            {selectedChief && selected.markdown.trim() && (
-              <>
-                {chiefs.length > 1 && (
-                  <select
-                    className="space-select"
-                    aria-label="Target Chief of Staff"
-                    value={selectedChief.uid}
-                    onChange={(e) => onSelectChief(e.target.value)}
-                  >
-                    {chiefs.map((c) => (
-                      <option key={c.uid} value={c.uid}>
-                        {c.title || c.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <button className="btn small" onClick={() => void sendToChief(selected, selectedChief)}>
-                  Send to {chiefs.length > 1 ? selectedChief.title || 'Chief' : 'Chief'}
-                </button>
-              </>
-            )}
-            {canPromote && selected.markdown.trim() && (
-              <button className="btn ghost small" disabled={promoting} onClick={() => void promote(selected)} title="Promote this note into Space shared memory & index">
-                {promoting ? 'Promoting…' : 'Promote to Knowledge'}
-              </button>
-            )}
-            <button className="btn ghost small" disabled={!selected.markdown.trim()} onClick={() => setHandoff(true)}>
-              Send to…
-            </button>
-            <button className="btn ghost small danger space-note-delete" onClick={() => void remove(selected)}>
-              Delete
-            </button>
-          </div>
-          {preview ? (
-            <div className="space-note-preview md">
-              <Markdown text={selected.markdown || '*Empty note*'} />
-            </div>
-          ) : (
-            <textarea
-              className="space-note-textarea"
-              value={selected.markdown}
-              placeholder={`Write Markdown for ${spaceName}…`}
-              aria-label="Note markdown"
-              onChange={(e) => book.edit(selected.id, { markdown: e.target.value })}
-            />
-          )}
-          <div className="space-note-foot hint">
-            Filed in <code>{displayPath}</code> · Updated {ago(selected.updatedAt)}
-          </div>
-          {handoff && (
-            <HandToSession
-              note={selected}
-              state={state}
-              client={client}
-              mode="send"
-              onClose={() => setHandoff(false)}
-              onOpenSession={(k) => {
-                setHandoff(false);
-                onOpenKey(k);
-              }}
-            />
-          )}
-        </div>
-      )}
     </div>
   );
 }

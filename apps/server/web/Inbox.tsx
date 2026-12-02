@@ -43,13 +43,15 @@ type Props = {
   onAnswer: (w: Win, answer: 'approve' | 'deny') => void;
   clientFor: (host: string | undefined) => HostApi;
   /** Open New session; in a chosen Space, `where` carries its folder, host and Space Chief context. */
-  onNew: (where?: { cwd?: string; host?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } }) => void;
+  onNew: (where?: { cwd?: string; host?: string; spaceContext?: { name: string; host: string; chiefs: Win[] }; prompt?: string; noteId?: string }) => void;
   refresh?: (host?: string) => Promise<State | null>;
   hostHome?: (host: string) => string;
   hostStateFor?: (host: string) => State | null | undefined;
   onSettings: () => void;
   /** The Notes page, from a phone's header (no sidebar there). */
   onNotes?: () => void;
+  /** A note on the Notes page (a Space's, on a phone). */
+  onOpenNote?: (id: string, o?: { focus?: boolean }) => void;
   /** Open a stack under review at a layer. */
   onReview?: (stack: string, pr?: number | null) => void;
   /** Continue a session from another device (Handoff), when there is one. */
@@ -90,7 +92,7 @@ const where = (w: Win, multiHost: boolean) => {
 };
 
 /** The home screen: what's blocked on you first, then what's working, then the rest; or every session by project or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onNotes, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove }: Props) {
+export function Inbox({ state: all, project: storedChoice, setProject, narrow, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onNotes, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
@@ -425,6 +427,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             onOpen={(w) => onOpen(w)}
             onOpenKey={(k) => (onOpenKey ? onOpenKey(k) : undefined)}
             onNewSession={onNew}
+            onNoteSession={(o) => openNew(o)}
+            onOpenNote={(id, o) => onOpenNote?.(id, o)}
             tool={spaceTool}
             onTool={setSpaceTool}
             refresh={refresh ?? (async () => null)}

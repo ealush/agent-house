@@ -40,7 +40,7 @@ export function knownProjects(state: State, suggested: string[] = []): NoteProje
 }
 
 /** The text a session gets: the note itself, or (too long to type) a file of it and its name. */
-async function handoffText(note: Note, client: HostApi): Promise<string> {
+export async function handoffText(note: Note, client: HostApi): Promise<string> {
   if (note.markdown.length <= HANDOFF_MAX) return note.markdown;
   const file = new File([note.markdown], fileNameFor(noteTitle(note)), { type: 'text/markdown' });
   const path = await client.upload(file);
