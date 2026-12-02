@@ -468,7 +468,7 @@ test('desktop: the keyboard lands where you are, and comes back after the palett
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.waitForTimeout(400);
   await page.keyboard.press('ArrowDown');
-  assert.match(await focused(page), /button\.(row|card-title)/);
+  assert.match(await focused(page), /(a|button)\.row|button\.card-title/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

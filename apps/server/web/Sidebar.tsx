@@ -17,7 +17,7 @@ import { useFlip } from './useFlip.ts';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
-import { sessionLink } from './sessionKeys.ts';
+import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { unseen } from './status.ts';
 import { StatusDot } from './states.tsx';
 import { snippet } from './sessionLine.tsx';
@@ -185,7 +185,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   return (
     <nav
       className="sidebar"
-      data-rove="button.nav-item, button.side-session"
+      data-rove="button.nav-item, a.side-session"
       onKeyDown={(e) => {
         // Escape hands the keyboard back to the open session. Slid over the page, it puts the
         // sidebar away instead (useSideSwipe), and focus goes back with it (App).
@@ -452,12 +452,13 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
   // Its ··· menu, from a secondary click or a finger held on the row too.
   const press = contextMenu(() => api.setMenuKey(w.key));
   const more = useRef<HTMLButtonElement>(null);
-  const row = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLAnchorElement>(null);
   // The session menu's own rows and words: opening the session, then the command, as its ··· would.
   const go = (fn: () => void) => () => {
     api.setMenuKey(null);
     fn();
   };
+  const away = menu ? elsewhere() : null;
   const items: MenuEntry[] = menu
     ? [
         { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
@@ -469,6 +470,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             runCommandSoon(id);
           }),
         })),
+        ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
         // To paste into another session's box.
         { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
@@ -513,11 +515,19 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         api.drop(w, lowerHalf(e));
       }}
     >
-      <button
+      {/* A link to the session: a click opens it here, ⌘/Ctrl or a middle click in a new tab (NAV-11). */}
+      <a
         ref={row}
+        href={sessionLink(w.key, location.origin)}
+        onAuxClick={(e) => void opensElsewhere(e)}
+        draggable={false}
         className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}`}
         style={{ '--agent': color } as React.CSSProperties}
-        onClick={() => api.select(w.key)}
+        onClick={(e) => {
+          if (opensElsewhere(e)) return;
+          e.preventDefault();
+          api.select(w.key);
+        }}
         onKeyDown={(e) => {
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
@@ -555,7 +565,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         <ScmMark scm={w.scm} />
         {w.queued > 0 && <span className="count">⇥{w.queued}</span>}
         {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
-      </button>
+      </a>
       <button
         className="row-kill"
         title={`Terminate session (kill ${w.id})`}

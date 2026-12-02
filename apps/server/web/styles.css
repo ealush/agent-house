@@ -1114,6 +1114,20 @@ button.pill {
   display: none;
 }
 
+/* Session rows are links (NAV-11): ⌘/Ctrl or a middle click opens a new tab. They look as they did
+   as buttons; a finger held on one opens ah's menu, not the browser's link preview. */
+a.row,
+a.side-session {
+  color: inherit;
+  text-decoration: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+a.side-session {
+  color: var(--muted);
+}
+
 .row {
   display: grid;
   grid-template-columns: 24px minmax(160px, 1.1fr) minmax(0, 1.4fr) 13rem 72px;

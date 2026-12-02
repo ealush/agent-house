@@ -13,7 +13,7 @@ import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spa
 import { useTheme } from './useTheme.ts';
 import { setOmarchyPalette } from './theme.ts';
 import { focusPage } from './rove.ts';
-import { hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from './sessionKeys.ts';
+import { FRESH_WINDOW, hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from './sessionKeys.ts';
 
 
 const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
@@ -101,6 +101,33 @@ const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Re
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
+
+/**
+ * The split this window shows (NAV-11): each browser window keeps its own (sessionStorage), so a
+ * second window doesn't rearrange the first. A new window starts from the last split left anywhere
+ * on this device (F45: never another device's), unless it was opened from a session's row (a
+ * ⌘-click, a middle click, Open in New Tab): that one shows the session alone.
+ */
+const LAYOUT = 'ah.layout.v1';
+function readLayout(): string | null {
+  try {
+    const own = sessionStorage.getItem(LAYOUT);
+    if (own) return own;
+    const fresh = Number(localStorage.getItem(FRESH_WINDOW));
+    localStorage.removeItem(FRESH_WINDOW);
+    return Date.now() - fresh < 10_000 ? null : localStorage.getItem(LAYOUT);
+  } catch {
+    return null;
+  }
+}
+function writeLayout(value: string | null) {
+  for (const store of [() => sessionStorage, () => localStorage]) {
+    try {
+      if (value) store().setItem(LAYOUT, value);
+      else store().removeItem(LAYOUT);
+    } catch {}
+  }
+}
 
 function scratchKey(): string | null {
   try {
@@ -271,7 +298,7 @@ export function App({ onLock }: { onLock: () => void }) {
   // Split layout is device-local (F45): a 32" arrangement never follows you to a phone.
   const [layout, setLayoutState] = useState<LayoutNode | null>(() => {
     try {
-      const parsed = parseLayout(JSON.parse(localStorage.getItem('ah.layout.v1') ?? 'null'));
+      const parsed = parseLayout(JSON.parse(readLayout() ?? 'null'));
       const split = normalizeSplit(parsed);
       if (parsed && !split) resumeSolo.current = paneLeaves(parsed)[0]?.sessionKey ?? null;
       return split;
@@ -387,8 +414,7 @@ export function App({ onLock }: { onLock: () => void }) {
       else if (!at) setFocusPath(paneLeaves(split)[0].path);
     }
     try {
-      if (split) localStorage.setItem('ah.layout.v1', JSON.stringify(split));
-      else localStorage.removeItem('ah.layout.v1');
+      writeLayout(split ? JSON.stringify(split) : null);
     } catch {}
   }
 
@@ -843,7 +869,7 @@ export function App({ onLock }: { onLock: () => void }) {
     if (narrow) {
       showPage('inbox');
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        const row = document.querySelector<HTMLElement>('.page button.row');
+        const row = document.querySelector<HTMLElement>('.page .row');
         row?.focus();
         row?.scrollIntoView({ block: 'nearest' });
       }));
@@ -1026,9 +1052,7 @@ export function App({ onLock }: { onLock: () => void }) {
     const key = resumeSolo.current;
     if (!key) return;
     resumeSolo.current = null;
-    try {
-      localStorage.removeItem('ah.layout.v1');
-    } catch {}
+    writeLayout(null);
     go({ selected: key });
   }, []);
 
