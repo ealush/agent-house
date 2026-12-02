@@ -151,6 +151,18 @@ installed app takes the launch in its window (`launch_handler`,
 target: Android, desktop Chrome; iOS Safari has none) opens "Shared to ah":
 start a new session with it, or keep it as a note.
 
+**Alerts (Web Push).** An alert about a prompt Approve or Deny can answer has
+**Deny**, answered on the host for that very prompt (its ask id: a Deny that
+arrives after the agent asked something else answers nothing, and the alert says
+it didn't take), and **Approve…**, which opens ah on the session. Approving from
+the notification itself is deliberately absent on the web: the app asks for the
+device to be unlocked before it approves (iOS's authentication-required action),
+and a browser's notification can't ask that. Alerts close once done with: needing
+you once the session moved on, finished once you open it. Android shows a
+one-colour badge. A subscription the push service replaces is handed to the host
+with the old one's settings; one the host forgot is made again from the choice
+this device made.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

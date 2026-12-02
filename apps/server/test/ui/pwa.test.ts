@@ -389,3 +389,186 @@ test('the app already open takes a launch (a shortcut, a share) in its own windo
   await page.getByRole('dialog', { name: 'Shared to ah' }).getByText('from the share sheet').waitFor({ timeout: 10_000 });
   await ctx.close();
 });
+
+/** The page's service worker, to play the browser's push events in. */
+async function worker(ctx: import('playwright-core').BrowserContext) {
+  return ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
+}
+type Shown = { title: string; body: string; tag: string; badge: string; actions: Array<{ action: string; title: string }>; data: any };
+/**
+ * What the worker shows, as it shows it, and each alert kept to tap: headless Chromium has no
+ * screen to keep notifications on, and drops each about a second after it's shown.
+ */
+const record = (sw: import('playwright-core').Worker) =>
+  sw.evaluate(() => {
+    const g = self as any;
+    if (g.shownLog) return;
+    g.shownLog = [];
+    g.kept = {};
+    const reg = g.registration;
+    const real = reg.showNotification.bind(reg);
+    reg.showNotification = async (title: string, o: any = {}) => {
+      await real(title, o);
+      g.shownLog.push({ title, body: o.body ?? '', tag: o.tag ?? '', badge: o.badge ?? '', actions: (o.actions ?? []).map((a: any) => ({ action: a.action, title: a.title })), data: o.data ?? null });
+      const [n] = await reg.getNotifications({ tag: o.tag });
+      if (n) g.kept[o.tag] = n;
+    };
+  });
+const shown = (sw: import('playwright-core').Worker) => sw.evaluate(() => (self as any).shownLog as Shown[]);
+/** A push as the push service delivers it (server/push.ts's payload). */
+const pushed = (sw: import('playwright-core').Worker, data: Record<string, unknown>) =>
+  sw.evaluate((d) => {
+    self.dispatchEvent(new (self as any).PushEvent('push', { data: JSON.stringify(d) }));
+  }, data);
+/** A tap on an alert, or on one of its buttons. */
+const tapped = (sw: import('playwright-core').Worker, tag: string, action = '') =>
+  sw.evaluate(({ tag, action }) => void self.dispatchEvent(new (self as any).NotificationEvent('notificationclick', { notification: (self as any).kept[tag], action })), { tag, action });
+const ASK = { title: 'PWA test needs you', body: 'files · Wants to run rm -rf build', tag: '', url: '', badge: '1', event: 'waiting', uid: '', ask: 'ask-1' };
+
+test('an alert Deny can answer has Deny and Approve…, and Android’s monochrome badge', { skip, timeout: 60_000 }, async () => {
+  const { ctx } = await installed();
+  try {
+    await ctx.grantPermissions(['notifications']);
+    const sw = await worker(ctx);
+    await record(sw);
+    await pushed(sw, { ...ASK, tag: uid, url: `/#${uid}`, uid });
+    await until(async () => (await shown(sw)).length === 1, 5000, 'the alert');
+    const [n] = await shown(sw);
+    assert.equal(n.title, 'PWA test needs you');
+    assert.deepEqual(n.actions, [{ action: 'deny', title: 'Deny' }, { action: 'approve', title: 'Approve…' }]);
+    assert.match(n.badge, /\/icon-badge-96\.png$/);
+    const badge = await fetch(`http://localhost:${linkPort}/icon-badge-96.png`);
+    assert.equal(badge.status, 200);
+    // One a session can't answer with Approve or Deny (a question, a finished turn): no buttons.
+    await pushed(sw, { title: 'Pick a name', body: '', tag: 'other', url: '/', event: 'waiting' });
+    await until(async () => (await shown(sw)).length === 2, 5000, 'the second alert');
+    assert.deepEqual((await shown(sw)).find((x) => x.tag === 'other')!.actions, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Deny answers on the host for the prompt the alert was about, and says so when it didn’t take', { skip, timeout: 60_000 }, async () => {
+  const { ctx } = await installed();
+  try {
+    await ctx.grantPermissions(['notifications']);
+    const sw = await worker(ctx);
+    await record(sw);
+    const sent: Array<{ body: any; csrf: string | undefined }> = [];
+    await ctx.route('**/api/sessions/*/answer', (route) => {
+      sent.push({ body: route.request().postDataJSON(), csrf: route.request().headers()['x-ah'] });
+      return route.fulfill({ status: 200, json: { ok: true } });
+    });
+    await pushed(sw, { ...ASK, tag: uid, url: `/#${uid}`, uid });
+    await until(async () => (await shown(sw)).length === 1, 5000, 'the alert');
+    await tapped(sw, uid, 'deny');
+    await until(() => sent.length === 1, 5000, 'the answer');
+    assert.deepEqual(sent[0], { body: { answer: 'deny', prompt: 'ask-1' }, csrf: '1' });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal((await shown(sw)).length, 1, 'nothing more to say once it took');
+
+    // To the real host now: this session asks nothing, so the host refuses that ask id. It got
+    // past admission (signed in, same origin, X-AH) and said why, and the alert says it.
+    await ctx.unroute('**/api/sessions/*/answer');
+    await pushed(sw, { ...ASK, tag: uid, url: `/#${uid}`, uid, ask: 'stale' });
+    await until(async () => (await shown(sw)).length === 2, 5000, 'the alert');
+    await tapped(sw, uid, 'deny');
+    await until(async () => (await shown(sw)).some((n) => n.title.startsWith("Couldn't deny")), 10_000, 'the refusal said');
+    const said = (await shown(sw)).at(-1)!;
+    assert.doesNotMatch(said.title, /forbidden|origin|csrf|sign|401|403/i, said.title);
+    assert.deepEqual(said.actions, [], 'no second Deny on what said no');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Approve… opens ah on the session and answers nothing: approving needs the device unlocked', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    await page.evaluate(() => (location.hash = ''));
+    await ctx.grantPermissions(['notifications']);
+    const sw = await worker(ctx);
+    await record(sw);
+    let answered = 0;
+    await ctx.route('**/api/sessions/*/answer', (route) => (answered++, route.fulfill({ status: 200, json: { ok: true } })));
+    await pushed(sw, { ...ASK, tag: uid, url: `/#${uid}`, uid });
+    await until(async () => (await shown(sw)).length === 1, 5000, 'the alert');
+    await tapped(sw, uid, 'approve');
+    await page.waitForURL(new RegExp(`#${uid}$`), { timeout: 10_000 });
+    await page.getByRole('form', { name: 'Message composer' }).waitFor();
+    assert.equal(answered, 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a subscription the push service replaced is handed to the host with the old one’s settings', { skip, timeout: 60_000 }, async () => {
+  const { ctx } = await installed();
+  const sub = (endpoint: string) => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } });
+  const status = async (endpoint: string) => (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json().events;
+  try {
+    await http(ah, 'POST', '/api/push/subscribe', { body: { subscription: sub('https://push.example/old'), events: { waiting: true, done: true }, label: 'Pixel' } });
+    const sw = await worker(ctx);
+    await sw.evaluate((next) => {
+      const e = new (self as any).ExtendableEvent('pushsubscriptionchange');
+      Object.defineProperty(e, 'oldSubscription', { value: { endpoint: 'https://push.example/old', options: {} } });
+      Object.defineProperty(e, 'newSubscription', { value: { endpoint: next.endpoint, toJSON: () => next } });
+      self.dispatchEvent(e);
+    }, sub('https://push.example/new'));
+    await until(async () => !!(await status('https://push.example/new')), 10_000, 'the new subscription on the host');
+    assert.deepEqual(await status('https://push.example/new'), { waiting: true, done: true });
+    assert.equal(await status('https://push.example/old'), null);
+  } finally {
+    await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint: 'https://push.example/new' } });
+    await ctx.close();
+  }
+});
+
+test('an alert that’s done with goes: needing you once the session moved on, finished once it’s opened', { skip, timeout: 60_000 }, async () => {
+  // The device's list of alerts, as the browser hands it to the page (a headless one keeps none).
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript((uid) => {
+    const closed: string[] = ((window as any).closedTags = []);
+    const n = (tag: string, data: object) => ({ tag, data, close: () => closed.push(tag) });
+    const list = [n(uid, { event: 'waiting', uid, ask: 'ask-1' }), n('fin', { event: 'done', uid }), n('elsewhere', { event: 'done' }), n('quiet', { event: 'waiting' }), n(uid + '-x', {})];
+    navigator.serviceWorker.getRegistration = async () => ({ getNotifications: async () => list.filter((x) => !closed.includes(x.tag)) }) as any;
+  }, uid);
+  try {
+    const page = await ctx.newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+    // This session isn't waiting (answered on another device, say), nor is 'quiet': theirs go.
+    // A finished one stays until it's opened; one that isn't ah's kind stays.
+    await until(async () => (await page.evaluate(() => (window as any).closedTags.join())) === `${uid},quiet`, 10_000, 'the stale needs-you alerts closed');
+    await page.evaluate((uid) => (location.hash = uid), uid);
+    await page.getByRole('form', { name: 'Message composer' }).waitFor();
+    await until(async () => (await page.evaluate(() => (window as any).closedTags.join())) === `${uid},quiet,fin`, 10_000, 'its finished alert closed once opened');
+    await page.evaluate(() => (location.hash = ''));
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => (window as any).closedTags), [uid, 'quiet', 'fin'], 'a finished alert for a session not opened stays, and one not ah’s');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('push on here, and the host forgot this browser: the page subscribes it again with what was chosen', { skip, timeout: 60_000 }, async () => {
+  const endpoint = 'https://push.example/forgotten';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    await ctx.grantPermissions(['notifications']);
+    await ctx.addInitScript((endpoint) => {
+      localStorage.setItem('ah.pushEvents', JSON.stringify({ waiting: true, done: true }));
+      // The browser still holds its subscription (a headless one can't make a real one).
+      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => true };
+      PushManager.prototype.getSubscription = async () => sub as any;
+    }, endpoint);
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+    const status = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json().events;
+    await until(async () => !!(await status()), 15_000, 'subscribed again');
+    assert.deepEqual(await status(), { waiting: true, done: true });
+  } finally {
+    await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
+    await ctx.close();
+  }
+});

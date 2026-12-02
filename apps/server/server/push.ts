@@ -66,6 +66,17 @@ export class Push {
     this.persist();
   }
 
+  /**
+   * The browser replaced a subscription (its push service rotated it; sw.js `pushsubscriptionchange`,
+   * or the page finding the host had forgotten it): the new one keeps the old one's events and name,
+   * and the old one goes. One the host never had starts as a new device does, needs-you only.
+   */
+  renew(replaces: string, subscription: Subscription, label = '') {
+    const was = this.devices.get(replaces);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label);
+    if (replaces !== subscription.endpoint) this.unsubscribe(replaces);
+  }
+
   unsubscribe(endpoint: string) {
     if (this.devices.delete(endpoint)) this.persist();
   }
@@ -183,9 +194,12 @@ export class Push {
         prompt,
       });
     }
+    // For sw.js: which event it is (a needs-you alert closes once the session moves on), and for a
+    // prompt Deny can answer, its session and the ask it was about (a stale Deny never answers a newer one).
+    const web = JSON.stringify({ ...payload, event, ...(answerable && prompt ? { uid: payload.tag, ask: prompt } : {}) });
     for (const [endpoint, d] of this.devices) {
       if (!d.events[event]) continue;
-      webpush.sendNotification(d.subscription, JSON.stringify(payload), { TTL: 600, urgency: event === 'waiting' ? 'high' : 'normal' }).catch((err) => {
+      webpush.sendNotification(d.subscription, web, { TTL: 600, urgency: event === 'waiting' ? 'high' : 'normal' }).catch((err) => {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);

@@ -51,7 +51,7 @@ import { lastCwd, NewDialog } from './NewDialog.tsx';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { Switcher } from './Switcher.tsx';
 import { WorktreesDialog } from './Git.tsx';
-import { notifyFromPage, pushStatus, pushSupport, registerWorker } from './notify.ts';
+import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
@@ -993,7 +993,9 @@ export function App({ onLock }: { onLock: () => void }) {
     window.addEventListener('hashchange', onHash);
     if (pushSupport() === 'ok') {
       registerWorker();
-      pushStatus()
+      // Push on here and the host no longer knows this browser (a rotated subscription): made again.
+      import('./pushCare.ts')
+        .then((m) => m.renewPush())
         .then((e) => (pushActive.current = !!e))
         .catch(() => {});
     }
@@ -1002,6 +1004,19 @@ export function App({ onLock }: { onLock: () => void }) {
       window.removeEventListener('hashchange', onHash);
     };
   }, []);
+
+  // Alerts that are done with go from the device's list: needing you once the session moved on
+  // (answered here or anywhere), finished once you've opened it. Asked when either changes, and
+  // when the device comes back to the page.
+  const waitingKey = state?.windows.filter((w) => w.status === 'waiting' && w.host === state.hostname).map((w) => w.uid).join(' ') ?? null;
+  const openUid = (selected && state?.windows.find((w) => w.key === selected && w.host === state.hostname)?.uid) || null;
+  useEffect(() => {
+    if (waitingKey === null) return;
+    const tidy = () => document.visibilityState === 'visible' && void import('./pushCare.ts').then((m) => m.tidyNotifications(new Set(waitingKey.split(' ')), openUid), () => {});
+    tidy();
+    document.addEventListener('visibilitychange', tidy);
+    return () => document.removeEventListener('visibilitychange', tidy);
+  }, [waitingKey, openUid]);
 
   // Fill the screen normally; shrink only while the software keyboard is open.
   useEffect(() => trackViewport(window, document), []);
