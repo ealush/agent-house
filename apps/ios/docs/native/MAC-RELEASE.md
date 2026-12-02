@@ -1,0 +1,54 @@
+# Releasing Agent House for macOS (GitHub Releases DMG)
+
+Agent House for macOS ships directly via GitHub Releases as a Developer ID–signed, Apple-notarized `.dmg` (`Agent-House-<version>.dmg` + `.sha256`). Distributing outside the Mac App Store lets the Mac app run non-sandboxed so it can install and manage a local `ah` host, `launchd` LaunchAgents, `tmux`, and your coding harnesses on the same Mac.
+
+## 1. Local install on your own Mac
+
+For day-to-day builds installed straight into `/Applications/Agent House.app`:
+
+```bash
+cd apps/ios
+./scripts/mac-install.sh --dmg   # or: mise run mac:install
+```
+
+Run this directly in Terminal on your Mac (with your Apple Account signed in to Xcode so automatic signing enables Keychain and Touch ID Secure Enclave).
+
+## 2. One-time Developer ID + notarization setup
+
+1. **Developer ID Application certificate** (team `8C85FBA6H7`):
+   - In Xcode → Settings → Accounts → Manage Certificates → **+** → **Developer ID Application** (or create one on [developer.apple.com](https://developer.apple.com/account/resources/certificates/list)).
+2. **Mac Catalyst Developer ID provisioning profile** (needed for `keychain-access-groups` / Secure Enclave):
+   - On developer.apple.com → Profiles → **+** → **Distribution → Developer ID** → select **Mac Catalyst** and App ID `dev.ealush.ah.native`, download the `.provisionprofile`.
+3. **Notarization credentials**:
+   - Reuses the same App Store Connect API key configured for `scripts/testflight.mjs` at `~/.config/ah-native/app-store-connect.json` (`{ "keyId": "…", "issuerId": "…", "keyPath": "~/.config/ah-native/AuthKey_….p8" }`), or env vars `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`.
+
+## 3. Releasing from your Mac
+
+```bash
+cd apps/ios
+./scripts/mac-release.sh --publish   # or: mise run mac:release
+```
+
+This archives `Release` for Mac Catalyst, exports with Developer ID + Hardened Runtime, packages `Agent-House-<version>.dmg` and signs it with the same Developer ID, submits it to `xcrun notarytool` and staples the ticket, writes `.sha256`, and uploads both to GitHub Release `mac/v<version>`.
+
+`--publish` refuses a build that isn't notarized (`--unsigned`, `--skip-notarize`), a tag that doesn't name `MARKETING_VERSION`, and a tag that already exists on another commit: a release's tag is the commit its DMG was built from (a new release is created on `HEAD`). The version is the iPhone and iPad app's (`project.yml`), so a Mac release goes with the App Store version of the same number.
+
+## 4. Automated GitHub Actions release
+
+`.github/workflows/mac-release.yml` runs only by hand: never on a pull request or a push to `main`, so `ci.yml` stays green without any of these secrets. Push a tag matching `mac/v*` on the commit to release (or run the **mac-release** workflow manually via `workflow_dispatch`):
+
+```bash
+git tag mac/v1.1.3
+git push origin mac/v1.1.3
+```
+
+Configure these six repository secrets in GitHub Settings → Secrets and variables → Actions:
+
+| Secret | Value |
+|---|---|
+| `MAC_DEVELOPER_ID_P12` | Base64-encoded `.p12` export of your **Developer ID Application** certificate + private key (`base64 -i dev-id.p12 \| pbcopy`) |
+| `MAC_DEVELOPER_ID_PASSWORD` | Password used when exporting `dev-id.p12` |
+| `MAC_PROVISIONING_PROFILE` | Base64-encoded Mac Catalyst Developer ID `.provisionprofile` |
+| `ASC_KEY_ID` | App Store Connect API Key ID |
+| `ASC_ISSUER_ID` | App Store Connect Issuer ID |
+| `ASC_KEY_P8` | Base64-encoded `AuthKey_<keyId>.p8` private key |

@@ -64,6 +64,7 @@ installed apps decode strictly.
 | `mise run ios:static` · `ios:coverage` | The app's portable static checks; every server route reachable from the app |
 | `mise run ios:test:core` | `swift test` on the portable package (Linux or macOS) |
 | `mise run ios:bootstrap` · `ios:build` · `ios:test` | Generate the Xcode project; simulator + Mac Catalyst build; `verify.sh` (simulator unit + UI tests) — macOS |
+| `mise run mac:install` · `mac:dmg` · `mac:release` | The Mac app into /Applications; a DMG of it; a Developer ID-signed, notarized DMG on GitHub Releases (`apps/ios/docs/native/MAC-RELEASE.md`) — macOS |
 | `mise run protocol:check` · `protocol:update` | The contract in `packages/protocol`: check both sides against it; regenerate it from a disposable host |
 | `mise run integration` · `integration:review` | The app against a disposable real host built from this checkout |
 | `mise run conformance` | ah against the agents' real CLIs on a disposable host (spends a little of their quota); run by ah itself when an agent's CLI updates ([`docs/conformance.md`](docs/conformance.md)) |
@@ -95,7 +96,9 @@ require: it fails on any failed job and lists the ones the changes didn't need.
 
 TestFlight builds come from Xcode Cloud, not this workflow: it runs
 `apps/ios/ci_scripts/ci_post_clone.sh` (beside the generated project, where Xcode Cloud looks
-for it).
+for it). The Mac app's DMG comes from [`.github/workflows/mac-release.yml`](.github/workflows/mac-release.yml),
+which runs only by hand (a `mac/v*` tag, or Run workflow): never on a pull request or `main`, so
+CI needs none of its signing secrets.
 
 ## Boundaries that don't move
 
