@@ -163,6 +163,14 @@ one-colour badge. A subscription the push service replaces is handed to the host
 with the old one's settings; one the host forgot is made again from the choice
 this device made.
 
+**Device abilities.** Where the browser has a share sheet (iPhone, iPad,
+Android, a Mac), a session's menu, Review's links and a note's menu have
+**Share…** beside Copy Link; put away without sharing, nothing more happens, and
+a sheet that won't open copies the link instead. The master-password field offers
+this device's passkey in its autofill. The screen stays on while dictation
+listens (and while Read Aloud speaks, once the web has it), and lets go when it
+stops.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

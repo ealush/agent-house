@@ -2,6 +2,7 @@
 // to read before it goes. Where the browser has none (Firefox), there's no mic button.
 import { useEffect, useRef, useState } from 'react';
 import { showNotice } from './ask.tsx';
+import { holdAwake } from './wakeLock.ts';
 
 type Recognition = { start(): void; stop(): void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const SpeechRecognition: (new () => Recognition) | undefined = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
@@ -19,6 +20,8 @@ export function useDictation(onSaid: (said: string) => void) {
   const said = useRef(onSaid);
   said.current = onSaid;
   useEffect(() => () => recognition.current?.stop(), []);
+  // The screen stays on while it listens: a pause to think mustn't put the phone to sleep mid-sentence.
+  useEffect(() => (listening ? holdAwake() : undefined), [listening]);
 
   function toggle() {
     if (!SpeechRecognition) return;

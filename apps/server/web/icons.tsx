@@ -30,6 +30,8 @@ const PATHS: Record<string, string> = {
   chat: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7.5 10h9M7.5 13h6',
   trash: 'M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 13a1 1 0 0 0 1 .9h7.4a1 1 0 0 0 1-.9l.8-13M10 11v6M14 11v6',
   copy: 'M9 9h12v12H9zM5 15H4V4h11v1',
+  // iOS's share glyph: an arrow up out of a box.
+  share: 'M12 3v12M8 7l4-4 4 4M7 10H5v11h14V10h-2',
   check: 'M20 6 9 17l-5-5',
   commands: 'M4 7h16M4 12h7M4 17h16M14 10l3 2-3 2',
   keyboard: 'M2 5h20v14H2zM5.5 8h3.2v2.6H5.5zM10.4 8h3.2v2.6h-3.2zM15.3 8h3.2v2.6h-3.2zM5.5 13h13v2.4h-13z',

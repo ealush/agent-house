@@ -11,6 +11,7 @@ import { Icon } from './icons.tsx';
 import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './NoteText.tsx';
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
 import { useNotes } from './useNotes.ts';
+import { canShare, shareLink } from './share.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -266,6 +267,8 @@ function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, 
             { label: 'Start a Session from This…', icon: 'plus', off: !ready, run: () => void startSession() },
             null,
             { label: 'Save as File…', icon: 'file', off: !ready, run: () => setSheet('file') },
+            // Another device opens it once the host has it.
+            ...(canShare ? [{ label: 'Share Link…', icon: 'share' as const, off: !note.synced, run: () => shareLink(`${location.origin}/#notes/${note.id}`, noteTitle(note)) }] : []),
             { label: note.project ? `Space: ${note.project.path.split('/').pop()}…` : 'File Under a Space…', icon: 'files', run: () => setSheet('project') },
             null,
             {

@@ -5,7 +5,8 @@ import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { Popover } from '../ModelPicker.tsx';
-import { copyReviewLink } from '../reviewLinks.ts';
+import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
+import { canShare } from '../share.ts';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
 import { Thread } from './Thread.tsx';
@@ -357,6 +358,12 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                         <Icon name="copy" size={13} />
                         Copy link
                       </button>
+                      {canShare && (
+                        <button type="button" className="btn ghost small stack-link-btn" onClick={() => shareReviewLink(s.id, s.title)} aria-label={`Share a link to ${s.title}`} title="Share a link to this review">
+                          <Icon name="share" size={13} />
+                          Share
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn ghost small danger-text stack-remove-btn"
@@ -1092,6 +1099,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const layerItems = (l: Layer) => (close: () => void) => (
     <>
       <button onClick={() => (close(), copyReviewLink(stack.id, l.pr))}>Copy link to {l.role || `#${l.pr}`}</button>
+      {canShare && <button onClick={() => (close(), shareReviewLink(stack.id, `${stack.title} · ${l.role || `#${l.pr}`}`, l.pr))}>Share link to {l.role || `#${l.pr}`}…</button>}
       {l.state === 'open' && <button onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
       {l.state === 'open' && (
         <>
@@ -1318,6 +1326,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
               {syncing ? 'Refreshing…' : 'Refresh from GitHub'}
             </button>
             <button onClick={() => (close(), copyReviewLink(stack.id))}>Copy link</button>
+            {canShare && <button onClick={() => (close(), shareReviewLink(stack.id, stack.title))}>Share link…</button>}
             {stackItems(close)}
             {stack.state === 'open' && <OwnerItems stack={stack} close={close} onStack={setStack} />}
           </div>

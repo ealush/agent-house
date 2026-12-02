@@ -5,6 +5,7 @@
 import type { ReviewState } from './api.ts';
 import { reviewHash } from './reviewApi.ts';
 import { copyText } from './selection.ts';
+import { shareLink } from './share.ts';
 
 export type ReviewRef = { stack: string; pr: number | null };
 export type ReviewLinkAt = ReviewRef & { start: number; end: number; url: string };
@@ -45,6 +46,11 @@ export function reviewLabel(state: ReviewState | null, ref: ReviewRef): string {
 /** A review's link on the clipboard (to paste into a session's box), and a word that it's there. */
 export function copyReviewLink(stack: string, pr?: number | null): void {
   void copyText(reviewLink(location.origin, stack, pr)).then((ok) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: ok ? 'Copied the link' : "Couldn't copy the link" })));
+}
+
+/** That link to the device's share sheet (another device, another person). */
+export function shareReviewLink(stack: string, title: string, pr?: number | null): void {
+  shareLink(reviewLink(location.origin, stack, pr), title);
 }
 
 /**
