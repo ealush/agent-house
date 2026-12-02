@@ -27,12 +27,17 @@ const stack = async () => (await http(host.ah, 'GET', `/api/review/stacks/${host
 const on = async (list: import('playwright-core').Locator, name: string | RegExp, why: string) => until(async () => (await list.getByRole('tab', { name, selected: true }).count()) === 1, 10_000, why);
 const fetched = (...prs: number[]) => until(async () => (await stack()).layers.filter((l) => prs.includes(l.pr) && l.current).length === prs.length, 20_000, `${prs.map((p) => `#${p}`).join(', ')} fetched`);
 
-test('phone: a layer that came back opens on what changed since your review; a first read opens on its overview', { skip, timeout: 120_000 }, async () => {
+/** #2 reviewed at its head, then its agent pushed a fix: c.ts's line 1 changed since your review. */
+async function cameBack() {
   await fetched(2, 3);
-  // Reviewed at its head, then its agent pushed a fix.
+  if ((await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview') return;
   assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
   await host.push(2, 'c.ts', 'export const c = () => 2;\n');
   await until(async () => (await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview', 20_000, '#2 came back');
+}
+
+test('phone: a layer that came back opens on what changed since your review; a first read opens on its overview', { skip, timeout: 120_000 }, async () => {
+  await cameBack();
 
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
@@ -214,6 +219,30 @@ test('phone: resolving a GitHub thread asks what to reply, and a failed reply ke
   await dialog.getByRole('button', { name: 'Reply and resolve' }).tap();
   await dialog.waitFor({ state: 'detached', timeout: 20_000 });
   await until(async () => /addPullRequestReviewThreadReply.*-f id=PRRT_doc1 -f body=It returns 1; the guide says so now\./.test(host.ghLog()) && /resolveReviewThread.*-f id=PRRT_doc1/.test(host.ghLog()), 20_000, 'replied and resolved on GitHub');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a diff line says what it is without colour: a sign you can see, a name a screen reader reads, one Tab stop a file', { skip, timeout: 120_000 }, async () => {
+  await cameBack();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 }, forcedColors: 'active' }, `review/${host.stackId}/2`);
+  const diff = page.locator('.layer-diff .review-diff');
+  const removed = diff.getByRole('button', { name: 'Removed line 1: export const c = () => 1;' });
+  const added = diff.getByRole('button', { name: 'Added line 1: export const c = () => 2;' });
+  await added.waitFor({ timeout: 20_000 });
+  // A sign beside each changed line, the way a patch writes it.
+  assert.equal(await removed.locator('.sign').innerText(), '−');
+  assert.equal(await added.locator('.sign').innerText(), '+');
+  assert.equal(await diff.locator('.dl.pickable[tabindex="0"]').count(), 1, 'one Tab stop for the file; the arrows move between its lines');
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-diff-signs-forced-colors.png') });
+  // The arrows walk the lines; Space picks one, as Enter does.
+  await removed.focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await added.evaluate((el) => el === document.activeElement), true);
+  assert.equal(await added.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('Space');
+  assert.equal(await added.getAttribute('aria-pressed'), 'true');
+  await diff.locator('form.comment-box textarea').waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

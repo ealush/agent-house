@@ -5040,3 +5040,31 @@ button.findings-label {
   color: var(--danger);
   font-size: 14px;
 }
+
+/* ---------- a line's sign: what it is without its colour (+ added, − removed) */
+
+.review-diff .dl {
+  grid-template-columns: 44px 16px 1fr;
+}
+
+.review-diff .dl.hunk .code {
+  grid-column: 2 / -1;
+}
+
+.review-diff .dl .sign {
+  color: var(--faint);
+  user-select: none;
+}
+
+.review-diff .dl.add .sign {
+  color: var(--done);
+}
+
+.review-diff .dl.del .sign {
+  color: var(--danger);
+}
+
+.review-diff .dl.pickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
