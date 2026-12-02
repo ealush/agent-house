@@ -150,6 +150,23 @@ code,
   --safe-top: max(env(safe-area-inset-top, 0px), 32px);
 }
 
+/* The home-screen app in light mode under a translucent status bar (launched dark, or an iOS
+   that kept the page under it): iOS draws that bar's glyphs white, so a dark strip goes behind
+   them, as tall as the bar. Launched light, iOS's own bar sits above the page: its inset is 0
+   and so is the strip (theme-boot.js). */
+:root {
+  --status-strip: env(safe-area-inset-top, 0px);
+}
+:root[data-standalone][data-theme='light']::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--status-strip);
+  background: #191a25;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+
 .main {
   flex: 1;
   min-width: 0;

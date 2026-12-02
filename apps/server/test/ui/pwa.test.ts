@@ -572,3 +572,61 @@ test('push on here, and the host forgot this browser: the page subscribes it aga
     await ctx.close();
   }
 });
+
+/** The home-screen app launched in `theme`, under a status bar `inset` px tall (iOS's black-translucent), as WebKit reports it. */
+async function launched(theme: 'light' | 'dark', inset: number) {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'], colorScheme: theme });
+  await ctx.addInitScript((inset) => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q: string) => (/display-mode:\s*standalone/.test(q) ? ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} } as any) : real(q));
+    Object.defineProperty(navigator, 'standalone', { value: true });
+    // Chromium has no notch: the inset WebKit would give, where the page reads it.
+    addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--status-strip', `${inset}px`));
+  }, inset);
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  const strip = () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.documentElement, '::before');
+      return { height: s.height, background: s.backgroundColor, style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')!.getAttribute('content') };
+    });
+  return { ctx, page, strip };
+}
+
+test('home-screen app in light mode: the status bar’s white glyphs never sit on the light page', { skip, timeout: 60_000 }, async () => {
+  // Launched light: iOS is asked for its own light bar (dark glyphs, the page below it). If it
+  // keeps the page under a translucent one anyway, a dark strip goes behind its white glyphs.
+  let { ctx, strip } = await launched('light', 47);
+  let s = await strip();
+  assert.equal(s.style, 'default');
+  assert.equal(s.height, '47px');
+  assert.equal(s.background, 'rgb(25, 26, 37)');
+  await ctx.close();
+  // iOS honoured it: the page starts below the bar, nothing to cover.
+  ({ ctx, strip } = await launched('light', 0));
+  assert.equal((await strip()).height, '0px');
+  await ctx.close();
+  // Launched dark: the translucent bar over the dark page, as before; no strip.
+  let page;
+  ({ ctx, page, strip } = await launched('dark', 47));
+  s = await strip();
+  assert.equal(s.style, 'black-translucent');
+  assert.notEqual(s.background, 'rgb(25, 26, 37)', 'no strip in dark');
+  assert.ok(s.height === '0px' || s.height === 'auto' || s.background === 'rgba(0, 0, 0, 0)', JSON.stringify(s));
+  // Switched to light while open (iOS keeps the launch's bar): the strip comes.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await until(async () => (await strip()).background === 'rgb(25, 26, 37)', 5000, 'the strip under the white glyphs');
+  assert.equal((await strip()).height, '47px');
+  await ctx.close();
+});
+
+test('in a browser tab nothing of this shows', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'], colorScheme: 'light' });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  const s = await page.evaluate(() => ({ standalone: 'standalone' in document.documentElement.dataset, before: getComputedStyle(document.documentElement, '::before').content }));
+  assert.deepEqual(s, { standalone: false, before: 'none' });
+  await ctx.close();
+});

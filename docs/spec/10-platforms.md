@@ -163,6 +163,12 @@ one-colour badge. A subscription the push service replaces is handed to the host
 with the old one's settings; one the host forgot is made again from the choice
 this device made.
 
+**Status bar.** iOS reads a home-screen app's status-bar style once, at launch.
+Launched in light mode ah asks for iOS's own light bar (dark glyphs, the page
+below it); in dark mode the page runs under a translucent bar with white glyphs.
+Whenever a light page sits under that translucent bar anyway (switched to light
+while open), a dark strip as tall as the bar goes behind its glyphs.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

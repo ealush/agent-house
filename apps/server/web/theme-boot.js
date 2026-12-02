@@ -8,4 +8,9 @@ try {
   if (o && o.colors && o.colors.background) document.documentElement.style.background = o.colors.background;
   document.documentElement.dataset.theme = t;
   if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#eef0f4');
+  // Home-screen app: iOS reads the status bar's style at launch (styles.css: the light strip).
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
+    document.documentElement.dataset.standalone = '';
+    if (t === 'light') document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'default');
+  }
 } catch (e) {}
