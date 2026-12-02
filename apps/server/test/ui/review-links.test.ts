@@ -72,7 +72,7 @@ test("Copy link copies a stack's link from Review's list, and a layer's from its
   await page.goto(link(2));
   await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
   await page.locator('button[title="Layer"]').first().click();
-  await page.getByRole('button', { name: 'Copy link to #2' }).click();
+  await page.getByRole('menuitem', { name: 'Copy link to #2' }).click();
   await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === link(2), 5_000, "the layer's link");
   assert.deepEqual(errors, []);
   await ctx.close();

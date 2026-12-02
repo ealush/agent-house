@@ -2066,6 +2066,9 @@ a.btn {
   grid-column: 1 / -1;
   padding: 0 0 2px 8px;
   font-size: 13px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 .menu .menu-sep {
@@ -2074,9 +2077,13 @@ a.btn {
 }
 
 .menu .menu-section-label {
-  padding: 6px 10px 2px;
+  display: block;
+  padding: 6px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--muted);
-  font-size: 12px;
 }
 
 /* ---------- dialogs */
@@ -2739,7 +2746,7 @@ a.btn {
 }
 
 /* A desktop's project menu drops from the title's left edge, in the body's type. */
-.title-menu > .menu.project-menu {
+.menu.project-menu {
   left: 0;
   right: auto;
   min-width: 240px;
@@ -4657,6 +4664,15 @@ a.btn {
 :where(:root:not([data-touch])) .side-row:focus-within .row-kill,
 .side-row:focus-within .row-more {
   display: inline-flex;
+}
+
+/* Its menu open (AhMenu, outside the row): the ··· stays, so focus comes back to it. */
+.row-more[aria-expanded='true'] {
+  display: inline-flex;
+}
+
+.side-row:has(> .row-more[aria-expanded='true']) .side-model {
+  display: none;
 }
 
 /* The actions take the model's place, like History's times, so the title
@@ -11363,13 +11379,13 @@ button.note-went {
   max-width: 320px;
 }
 /* The Space's menu (Inbox's header): its folder over its tools, as a menu section. */
-.space-menu-wrap > .menu.space-menu {
+.menu.space-menu {
   right: 0;
   left: auto;
   min-width: 240px;
   z-index: 40;
 }
-.menu .menu-section.space-menu-path {
+.menu :is(.menu-section, .menu-section-label).space-menu-path {
   font-family: var(--mono);
   text-transform: none;
   letter-spacing: 0;

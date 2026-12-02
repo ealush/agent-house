@@ -477,3 +477,34 @@ test('desktop: Escape plays a dialog out before it goes; under Reduce Motion it 
     await ctx.close();
   }
 });
+
+test("desktop: the sidebar row's and the inbox title's menus are menus: named, items, opened on the current choice, closed by Escape back to their row or button", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  // A sidebar row's ···.
+  const more = page.getByRole('button', { name: 'Actions for alpha' });
+  await page.locator('.side-row', { hasText: 'alpha' }).first().hover();
+  await more.click();
+  const rowMenu = page.getByRole('menu', { name: 'Actions for alpha' });
+  await rowMenu.waitFor();
+  assert.ok((await rowMenu.getByRole('menuitem').count()) >= 5);
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Open');
+  await page.mouse.move(700, 700);
+  await page.waitForTimeout(300);
+  assert.equal(await rowMenu.isVisible(), true, 'still open with the pointer away');
+  await page.keyboard.press('Escape');
+  await rowMenu.waitFor({ state: 'detached' });
+  // Back on its row (its ··· shows again with focus there).
+  await page.waitForFunction(() => document.activeElement?.closest('.side-row')?.textContent?.includes('alpha') ?? false);
+  // The inbox title's: a choice of radio items, opened on the current one.
+  await page.locator('button.title-pick').click();
+  const pick = page.getByRole('menu', { name: 'Show sessions from' });
+  await pick.waitFor();
+  const all = pick.getByRole('menuitemradio', { name: 'All sessions' });
+  assert.equal(await all.getAttribute('aria-checked'), 'true');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitemradio' && document.activeElement.getAttribute('aria-checked') === 'true');
+  await page.keyboard.press('Escape');
+  await pick.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

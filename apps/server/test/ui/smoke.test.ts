@@ -871,7 +871,7 @@ test("desktop: a session row's menu copies the session's link, to paste into ano
   await row.waitFor();
   const key = await page.evaluate(async () => ((await (await fetch('/api/state')).json()) as { windows: { title: string; uid: string }[] }).windows.find((w) => w.title.includes('zz-idle'))!.uid);
   await row.click({ button: 'right' });
-  await page.locator('.row-menu').getByRole('button', { name: 'Copy Link' }).click();
+  await page.locator('.row-menu').getByRole('menuitem', { name: 'Copy Link' }).click();
   await page.locator('.toast', { hasText: 'Copied the link' }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${ah.port}/#${key}`);
   assert.deepEqual(errors, []);

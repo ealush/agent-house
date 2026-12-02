@@ -595,7 +595,7 @@ test('a session’s link goes to the device’s share sheet, beside Copy Link', 
   const { ctx, page, row } = await sharing();
   try {
     await row.click({ button: 'right' });
-    await page.getByRole('button', { name: 'Share…' }).click();
+    await page.getByRole('menuitem', { name: 'Share…' }).click();
     await until(async () => (await page.evaluate(() => (window as any).shared.length)) === 1, 5000, 'shared');
     assert.deepEqual(await page.evaluate(() => (window as any).shared[0]), { title: 'PWA test', url: `http://localhost:${linkPort}/#${uid}` });
   } finally {
@@ -606,7 +606,7 @@ test('a session’s link goes to the device’s share sheet, beside Copy Link', 
   try {
     await refused.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
     await refused.row.click({ button: 'right' });
-    await refused.page.getByRole('button', { name: 'Share…' }).click();
+    await refused.page.getByRole('menuitem', { name: 'Share…' }).click();
     await refused.page.getByText("Couldn't share, so the link is copied").waitFor({ timeout: 5000 });
     assert.equal(await refused.page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${linkPort}/#${uid}`);
   } finally {
@@ -616,7 +616,7 @@ test('a session’s link goes to the device’s share sheet, beside Copy Link', 
   const away = await sharing('AbortError');
   try {
     await away.row.click({ button: 'right' });
-    await away.page.getByRole('button', { name: 'Share…' }).click();
+    await away.page.getByRole('menuitem', { name: 'Share…' }).click();
     await away.page.waitForTimeout(800);
     assert.equal(await away.page.locator('.toast').count(), 0);
   } finally {
@@ -631,8 +631,8 @@ test('where the browser can’t share there’s no Share item', { skip, timeout:
     await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
     const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
     await row.click({ button: 'right' });
-    await page.getByRole('button', { name: 'Copy Link' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Share…' }).count(), 0);
+    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Share…' }).count(), 0);
   } finally {
     await ctx.close();
   }

@@ -178,7 +178,7 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
 test('phone: add menu uploads a real file, and failed sends return text and attachments', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro']);
   await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
-  await composer.getByRole('button', { name: 'Attach files', exact: true }).waitFor();
+  await composer.getByRole('menuitem', { name: 'Attach files', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await composer.locator('input[type=file]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('A real upload in a disposable host.') });
   await composer.locator('.composer-file:not(.uploading)').waitFor();

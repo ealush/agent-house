@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { HostApi, State } from './api.ts';
 import { age } from './agents.ts';
 import { askConfirm } from './ask.tsx';
 import { FileUnder, HANDOFF_MAX, HandToSession, SaveAsFile, fileNameFor } from './NoteActions.tsx';
-import { focusFirst } from './rove.ts';
-import { ActionSheet } from './sheet.tsx';
-import { useDismiss } from './useDismiss.ts';
+import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './NoteText.tsx';
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
@@ -339,44 +336,19 @@ function NoteEditor({ note, book, narrow, offline, state, client, onNewSession, 
 
 type MenuItem = { label: string; icon: Parameters<typeof Icon>[0]['name']; run: () => void; off?: boolean; danger?: boolean } | null;
 
-/** The note's ••• menu: a dropdown on a desktop, an action sheet on a phone. */
+/** The note's ••• menu (AhMenu): a dropdown on a desktop, an action sheet on a phone. */
 function NoteMenu({ items, narrow }: { items: MenuItem[]; narrow: boolean }) {
   const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  useDismiss(open && !narrow, wrap, () => setOpen(false));
-  useEffect(() => {
-    if (open && !narrow) requestAnimationFrame(() => focusFirst(menu.current));
-  }, [open, narrow]);
-  const body = (
-    <div ref={menu} data-rove role="menu" aria-label="Note" className={narrow ? 'menu sheet' : 'menu note-menu'} style={narrow ? { margin: 0 } : undefined}>
-      {items.map((it, i) =>
-        it ? (
-          <button
-            key={it.label}
-            role="menuitem"
-            className={it.danger ? 'danger' : ''}
-            disabled={it.off}
-            onClick={() => {
-              setOpen(false);
-              it.run();
-            }}
-          >
-            <span className="grow">{it.label}</span>
-            <Icon name={it.icon} size={16} />
-          </button>
-        ) : (
-          <hr key={`sep${i}`} />
-        ),
-      )}
-    </div>
+  const more = useRef<HTMLButtonElement>(null);
+  const entries: MenuEntry[] = items.map((it, i) =>
+    it ? { id: it.label, label: it.label, onAction: it.run, disabled: it.off, danger: it.danger, end: <Icon name={it.icon} size={16} /> } : { separator: true, id: `sep${i}` },
   );
   return (
-    <span className="menu-wrap" ref={wrap}>
-      <button className="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <span className="menu-wrap">
+      <button ref={more} className="icon-btn" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="more" />
       </button>
-      {open && (narrow ? createPortal(<ActionSheet onClose={() => setOpen(false)}>{body}</ActionSheet>, document.body) : body)}
+      <AhMenu label="Note" trigger={more} open={open} onOpenChange={setOpen} sheet={narrow} items={entries} className="note-menu" />
     </span>
   );
 }

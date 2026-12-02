@@ -46,7 +46,7 @@ test('desktop: rejecting asks what you want for it; out of the stack leaves its 
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, `review/${host.stackId}/3`);
   await page.getByRole('heading', { name: /Document c/ }).first().waitFor({ timeout: 20_000 });
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().click();
-  await page.getByRole('button', { name: 'Reject #3…' }).click();
+  await page.getByRole('menuitem', { name: 'Reject #3…' }).click();
   const dialog = page.locator('dialog.review-reject');
   await dialog.waitFor();
   const choices = dialog.getByRole('radiogroup', { name: 'What happens to it' });
@@ -60,7 +60,7 @@ test('desktop: rejecting asks what you want for it; out of the stack leaves its 
   await page.locator('dialog.review-dispatch').waitFor({ state: 'detached' });
 
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().click();
-  await page.getByRole('button', { name: 'Reject #3…' }).click();
+  await page.getByRole('menuitem', { name: 'Reject #3…' }).click();
   await dialog.getByText('Take it out of the stack').click();
   await dialog.getByRole('button', { name: 'Take it out' }).click();
   await until(async () => !(await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.some((l: { pr: number }) => l.pr === 3), 20_000, '#3 out of the stack');
@@ -73,7 +73,7 @@ test('phone: close on GitHub is the third way out, with a comment', { skip, time
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
-  await page.getByRole('button', { name: 'Reject #2…' }).tap();
+  await page.getByRole('menuitem', { name: 'Reject #2…' }).tap();
   const dialog = page.locator('dialog.review-reject');
   await dialog.getByText('Close #2 on GitHub').tap();
   await dialog.locator('textarea').fill('Superseded by #1.');
