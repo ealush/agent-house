@@ -2067,7 +2067,7 @@ a.btn {
   border-radius: 8px;
   background: none;
   text-align: left;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 /* The item with focus is the current one however focus got there: a chord with a modifier
@@ -2135,7 +2135,7 @@ a.btn {
   flex: 1 0 100%;
   grid-column: 1 / -1;
   padding: 0 0 2px 8px;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 400;
   text-transform: none;
   letter-spacing: normal;
@@ -2149,7 +2149,7 @@ a.btn {
 .menu .menu-section-label {
   display: block;
   padding: 6px 10px 3px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -2187,7 +2187,7 @@ a.btn {
 
 .dialog:not(.sheet-view) h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--type-16);
   font-weight: 600;
 }
 
@@ -2221,7 +2221,7 @@ a.btn {
   background: var(--raised);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 /* Short confirm / alert / prompt. Same chrome, tighter than a form dialog. */
@@ -2233,7 +2233,7 @@ a.btn {
 .ask-body {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-14);
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -2249,7 +2249,7 @@ a.btn {
 
 .presets legend,
 .field > span:not(.path-field) {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   margin-bottom: 6px;
   padding: 0;
@@ -2297,7 +2297,7 @@ a.btn {
   border: 1px solid var(--line-2);
   background: var(--sunken);
   font-family: var(--ui);
-  font-size: 16px; /* prevents iOS zoom-on-focus */
+  font-size: var(--type-16); /* prevents iOS zoom-on-focus */
 }
 /* A date field is as tall as the fields beside it: Chromium pads its inner fields 1px
    top and bottom, which set Search's From and To 2px off the row. */
@@ -2337,7 +2337,7 @@ a.btn {
   .field select,
   .field textarea,
   .path-tail {
-    font-size: 13px;
+    font-size: var(--type-13);
   }
 }
 
@@ -2362,7 +2362,7 @@ a.btn {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--type-16);
   font-variant-ligatures: none;
   pointer-events: none;
 }
@@ -2395,7 +2395,7 @@ a.btn {
 
 .field-hint {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -2422,14 +2422,14 @@ a.btn {
   border-radius: 999px;
   border: 1px solid var(--line);
   background: none;
-  font: 13px var(--ui);
+  font: var(--type-13) var(--ui);
   color: var(--muted);
 }
 
 /* A folder name is code. */
 .sugg.project,
 .sugg.add {
-  font: 12px var(--mono);
+  font: var(--type-12) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -2464,7 +2464,7 @@ a.btn {
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   min-width: 0;
   animation: fade-in 0.16s ease-out;
@@ -2485,7 +2485,7 @@ a.btn {
 
 .new-dir b {
   color: var(--text);
-  font: 500 12px var(--mono);
+  font: 500 var(--type-12) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -2503,11 +2503,11 @@ a.btn {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .check code {
-  font: 12px var(--mono);
+  font: var(--type-12) var(--mono);
   font-variant-ligatures: none;
   color: var(--muted);
 }
@@ -2515,7 +2515,7 @@ a.btn {
 .form-error {
   margin: 0;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .actions {
@@ -2559,7 +2559,7 @@ a.btn {
   margin: 0;
   padding: 12px 14px;
   overflow: auto;
-  font: 12px/1.45 var(--mono);
+  font: var(--type-12)/1.45 var(--mono);
   font-variant-ligatures: none;
   white-space: pre-wrap;
   word-break: break-word;
@@ -2579,7 +2579,7 @@ a.btn {
   border: 0;
   border-bottom: 1px solid var(--line);
   background: none;
-  font-size: 16px;
+  font-size: var(--type-16);
   outline: none;
 }
 
@@ -2625,7 +2625,7 @@ a.btn {
 }
 
 .switch-item .sub {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2634,7 +2634,7 @@ a.btn {
 
 .switch-head {
   padding: 10px 16px 2px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2643,12 +2643,12 @@ a.btn {
 
 .switch-note {
   margin: 4px 16px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
 .switch-item .excerpt {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   white-space: normal;
   display: -webkit-box;
@@ -2673,7 +2673,7 @@ a.btn {
   border-top: 1px solid var(--line);
   background: none;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   cursor: pointer;
 }
@@ -2716,7 +2716,7 @@ a.btn {
   border: 0;
   border-radius: 8px;
   background: var(--sunken);
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 .commands ul {
@@ -2758,7 +2758,7 @@ a.btn {
 
 .cmd-empty {
   margin: 4px 16px 14px;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -2821,7 +2821,7 @@ a.btn {
   right: auto;
   min-width: 240px;
   max-height: min(60vh, 480px);
-  font-size: 14px;
+  font-size: var(--type-14);
   font-weight: 400;
   letter-spacing: normal;
   line-height: normal;
@@ -2829,7 +2829,7 @@ a.btn {
 }
 .menu-section {
   padding: 6px 10px 3px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -2922,7 +2922,7 @@ a.btn {
 }
 
 .search-hit-head .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2950,7 +2950,7 @@ a.btn {
   border-radius: 8px;
   background: var(--raised);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-13);
   cursor: pointer;
 }
 
@@ -2962,7 +2962,7 @@ a.btn {
 
 .search-excerpt-role {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -2974,7 +2974,7 @@ a.btn {
   align-items: center;
   gap: 9px;
   margin: 12px 0;
-  font-size: 14px;
+  font-size: var(--type-14);
   cursor: pointer;
 }
 
@@ -3037,7 +3037,7 @@ a.btn {
   backdrop-filter: var(--material-blur);
   border: 1px solid transparent;
   box-shadow: var(--material-depth), var(--elev-1);
-  font-size: 13px;
+  font-size: var(--type-13);
   /* A finger swipes it away; the page under it doesn't scroll. */
   touch-action: none;
   user-select: none;
@@ -3080,7 +3080,7 @@ a.btn {
 
 .toast-detail {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .toast-act {
@@ -3165,7 +3165,7 @@ a.btn {
 
 .diff-file {
   padding: 12px 14px 6px;
-  font: 13px var(--mono);
+  font: var(--type-13) var(--mono);
   font-variant-ligatures: none;
   color: var(--muted);
   border-top: 1px solid var(--line);
@@ -3199,7 +3199,7 @@ a.btn {
 .dl {
   display: grid;
   grid-template-columns: 44px 1fr;
-  font: 13px/1.65 var(--mono);
+  font: var(--type-13)/1.65 var(--mono);
   font-variant-ligatures: none;
   cursor: pointer;
 }
@@ -3274,7 +3274,7 @@ a.btn {
   flex: none;
   padding: 10px 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -3330,7 +3330,7 @@ a.btn {
   flex: 1;
   overflow-x: auto;
   white-space: nowrap;
-  font: 12px var(--mono);
+  font: var(--type-12) var(--mono);
   font-variant-ligatures: none;
   color: var(--muted);
   scrollbar-width: none;
@@ -3377,7 +3377,7 @@ a.btn {
   border: 0;
   background: none;
   text-align: left;
-  font: 13px var(--mono);
+  font: var(--type-13) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -3400,7 +3400,7 @@ a.btn {
 
 .fs-size {
   color: var(--faint);
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 
 .fs-preview {
@@ -3428,7 +3428,7 @@ a.btn {
   margin: 0;
   padding: 12px;
   overflow: auto;
-  font: 12px/1.45 var(--mono);
+  font: var(--type-12)/1.45 var(--mono);
   font-variant-ligatures: none;
   user-select: text;
   -webkit-user-select: text;
@@ -3466,7 +3466,7 @@ a.btn {
 }
 
 .worktrees .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -3507,7 +3507,7 @@ a.btn {
   background: var(--accent-bg);
   border-bottom: 1px solid var(--accent-line);
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .stale-banner .grow {
   flex: 1;
@@ -3532,7 +3532,7 @@ a.btn {
   background: var(--surface);
   box-shadow: var(--glass-depth), var(--elev-1);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-13);
   animation: toast-in var(--dur-2) var(--ease);
 }
 .top-pill .words {
@@ -3541,7 +3541,7 @@ a.btn {
 .top-pill .words small {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .top-pill .btn {
   flex: none;
@@ -3579,7 +3579,7 @@ a.btn {
 
 .lock-card h1 {
   margin: 8px 0 0;
-  font-size: 24px;
+  font-size: var(--type-24);
   font-weight: 600;
 }
 
@@ -3590,7 +3590,7 @@ a.btn {
 .btn.big {
   justify-content: center;
   padding: 13px;
-  font-size: 15px;
+  font-size: var(--type-15);
   border-radius: 12px;
 }
 
@@ -3600,14 +3600,14 @@ a.btn {
   border-radius: 12px;
   border: 1px solid var(--line-2);
   background: var(--sunken);
-  font: 500 20px var(--mono);
+  font: 500 var(--type-20) var(--mono);
   font-variant-ligatures: none;
   letter-spacing: 0.08em;
   text-align: center;
 }
 
 .code-input[type='password'] {
-  font: 16px var(--ui);
+  font: var(--type-16) var(--ui);
   letter-spacing: 0;
   text-align: left;
 }
@@ -3619,7 +3619,7 @@ a.btn {
   align-items: flex-start;
   margin-top: 6px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 :where(:root:not([data-touch])) .lock-alt .linkish:hover {
@@ -3655,7 +3655,7 @@ a.btn {
 /* A card's title is a section label, not a page heading: no browser margins. */
 .sec-card > h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
 }
 
@@ -3759,7 +3759,7 @@ a.btn {
 .keymap-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .keymap-table th {
@@ -3767,7 +3767,7 @@ a.btn {
   top: 0;
   z-index: 1;
   text-align: left;
-  font-size: 11px;
+  font-size: var(--type-11);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-weight: 600;
@@ -3810,7 +3810,7 @@ a.btn {
 .keymap-group td {
   padding: 14px 8px 4px;
   border-bottom: 0;
-  font-size: 11px;
+  font-size: var(--type-11);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--faint);
@@ -3853,7 +3853,7 @@ a.btn {
 
 .keymap-error {
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .keymap-when,
@@ -4093,7 +4093,7 @@ a.btn {
 
 .sidechat-empty .title {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
 }
 
@@ -4105,7 +4105,7 @@ a.btn {
   flex: none;
   margin: 0;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* A reply on its way: the bubble sits slightly dimmed until the server
@@ -4119,7 +4119,7 @@ a.btn {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -4140,7 +4140,7 @@ a.btn {
   gap: 8px;
   padding: 2px;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .thinking-dots {
@@ -4201,7 +4201,7 @@ a.btn {
 
 .sidechat-bubble {
   max-width: 100%;
-  font-size: 14px;
+  font-size: var(--type-14);
   line-height: 1.5;
   word-break: break-word;
 }
@@ -4251,7 +4251,7 @@ a.btn {
   padding: 8px 0;
   min-height: 22px;
   max-height: 160px;
-  font-size: 14px;
+  font-size: var(--type-14);
   line-height: 1.45;
 }
 
@@ -4267,7 +4267,7 @@ a.btn {
   border-radius: 10px;
   border: 1px solid var(--line-2);
   background: var(--sunken);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .past-row {
@@ -4290,19 +4290,19 @@ a.btn {
 
 .past-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--type-13);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .past-meta {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
 .past-preview {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--faint);
   overflow: hidden;
   display: -webkit-box;
@@ -4329,7 +4329,7 @@ a.btn {
   padding: 0;
   border: none;
   background: none;
-  font-size: 13px;
+  font-size: var(--type-13);
   opacity: 0.8;
 }
 
@@ -4441,7 +4441,7 @@ a.btn {
   border-radius: 10px;
   background: var(--sunken);
   border: 1px solid var(--line);
-  font: 13px/1.55 var(--mono);
+  font: var(--type-13)/1.55 var(--mono);
   font-variant-ligatures: none;
   overflow-x: auto;
   white-space: pre;
@@ -4472,7 +4472,7 @@ a.btn {
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .sidechat-bubble .md-table th,
@@ -4495,7 +4495,7 @@ a.btn {
 }
 
 .big-code {
-  font: 600 28px var(--mono);
+  font: 600 var(--type-28) var(--mono);
   font-variant-ligatures: none;
   letter-spacing: 0.1em;
   color: var(--accent);
@@ -4523,7 +4523,7 @@ a.btn {
 }
 
 .sec-row .sub {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4531,7 +4531,7 @@ a.btn {
 }
 
 .sec-row .when {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -4549,7 +4549,7 @@ a.btn {
   border-radius: 8px;
   border: 1px solid var(--line-2);
   background: var(--sunken);
-  font: 12px var(--mono);
+  font: var(--type-12) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -4565,7 +4565,7 @@ a.btn {
 }
 
 .choices legend {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   margin-bottom: 6px;
   padding: 0;
@@ -4595,7 +4595,7 @@ a.btn {
 
 .choice .hint {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .choice.danger.on {
@@ -4610,7 +4610,7 @@ a.btn {
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* A setting chip's name, quieter than its value (the design system's Chip). */
@@ -4647,7 +4647,7 @@ a.btn {
   background: var(--raised);
   border: 1px solid var(--line);
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--type-14);
   line-height: 1.45;
 }
 .note > svg {
@@ -4687,7 +4687,7 @@ a.btn {
   flex: none;
   width: 12px;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 1;
   text-align: center;
   cursor: grab;
@@ -4956,7 +4956,7 @@ a.btn {
   border-radius: 10px;
   border: 1.5px dashed var(--accent);
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-12);
   background: var(--accent-bg);
 }
 
@@ -4983,7 +4983,7 @@ a.btn {
   border-radius: 10px;
   border: 1.5px dashed var(--accent);
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-12);
   background: var(--accent-bg);
 }
 
@@ -5116,7 +5116,7 @@ a.btn {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .queue-panel .queue-actions {
@@ -5155,7 +5155,7 @@ ul.queue-items {
   overflow-wrap: anywhere;
   max-height: 180px;
   overflow: auto;
-  font: 14px/1.5 var(--ui);
+  font: var(--type-14)/1.5 var(--ui);
 }
 
 /* Logos fill their chip: app-icon logos edge to edge (no tinted mat), marks large. */
@@ -6364,7 +6364,7 @@ ul.queue-items {
 
 .picker-title {
   padding: 6px 10px 4px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -6393,7 +6393,7 @@ ul.queue-items {
   border-radius: 10px;
   background: none;
   text-align: left;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 /* The checkmark keeps one column at the row's end, as in an iOS list, instead
@@ -6430,7 +6430,7 @@ ul.queue-items {
 .effort-label {
   min-width: 44px;
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   text-align: right;
 }
@@ -6442,7 +6442,7 @@ ul.queue-items {
   border-top: 1px solid var(--line);
   background: none;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -6453,7 +6453,7 @@ ul.queue-items {
   margin-top: 2px;
   padding: 9px 10px 4px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -6514,7 +6514,7 @@ ul.queue-items {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* Settings → Agents (AgentsSettings.tsx): a row per agent, its mark, what its CLI
@@ -6539,7 +6539,7 @@ ul.queue-items {
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   white-space: nowrap;
   cursor: pointer;
@@ -6650,7 +6650,7 @@ ul.queue-items {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .agent-pick {
@@ -6714,7 +6714,7 @@ ul.queue-items {
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--raised);
-  font-size: 14px;
+  font-size: var(--type-14);
   color: var(--muted);
 }
 
@@ -6792,12 +6792,12 @@ ul.queue-items {
 }
 
 .address-row .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
 .address-row .address {
-  font-size: 15px;
+  font-size: var(--type-15);
   overflow-wrap: anywhere;
   user-select: all;
   -webkit-user-select: all;
@@ -6828,7 +6828,7 @@ ul.queue-items {
   border: 1px solid var(--line-2);
   background: var(--sunken);
   text-align: left;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .select-btn .grow {
@@ -6853,7 +6853,7 @@ ul.queue-items {
 
 @media (pointer: fine) {
   .select-btn {
-    font-size: 13px;
+    font-size: var(--type-13);
   }
 }
 
@@ -6887,7 +6887,7 @@ ul.queue-items {
   border: 0;
   background: none;
   padding: 2px 0;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -7429,7 +7429,7 @@ ul.queue-items {
   flex-wrap: wrap;
   gap: 2px;
   padding: 0 4px 8px;
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .palette-crumbs button {
@@ -7492,7 +7492,7 @@ ul.queue-items {
     border-bottom: 1px solid var(--line);
     border-radius: 0;
     background: none;
-    font-size: 16px;
+    font-size: var(--type-16);
     outline: none;
   }
 
@@ -7515,7 +7515,7 @@ ul.queue-items {
 
 .cmd-trail,
 .cmd-detail {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7532,11 +7532,11 @@ ul.queue-items {
   align-items: center;
   gap: 8px;
   color: var(--faint);
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 .cmd-count {
-  font-size: 11px;
+  font-size: var(--type-11);
   /* 11px needs more than the faint grey it inherited (3.9:1). */
   color: var(--muted);
   min-width: 18px;
@@ -7556,7 +7556,7 @@ ul.queue-items {
   gap: 4px 12px;
   padding: 8px 6px 2px;
   border-top: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--faint);
 }
 
@@ -7730,7 +7730,7 @@ ul.queue-items {
 .ns-screen .ns-head h2 {
   flex: 1;
   margin: 0;
-  font-size: 20px;
+  font-size: var(--type-20);
   font-weight: 600;
 }
 
@@ -7786,7 +7786,7 @@ ul.queue-items {
 }
 
 .ns-prompt-head label {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -7839,13 +7839,13 @@ ul.queue-items {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--elev-1);
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
 .submap strong {
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--type-11);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -7867,7 +7867,7 @@ ul.queue-items {
 }
 
 .submap .keycaps kbd {
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 18px;
 }
 
@@ -7952,7 +7952,7 @@ ul.queue-items {
   border-radius: 6px;
   background: none;
   color: var(--muted);
-  font: 600 12px var(--mono);
+  font: 600 var(--type-12) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -8030,7 +8030,7 @@ ul.queue-items {
   }
 
   .ns-screen .ns-head h2 {
-    font-size: 28px;
+    font-size: var(--type-28);
     font-weight: 700;
   }
 
@@ -8065,7 +8065,7 @@ ul.queue-items {
 
 .pane-picker-head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
 }
 
@@ -8131,7 +8131,7 @@ ul.queue-items {
 }
 
 .pane-picker-text .hint {
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* A session's line in any list (sessionLine.tsx): words in the UI face, a command as code. */
@@ -8139,7 +8139,7 @@ ul.queue-items {
 .switch-item .sub .mono,
 .pane-picker-text .hint .mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--text-2);
 }
 
@@ -8178,7 +8178,7 @@ ul.queue-items {
 .btn .confirm-keys kbd {
   min-width: 0;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--type-11);
   line-height: 16px;
   color: inherit;
   background: transparent;
@@ -8265,13 +8265,13 @@ ul.queue-items {
   border-radius: 8px;
   background: var(--sunken);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .preview-switch {
   flex: none;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-12);
   padding: 3px 6px;
   border-radius: 8px;
   border: 1px solid var(--line-2);
@@ -8340,7 +8340,7 @@ ul.queue-items {
   outline: none;
   background: none;
   padding: 6px 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   line-height: 1.45;
 }
 
@@ -8358,7 +8358,7 @@ ul.queue-items {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
   animation: fade-in 0.25s ease-out;
 }
@@ -8411,12 +8411,12 @@ ul.queue-items {
 }
 
 .handoff-from {
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--accent);
 }
 
 .handoff-title {
-  font-size: 14px;
+  font-size: var(--type-14);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8433,7 +8433,7 @@ ul.queue-items {
 }
 
 .narrow .handoff-title {
-  font-size: 16px;
+  font-size: var(--type-16);
 }
 
 /* The offer's room opens and closes with it (Handoff.tsx Reveal). */
@@ -8486,7 +8486,7 @@ ul.queue-items {
 /* The prompt's question, above its screen text (inbox needs-you card). */
 .card-question {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
   color: var(--text);
 }
@@ -8776,7 +8776,7 @@ ul.queue-items {
 .bind-line code {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-12);
   overflow-x: auto;
   white-space: nowrap;
 }
@@ -8788,7 +8788,7 @@ ul.queue-items {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -8807,7 +8807,7 @@ ul.queue-items {
   flex: 1 0 100%;
   padding: 0 0 2px 8px;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -8886,7 +8886,7 @@ ul.queue-items {
   gap: 6px;
   margin-bottom: 10px;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .whichkey ul {
@@ -8903,7 +8903,7 @@ ul.queue-items {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -8922,7 +8922,7 @@ ul.queue-items {
   border-bottom-color: color-mix(in srgb, var(--text) 28%, var(--line-2));
   background: color-mix(in srgb, var(--text) 7%, var(--raised));
   color: var(--text);
-  font: 600 12px/22px var(--ui);
+  font: 600 var(--type-12)/22px var(--ui);
   text-align: center;
 }
 
@@ -9112,7 +9112,7 @@ select:not([multiple]) {
 }
 
 .side-panel .tab-underline {
-  font-size: 13px;
+  font-size: var(--type-13);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -9135,7 +9135,7 @@ select:not([multiple]) {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 .side-panel .tab-icon {
   display: inline-flex;
@@ -9155,7 +9155,7 @@ select:not([multiple]) {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -9550,7 +9550,7 @@ select:not([multiple]) {
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-2);
   color: var(--accent);
-  font-size: 17px;
+  font-size: var(--type-17);
   font-weight: 600;
 }
 
@@ -9563,7 +9563,7 @@ select:not([multiple]) {
   min-height: 48px;
   padding: 12px 14px;
   border-radius: 10px;
-  font-size: 16px;
+  font-size: var(--type-16);
 }
 
 .menu.sheet .menu-agents {
@@ -9602,7 +9602,7 @@ select:not([multiple]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--muted);
 }
 
@@ -9638,7 +9638,7 @@ select:not([multiple]) {
     background: var(--glass);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
-    font-size: 15px;
+    font-size: var(--type-15);
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--text);
@@ -9797,7 +9797,7 @@ select:not([multiple]) {
   .sheet-bar .sheet-title {
     grid-column: 2;
     text-align: center;
-    font-size: 17px;
+    font-size: var(--type-17);
     font-weight: 600;
   }
 
@@ -10028,7 +10028,7 @@ select:not([multiple]) {
   .sugg {
     min-height: 34px;
     padding: 5px 12px;
-    font-size: 13px;
+    font-size: var(--type-13);
   }
 
   .seg button::after,
@@ -10120,7 +10120,7 @@ select:not([multiple]) {
 }
 
 .sub-option .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -10167,7 +10167,7 @@ select:not([multiple]) {
   margin-left: 6px;
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -10224,7 +10224,7 @@ select:not([multiple]) {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--type-16);
   text-align: left;
 }
 
@@ -10337,7 +10337,7 @@ select:not([multiple]) {
   border: 0;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 600;
   background: var(--raised);
   transition: width 200ms var(--ease-sheet);
@@ -10373,7 +10373,7 @@ select:not([multiple]) {
 
 .ios-group-name {
   margin: 0 0 6px 16px;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -10400,7 +10400,7 @@ select:not([multiple]) {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 17px;
+  font-size: var(--type-17);
   text-align: left;
 }
 
@@ -10635,12 +10635,12 @@ label:has(> input[type='checkbox'][switch]) {
   }
 
   .app:not(.narrow) .session-head .session-title .eyebrow {
-    font-size: 11px;
+    font-size: var(--type-11);
     letter-spacing: 0.015em;
   }
 
   .app:not(.narrow) .session-head .session-title .name {
-    font-size: 17px;
+    font-size: var(--type-17);
     letter-spacing: -0.012em;
   }
 
@@ -10711,7 +10711,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .continue-limits {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .continue-limits summary {
   cursor: pointer;
@@ -10728,7 +10728,7 @@ label:has(> input[type='checkbox'][switch]) {
   margin: 0;
   white-space: pre-wrap;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* ---------- sessions cut off by a crash or restart (web/InterruptedCard.tsx) */
@@ -10783,7 +10783,7 @@ label:has(> input[type='checkbox'][switch]) {
 .interrupted-note {
   margin: 0 16px 8px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--text-2);
 }
 .row.job-row {
@@ -10823,7 +10823,7 @@ label:has(> input[type='checkbox'][switch]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 .job-form {
@@ -10852,16 +10852,16 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 6px;
   align-items: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .stat-value {
-  font-size: 24px;
+  font-size: var(--type-24);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .stat-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .usage-section {
   margin: 0 0 24px;
@@ -10899,19 +10899,19 @@ label:has(> input[type='checkbox'][switch]) {
   justify-content: space-between;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-variant-numeric: tabular-nums;
 }
 .usage-tip {
   min-height: 20px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
 }
 .usage-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
 }
 .usage-table th {
@@ -10936,11 +10936,11 @@ label:has(> input[type='checkbox'][switch]) {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .usage-limits .meta {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .usage-limits .link {
   background: none;
@@ -11008,7 +11008,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .subagent-meta,
 .subagent-activity {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11156,7 +11156,7 @@ label:has(> input[type='checkbox'][switch]) {
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  font-size: 20px;
+  font-size: var(--type-20);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -11176,7 +11176,7 @@ label:has(> input[type='checkbox'][switch]) {
   border: 0;
   background: none;
   resize: none;
-  font: 15px/1.6 var(--mono);
+  font: var(--type-15)/1.6 var(--mono);
   font-variant-ligatures: none;
   tab-size: 2;
 }
@@ -11251,7 +11251,7 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 8px 14px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .note-foot .grow {
   flex: 1;
@@ -11283,7 +11283,7 @@ button.note-went {
 .note-conflict summary {
   cursor: pointer;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .note-theirs {
   max-height: 240px;
@@ -11292,7 +11292,7 @@ button.note-went {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--sunken);
-  font: 13px/1.5 var(--mono);
+  font: var(--type-13)/1.5 var(--mono);
   white-space: pre-wrap;
 }
 .note-conflict-actions {
@@ -11341,7 +11341,7 @@ button.note-went {
 }
 .space-section h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
 }
 .space-dialog .field textarea {
@@ -11364,7 +11364,7 @@ button.note-went {
 }
 .space-memory summary .sub {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -11391,7 +11391,7 @@ button.note-went {
    a bundle's own range side by side (stacked on a phone), and a note to go with it. */
 .sec-card > .log-part {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 600;
 }
 
@@ -11439,7 +11439,7 @@ button.note-went {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   background: var(--raised);
   color: var(--text);
@@ -11461,7 +11461,7 @@ button.note-went {
   color: var(--muted);
 }
 .space-portal-path {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11518,12 +11518,12 @@ button.note-went {
 @media (max-width: 520px) {
   .space-portal-tabs button {
     padding: 6px 9px;
-    font-size: 12px;
+    font-size: var(--type-12);
     gap: 4px;
   }
 }
 .space-portal-tabs .tab-count {
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -11533,7 +11533,7 @@ button.note-went {
 }
 .space-chief-title {
   margin: 0 0 4px;
-  font-size: 14px;
+  font-size: var(--type-14);
   font-weight: 600;
 }
 .space-chief-grid {
@@ -11588,7 +11588,7 @@ button.note-went {
   white-space: nowrap;
 }
 .space-chief-info .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11610,7 +11610,7 @@ button.note-went {
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-12);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -11620,7 +11620,7 @@ button.note-went {
 }
 .worker-chip-repo {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 .space-chief-quick {
   display: flex;
@@ -11639,7 +11639,7 @@ button.note-went {
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .space-chief-quick input {
   flex: 1;
@@ -11720,7 +11720,7 @@ button.note-went {
   background: var(--bg);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.5;
   resize: vertical;
 }
@@ -11732,7 +11732,7 @@ button.note-went {
   background: var(--bg);
 }
 .space-note-foot {
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .space-files-pane .fs {
   border: 1px solid var(--line);
@@ -11780,7 +11780,7 @@ button.note-went {
   height: 22px;
   padding: 0 6px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 700;
   background: var(--raised);
   color: var(--muted);
@@ -11801,14 +11801,14 @@ button.note-went {
 }
 .space-task-info .name {
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .space-task-desc {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 .space-task-info .sub {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 .space-task-controls {
@@ -11819,7 +11819,7 @@ button.note-went {
 }
 .task-status-select {
   height: 30px;
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .space-memory-body {
   display: grid;
@@ -11897,7 +11897,7 @@ button.note-went {
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--raised);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .subsessions-group {
   display: flex;
@@ -11907,7 +11907,7 @@ button.note-went {
 }
 .subsessions-label {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -11926,7 +11926,7 @@ button.note-went {
   min-height: 32px;
   width: 32px;
   height: 32px;
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -11952,7 +11952,7 @@ button.note-went {
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--type-11);
   cursor: pointer;
 }
 .wake-pill.paused {
@@ -11968,7 +11968,7 @@ button.note-went {
   border-radius: 10px;
   background: var(--bg);
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--type-12);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -11981,7 +11981,7 @@ button.note-went {
   min-width: 0;
 }
 .menu-item-detail {
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12020,7 +12020,7 @@ button.note-went {
 }
 .space-project-list code {
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 .space-project-add {
@@ -12072,7 +12072,7 @@ button.note-went {
 .creating-review .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.45;
 }
 
@@ -12132,7 +12132,7 @@ button.note-went {
   border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--elev-2);
-  font-size: 13px;
+  font-size: var(--type-13);
   animation: toast-in var(--dur-2) var(--ease);
 }
 
@@ -12205,7 +12205,7 @@ button.note-went {
   background: var(--text);
   color: var(--bg);
   box-shadow: var(--elev-1);
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 1.35;
   white-space: pre-line;
   pointer-events: none;
