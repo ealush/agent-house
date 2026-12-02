@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { ApiError, type ContinuePlan, type HostApi } from './api.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { look } from './agents.ts';
 import { Icon } from './icons.tsx';
@@ -28,7 +29,7 @@ type Props = {
  */
 export function ContinueDialog({ client, target, to, onClose, onUnsupported, onContinued }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [plan, setPlan] = useState<ContinuePlan | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [worktree, setWorktree] = useState(false);
@@ -90,13 +91,13 @@ export function ContinueDialog({ client, target, to, onClose, onUnsupported, onC
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
           <h2>Continue in {dest}</h2>
         </header>
-        {loadError && <p className="form-error">{loadError}</p>}
+        {loadError && <p className="form-error" role="alert">{loadError}</p>}
         {!plan && !loadError && <p className="hint">Reading the conversation…</p>}
         {plan?.blocked && (
           <>
@@ -175,7 +176,7 @@ export function ContinueDialog({ client, target, to, onClose, onUnsupported, onC
               <input type="checkbox" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
               <span>Its own worktree and branch (both sessions can keep working)</span>
             </label>
-            {error && <p className="form-error">{error}</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
             <div className="actions">
               <button type="button" className="btn ghost" onClick={onClose}>
                 Cancel

@@ -4,7 +4,8 @@ import type { HostApi, MemoryFile, SpaceView } from './api.ts';
 import { askConfirm } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { attachedSpaceFor, KIND_LABEL, knownProjects, projectName, removalText } from './spaces.ts';
 
 /** The projects to offer: what New session offers on this host (`/api/projects`) and `extra` (live sessions' projects). */
@@ -96,7 +97,7 @@ export function ProjectsPicker({ value, known, onChange, disabled }: { value: st
 export function NewSpaceDialog({ client, root, extra = [], withProjects = false, onClose, onMade }: { client: HostApi; root: string; extra?: string[]; withProjects?: boolean; onClose: () => void; onMade: (space: SpaceView) => void }) {
   const known = useKnownProjects(client, extra, root, withProjects);
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [name, setName] = useState('');
   const [projects, setProjects] = useState<string[]>([]);
   const [preferences, setPreferences] = useState('');
@@ -118,7 +119,7 @@ export function NewSpaceDialog({ client, root, extra = [], withProjects = false,
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session space-dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session space-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
@@ -145,7 +146,7 @@ export function NewSpaceDialog({ client, root, extra = [], withProjects = false,
           <span>Preferences</span>
           <textarea value={preferences} onChange={(e) => setPreferences(e.target.value)} rows={5} placeholder="What it's for and how agents should work here. Leave empty for a starting text you can change later." />
         </label>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -223,7 +224,7 @@ export function SpaceSettingsDialog({
   onChanged?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const plain = space.kind === 'space';
   // A spaces 3 host lists each Space's projects; there a Space is only removed from its folder's sessions.
   const attachable = Array.isArray(space.projects);
@@ -301,7 +302,7 @@ export function SpaceSettingsDialog({
 
   const name = newFile.trim().replace(/\.md$/i, '');
   return (
-    <dialog ref={dialog} className="dialog space-dialog space-settings-dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog space-dialog space-settings-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <div className="space-settings">
         <header className="ns-head">
@@ -322,7 +323,7 @@ export function SpaceSettingsDialog({
           {' · '}
           {space.conversations === 1 ? '1 conversation' : `${space.conversations} conversations`}
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
 
         {attachable && (
           <section className="space-section">
@@ -451,7 +452,7 @@ export function SpaceSettingsDialog({
  */
 export function MoveToSpaceDialog({ client, uid, title, current, projectPath, home, spaced, onClose, onMoved }: { client: HostApi; uid: string; title: string; current: string | null; projectPath: string; home: string; spaced: boolean; onClose: () => void; onMoved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [list, setList] = useState<SpaceView[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -489,7 +490,7 @@ export function MoveToSpaceDialog({ client, uid, title, current, projectPath, ho
     </button>
   );
   return (
-    <dialog ref={dialog} className="dialog space-dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog space-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={(e) => e.preventDefault()}>
         <header className="ns-head">
@@ -498,7 +499,7 @@ export function MoveToSpaceDialog({ client, uid, title, current, projectPath, ho
         <p className="hint">
           Where <strong>{title}</strong> belongs: its Space's preferences, memory and Chief of Staff apply from its next conversation.
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="menu space-move-list" role="menu" aria-label="Spaces">
           {list === null && !error && <p className="hint">Loading…</p>}
           {(list ?? []).map((s) => option(s.name, s.name, (s.projects ?? []).map(projectName).join(', ') || null, current === s.name, s.name))}

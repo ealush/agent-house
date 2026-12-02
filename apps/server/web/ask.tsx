@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { errorText } from './errors.ts';
+import { useAhDialog } from './dialog.tsx';
 import { toast, toastsShown } from './toast.tsx';
 
 // In-app stand-in for alert, confirm, and prompt. One dialog at a time,
@@ -118,6 +119,8 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   const dismissValue = task.kind === 'confirm' ? false : null;
 
   const cancel = useRef<HTMLButtonElement>(null);
+  // Escape and the backdrop dismiss it (a press that began there: not a selection dragged out of the field).
+  const dialog = useAhDialog(ref, () => finish(dismissValue));
   useEffect(() => {
     ref.current?.showModal();
     // A destructive confirm starts on Cancel, said outright rather than left to the dialog's
@@ -150,10 +153,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
       className="dialog ask"
       aria-labelledby={titleId}
       aria-describedby={task.body ? bodyId : undefined}
-      onClose={() => finish(dismissValue)}
-      onClick={(e) => {
-        if (e.target === ref.current) finish(dismissValue);
-      }}
+      {...dialog.props}
     >
       <form
         onSubmit={(e) => {

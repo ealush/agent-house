@@ -9,7 +9,8 @@ import { AgentLogo } from './logos.tsx';
 import { historyLine, sessionLine } from './sessionLine.tsx';
 import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 
 type Props = {
   windows: Win[];
@@ -97,7 +98,7 @@ const hitDate = (at: number) => (at ? day(at) : '');
 
 export function Switcher({ windows, history, hosts, onSearchContent, onPick, onResume, onContent, onShowAll, onSplit, onClose, tile = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
   const [content, setContent] = useState<SearchHit[]>([]);
@@ -179,10 +180,11 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
   };
 
   return (
-    <dialog ref={ref} className="dialog switcher" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog switcher" aria-label="Search or jump" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <input
         autoFocus
+        aria-label="Search or jump"
         value={q}
         // The filter syntax is a keyboard hint; a phone's narrow field shows just the purpose.
         placeholder={tile ? 'Open as a new pane…' : matchMedia('(hover: none)').matches ? 'Jump, resume or search…' : 'Jump, resume, or search conversations  ·  h:claude p:space in:chats'}

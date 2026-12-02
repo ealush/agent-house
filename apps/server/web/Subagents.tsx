@@ -6,7 +6,8 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, Win } from './api.ts';
 import type { SubagentSummary, SubagentTree, SubagentView } from '../server/subagents/model.ts';
 import { surfaceFor } from './surface.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { age } from './agents.ts';
 
 type Tree = SubagentTree & { self: string | null };
@@ -68,7 +69,7 @@ function childWin(w: Win, node: SubagentView): Win {
  */
 export function SubagentsDialog({ w, client, open, onClose }: { w: Win; client: HostApi; open?: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -96,11 +97,11 @@ export function SubagentsDialog({ w, client, open, onClose }: { w: Win; client: 
   const Surface = surfaceFor('gui');
 
   return (
-    <dialog ref={dialog} className="dialog wide subagents" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()} aria-label="Subagents">
+    <dialog ref={dialog} className="dialog wide subagents" {...dialogProps} aria-label="Subagents">
       <SheetBar onClose={dismiss} title="Subagents" />
       <div className="subagents-body">
         <ul className="subagents-tree" role="tree" aria-label={`Subagents of ${w.title}`}>
-          {error && !tree && <li className="form-error">{error}</li>}
+          {error && !tree && <li className="form-error" role="alert">{error}</li>}
           {!tree && !error && <li className="hint">Reading the tree…</li>}
           {tree && !tree.nodes.length && <li className="hint">None yet. When the agent hands work to subagents, they show here, and stay once they’re done.</li>}
           {tree?.nodes.map((n) => (

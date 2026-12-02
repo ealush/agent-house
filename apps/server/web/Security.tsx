@@ -122,7 +122,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
         )}
       </div>
 
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="hint">{notice}</p>}
 
       <section className="sec-card">

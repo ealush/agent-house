@@ -29,7 +29,8 @@ import {
   type Overrides,
   returnKey,
 } from './shortcuts.ts';
-import { PHONE, SheetBar, useSheet } from './sheet.tsx';
+import { PHONE, SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { AgentLogo } from './logos.tsx';
 
 export function useShortcutRevision() {
@@ -412,7 +413,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
   const ref = useRef<HTMLDialogElement>(null);
   // The command chosen, run when the sheet is gone; nothing, when it was just closed.
   const chosen = useRef<PaletteNode | null>(null);
-  const { dismiss } = useSheet(ref, () => (chosen.current ? onRun(chosen.current) : onClose()));
+  const { dismiss, props: dialogProps } = useAhDialog(ref, () => (chosen.current ? onRun(chosen.current) : onClose()));
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [root, setRoot] = useState<PaletteNode | null>(null);
@@ -493,8 +494,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
       className="dialog switcher commands palette-tree"
       aria-label="Command palette"
       tabIndex={-1}
-      onClose={onClose}
-      onClick={(e) => e.target === ref.current && onClose()}
+      {...dialogProps}
       onKeyDown={(e) => {
         // A key typed with focus on the sheet itself (a phone's, opened with a tap) searches.
         if (e.target !== input.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -609,14 +609,14 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
 /** The shortcut table as a dialog, opened from its own shortcut. */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   useEffect(() => {
     ref.current?.showModal();
     // showModal focuses the first button (Close); the table opens to be searched.
     ref.current?.querySelector<HTMLInputElement>('.keymap-search input')?.focus();
   }, []);
   return (
-    <dialog ref={ref} className="dialog keymap-dialog" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog keymap-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <header className="keymap-head">
         <h2>Keyboard shortcuts</h2>

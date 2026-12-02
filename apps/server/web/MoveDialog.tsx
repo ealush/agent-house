@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi, Migration, MovePreview } from './api.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 
 export type MoveTarget = { ref: string; host: string; title: string };
@@ -30,7 +31,7 @@ const STEP: Record<string, string> = {
  */
 export function MoveDialog({ client, target, hosts, onClose, onMoved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [to, setTo] = useState(hosts[0] ?? '');
   const [plan, setPlan] = useState<MovePreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -78,7 +79,7 @@ export function MoveDialog({ client, target, hosts, onClose, onMoved }: Props) {
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
@@ -97,7 +98,7 @@ export function MoveDialog({ client, target, hosts, onClose, onMoved }: Props) {
             </select>
           </label>
         )}
-        {!moving && loadError && <p className="form-error">{loadError}</p>}
+        {!moving && loadError && <p className="form-error" role="alert">{loadError}</p>}
         {!moving && !plan && !loadError && <p className="hint">Asking {to}…</p>}
         {!moving && plan && (
           <>
@@ -131,7 +132,7 @@ export function MoveDialog({ client, target, hosts, onClose, onMoved }: Props) {
             {moving.state === 'completed' ? `Moved to ${moving.peer}. It's in History there, ready to resume.` : moving.state === 'failed' ? `It stopped: ${moving.error ?? 'unknown error'}` : moving.state === 'cancelled' ? 'Cancelled; nothing stays on the other host.' : (STEP[moving.state] ?? moving.state)}
           </p>
         )}
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           {moving?.state === 'failed' && (
             <>

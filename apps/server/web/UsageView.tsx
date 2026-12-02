@@ -72,7 +72,7 @@ export function UsageView({ state, client, onOpenSession }: Props) {
           ))}
         </div>
       </header>
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="stat-tiles">
         <Stat label="Tokens in" value={short(sum.input)} hint="Prompt and cache writes" />

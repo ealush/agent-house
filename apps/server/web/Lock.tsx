@@ -92,7 +92,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
                 {busy ? 'Creating passkey…' : 'Create a passkey'}
               </ConfirmButton>
             ) : (
-              <p className="form-error">{pk.why}</p>
+              <p className="form-error" role="alert">{pk.why}</p>
             )}
           </form>
         )}
@@ -112,7 +112,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
           </form>
         )}
 
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className="lock-alt">
           {status.enrolled && mode !== 'passkey' && pk.ok && (

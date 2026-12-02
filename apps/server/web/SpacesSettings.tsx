@@ -39,7 +39,7 @@ export function SpacesPanel() {
           A Space is where sessions belong: a repository, a folder, or a plain Space with no repository, whose agents share its preferences and memory. Plain Spaces are folders in{' '}
           <code>{list?.root ?? '~/spaces'}</code> (<code>spaces.root</code> in the host's config). Make one from the Inbox's title menu.
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         {!list && !error && <p className="hint">Loading…</p>}
         {list && (plain.length ? (
           <ul className="worktrees">

@@ -62,7 +62,7 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
           <p className="hint">{active ? 'Push is on for this device, even when ah is closed.' : 'Off for this device.'}</p>
         </>
       )}
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
     </>
   );
 }

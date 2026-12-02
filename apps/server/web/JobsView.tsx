@@ -75,7 +75,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           New job
         </button>
       </header>
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       {adding && <NewJob state={state} client={client} jobs={jobs ?? []} onCreated={() => (setAdding(false), reload())} onCancel={() => setAdding(false)} />}
       {waiting.length > 0 && (
         <>
@@ -249,7 +249,7 @@ function NewJob({ state, client, jobs, onCreated, onCancel }: { state: State; cl
           ))}
         </select>
       )}
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={onCancel}>
           Cancel

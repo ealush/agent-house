@@ -4,7 +4,8 @@ import { ReviewContext } from '../reviewContext.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import type { Layer, OwnerSuggestion, ReviewApi, Stack } from '../reviewApi.ts';
 import { look } from '../agents.ts';
-import { SheetBar, useSheet } from '../sheet.tsx';
+import { SheetBar } from '../sheet.tsx';
+import { useAhDialog } from '../dialog.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { GitHubText, type ImageUrl } from './GitHubText.tsx';
 import { errorText } from '../errors.ts';
@@ -67,7 +68,7 @@ export function DispatchDialog({
   onSent: (outcome: string, to: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [owners, setOwners] = useState<OwnerSuggestion[]>([]);
@@ -158,7 +159,7 @@ export function DispatchDialog({
 
   const label = layer.role || `#${layer.pr}`;
   return (
-    <dialog ref={dialog} className="dialog wide send-to review-dispatch" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog wide send-to review-dispatch" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
@@ -262,7 +263,7 @@ export function DispatchDialog({
             </div>
           </div>
         )}
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -279,10 +280,10 @@ export function DispatchDialog({
 /** The stack's plan, to read where you review. */
 export function PlanDialog({ path, text, image, onClose }: { path: string | null; text: string | null; image: ImageUrl; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
   return (
-    <dialog ref={dialog} className="dialog wide review-plan" aria-label="Plan" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog wide review-plan" aria-label="Plan" {...dialogProps}>
       <SheetBar onClose={dismiss} title="Plan" />
       {/* A form, like every dialog, for its padding and layout; it has nothing to submit. */}
       <form method="dialog" onSubmit={(e) => (e.preventDefault(), dismiss())}>

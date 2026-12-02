@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Layer, Stack } from '../reviewApi.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
-import { SheetBar, useSheet } from '../sheet.tsx';
+import { SheetBar } from '../sheet.tsx';
+import { useAhDialog } from '../dialog.tsx';
 
 export type Rejection = { kind: 'changes' | 'out' | 'close'; note: string };
 
 export function RejectDialog({ stack, layer, agent, onClose, onChoose }: { stack: Stack; layer: Layer; agent: string; onClose: () => void; onChoose: (r: Rejection) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [kind, setKind] = useState<Rejection['kind']>('changes');
   const [note, setNote] = useState('');
   useEffect(() => dialog.current?.showModal(), []);
@@ -24,7 +25,7 @@ export function RejectDialog({ stack, layer, agent, onClose, onChoose }: { stack
   const confirm = kind === 'changes' ? 'Write the request…' : kind === 'out' ? 'Take it out' : `Close #${layer.pr}`;
 
   return (
-    <dialog ref={dialog} className="dialog review-reject" aria-labelledby="reject-title" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog review-reject" aria-labelledby="reject-title" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form
         onSubmit={(e) => {

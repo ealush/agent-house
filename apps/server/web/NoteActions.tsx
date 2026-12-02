@@ -7,7 +7,8 @@ import { look } from './agents.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { errorText } from './errors.ts';
 import { noteTitle, type Note, type NoteProject, type NotesBook } from './notes.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { notesBook } from './useNotes.ts';
 
 /** The longest text a hand-off sends as words; past it, the note goes as a file (SCR-6). */
@@ -61,7 +62,7 @@ type HandProps = { note: Note; state: State; client: HostApi; mode: 'send' | 'bo
  */
 export function HandToSession({ note, state, client, mode, onClose, onOpenSession }: HandProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   // This host's agents: a note's hand-off goes through this host (a shell would run the note's lines).
   const agents = state.windows.filter((w) => w.agent && (!w.host || w.host === state.hostname));
   const preferred = agents.find((w) => note.project && w.projectPath === note.project.path) ?? agents[0] ?? null;
@@ -145,7 +146,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
 
   const title = mode === 'send' ? 'Send to an agent' : "Put in a session's box";
   return (
-    <dialog ref={dialog} className="dialog new-session" aria-label={title} onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" aria-label={title} {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form
         onSubmit={(e) => {
@@ -192,7 +193,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
             </p>
           </div>
         )}
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -232,7 +233,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
  */
 export function SaveAsFile({ note, state, client, book, onClose }: { note: Note; state: State; client: HostApi; book: NotesBook; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [suggested, setSuggested] = useState<string[]>([]);
   useEffect(() => {
     dialog.current?.showModal();
@@ -266,7 +267,7 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session" aria-label="Save as file" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" aria-label="Save as file" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form
         onSubmit={(e) => {
@@ -293,7 +294,7 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
           <span>File</span>
           <input value={path} onChange={(e) => (setPath(e.target.value), setExists(null), setError(null))} placeholder="SPEC.md" spellCheck={false} autoCapitalize="off" />
         </label>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -323,7 +324,7 @@ export function SaveAsFile({ note, state, client, book, onClose }: { note: Note;
 /** File under a project (metadata only: nothing is written into the folder), or none. */
 export function FileUnder({ note, state, client, book, onClose }: { note: Note; state: State; client: HostApi; book: NotesBook; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [suggested, setSuggested] = useState<string[]>([]);
   useEffect(() => {
     dialog.current?.showModal();
@@ -336,7 +337,7 @@ export function FileUnder({ note, state, client, book, onClose }: { note: Note; 
   const [picked, setPicked] = useState(keyOf(note.project));
 
   return (
-    <dialog ref={dialog} className="dialog new-session" aria-label="Space" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" aria-label="Space" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form
         onSubmit={(e) => {

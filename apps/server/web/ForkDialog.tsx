@@ -3,7 +3,8 @@ import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { ForkInfo, HostApi, Win } from './api.ts';
 import { ModelPicker, Popover, effectiveModel, effortsFor, usePreset, type Pick } from './ModelPicker.tsx';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 
 export type ForkTarget = { ref: string; host: string; harness: string | null; title: string };
@@ -23,7 +24,7 @@ type Props = {
  */
 export function ForkDialog({ client, target, onClose, onForked }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [info, setInfo] = useState<ForkInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -82,13 +83,13 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
           <h2>Fork session</h2>
         </header>
-        {loadError && <p className="form-error">{loadError}</p>}
+        {loadError && <p className="form-error" role="alert">{loadError}</p>}
         {!info && !loadError && <p className="hint">Checking the session…</p>}
         {info && !info.canFork && (
           <>
@@ -187,7 +188,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
               </div>
             )}
             {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
-            {error && <p className="form-error">{error}</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
             <div className="actions">
               <button type="button" className="btn ghost" onClick={onClose}>
                 Cancel
@@ -223,7 +224,7 @@ export function ForksDialog({
   onSplitWith?: (key: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [lines, setLines] = useState<Line[]>([]);
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -254,7 +255,7 @@ export function ForksDialog({
   }, [w.key]);
 
   return (
-    <dialog ref={dialog} className="dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form method="dialog">
         <header className="ns-head">

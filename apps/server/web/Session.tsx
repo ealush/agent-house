@@ -53,7 +53,8 @@ import { runCommand } from './shortcuts.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { Glide } from './Glide.tsx';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
@@ -1485,7 +1486,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
 
 function CaptureDialog({ text, onClose }: { text: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const pre = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -1493,7 +1494,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
     pre.current?.scrollTo(0, pre.current.scrollHeight);
   }, []);
   return (
-    <dialog ref={ref} className="dialog capture" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog capture" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
         <h2>Scrollback</h2>

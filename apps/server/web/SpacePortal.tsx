@@ -24,7 +24,8 @@ import { askConfirm } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { noteTitle, type Note } from './notes.ts';
-import { ActionSheet, SheetBar, useSheet } from './sheet.tsx';
+import { ActionSheet, SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { focusFirst } from './rove.ts';
 import {
@@ -416,10 +417,10 @@ export function SpacePortal({
 /** One of the Space's own things (Files, Tasks, Knowledge), from its menu: a sheet over its page. */
 function SpaceToolSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
   return (
-    <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={title} onClose={onClose} onClick={(e) => e.target === dialog.current && dismiss()}>
+    <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={title} {...dialogProps}>
       <SheetBar title={title} onClose={dismiss} />
       <div className="sheet-body space-tool-body">
         <h2>{title}</h2>
@@ -1193,7 +1194,7 @@ function SpaceMemoryPane({
 
   return (
     <div className="space-pane space-memory-pane">
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <section className="space-section">
         <h3>Preferences (AGENTS.md)</h3>
         <p className="hint">
@@ -1321,7 +1322,7 @@ function StartChiefDialog({
   onStarted: (id: string, uid: string) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const presets = state.presets.filter((p) => p.available && !p.hidden && p.command);
   const front = frontAgents(presets, state.windows.map((w) => w.agent), {}, 3);
   const [presetId, setPresetId] = useState(() => front[0]?.id ?? presets[0]?.id ?? '');
@@ -1384,7 +1385,7 @@ function StartChiefDialog({
   }
 
   return (
-    <dialog ref={dialog} className="dialog new-session space-dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session space-dialog" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={(e) => void submit(e)}>
         <header className="ns-head">
@@ -1441,7 +1442,7 @@ function StartChiefDialog({
           />
         </label>
 
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
@@ -1459,7 +1460,7 @@ function StartChiefDialog({
 /** Modal displaying the live Space context bundle injected into harnesses (`GET /api/spaces/:name/context`). */
 function SpaceContextDialog({ spaceName, client, onClose }: { spaceName: string; client: HostApi; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [ctx, setCtx] = useState<SpaceContext | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1480,14 +1481,14 @@ function SpaceContextDialog({ spaceName, client, onClose }: { spaceName: string;
   useEffect(() => dialog.current?.showModal(), []);
 
   return (
-    <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={`${spaceName} · Context`} onClose={onClose} onClick={(e) => e.target === dialog.current && dismiss()}>
+    <dialog ref={dialog} className="dialog wide space-dialog space-tool-sheet" aria-label={`${spaceName} · Context`} {...dialogProps}>
       <SheetBar title={`${spaceName} · Context`} onClose={dismiss} />
       <div className="sheet-body space-tool-body">
         <h2>{spaceName} · Context</h2>
         <p className="hint">
           Automatically synced into <code>.ah-space-context.md</code> and injected into every harness launched in {spaceName} (via <code>$AH_SPACE*</code>, CLI flags, <code>SessionStart</code> hook, and <code>ah mcp</code>).
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         {loading && !ctx ? (
           <p className="hint">Loading Space context…</p>
         ) : ctx ? (

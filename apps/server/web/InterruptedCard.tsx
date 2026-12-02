@@ -85,7 +85,7 @@ export function InterruptedCard({ incident, sessions, client, onOpen }: { incide
           ))}
         </ul>
       )}
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card-foot">
         <button className="btn primary" disabled={!!busy} onClick={() => void act('all', () => client.restoreInterrupted({ incident: incident.id }))}>
           {busy === 'all' ? 'Restoring…' : n === 1 ? 'Restore' : 'Restore all'}
