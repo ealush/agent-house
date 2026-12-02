@@ -229,6 +229,44 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       </ul>
       </section>
 
+      {!!o?.devices?.length && (
+        <section className="sec-card">
+          <h2>Enrolled devices</h2>
+          <p className="hint">The app on an iPhone, iPad or Mac: each signs in with its own key, enrolled with a setup code.</p>
+          <ul className="rows">
+            {o.devices.map((d) => (
+              <li key={d.id} className="sec-row">
+                <span className="stack">
+                  <span className="name">
+                    {d.label} {d.current && <span className="pill attention">this device</span>}
+                  </span>
+                  <span className="sub">
+                    enrolled {age(sec(d.createdAt))} · {d.lastUsedAt ? `used ${age(sec(d.lastUsedAt))}` : 'never used'}
+                  </span>
+                </span>
+                {!d.current && (
+                  <button
+                    className="btn ghost small danger"
+                    onClick={() =>
+                      void askConfirm({
+                        title: `Remove ${d.label}?`,
+                        body: 'Every sign-in from that device ends and its key is deleted. It needs a new setup code to come back.',
+                        confirm: 'Remove',
+                        danger: true,
+                      }).then((ok) => {
+                        if (ok) void act(() => authApi.removeDevice(d.id), `Removed ${d.label}.`);
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="sec-card">
       <h2>Signed-in devices</h2>
       <ul className="rows">
