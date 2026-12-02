@@ -134,7 +134,7 @@ export function ReviewDiff({
     if (!el) return;
     if (landing.line === null) {
       setLanding(null);
-      section!.scrollIntoView({ block: 'start' });
+      bringIntoView(section!, 'start');
       el.focus({ preventScroll: true });
       return;
     }
