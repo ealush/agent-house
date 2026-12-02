@@ -72,7 +72,7 @@ test("phone: Search's chips are in sight; the status chip ticks any of five and 
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
 
-  await page.getByLabel('Search sessions and conversations').tap();
+  await page.locator('.tabdock').getByRole('button', { name: 'Search', exact: true }).tap();
   const lists = page.locator('.search-lists');
   await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
   // The chips are there before anything is typed, a phone's too: no button to show them.
@@ -121,10 +121,12 @@ test('phone: a scroll of the results puts the keyboard away and keeps the search
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
   const field = page.getByLabel('Search sessions and conversations');
-  await field.tap();
+  // A phone's Search is its tab (phone-tabs.test.ts).
+  const searchTab = page.locator('.tabdock').getByRole('button', { name: 'Search', exact: true });
+  await searchTab.tap();
   const lists = page.locator('.search-lists');
   await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
-  assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the keyboard is up');
+  await until(() => field.evaluate((el) => el === document.activeElement), 3000, 'the keyboard is up');
 
   // A drag on the results, as a thumb scrolls them.
   const box = (await lists.boundingBox())!;
@@ -153,7 +155,7 @@ test('phone: a scroll of the results puts the keyboard away and keeps the search
 
   // Cancel puts both away.
   await page.getByRole('button', { name: 'Cancel' }).tap();
-  await field.tap();
+  await searchTab.tap();
   assert.equal(await field.inputValue(), '');
   assert.ok(await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /Any status/ }).isVisible(), 'the chips start again');
   await ctx.close();

@@ -78,6 +78,8 @@ type Props = {
   onForget: (h: HistoryItem) => void;
   onFork?: (h: HistoryItem) => void;
   onMove?: (h: HistoryItem) => void;
+  /** A phone's Search is a tab (TabBar.tsx): its Cancel goes back to the tab it was tapped on. */
+  onCancelSearch?: () => void;
   /** The project the Inbox shows (inboxProject.ts), as stored on this device; '' for all. */
   project: string;
   setProject: (stored: string) => void;
@@ -117,7 +119,7 @@ const where = (w: Win, multiHost: boolean) => {
 };
 
 /** The home screen: what's blocked on you first, then what's working, then the rest; or every session by project or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onNotes, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove }: Props) {
+export function Inbox({ state: all, project: storedChoice, setProject, narrow, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onNotes, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
@@ -251,6 +253,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   const cancel = () => {
     setSearch({ open: false, query: '' });
     field.current?.blur();
+    onCancelSearch?.();
   };
   const searchBar = (
     <div className="inbox-search" ref={bar}>
@@ -272,7 +275,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             // An empty field let go of goes back to the Inbox; not for a press on a result
             // (the row it opens comes back to this search), the window losing focus, or Cancel.
             if (scrolled.current) return void (scrolled.current = false);
-            if (query || !document.hasFocus() || performance.now() - pressed.current < PRESS_MS) return;
+            // A phone's Search is a tab: it stays until Cancel or another tab.
+            if (narrow || query || !document.hasFocus() || performance.now() - pressed.current < PRESS_MS) return;
             if (e.relatedTarget instanceof Node && (results.current?.contains(e.relatedTarget) || bar.current?.contains(e.relatedTarget))) return;
             setSearch({ open: false, query: '' });
           }}
@@ -306,6 +310,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
     <div className="page" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : 'button.card-title, a.row, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
+          {narrow && searching ? (
+            <h1 className="page-title">
+              Search<span className="period">.</span>
+            </h1>
+          ) : (
           <h1 className="page-title">
             <ProjectMenu
               projects={projects}
@@ -318,7 +327,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
               onNewSpace={hubSpaces ? () => setSpaceDialog('new') : undefined}
             />
           </h1>
-          <p className="tagline">{subtitle}</p>
+          )}
+          {!(narrow && searching) && <p className="tagline">{subtitle}</p>}
         </div>
         {narrow ? (
           <>
@@ -381,7 +391,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
         />
       )}
       </Suspense>
-      {searchBar}
+      {/* A phone's search field is Search's tab's (TabBar.tsx), not the Inbox's. */}
+      {(!narrow || searching) && searchBar}
       {searching ? (
         <div
           ref={results}

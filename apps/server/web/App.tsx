@@ -71,7 +71,8 @@ import { calm, DUR, glide, SPRINGS, transition, type Heading } from './motion.ts
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
-import { TabBar } from './TabBar.tsx';
+import { TabBar, type Tab } from './TabBar.tsx';
+import type { MenuEntry } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, settingsNodes, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewApi.ts';
@@ -1317,6 +1318,76 @@ export function App({ onLock }: { onLock: () => void }) {
   if (page !== 'settings') sheetBase.current = page;
   const shown = narrow && page === 'settings' ? sheetBase.current : page;
 
+  // A phone's tabs, as the app's (TabBar.tsx): each keeps what was pushed on it (Review's stack
+  // and layer, a session opened there) while another is in front; Search is the Inbox searching.
+  const tabOf = (p: Page): Tab => (p === 'review' ? 'review' : p === 'inbox' || p === 'settings' ? 'inbox' : 'more');
+  const tab: Tab | 'search' = inboxSearch.open && shown === 'inbox' && !selected ? 'search' : tabOf(shown);
+  const tabPlace = useRef<Partial<Record<Tab, { page: Page; selected: string | null; path: string }>>>({});
+  /** The tab Search was tapped on: its Cancel goes back there. */
+  const searchFrom = useRef<Tab>('inbox');
+  /** Review's top, again: a new ReviewPage reads the address afresh. */
+  const [reviewTop, setReviewTop] = useState(0);
+  /** A field the Search tab's tap focuses at once, so iOS raises the keyboard inside the tap; the search field takes over. */
+  const searchProxy = useRef<HTMLInputElement>(null);
+  const leaveTab = () => {
+    if (tab === 'search') setInboxSearch((s) => ({ ...s, open: false }));
+    else tabPlace.current[tab] = { page, selected, path: readHash(location.hash).path };
+  };
+  const pickTab = (t: Tab) => {
+    if (t === tab) {
+      // The tab you're on, tapped again: what was pushed on it goes (a session, Review's layer),
+      // and at its top its list scrolls up, as every iOS tab does.
+      if (selected) return goBack({ selected: null });
+      if (t === 'review' && readHash(location.hash).path !== 'review') {
+        go({ page: 'review', selected: null }, { path: 'review' });
+        setReviewTop((n) => n + 1);
+        return;
+      }
+      mainRef.current?.querySelector<HTMLElement>(':scope > .page, :scope > * > .page')?.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+      return;
+    }
+    leaveTab();
+    const to = tabPlace.current[t];
+    if (to) go({ page: to.page, selected: to.selected }, { path: to.path });
+    else go({ page: t === 'more' ? 'jobs' : t, selected: null });
+  };
+  const openSearchTab = () => {
+    // Inside the tap: the keyboard rises with it (the field isn't on the page yet).
+    searchProxy.current?.focus({ preventScroll: true });
+    if (tab === 'search') return setFocusSearch((n) => n + 1);
+    searchFrom.current = tab;
+    leaveTab();
+    if (page !== 'inbox' || selected) {
+      setInboxSearch((s) => ({ ...s, open: true }));
+      setFocusSearch((n) => n + 1);
+      go({ page: 'inbox', selected: null });
+    } else {
+      // The title's word turns from Inbox to Search, in place.
+      document.documentElement.dataset.vtSearch = '';
+      // The field comes with it, and the keyboard moves into it.
+      transition(() => {
+        setInboxSearch((s) => ({ ...s, open: true }));
+        setFocusSearch((n) => n + 1);
+      });
+      setTimeout(() => delete document.documentElement.dataset.vtSearch, 600);
+    }
+  };
+  /** Search's Cancel on a phone: back to the tab it was tapped on, as it was there. */
+  const cancelSearchTab = () => {
+    const from = searchFrom.current;
+    searchFrom.current = 'inbox';
+    const to = tabPlace.current[from];
+    if (from !== 'inbox' && to) go({ page: to.page, selected: to.selected }, { path: to.path });
+  };
+  const moreItems: MenuEntry[] = [
+    ...(notesOn ? [{ id: 'notes', label: 'Notes', icon: <Icon name="note" />, onAction: () => showPage('notes') }] : []),
+    { id: 'jobs', label: 'Jobs', icon: <Icon name="queue" />, onAction: () => showPage('jobs') },
+    { id: 'usage', label: 'Usage', icon: <Icon name="effort" />, onAction: () => showPage('usage') },
+    { id: 'worktrees', label: 'Worktrees', icon: <Icon name="branch" />, onAction: () => setDialog('worktrees') },
+    { separator: true },
+    { id: 'commands', label: 'Commands…', icon: <Icon name="commands" />, onAction: () => setPalette(true) },
+  ];
+
   // Each page keeps its place, as an iOS tab does: back from a session, or back on its tab,
   // the list is where you left it, and so is the copy a swipe back shows under the session.
   const pageScroll = useRef(new Map<Page, number>());
@@ -1367,7 +1438,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <>
       {shown === 'review' ? (
         <Suspense fallback={<div className="page" />}>
-          <ReviewPage client={clientFor(state.hostname)} state={state} narrow={narrow} onOpenSession={(uid) => open(uid)} />
+          <ReviewPage key={reviewTop} client={clientFor(state.hostname)} state={state} narrow={narrow} onOpenSession={(uid) => open(uid)} />
         </Suspense>
       ) : shown === 'notes' ? (
         <Suspense fallback={<div className="page" />}>
@@ -1419,10 +1490,14 @@ export function App({ onLock }: { onLock: () => void }) {
           onForget={forget}
           onFork={(h) => setForking({ ref: h.ref, host: h.host, harness: h.harness, title: h.title })}
           onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title })}
+          onCancelSearch={narrow ? cancelSearchTab : undefined}
         />
       )}
       {narrow && (
-        <TabBar shown={shown} badges={{ inbox: waiting, review: state.review?.alerts.length ?? 0 }} onPick={(p) => go({ page: p, selected: null })} onCommands={() => setPalette(true)} />
+        <>
+          <TabBar shown={tab} badges={{ inbox: waiting, review: state.review?.alerts.length ?? 0 }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
+          <input ref={searchProxy} className="search-proxy" aria-hidden tabIndex={-1} />
+        </>
       )}
     </>
   );

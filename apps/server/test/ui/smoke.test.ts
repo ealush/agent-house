@@ -275,8 +275,8 @@ test('phone: a finger slides along the tab bar to pick a tab, and off it to pick
     await page.waitForFunction(() => !document.getAnimations().some((a) => String((a.effect as KeyframeEffect | null)?.pseudoElement).startsWith('::view-transition')));
   };
 
-  // Two tabs: the Inbox, whose search field holds History and Search, and Review.
-  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Review']);
+  // Three tabs: the Inbox, Review, and More (what has no tab); Search sits apart (phone-tabs.test.ts).
+  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
   await tab('Review').tap();
   await landed('Review');
 
@@ -345,7 +345,8 @@ test('Needs you leads the Inbox in every grouping, and its sessions are not repe
 test('phone: an old link to History opens the Inbox searching, which lists every session and filters as you type', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   const { page, errors } = await open(ctx, '#history');
-  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  // A phone's search is its Search tab, titled so.
+  await page.locator('h1.page-title', { hasText: 'Search' }).waitFor();
   await page.locator('.section-label', { hasText: 'Sessions' }).waitFor();
   const rows = page.locator('.search-lists .rows .row');
   await rows.filter({ hasText: 'zz-idle' }).first().waitFor();
@@ -428,10 +429,12 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
   }
 });
 
-test('phone: the round button by the tab bar opens the palette as a sheet you walk with a finger', { skip, timeout: 60_000 }, async () => {
+test("phone: More's Commands opens the palette as a sheet you walk with a finger", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   const { page, errors } = await open(ctx);
-  await page.getByRole('button', { name: 'Commands' }).tap();
+  // The commands are in More, now that Search has the round button (phone-tabs.test.ts).
+  await page.locator('.tabbar').getByRole('button', { name: 'More' }).tap();
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: /^Commands/ }).tap();
   const sheet = page.locator('.palette-tree');
   const title = sheet.locator('.sheet-title');
   await title.filter({ hasText: 'Commands' }).waitFor();
@@ -445,8 +448,8 @@ test('phone: the round button by the tab bar opens the palette as a sheet you wa
   await sheet.getByRole('option', { name: /^Go to/ }).tap();
   await sheet.getByRole('option', { name: /^Search/ }).tap();
   await sheet.waitFor({ state: 'detached' });
-  // Search is the Inbox's field: asked for by name, it gets the keyboard.
-  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  // Search is the Inbox's field: asked for by name, it gets the keyboard (a phone's Search tab, titled so).
+  await page.locator('h1.page-title', { hasText: 'Search' }).waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search sessions and conversations');
   await page.locator('.section-label', { hasText: 'Sessions' }).waitFor();
   assert.deepEqual(errors, []);

@@ -142,7 +142,8 @@ test('phone: a sheet dragged down past a quarter and flicked back up stays up; a
   const ctx = await phone();
   const { page, errors } = await open(ctx);
   const cdp = await ctx.newCDPSession(page);
-  await page.getByRole('button', { name: 'Commands' }).tap();
+  await page.locator('.tabbar').getByRole('button', { name: 'More' }).tap();
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: /^Commands/ }).tap();
   const sheet = page.locator('dialog.palette-tree');
   const bar = sheet.locator('.sheet-bar');
   await bar.waitFor();
