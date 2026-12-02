@@ -124,6 +124,9 @@ struct SetupView: View {
                 if app.accounts.contains(where: { $0.origin == LocalHostConfig.defaultOrigin }) {
                     mode = .remote
                 }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["AH_DEBUG_SETUP"] == "remote" { mode = .remote }
+                #endif
                 #endif
                 field = .address
                 prefill()
