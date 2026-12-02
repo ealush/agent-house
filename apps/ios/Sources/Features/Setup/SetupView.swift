@@ -22,6 +22,10 @@ struct SetupView: View {
         #endif
     }
     @State private var error: String?
+    #if targetEnvironment(macCatalyst)
+    private enum Mode: Hashable { case thisMac, remote }
+    @State private var mode: Mode = .thisMac
+    #endif
     @FocusState private var field: Field?
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -36,6 +40,9 @@ struct SetupView: View {
         guard address.isEmpty, let known = app.pairAgainAddress else { return }
         address = known
         app.pairAgainAddress = nil
+        #if targetEnvironment(macCatalyst)
+        mode = .remote
+        #endif
         field = .code
     }
 
@@ -61,87 +68,42 @@ struct SetupView: View {
                             .foregroundStyle(theme.muted)
                             .multilineTextAlignment(.center)
                         // Someone who just installed the app has no host yet: the guide is how to make one.
-                        Link(destination: Self.installGuide) {
-                            HStack(spacing: 4) {
-                                Text("No host yet? Set one up")
-                                Image(systemName: "arrow.up.right").imageScale(.small)
+                        if showsInstallGuide {
+                            Link(destination: Self.installGuide) {
+                                HStack(spacing: 4) {
+                                    Text("No host yet? Set one up")
+                                    Image(systemName: "arrow.up.right").imageScale(.small)
+                                }
+                                .font(.ah(.callout).weight(.semibold))
                             }
-                            .font(.ah(.callout).weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .tint(theme.brand)
+                            .accessibilityIdentifier("installGuide")
                         }
-                        .buttonStyle(.borderless)
-                        .tint(theme.brand)
-                        .accessibilityIdentifier("installGuide")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .listRowBackground(Color.clear)
                 }
+                #if targetEnvironment(macCatalyst)
                 Section {
-                    TextField("https://your-host.your-tailnet.ts.net", text: $address)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($field, equals: .address)
-                        .submitLabel(.next)
-                        .onSubmit { field = .code }
-                        .accessibilityIdentifier("hostAddress")
-                        .ahRow()
-                } header: {
-                    Text("Host address")
-                } footer: {
-                    Text("The HTTPS address Tailscale Serve gives Agent House on your host. `tailscale serve status` there shows it.")
-                }
-                Section {
-                    TextField("Setup code", text: $code)
-                        .font(.ahMono(.title3))
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .textContentType(.oneTimeCode)
-                        .focused($field, equals: .code)
-                        .submitLabel(.next)
-                        .onSubmit { field = .label }
-                        .accessibilityIdentifier("setupCode")
-                        .ahRow()
-                } header: {
-                    Text("Setup code")
-                } footer: {
-                    Text("On a device that’s already signed in: Settings → Hosts and Security → Issue a Setup Code. On the host itself: `ah auth code`.")
-                }
-                Section("This device’s name") {
-                    TextField("Name", text: $label)
-                        .focused($field, equals: .label)
-                        .submitLabel(.go)
-                        .onSubmit { Task { await enroll() } }
-                        .accessibilityIdentifier("deviceLabel")
-                        .ahRow()
-                }
-                if let error {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(theme.danger)
-                            .accessibilityIdentifier("setupError")
-                            .ahRow()
+                    Picker("Host location", selection: $mode) {
+                        Text("This Mac").tag(Mode.thisMac)
+                        Text("Another Host").tag(Mode.remote)
                     }
-                }
-                Section {
-                    Button {
-                        Task { await enroll() }
-                    } label: {
-                        Group {
-                            if busy { ProgressView().tint(theme.accentInk) } else { Text("Connect").fontWeight(.semibold) }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityIdentifier("connectHost")
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
                 }
+                if mode == .thisMac {
+                    LocalHostSetupSections(app: app, label: $label, done: done)
+                } else {
+                    remoteSections
+                }
+                #else
+                remoteSections
+                #endif
             }
             // A comfortable column on a big screen, not a form across the whole iPad.
             .frame(maxWidth: 600)
@@ -157,11 +119,97 @@ struct SetupView: View {
                 }
             }
             .onAppear {
+                #if targetEnvironment(macCatalyst)
+                // This Mac is already one of the hosts: what's left to add is another.
+                if app.accounts.contains(where: { $0.origin == LocalHostConfig.defaultOrigin }) {
+                    mode = .remote
+                }
+                #endif
                 field = .address
                 prefill()
             }
         }
         .interactiveDismissDisabled(app.accounts.isEmpty || busy)
+    }
+
+    /// The guide to making a host. This Mac's own setup makes one, so it shows with Another Host.
+    private var showsInstallGuide: Bool {
+        #if targetEnvironment(macCatalyst)
+        return mode == .remote
+        #else
+        return true
+        #endif
+    }
+
+    /// A host somewhere else: its address and a setup code from it.
+    @ViewBuilder
+    private var remoteSections: some View {
+        Section {
+            TextField("https://your-host.your-tailnet.ts.net", text: $address)
+                .textContentType(.URL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($field, equals: .address)
+                .submitLabel(.next)
+                .onSubmit { field = .code }
+                .accessibilityIdentifier("hostAddress")
+                .ahRow()
+        } header: {
+            Text("Host address")
+        } footer: {
+            Text("The HTTPS address Tailscale Serve gives Agent House on your host. `tailscale serve status` there shows it.")
+        }
+        Section {
+            TextField("Setup code", text: $code)
+                .font(.ahMono(.title3))
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .textContentType(.oneTimeCode)
+                .focused($field, equals: .code)
+                .submitLabel(.next)
+                .onSubmit { field = .label }
+                .accessibilityIdentifier("setupCode")
+                .ahRow()
+        } header: {
+            Text("Setup code")
+        } footer: {
+            Text("On a device that’s already signed in: Settings → Hosts and Security → Issue a Setup Code. On the host itself: `ah auth code`.")
+        }
+        Section("This device’s name") {
+            TextField("Name", text: $label)
+                .focused($field, equals: .label)
+                .submitLabel(.go)
+                .onSubmit { Task { await enroll() } }
+                .accessibilityIdentifier("deviceLabel")
+                .ahRow()
+        }
+        if let error {
+            Section {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(theme.danger)
+                    .accessibilityIdentifier("setupError")
+                    .ahRow()
+            }
+        }
+        Section {
+            Button {
+                Task { await enroll() }
+            } label: {
+                Group {
+                    if busy { ProgressView().tint(theme.accentInk) } else { Text("Connect").fontWeight(.semibold) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityIdentifier("connectHost")
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
     }
 
     private func enroll() async {
@@ -188,8 +236,13 @@ struct SignInView: View {
     let app: AppModel
     /// Forget this host here and open Setup on its address (a removed device).
     let pairAgain: () -> Void
+    /// Open Setup to add another host or set up this Mac before signing in.
+    var openSetup: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var confirmForget = false
+    #if targetEnvironment(macCatalyst)
+    @State private var localHost = LocalHostManager.shared
+    #endif
 
     var body: some View {
         VStack(spacing: 20) {
@@ -209,6 +262,21 @@ struct SignInView: View {
                 .controlSize(.large)
                 .tint(theme.accentStrong)
                 .keyboardShortcut(.defaultAction)
+                #if targetEnvironment(macCatalyst)
+                if account.origin == LocalHostConfig.defaultOrigin, localHost.state == .installedStopped {
+                    Button {
+                        Task {
+                            await localHost.start()
+                            if localHost.state == .running { await account.signIn() }
+                        }
+                    } label: {
+                        Label("Start Local Server & Sign In", systemImage: "play.circle").frame(maxWidth: 280)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(localHost.busy)
+                }
+                #endif
             case .signingIn:
                 ProgressView("Signing in…")
             case .unenrolled(let reason):
@@ -228,6 +296,12 @@ struct SignInView: View {
                 ProgressView()
             }
             Spacer()
+            #if targetEnvironment(macCatalyst)
+            if let openSetup, !app.accounts.contains(where: { $0.origin == LocalHostConfig.defaultOrigin }) {
+                Button("Set up or connect to this Mac…", action: openSetup)
+                    .font(.ah(.footnote))
+            }
+            #endif
             if case .needsSignIn = account.status {
                 Button("Forget this host on this device…", role: .destructive) { confirmForget = true }.font(.ah(.footnote))
             }
@@ -241,6 +315,9 @@ struct SignInView: View {
             Text("This device’s key is deleted. The host still lists it until you remove it there.")
         }
         .task {
+            #if targetEnvironment(macCatalyst)
+            if account.origin == LocalHostConfig.defaultOrigin { await localHost.refresh() }
+            #endif
             // Arriving locked from launch: ask for Face ID straight away, once.
             if case .needsSignIn(nil) = account.status { await account.signIn() }
         }

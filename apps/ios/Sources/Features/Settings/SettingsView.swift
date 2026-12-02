@@ -198,6 +198,9 @@ private struct SecuritySection: View {
                 }
                 Button("Add a Host…", systemImage: "plus") { scene.sheet = .setup }
             }
+            #if targetEnvironment(macCatalyst)
+            LocalHostSettingsSection(scene: scene)
+            #endif
             Section {
                 LabeledContent("Enrolled as", value: account.account.label)
                 LabeledContent("Device ID", value: String(account.account.deviceId.prefix(12)))

@@ -4,7 +4,8 @@
 <dict>
     <!-- The Mac app (Mac Catalyst). The iPhone and iPad app's entitlements
          (AgentHubNative.entitlements) are untouched: this file is only for the macosx SDK.
-         Not sandboxed, as the Mac build always was: it isn't a Mac App Store app. -->
+         Not sandboxed, as the Mac build always was: it isn't a Mac App Store app, and it can make
+         this Mac a host (LocalHostManager: launchd, tmux, the agents' CLIs in the real home). -->
     <!-- The app's Keychain group, as on iPhone and iPad: sign-ins and the device key's blob. -->
     <key>keychain-access-groups</key>
     <array>
