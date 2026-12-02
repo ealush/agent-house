@@ -247,3 +247,62 @@ test('desktop: another session needing you is said aloud, through a region that 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** The session's uid for a tmux window name. */
+const uidOf = async (name: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name).uid as string;
+
+test("desktop: a failure is an error toast, not a dialog in your way: it's said at once, stays to be read, and × puts it away", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
+  await page.route('**/api/sessions/*/pin', (route) => route.abort('failed'));
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menu').getByRole('button', { name: /^Pin/ }).click();
+  const failed = page.locator('.toast.error');
+  await failed.waitFor();
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('dialog[open]')].some((d) => d.matches(':modal'))), false, 'no modal dialog');
+  assert.match(await failed.innerText(), /Couldn't do that/);
+  // Said assertively, through the alert region that was already there.
+  await page.waitForFunction(() => /Couldn't do that/.test(document.querySelector('[data-announce="alert"]')?.textContent ?? ''));
+  // Longer than a confirmation would stay.
+  await page.waitForTimeout(5000);
+  assert.equal(await failed.count(), 1, 'still there after 5 s');
+  // × has the app's press, from the keyboard as from a finger: held while Space is.
+  const x = failed.getByRole('button', { name: 'Dismiss' });
+  await x.focus();
+  await page.keyboard.down(' ');
+  assert.equal(await x.getAttribute('data-pressed'), '', 'held while Space is down');
+  await page.keyboard.up(' ');
+  await failed.waitFor({ state: 'detached' });
+  assert.deepEqual(errors.filter((e) => !e.includes('net::ERR_FAILED')), []);
+  await ctx.close();
+});
+
+test('desktop: toasts stack four at most, wait while the pointer is on them, and swipe away', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  const say = (text: string) => page.evaluate((t) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: t })), text);
+  for (const n of [1, 2, 3, 4, 5]) await say(`Toast number ${n}`);
+  const toasts = page.locator('.toast-stack .toast');
+  await page.locator('.toast', { hasText: 'Toast number 5' }).waitFor();
+  assert.deepEqual(await toasts.allInnerTexts(), ['Toast number 2', 'Toast number 3', 'Toast number 4', 'Toast number 5']);
+
+  // The pointer on them: none goes, however long it rests there.
+  await page.locator('.toast', { hasText: 'Toast number 5' }).hover();
+  await page.waitForTimeout(3500);
+  assert.equal(await toasts.count(), 4, 'held while the pointer is on them');
+  // Swiped sideways, one goes at once.
+  const t = (await page.locator('.toast', { hasText: 'Toast number 3' }).boundingBox())!;
+  await page.mouse.move(t.x + 20, t.y + t.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(t.x + 20 + i * 40, t.y + t.height / 2);
+  await page.mouse.up();
+  await page.locator('.toast', { hasText: 'Toast number 3' }).waitFor({ state: 'detached', timeout: 2000 });
+  // Away from them, the rest go in their time.
+  await page.mouse.move(10, 890);
+  await page.locator('.toast-stack:not([data-paused])').waitFor({ timeout: 2000 });
+  await toasts.first().waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+

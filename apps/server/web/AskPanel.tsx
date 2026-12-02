@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, ty
 import type { HostApi, Question, QuestionAnswer, Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
+import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
@@ -192,7 +193,7 @@ function ApproveDeny({ keys, onApprove, onDeny }: { keys: AskKeys; onApprove: ()
   return (
     <div className="actions" ref={box} onKeyDown={move}>
       {/* Felt as the app's: Approve a success, Deny a firm tap (an answer, not a failure). */}
-      <button
+      <Pressable
         className="btn primary"
         title={shortcutTitle('Approve', 'approve')}
         onClick={() => {
@@ -201,8 +202,8 @@ function ApproveDeny({ keys, onApprove, onDeny }: { keys: AskKeys; onApprove: ()
         }}
       >
         Approve
-      </button>
-      <button
+      </Pressable>
+      <Pressable
         className="btn"
         title={shortcutTitle('Deny', 'deny')}
         onClick={() => {
@@ -211,7 +212,7 @@ function ApproveDeny({ keys, onApprove, onDeny }: { keys: AskKeys; onApprove: ()
         }}
       >
         Deny
-      </button>
+      </Pressable>
     </div>
   );
 }

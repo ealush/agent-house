@@ -1,0 +1,294 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { announce } from './announce.ts';
+import { Drag, project, settle } from './gesture.ts';
+import { Icon, type IconName } from './icons.tsx';
+import { calm } from './motion.ts';
+import { Pressable } from './Pressable.tsx';
+
+// Toasts, as the app's (SceneModel.toast, Overlays.swift): a banner at the top that says what
+// happened without stopping you. Up to four at once, newest at the bottom; each with a glyph
+// for its tone, an action or a counted-down Undo, a swipe (or ×) to put it away. A failure
+// stays at least ten seconds and has ×; nothing goes while the pointer or focus is on it.
+// Every toast is said through announce() (a failure assertively).
+//
+//   toast('Copied the link')
+//   toast({ text: "Couldn't send", detail: reason, tone: 'error' })
+//   toast({ text: 'Note deleted', undo: () => restore(note) })
+
+export type ToastTone = 'info' | 'success' | 'error';
+
+export type ToastOptions = {
+  text: string;
+  /** A second line: the reason something failed. */
+  detail?: string;
+  tone?: ToastTone;
+  icon?: IconName;
+  /** One button: it runs, and the toast goes. */
+  action?: { label: string; run: () => void };
+  /** An Undo button with a countdown ring for as long as the toast stays. */
+  undo?: () => void;
+  /** How long it stays (ms); by default as long as it takes to read. */
+  ms?: number;
+};
+
+type Item = ToastOptions & { id: number; ms: number; tone: ToastTone; leaving: boolean };
+
+/** The most shown at once; a fifth pushes the oldest out. */
+const MAX = 4;
+/** A failure stays at least this long. */
+const ERROR_MS = 10_000;
+/** Time to read an Undo and reach it. */
+const UNDO_MS = 6000;
+/** The exit (styles.css .toast.out), before it's removed. */
+const OUT_MS = 200;
+
+let items: Item[] = [];
+let nextId = 1;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+let mounted = 0;
+
+/** As long as it takes to read: a short confirmation goes quickly, a failure stays. */
+function readingTime(t: ToastOptions): number {
+  if (t.ms) return t.ms;
+  if (t.undo) return UNDO_MS;
+  const words = `${t.text} ${t.detail ?? ''}`.length;
+  const ms = Math.min(4500, Math.max(1600, 1200 + words * 55));
+  return t.tone === 'error' ? Math.max(ERROR_MS, ms) : ms;
+}
+
+/** Show a toast; returns its id (for dismissToast). */
+export function toast(t: string | ToastOptions): number {
+  const opts = typeof t === 'string' ? { text: t } : t;
+  const item: Item = { ...opts, id: nextId++, tone: opts.tone ?? 'info', ms: readingTime(opts), leaving: false };
+  const live = items.filter((i) => !i.leaving);
+  // The same words already up: that one stays, said again (the same words twice are said twice).
+  const same = live.find((i) => i.text === item.text && i.detail === item.detail && i.tone === item.tone && !i.undo && !item.undo);
+  if (same) items = items.filter((i) => i !== same);
+  items = [...items.filter((i) => !i.leaving), item].slice(-MAX);
+  emit();
+  announce(item.detail ? `${item.text}. ${item.detail}` : item.text, item.tone === 'error' ? 'assertive' : 'polite');
+  return item.id;
+}
+
+/** Put a toast away (it rises out first). */
+export function dismissToast(id: number) {
+  const item = items.find((i) => i.id === id);
+  if (!item || item.leaving) return;
+  items = items.map((i) => (i === item ? { ...i, leaving: true } : i));
+  emit();
+  window.setTimeout(
+    () => {
+      items = items.filter((i) => i.id !== id);
+      emit();
+    },
+    calm() ? 0 : OUT_MS,
+  );
+}
+
+/** Whether a region is on the page to show toasts (one is, once the app or the lock screen is up). */
+export const toastsShown = () => mounted > 0;
+
+function useToasts() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => items,
+  );
+}
+
+/** The modal dialog on top, if one is open: what's behind it is inert, so toasts show from inside it. */
+function topModal(): HTMLDialogElement | null {
+  try {
+    return [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).pop() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Shows the stack in the top layer: over an open sheet or dialog, which a z-index can't reach. */
+function onTop(el: HTMLElement | null) {
+  if (!el) return;
+  // With a session's title bar in view the toasts sit under it, not over the title you just arrived at.
+  el.style.top = '';
+  if (!document.querySelector('dialog[open]')) {
+    const bars = [...document.querySelectorAll<HTMLElement>('.mobile-session-chrome, .session-head')]
+      .filter((h) => h.checkVisibility?.() !== false)
+      .map((h) => h.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.top < 60);
+    if (bars.length) el.style.top = `${Math.round(Math.max(...bars.map((r) => r.bottom)) + 8)}px`;
+  }
+  try {
+    if (!el.matches(':popover-open')) el.showPopover?.();
+  } catch {}
+}
+
+/**
+ * Where toasts show: one, mounted once (App and the lock screen). Under a modal dialog it
+ * moves inside it, so its buttons can still be reached.
+ */
+export function Toasts() {
+  const all = useToasts();
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  // Nothing goes while the pointer rests on a toast or focus is in one.
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  const section = useRef<HTMLElement | null>(null);
+  // Left by the pointer: told by where it moves next (a toast swiped away from under it, its
+  // pointer captured, never says it was left).
+  useEffect(() => {
+    if (!hovered) return;
+    const away = (e: PointerEvent) => {
+      if (!section.current?.contains(e.target as Node)) setHovered(false);
+    };
+    document.addEventListener('pointermove', away, true);
+    document.addEventListener('pointerup', away, true);
+    return () => {
+      document.removeEventListener('pointermove', away, true);
+      document.removeEventListener('pointerup', away, true);
+    };
+  }, [hovered]);
+  useEffect(() => {
+    mounted++;
+    // The page's older way to ask for one, still taken: window.dispatchEvent(new CustomEvent('ah:toast', { detail: text })).
+    const onEvent = (e: Event) => void toast(String((e as CustomEvent).detail));
+    window.addEventListener('ah:toast', onEvent);
+    return () => {
+      mounted--;
+      window.removeEventListener('ah:toast', onEvent);
+    };
+  }, []);
+  // A new toast looks for the dialog on top; while it's in one, a dialog closing brings it back.
+  const newest = all.at(-1)?.id;
+  useLayoutEffect(() => setHost(topModal()), [newest]);
+  useEffect(() => {
+    if (!host || !all.length) return;
+    const t = window.setInterval(() => {
+      if (!host.isConnected || !(host as HTMLDialogElement).open) setHost(topModal());
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [host, all.length]);
+  if (!all.length) return null;
+  const stack = (
+    <section
+      key={host ? 'in-dialog' : 'page'}
+      ref={(el) => {
+        section.current = el;
+        onTop(el);
+      }}
+      popover="manual"
+      className="toast-stack"
+      aria-label="Notifications"
+      data-paused={paused || undefined}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocused(false)}
+    >
+      {all.map((t) => (
+        <ToastView key={t.id} t={t} paused={paused} />
+      ))}
+    </section>
+  );
+  return host ? createPortal(stack, host) : stack;
+}
+
+const GLYPH: Record<ToastTone, IconName | null> = { info: null, success: 'check', error: 'alert' };
+
+function ToastView({ t, paused }: { t: Item; paused: boolean }) {
+  const el = useRef<HTMLDivElement>(null);
+  // Time left, counted only while it isn't paused.
+  const left = useRef(t.ms);
+  useEffect(() => {
+    if (paused || t.leaving) return;
+    const from = performance.now();
+    const timer = window.setTimeout(() => dismissToast(t.id), left.current);
+    return () => {
+      window.clearTimeout(timer);
+      left.current = Math.max(400, left.current - (performance.now() - from));
+    };
+  }, [paused, t.leaving, t.id]);
+
+  // Swiped away: sideways or up, from anywhere on it but its buttons.
+  const drag = useRef<Drag | null>(null);
+  const onDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as Element).closest('button, a')) return;
+    drag.current = new Drag(e.clientX, e.clientY, e.timeStamp);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || !el.current) return;
+    d.move(e.clientX, e.clientY, e.timeStamp);
+    const up = Math.min(0, d.dy);
+    el.current.style.transform = `translate3d(${d.dx}px, ${up}px, 0)`;
+    el.current.style.opacity = String(1 - Math.min(0.8, Math.max(Math.abs(d.dx) / 240, -up / 80)));
+  };
+  const onUp = (e?: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    const node = el.current;
+    if (!d || !node) return;
+    const v = d.velocity(e?.timeStamp);
+    const sideways = Math.abs(project(d.dx, v.x)) > node.offsetWidth * 0.4;
+    const upward = project(Math.min(0, d.dy), Math.min(0, v.y)) < -40;
+    if (sideways || upward) {
+      const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, -120%, 0)`;
+      settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth });
+      dismissToast(t.id);
+      return;
+    }
+    settle(node, { transform: 'translate3d(0, 0, 0)', opacity: '1' }, { commit: false }).finished.then(
+      () => {
+        node.style.transform = '';
+        node.style.opacity = '';
+      },
+      () => {},
+    );
+  };
+
+  const glyph = t.icon ?? GLYPH[t.tone];
+  const run = (fn: () => void) => () => {
+    dismissToast(t.id);
+    fn();
+  };
+  return (
+    <div
+      ref={el}
+      className={`toast ${t.tone} ${t.leaving ? 'out' : ''}`}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
+      {glyph && (
+        <span className="toast-glyph" aria-hidden>
+          <Icon name={glyph} size={16} />
+        </span>
+      )}
+      <span className="toast-text">
+        {t.text}
+        {t.detail && <span className="toast-detail">{t.detail}</span>}
+      </span>
+      {t.undo && (
+        <Pressable className="toast-act toast-undo" haptic="tap" style={{ '--ms': `${t.ms}ms`, '--play': paused ? 'paused' : 'running' } as React.CSSProperties} onClick={run(t.undo)}>
+          Undo
+        </Pressable>
+      )}
+      {t.action && (
+        <Pressable className="toast-act" haptic="tap" onClick={run(t.action.run)}>
+          {t.action.label}
+        </Pressable>
+      )}
+      {t.tone === 'error' && (
+        <Pressable className="toast-x icon-btn small" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+          <Icon name="close" size={14} />
+        </Pressable>
+      )}
+    </div>
+  );
+}

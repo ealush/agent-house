@@ -2,6 +2,7 @@ import { Component, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
+import { Toasts } from './toast.tsx';
 import { authApi, type AuthStatus } from './auth.ts';
 import { openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
@@ -141,5 +142,6 @@ createRoot(document.getElementById('root')!).render(
   <Boundary>
     <AskHost />
     <Gate />
+    <Toasts />
   </Boundary>,
 );

@@ -33,6 +33,7 @@ const PATHS: Record<string, string> = {
   // iOS's share glyph: an arrow up out of a box.
   share: 'M12 3v12M8 7l4-4 4 4M7 10H5v11h14V10h-2',
   check: 'M20 6 9 17l-5-5',
+  alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5v5.5M12 16.5h.01',
   commands: 'M4 7h16M4 12h7M4 17h16M14 10l3 2-3 2',
   keyboard: 'M2 5h20v14H2zM5.5 8h3.2v2.6H5.5zM10.4 8h3.2v2.6h-3.2zM15.3 8h3.2v2.6h-3.2zM5.5 13h13v2.4h-13z',
   'panel-right': 'M4 5h16v14H4zM15 5v14',

@@ -75,6 +75,7 @@ import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
 import { Finishes } from '../server/finishes.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
+import { toast } from './toast.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
@@ -129,22 +130,6 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
     },
   ];
 }
-
-/** Shows a popover element in the top layer: over an open sheet or dialog, which a z-index can't reach.
- * With a session's title bar in view the toast sits under it, not over the title you just arrived at. */
-const onTop = (el: HTMLElement | null) => {
-  if (!el) return;
-  if (!document.querySelector('dialog[open]')) {
-    const bars = [...document.querySelectorAll<HTMLElement>('.mobile-session-chrome, .session-head')]
-      .filter((h) => h.checkVisibility?.() !== false)
-      .map((h) => h.getBoundingClientRect())
-      .filter((r) => r.height > 0 && r.top < 60);
-    if (bars.length) el.style.top = `${Math.round(Math.max(...bars.map((r) => r.bottom)) + 8)}px`;
-  }
-  try {
-    el.showPopover?.();
-  } catch {}
-};
 
 // URL hash: "#<uid>" (local session), "#<host>/<uid>" (peer session),
 // "#interrupted" (the Inbox, where interrupted sessions are), "#sessions" (the Inbox, which
@@ -232,9 +217,6 @@ export function App({ onLock }: { onLock: () => void }) {
   const [focusSearch, setFocusSearch] = useState(0);
   const [pastChatJump, setPastChatJump] = useState<{ host: string; uid: string; msgId: number } | null>(null);
   const [dialog, setDialog] = useState<'worktrees' | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [toastOut, setToastOut] = useState(false);
-  const toastNow = useRef<string | null>(null);
   const [replyKey, setReplyKey] = useState(0);
   // Portrait phones, and a phone turned sideways: short, coarse, and still
   // narrower than an iPad. The same query is in web/styles.css. A sideways
@@ -902,20 +884,8 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   }
 
-  function flash(msg: string) {
-    toastNow.current = msg;
-    setToast(msg);
-    setToastOut(false);
-    // Said too, through a region that was there before it (announce.ts).
-    say(msg);
-    // As long as it takes to read: a short confirmation goes quickly, an error stays.
-    // It rises away before it goes, instead of vanishing mid-read.
-    const ms = Math.min(4500, Math.max(1600, 1200 + msg.length * 55));
-    window.setTimeout(() => toastNow.current === msg && setToastOut(true), ms - 200);
-    window.setTimeout(() => {
-      setToast((t) => (t === msg ? null : t));
-    }, ms);
-  }
+  /** A toast (toast.tsx): said too, and gone once it's been read. */
+  const flash = (msg: string) => void toast(msg);
 
   // In-page notifications are the fallback when Web Push isn't on (plain http).
   function announce(windows: Win[]) {
@@ -1114,7 +1084,7 @@ export function App({ onLock }: { onLock: () => void }) {
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
-      flash(errorText(e));
+      void showError(e, "Couldn't answer");
     }
     refresh(w.host);
   }
@@ -1226,13 +1196,6 @@ export function App({ onLock }: { onLock: () => void }) {
       .catch((e) => showError(e, "Couldn't remove it from history"));
     refresh(h.host);
   };
-
-  // Composer notices ("Switched to Sonnet 5.5", "Interrupted") come in as events.
-  useEffect(() => {
-    const onToast = (e: Event) => flash(String((e as CustomEvent).detail));
-    window.addEventListener('ah:toast', onToast);
-    return () => window.removeEventListener('ah:toast', onToast);
-  }, []);
 
   const presetFor = (host: string, id: string | null) => (id ? hostState(host)?.presets.find((p) => p.id === id) : undefined);
 
@@ -1395,7 +1358,7 @@ export function App({ onLock }: { onLock: () => void }) {
             // One move can save several rows: refresh once they are all saved,
             // so the list never shows a half-applied order (and rows don't bounce).
             const batch = (reorders.current[host] ??= []);
-            batch.push(clientFor(host).order(uid, order).catch((e) => flash(errorText(e))));
+            batch.push(clientFor(host).order(uid, order).catch((e) => void showError(e, "Couldn't move it")));
             if (batch.length > 1) return;
             queueMicrotask(() => {
               delete reorders.current[host];
@@ -1792,11 +1755,6 @@ export function App({ onLock }: { onLock: () => void }) {
         <UpdateOffer />
         <Reach error={error} host={state?.hostname ?? null} />
       </Suspense>
-      {toast && (
-        <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} aria-hidden>
-          {toast}
-        </div>
-      )}
     </div>
     </SessionActionsContext.Provider>
     </ReviewContext.Provider>
