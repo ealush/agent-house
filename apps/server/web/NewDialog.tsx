@@ -19,7 +19,9 @@ import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
-import { clipboardFiles } from './clipboard.ts';
+import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
+import { SuggestList, useSuggestions } from './Suggest.tsx';
+import { appendSaid } from './dictation.ts';
 import { useFileDrop } from './useFileDrop.ts';
 
 type Props = {
@@ -242,6 +244,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }, [draftKey]);
   const fileInput = useRef<HTMLInputElement>(null);
   const promptArea = useRef<HTMLTextAreaElement>(null);
+  // The first message's box is a composer too (composerCore.tsx, New session's role): @ completes
+  // the files of the folder it will run in, and it can be dictated into.
+  const [promptCaret, setPromptCaret] = useState(0);
+  const syncPromptCaret = () => setPromptCaret(promptArea.current?.selectionStart ?? 0);
   const [extraArgs, setExtraArgs] = useState('');
   const [more, setMore] = useState(false);
   const [projects, setProjects] = useState<string[]>([]);
@@ -380,6 +386,18 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
 
   // What's attached is a chip where it was put, as in a session's box: its path goes there.
   const chips: Chip[] = isShell ? [] : attachmentChips(files, prompt);
+  const completion = useCompletion(isShell ? 'shell' : 'new-session', prompt, promptCaret);
+  const suggestions = useSuggestions(client, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
+  const picker = useCompletionPicker(completion, suggestions, (item, t) => {
+    const at = t.start + item.value.length;
+    setPrompt(prompt.slice(0, t.start) + item.value + prompt.slice(t.end));
+    setPromptCaret(at);
+    requestAnimationFrame(() => {
+      promptArea.current?.focus();
+      promptArea.current?.setSelectionRange(at, at);
+    });
+  });
+  const mic = useComposerMic(isShell ? 'shell' : 'new-session', (said) => setPrompt((p) => appendSaid(p, said)));
   /** Files just attached: each its token, put in the prompt where the caret is. */
   function placeFiles(added: Attachment[]) {
     const taken = new Set(filesNow.current.flatMap((f) => (f.token ? [f.token] : [])));
@@ -794,11 +812,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
           <div className="ns-prompt-head">
             <label htmlFor="ns-prompt">Prompt</label>
-            {!isShell && (
-              <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-                <Icon name="attach" size={16} />
-              </button>
-            )}
+            <span className="ns-prompt-tools">
+              {!isShell && (
+                <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+                  <Icon name="attach" size={16} />
+                </button>
+              )}
+              <ComposerMic mic={mic} className="icon-btn small" />
+            </span>
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
               attach(e.target.files);
               // Picking the same file again should attach it again.
@@ -811,18 +832,19 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             id="ns-prompt"
             className={chips.length ? 'prose has-mentions' : 'prose'}
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onPaste={(e) => {
-              // Screenshots often arrive via items with an empty files list.
-              const pasted = isShell ? [] : clipboardFiles(e.clipboardData);
-              if (pasted.length) {
-                e.preventDefault();
-                attach(pasted);
-              }
+            {...picker.field}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              setPromptCaret(e.target.selectionStart ?? e.target.value.length);
             }}
+            onSelect={syncPromptCaret}
+            onClick={syncPromptCaret}
+            onKeyDown={(e) => void picker.onKey(e)}
+            onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
             rows={initialPrompt ? 8 : 3}
             placeholder={isShell ? 'Optional. Sent once the session starts.' : 'Optional. Sent once the session starts, with any files.'}
           />
+          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
         </div>
 

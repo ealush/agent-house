@@ -7759,12 +7759,24 @@ ul.queue-items {
   position: relative;
 }
 
+/* @ completes there too (composerCore.tsx): under the box, over what follows it. */
+.ns-prompt .suggest {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
 .ns-prompt-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-height: 24px;
   margin-bottom: 4px;
+}
+
+.ns-prompt-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .ns-prompt-head label {
@@ -11185,6 +11197,14 @@ label:has(> input[type='checkbox'][switch]) {
   flex: 1;
   flex-direction: column;
 }
+/* Dictation into a note (composerCore.tsx): in the corner, out of the text's way. */
+.note-mic {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+}
+
 .note-suggest {
   position: absolute;
   left: 12px;
