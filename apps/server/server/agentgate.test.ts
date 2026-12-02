@@ -345,6 +345,32 @@ test("a working Claude's own command and status line aren't a sign-in", () => {
   assert.equal(readGate(login, claude, [], { hooked: true })?.gate.kind, 'signin');
 });
 
+// On the phone (2026-12-02): a message to Gemini (agy) about logging in, echoed while it worked,
+// read as "Needs you to sign in": its words, agy's ">" prompt box taken for a field, and its
+// "esc to cancel" turn footer taken for a modal's.
+test("a message about signing in, above agy's prompt box mid-turn, isn't a sign-in", () => {
+  const gemini = compileGates(DEFAULT_PRESETS.find((p) => p.id === 'gemini')!);
+  const rule = '─'.repeat(46);
+  const working = [
+    rule,
+    '> Just make sure, because the settings screen',
+    '  would be after you log in to your server, but',
+    "  if you haven't logged into the server yet, you",
+    "  won't be able to install the server locally.",
+    '  So maybe this should be before even this, the',
+    '  signing or passkey screen.',
+    '',
+    '⣾ Generating...',
+    rule,
+    '>',
+    rule,
+    '● [12:34:36] ./scripts/check-mise.sh… running',
+    'esc to cancel       auto · Gemini 4 Neon · high',
+  ];
+  assert.equal(readGate(working, gemini), null);
+  assert.equal(readGate(working.slice(-8), gemini, working.slice(0, -8)), null, 'with its words scrolled above a short window');
+});
+
 // On the phone (2026-11-27, video): Claude Code's sign-in expired, and its code-paste screen read
 // as a sign-in only while "Paste code here if prompted >" was the bottom line: the card came and
 // went as Claude redrew at the phone's width, and offered no box for the code. With its hooks
