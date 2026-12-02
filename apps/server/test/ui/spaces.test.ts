@@ -344,7 +344,7 @@ test("desktop: a Space's notes are the notes editor (lists go on, its sync, a co
   await text.pressSequentially('second');
   assert.equal(await text.inputValue(), '# Spec one\n\n- first\n- second');
   await until(async () => (await hostNote(id)).markdown.endsWith('- second'), 10_000, 'the edit on the host');
-  await page.locator('.note-foot', { hasText: 'On the host' }).waitFor();
+  await page.locator('.note-foot .note-sync', { hasText: /^Saved$/ }).waitFor();
   await shot(page, 'spaces-13-notes-editor.png');
 
   // Changed on another device while this one couldn't reach the host: both kept, asked.

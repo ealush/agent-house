@@ -8,7 +8,9 @@ export function notesBook(): NotesBook {
   if (!shared) {
     shared = new NotesBook(api, { key: 'ah.notes' });
     // Closing the tab mid-word keeps the word.
-    addEventListener('pagehide', () => shared?.saveNow());
+    addEventListener('pagehide', () => void shared?.flush());
+    // A phone puts the page away (another app, the lock button) without a pagehide: what's typed goes now.
+    addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void shared?.flush());
     addEventListener('online', () => shared?.syncSoon(0));
   }
   return shared;

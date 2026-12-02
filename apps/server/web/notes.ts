@@ -64,7 +64,8 @@ export type Note = {
   error: string | null;
 };
 
-export type SyncWord = 'synced' | 'pending' | 'conflict' | 'refused';
+/** On the host; on its way (a pause after typing, then sent); kept here while the host is away; or stopped. */
+export type SyncWord = 'synced' | 'saving' | 'offline' | 'conflict' | 'refused';
 export type Resolution = 'mine' | 'theirs' | 'both';
 
 export const MAX_MARKDOWN = 1_048_576;
@@ -213,7 +214,8 @@ export class NotesBook {
   syncWord(n: Note): SyncWord {
     if (n.conflict) return 'conflict';
     if (n.error) return 'refused';
-    return n.version !== n.synced || n.pending || n.revision === 0 ? 'pending' : 'synced';
+    if (n.version === n.synced && !n.pending && n.revision !== 0) return 'synced';
+    return this.offline ? 'offline' : 'saving';
   }
   takeNotices(): string[] {
     const out = this.notices;
@@ -318,6 +320,14 @@ export class NotesBook {
       this.syncTimer = null;
       void this.sync();
     }, delay);
+  }
+
+  /** Now, not after the pause: kept on this device and sent (leaving a note, Done, the page going away). */
+  flush(): Promise<void> {
+    this.saveNow();
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+    return this.dirty().length ? this.sync() : Promise.resolve();
   }
 
   /** Pulls what changed on the host, then sends what changed here; one pass at a time. */
