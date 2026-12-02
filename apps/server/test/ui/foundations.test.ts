@@ -682,3 +682,47 @@ test('phone: the page can be pinch-zoomed, and no text field is small enough for
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("desktop: New session's first message and a note are composers too: @ completes a file there, the box points at the current choice, and each has a mic", { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // A browser that listens (Chromium has webkitSpeechRecognition; a headless one may not say so).
+  await ctx.addInitScript(() => {
+    const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
+    if (!w.SpeechRecognition && !w.webkitSpeechRecognition) w.webkitSpeechRecognition = class {};
+  });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.keyboard.press('Control+Shift+Enter');
+  const box = page.locator('#ns-prompt');
+  await box.waitFor();
+  // @ in the folder it will run in: one of the host's (files.roots), with a file to find.
+  writeFileSync(join(ah.dir, 'files', 'package-notes.md'), '# notes\n');
+  const folder = page.locator('.ns-screen input').first();
+  await folder.fill(join(ah.dir, 'files'));
+  await folder.press('Tab');
+  await box.click();
+  await box.pressSequentially('Read @packa');
+  const list = page.getByRole('listbox', { name: 'Files' });
+  await list.waitFor({ timeout: 10_000 });
+  const current = () => page.evaluate(() => {
+    const b = document.querySelector('#ns-prompt')!;
+    const id = b.getAttribute('aria-activedescendant');
+    const el = id ? document.getElementById(id) : null;
+    return el?.getAttribute('role') === 'option' && el.getAttribute('aria-selected') === 'true' && document.getElementById(b.getAttribute('aria-controls') ?? '')?.contains(el) ? el.textContent : null;
+  });
+  assert.match((await current()) ?? '', /package/, 'the box points at the current choice');
+  await page.keyboard.press('Tab');
+  await list.waitFor({ state: 'detached' });
+  assert.match(await box.inputValue(), /^Read @package-notes\.md/);
+  await page.locator('.ns-prompt').getByRole('button', { name: 'Dictate' }).waitFor();
+  await page.keyboard.press('Escape');
+  // A note's box.
+  await page.goto(`http://localhost:${ah.port}/#notes`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^New note/ }).first().click();
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.waitFor();
+  assert.equal(await note.getAttribute('aria-autocomplete'), 'list');
+  await page.locator('.note-input').getByRole('button', { name: 'Dictate' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

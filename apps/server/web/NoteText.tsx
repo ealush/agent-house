@@ -7,7 +7,6 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { showError } from './ask.tsx';
 import { shellQuote, type HostApi } from './api.ts';
 import { AttachmentTiles, attachmentChips, thumbnail, type Attachment } from './attachments.tsx';
-import { clipboardFiles } from './clipboard.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { Pictures } from './gui/Gallery.tsx';
 import './gui/gui.css';
@@ -17,7 +16,9 @@ import { MentionLayer, TEXT_LAYOUT, type Chip } from './MentionLayer.tsx';
 import { findMentions, MENTION_HREF, moveMention, remarkMentions, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { noteMarkdown, shownText, tokenPaths } from './noteText.ts';
 import { continueList, type Note, type NotesBook } from './notes.ts';
-import { SuggestList, triggerAt, useSuggestions } from './Suggest.tsx';
+import { SuggestList, useSuggestions } from './Suggest.tsx';
+import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
+import { appendSaid } from './dictation.ts';
 import { uploadToken } from './uploads.ts';
 import { useFileDrop } from './useFileDrop.ts';
 
@@ -153,27 +154,23 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
     files.write(next.text);
   };
 
-  // The @ completion: files in the note's folder (a note has no "/" commands).
-  const [dismissed, setDismissed] = useState<number | null>(null);
-  const [pick, setPick] = useState(0);
-  const raw = triggerAt(text, caret);
-  const typed = raw?.kind === 'file' ? raw : null;
-  const trigger = typed && typed.start !== dismissed ? typed : null;
+  // The @ completion (composerCore.tsx, a note's role): files in the note's folder (a note has no "/" commands).
+  const completion = useCompletion('note', text, caret);
+  const { trigger } = completion;
   const found = useSuggestions(client, '', trigger, dir);
   const suggestions = absolute ? found.map((it) => ({ ...it, value: `@${dir.replace(/\/+$/, '')}/${it.value.slice(1)}` })) : found;
-  const suggesting = !!trigger && suggestions.length > 0;
-  useEffect(() => setPick(0), [trigger?.query]);
-  const [place, setPlace] = useState<{ top: number; above: boolean } | null>(null);
-  useLayoutEffect(() => setPlace(suggesting && area.current ? caretPlace(area.current, trigger.start) : null), [suggesting, trigger?.start, text]);
-  function accept(i: number) {
-    const item = suggestions[i];
-    if (!item || !trigger) return;
-    set({ text: text.slice(0, trigger.start) + item.value + text.slice(trigger.end), caret: trigger.start + item.value.length });
+  const picker = useCompletionPicker(completion, suggestions, (item, t) => {
+    set({ text: text.slice(0, t.start) + item.value + text.slice(t.end), caret: t.start + item.value.length });
     area.current?.focus();
-  }
+  });
+  const { suggesting } = picker;
+  const [place, setPlace] = useState<{ top: number; above: boolean } | null>(null);
+  useLayoutEffect(() => setPlace(suggesting && trigger && area.current ? caretPlace(area.current, trigger.start) : null), [suggesting, trigger?.start, text]);
+  // Dictation goes in at the end, as in a session's box.
+  const mic = useComposerMic('note', (said) => set({ text: appendSaid(text, said), caret: appendSaid(text, said).length }));
 
   // Chips: the files the text names that are there, and what it carries; not the one being completed.
-  const typing = typed?.start;
+  const typing = completion.raw?.start;
   const tokens = new Set(files.tiles.map((f) => f.token));
   const mentions = useFileMentions(client.fs, dir, text, typing);
   const chips: Chip[] = [...mentions.filter((m) => !tokens.has(m.path)), ...attachmentChips(files.tiles, text).filter((m) => m.start !== typing)].sort((a, b) => a.start - b.start);
@@ -200,23 +197,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Safari can report the final IME Enter as keyCode 229 after isComposing clears.
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-    if (suggesting) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        setPick((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length);
-        return;
-      }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-        e.preventDefault();
-        accept(pick);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setDismissed(trigger.start);
-        return;
-      }
-    }
+    if (picker.onKey(e)) return;
     // Return in a list item starts the next item; on an empty item it ends the list.
     if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
     const el = e.currentTarget;
@@ -250,20 +231,15 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
           }}
           onSelect={syncCaret}
           onClick={syncCaret}
+          {...picker.field}
           onKeyDown={onKey}
-          onPaste={(e) => {
-            // Screenshots often arrive via items with an empty files list.
-            const pasted = clipboardFiles(e.clipboardData);
-            if (pasted.length) {
-              e.preventDefault();
-              attach(pasted);
-            }
-          }}
+          onPaste={pasteFiles(attach)}
         />
         {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropChip} onMove={(m, to) => set(moveMention(text, m, to, chips.filter((c) => c.start !== m.start)))} />}
+        <ComposerMic mic={mic} className="icon-btn small note-mic" />
         {suggesting && place && (
           <div className={`note-suggest ${place.above ? 'above' : ''}`} style={{ top: place.top }}>
-            <SuggestList items={suggestions} index={pick} kind="file" onPick={accept} />
+            <SuggestList {...picker.list} items={suggestions} index={picker.index} kind="file" onPick={picker.take} />
           </div>
         )}
       </div>

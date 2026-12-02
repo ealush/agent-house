@@ -5,10 +5,10 @@ import { haptic } from './haptic.ts';
 import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
-import { clipboardFiles } from './clipboard.ts';
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { ComposerOptions } from './ComposerOptions.tsx';
-import { SuggestList, triggerAt, useSuggestions } from './Suggest.tsx';
+import { SuggestList, useSuggestions } from './Suggest.tsx';
+import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import { QueueTray, type QueueTrayHandle } from './QueueTray.tsx';
@@ -22,7 +22,7 @@ import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLin
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { FilePreview } from './FilePreview.tsx';
-import { appendSaid, canDictate, useDictation } from './dictation.ts';
+import { appendSaid } from './dictation.ts';
 
 /** Touch only (a phone, an iPad without a pointer): no keys to name in hints, as keycaps drop there. */
 const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -174,18 +174,25 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   // Autocomplete: "/" commands and "@" files, for agents (a shell has its own completion).
   const [caret, setCaret] = useState(0);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const [pick, setPick] = useState(0);
-  const rawTrigger = isShell ? null : triggerAt(text, caret);
-  const triggerKey = rawTrigger ? `${rawTrigger.kind}:${rawTrigger.start}` : null;
-  const trigger = rawTrigger && triggerKey !== dismissed ? rawTrigger : null;
+  // What's being completed (composerCore.tsx, the session's role; a shell's @ and / are the shell's).
+  const completion = useCompletion(isShell ? 'shell' : 'session', text, caret);
+  const { raw: rawTrigger, trigger } = completion;
   // "#" also completes the reviews on this page's host: their links (web/reviewLinks.ts).
   const reviewHere = useContext(ReviewContext);
   const reviewState = reviewHere?.state ?? null;
   const reviewLinks = useMemo(() => (reviewHere ? { state: reviewState, origin: location.origin } : undefined), [reviewHere, reviewState]);
   const suggestions = useSuggestions(client, target, trigger, undefined, sessions, w?.space || w?.project, reviewLinks);
-  const suggesting = !!trigger && suggestions.length > 0;
-  useEffect(() => setPick(0), [trigger?.kind, trigger?.query]);
+  const picker = useCompletionPicker(completion, suggestions, (item, t) => {
+    const next = text.slice(0, t.start) + item.value + text.slice(t.end);
+    const at = t.start + item.value.length;
+    setText(next);
+    setCaret(at);
+    requestAnimationFrame(() => {
+      area.current?.focus();
+      area.current?.setSelectionRange(at, at);
+    });
+  });
+  const { suggesting } = picker;
   const syncCaret = () => setCaret(area.current?.selectionStart ?? 0);
 
   // "@path" naming a file that's there: a chip in the text, opened or removed from it.
@@ -239,19 +246,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setCaret(next.caret);
     cursor.current = -1;
     requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
-  }
-
-  function accept(i: number) {
-    const item = suggestions[i];
-    if (!item || !trigger) return;
-    const next = text.slice(0, trigger.start) + item.value + text.slice(trigger.end);
-    const at = trigger.start + item.value.length;
-    setText(next);
-    setCaret(at);
-    requestAnimationFrame(() => {
-      area.current?.focus();
-      area.current?.setSelectionRange(at, at);
-    });
   }
 
   // "Edit" on a queued message puts its text back here.
@@ -434,7 +428,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }));
 
   /** Voice input via the browser's speech recognition; text lands in the box for review. */
-  const { listening, toggle: toggleMic } = useDictation((said) => setText((t) => appendSaid(t, said)));
+  const mic = useComposerMic(isShell ? 'shell' : 'session', (said) => setText((t) => appendSaid(t, said)));
+  const { listening } = mic;
 
   // ---------- model / effort / mode chip
 
@@ -469,7 +464,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         submit();
       }}
     >
-      {suggesting && trigger && <SuggestList items={suggestions} index={pick} kind={trigger.kind} onPick={accept} />}
+      {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {draftSync.from && (
         <div className="composer-from" role="status">
           <Icon name="send" size={11} /> Continued from {draftSync.from}
@@ -485,6 +480,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           value={text}
           enterKeyHint={touchOnly ? 'enter' : 'send'}
           aria-label={isShell ? 'Command' : 'Message'}
+          {...picker.field}
           autoCapitalize={isShell ? 'off' : 'sentences'}
           autoCorrect={isShell ? 'off' : 'on'}
           spellCheck={!isShell}
@@ -501,23 +497,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
             // The phone's Return is for paragraphs. Hardware keyboards retain Enter-to-send.
             if (touchOnly && e.key === 'Enter' && !e.metaKey && !e.ctrlKey) return;
-            if (suggesting && !e.nativeEvent.isComposing) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                setPick((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length);
-                return;
-              }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-                e.preventDefault();
-                accept(pick);
-                return;
-              }
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                setDismissed(triggerKey);
-                return;
-              }
-            }
+            if (picker.onKey(e)) return;
             if (e.key === 'Escape' && !text && !files.length && working && !isShell) {
               // Like the agent's own Esc: an empty composer stops the turn.
               e.preventDefault();
@@ -535,14 +515,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               recall(-1);
             }
           }}
-          onPaste={(e) => {
-            // Screenshots often arrive via items with an empty files list.
-            const pasted = clipboardFiles(e.clipboardData);
-            if (pasted.length) {
-              e.preventDefault();
-              attach(pasted);
-            }
-          }}
+          onPaste={pasteFiles(attach)}
         />
         {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
       </div>
@@ -573,11 +546,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             // Picking the same file again should attach it again.
             e.target.value = '';
           }} />
-          {canDictate && !isShell && (
-            <button type="button" className={`icon-btn ${listening ? 'live' : ''}`} title={listening ? 'Stop dictation' : 'Dictate'} aria-pressed={listening} onClick={toggleMic}>
-              <Icon name="mic" />
-            </button>
-          )}
+          <ComposerMic mic={mic} />
           {showStop ? (
             <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={stop}>
               <span className="stop-square" />
