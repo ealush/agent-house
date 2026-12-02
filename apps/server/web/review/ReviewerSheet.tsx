@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { calm } from '../motion.ts';
 
 type Detent = 'half' | 'full';
@@ -9,8 +9,13 @@ type Detent = 'half' | 'full';
  * the full height to read a long answer. Drag its top (or tap the grabber) to
  * move between the two; drag it down from half, or tap above it, to put it away.
  * It sits over the keyboard's top edge while you type (viewport.ts --vh).
+ *
+ * A modal dialog, as the app's sheet is: the page under it is inert to a screen reader and to
+ * Tab, the question takes focus when it opens, Escape puts it away, and focus goes back to
+ * the button that opened it.
  */
-export function ReviewerSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function ReviewerSheet({ onClose, opener, children }: { onClose: () => void; opener?: HTMLElement | null; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const ref = useRef<HTMLElement>(null);
   const [detent, setDetent] = useState<Detent>('half');
   const [leaving, setLeaving] = useState(false);
@@ -22,13 +27,22 @@ export function ReviewerSheet({ onClose, children }: { onClose: () => void; chil
     setTimeout(onClose, 220);
   };
 
-  // Escape puts it away, as a dialog's would.
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close();
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    const back = opener ?? (document.activeElement as HTMLElement | null);
+    if (!d.open) d.showModal();
+    // What sized itself while the dialog was still closed (display: none) measured nothing: the question's field again, now it shows.
+    for (const t of d.querySelectorAll<HTMLTextAreaElement>('.sidechat-field textarea')) {
+      t.style.height = 'auto';
+      t.style.height = `${t.scrollHeight}px`;
+    }
+    // showModal() takes focus to its first control: the question gets it (the close button when there's no model to ask).
+    const field = d.querySelector<HTMLTextAreaElement>('.sidechat-field textarea:not(:disabled)');
+    (field ?? d.querySelector<HTMLElement>('.reviewer-head button'))?.focus({ preventScroll: true });
+    return () => {
+      if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
     };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
   }, []);
 
   const start = (e: React.PointerEvent) => {
@@ -63,12 +77,20 @@ export function ReviewerSheet({ onClose, children }: { onClose: () => void; chil
   };
 
   return (
-    <>
+    <dialog
+      ref={dialog}
+      className="rs-dialog"
+      aria-label="Reviewer"
+      onCancel={(e) => {
+        // Escape: the sheet slides away rather than vanishing.
+        e.preventDefault();
+        close();
+      }}
+    >
       <div className={`rs-scrim ${detent} ${leaving ? 'leaving' : ''}`} aria-hidden onClick={close} />
       <section
         ref={ref}
         className={`reviewer-sheet ${detent} ${leaving ? 'leaving' : ''}`}
-        aria-label="Reviewer"
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}
@@ -79,6 +101,6 @@ export function ReviewerSheet({ onClose, children }: { onClose: () => void; chil
         </button>
         {children}
       </section>
-    </>
+    </dialog>
   );
 }

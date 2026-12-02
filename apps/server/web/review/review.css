@@ -3782,6 +3782,27 @@ button.findings-label {
 
 /* ---- on a phone: the reviewer as a sheet over the layer, at half height or pulled up */
 
+/* The modal dialog it lives in covers the screen and draws nothing itself: its scrim and
+   sheet are the ones below, fixed as before, now in the top layer. */
+.rs-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+}
+
+.rs-dialog::backdrop {
+  background: transparent;
+}
+
 .rs-scrim {
   position: fixed;
   inset: 0;

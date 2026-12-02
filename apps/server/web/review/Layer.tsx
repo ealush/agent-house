@@ -281,7 +281,7 @@ export function LayerView({
   onNavigate: (pr: number | null) => void;
   onOpenSession: (uid: string) => void;
   /** On a phone: bring up the reviewer's sheet (on a desktop it sits beside the layer), and how much waits in it. */
-  onReviewer: () => void;
+  onReviewer: (from: HTMLElement) => void;
   attached: number;
   /** Bring something to the reviewer's conversation, with the start of a question. */
   onDiscuss: (a: Attachment, note?: string) => void;
@@ -1325,7 +1325,7 @@ export function LayerView({
           ) : (
             <span className="grow hint bar-why">{layer.state === 'open' ? (layer.gates.find((g) => !g.ok)?.detail ?? layer.gates.find((g) => !g.ok)?.label ?? '') : STATUS_WORD[layer.status]}</span>
           )}
-          <button className="icon-btn round bar-reviewer" onClick={onReviewer} aria-label={attached ? `Reviewer, ${attached} attached` : 'Reviewer'} title="Reviewer">
+          <button className="icon-btn round bar-reviewer" onClick={(e) => onReviewer(e.currentTarget)} aria-label={attached ? `Reviewer, ${attached} attached` : 'Reviewer'} title="Reviewer">
             <Icon name="sparkle" size={18} />
             {attached > 0 && <span className="badge">{attached}</span>}
           </button>

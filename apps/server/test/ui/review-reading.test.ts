@@ -380,3 +380,45 @@ test('phone: a long file’s header stays pinned under the title bar while you r
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: the reviewer sheet is a modal dialog: it takes focus to the question, keeps Tab inside, and gives focus back', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const opener = page.getByRole('button', { name: 'Reviewer', exact: true });
+  await opener.tap();
+  const sheet = page.getByRole('dialog', { name: 'Reviewer' });
+  await sheet.waitFor({ timeout: 10_000 });
+  const question = sheet.getByRole('textbox');
+  await until(async () => question.evaluate((el) => el === document.activeElement), 10_000, 'the question has focus');
+  // The page under it is out of reach: Tab goes round the sheet (and out to the browser's own
+  // controls, as a modal dialog's does), never to the page under it.
+  assert.equal(await sheet.evaluate((el) => el.matches(':modal')), true);
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    const where = await sheet.evaluate((el) => (el.contains(document.activeElement) ? 'sheet' : document.activeElement === document.body ? 'browser' : (document.activeElement?.outerHTML.slice(0, 80) ?? 'none')));
+    assert.ok(where === 'sheet' || where === 'browser', `Tab ${i + 1} went to the page under the sheet: ${where}`);
+  }
+  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'phone-reviewer-modal.png') }));
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached', timeout: 10_000 });
+  await until(async () => opener.evaluate((el) => el === document.activeElement), 10_000, 'focus is back on the Reviewer button');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: with no model to ask, the reviewer sheet gives focus to where you add one', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [] }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Reviewer', exact: true }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Reviewer' });
+  const add = sheet.getByRole('link', { name: /Add one under Settings/ });
+  await add.waitFor({ timeout: 10_000 });
+  // The question can't be asked (it's disabled): focus doesn't fall out of the sheet to the page.
+  await until(async () => add.evaluate((el) => el === document.activeElement), 10_000, 'the Settings link has focus');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
