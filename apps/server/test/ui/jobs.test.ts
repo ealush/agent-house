@@ -85,3 +85,92 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+const hostJob = async (id: string) => (await http(ah, 'GET', `/api/jobs/${id}`)).json();
+
+test('desktop: a job of any kind is edited in place (what the form shows changes, the rest is kept); a new one asks you first; Cancel asks', { skip, timeout: 120_000 }, async () => {
+  const target = (await windows(ah)).find((w) => w.agent === 'claude' && w.title === 'Implement') ?? (await launch(ah, 'claude', ah.project, 'Implement'));
+  const made = await http(ah, 'POST', '/api/jobs', { body: { name: 'Morning sync', action: { kind: 'send', target: target.uid, text: 'Pull main and rerun the checks.' }, trigger: { kind: 'cron', expr: '30 9 * * 1-5', tz: 'UTC' }, policy: { retries: 2, concurrencyKey: 'sync' } } });
+  assert.equal(made.status, 201, made.body);
+  const { id } = made.json();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+
+  // Edit: the form as the job is.
+  const row = page.locator('.job-row', { hasText: 'Morning sync' });
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit job' });
+  await editor.waitFor();
+  assert.equal(await editor.getByLabel('Does').inputValue(), 'send');
+  assert.equal(await editor.getByLabel('Session', { exact: true }).inputValue(), target.uid);
+  assert.equal(await editor.getByLabel('Message', { exact: true }).inputValue(), 'Pull main and rerun the checks.');
+  assert.equal(await editor.getByLabel('When', { exact: true }).inputValue(), 'weekdays');
+  assert.equal(await editor.getByLabel('Time', { exact: true }).inputValue(), '09:30');
+  assert.equal(await editor.getByLabel('Retries', { exact: true }).inputValue(), '2');
+  await shot(page, 'jobs-4-edit.png');
+  await editor.getByLabel('Message', { exact: true }).fill('Pull main, rerun the checks, report.');
+  await editor.getByLabel('Time', { exact: true }).fill('08:45');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await editor.waitFor({ state: 'detached' });
+  await page.locator('.toast', { hasText: 'Saved “Morning sync”' }).waitFor();
+  const saved = await hostJob(id);
+  assert.deepEqual(saved.action, { kind: 'send', target: target.uid, text: 'Pull main, rerun the checks, report.' });
+  assert.deepEqual(saved.trigger, { kind: 'cron', expr: '45 8 * * 1-5', tz: 'UTC' });
+  assert.equal(saved.policy.retries, 2);
+  assert.equal(saved.policy.concurrencyKey, 'sync', "kept: the form doesn't show it");
+
+  // New: ask me first, then message a session, only when I run it.
+  await page.getByRole('button', { name: 'New job' }).click();
+  const fresh = page.getByRole('dialog', { name: 'New job' });
+  await fresh.getByLabel('Does').selectOption('decide');
+  await fresh.getByLabel('What to ask you').fill('Ship the release?');
+  await fresh.getByLabel('More about it').fill('The checks are green.');
+  await fresh.getByLabel('If you go ahead').selectOption('send');
+  await fresh.getByLabel('When', { exact: true }).selectOption('manual');
+  await fresh.getByRole('status').filter({ hasText: 'Choose a session to message.' }).waitFor();
+  assert.ok(await fresh.getByRole('button', { name: 'Schedule' }).isDisabled(), "not while something's missing");
+  await fresh.getByLabel('Session', { exact: true }).selectOption(target.uid);
+  await fresh.getByLabel('Message', { exact: true }).fill('Tag it and push.');
+  await shot(page, 'jobs-5-new-decide.png');
+  await fresh.getByRole('button', { name: 'Schedule' }).click();
+  await page.locator('.toast', { hasText: 'Added “Ship the release?”' }).waitFor();
+  const asked = ((await http(ah, 'GET', '/api/jobs')).json().jobs as Array<{ name: string; action: unknown; trigger: unknown }>).find((j) => j.name === 'Ship the release?')!;
+  assert.deepEqual(asked.action, { kind: 'decide', title: 'Ship the release?', body: 'The checks are green.', then: { kind: 'send', target: target.uid, text: 'Tag it and push.' } });
+  assert.deepEqual(asked.trigger, { kind: 'manual' });
+
+  // Cancel asks first: Keep It leaves it scheduled.
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  const ask = page.getByRole('dialog').filter({ hasText: 'Cancel “Morning sync”?' });
+  await ask.getByText("It won't run again").waitFor();
+  await ask.getByRole('button', { name: 'Keep It' }).click();
+  assert.equal((await hostJob(id)).state, 'scheduled');
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await ask.getByRole('button', { name: 'Cancel Job' }).click();
+  await until(async () => (await hostJob(id)).state === 'cancelled', 5000, 'cancelled');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a decision's long text reads in full on Show all", { skip, timeout: 60_000 }, async () => {
+  const body = `${'The reviewer went through every file. '.repeat(30)}THE END.`;
+  const job = (await http(ah, 'POST', '/api/jobs', { body: { name: 'Long read', action: { kind: 'decide', title: 'Read all of this?', body }, trigger: { kind: 'manual' } } })).json();
+  await http(ah, 'POST', `/api/jobs/${job.id}/run`);
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().jobs?.waiting?.some((w: { name: string }) => w.name === 'Long read'), 10000, 'decision waiting');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  const card = page.locator('.card-decision', { hasText: 'Read all of this?' });
+  await card.waitFor();
+  assert.ok(!(await card.innerText()).includes('THE END.'), 'cut at first');
+  await card.getByRole('button', { name: 'Show all' }).click();
+  assert.ok((await card.locator('.decision-body').innerText()).includes('THE END.'), 'all of it');
+  await shot(page, 'jobs-6-decision-all.png');
+  await card.getByRole('button', { name: 'Show less' }).click();
+  assert.ok(!(await card.innerText()).includes('THE END.'));
+  await card.getByRole('button', { name: 'Stop here' }).click();
+  await card.waitFor({ state: 'detached' });
+  await ctx.close();
+});

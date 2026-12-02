@@ -644,6 +644,8 @@ export function hostApi(base: string) {
     jobs: () => r<{ jobs: Job[]; state: JobsState }>('GET', '/api/jobs'),
     job: (id: string) => r<Job & { runs: JobRun[] }>('GET', `/api/jobs/${enc(id)}`),
     createJob: (body: { name: string; action: JobAction; trigger: JobTrigger; policy?: Record<string, unknown> }) => r<Job>('POST', '/api/jobs', body),
+    /** A job changed in place: what it does, when, and how it runs. */
+    updateJob: (id: string, body: { name?: string; action?: JobAction; trigger?: JobTrigger; policy?: Record<string, unknown> }) => r<Job>('PATCH', `/api/jobs/${enc(id)}`, body),
     jobVerb: (id: string, verb: 'pause' | 'resume' | 'cancel' | 'run') => r<Job | JobRun>('POST', `/api/jobs/${enc(id)}/${verb}`),
     decideRun: (runId: string, approve: boolean, note?: string) => r<JobRun>('POST', `/api/jobs/runs/${enc(runId)}/decide`, { approve, ...(note ? { note } : {}) }),
     // Scratchpads (server/notes, docs/spec/15-scratchpads.md); web/notes.ts keeps them.

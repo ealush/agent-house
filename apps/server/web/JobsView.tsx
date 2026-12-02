@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostApi, Job, JobRun, JobTrigger, State } from './api.ts';
 import { age, look } from './agents.ts';
+import { askConfirm } from './ask.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
 import { errorText } from './errors.ts';
+import { JobEditor, editable } from './JobEditor.tsx';
 
 const STATE_WORD: Record<string, string> = { scheduled: 'scheduled', waiting: 'needs you', paused: 'paused', done: 'done', failed: 'failed', cancelled: 'cancelled' };
 const RUN_WORD: Record<string, string> = { eligible: 'waiting its turn', running: 'running', succeeded: 'done', failed: 'failed', uncertain: 'uncertain', cancelled: 'cancelled', skipped: 'skipped', waiting: 'needs you' };
@@ -48,7 +50,8 @@ export function JobsView({ state, client, onOpenSession }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [runs, setRuns] = useState<JobRun[]>([]);
-  const [adding, setAdding] = useState(false);
+  /** The job in the editor: 'new', one to edit, or none. */
+  const [editing, setEditing] = useState<Job | 'new' | null>(null);
   const reload = useCallback(() => {
     client.jobs().then((r) => setJobs(r.jobs), (e) => setError(errorText(e)));
   }, [client]);
@@ -59,6 +62,11 @@ export function JobsView({ state, client, onOpenSession }: Props) {
     client.job(open).then((j) => setRuns(j.runs), () => setRuns([]));
   }, [client, open, jobs]);
   const act = (id: string, verb: 'pause' | 'resume' | 'cancel' | 'run') => void client.jobVerb(id, verb).then(reload, (e) => setError(errorText(e)));
+  // Cancelling can't be taken back: asked first, in the app's words.
+  const cancel = async (j: Job) => {
+    const ok = await askConfirm({ title: `Cancel “${j.name}”?`, body: "It won't run again, and runs waiting their turn are cancelled. A run already talking to an agent finishes.", confirm: 'Cancel Job', cancel: 'Keep It', danger: true });
+    if (ok) act(j.id, 'cancel');
+  };
   const waiting = state.jobs?.waiting ?? [];
   const uncertain = state.jobs?.uncertain ?? [];
 
@@ -71,12 +79,12 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           </h1>
           <p className="tagline">Agent work on a schedule, after other work, or when a session settles. It runs here, with no page open.</p>
         </div>
-        <button className="btn primary" onClick={() => setAdding(!adding)}>
+        <button className="btn primary" onClick={() => setEditing('new')}>
           New job
         </button>
       </header>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {adding && <NewJob state={state} client={client} jobs={jobs ?? []} onCreated={() => (setAdding(false), reload())} onCancel={() => setAdding(false)} />}
+      {editing && <JobEditor job={editing === 'new' ? null : editing} state={state} client={client} jobs={jobs ?? []} onSaved={() => (setEditing(null), reload())} onClose={() => setEditing(null)} />}
       {waiting.length > 0 && (
         <>
           <h2 className="section-label waiting first">
@@ -108,7 +116,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           </ul>
         </>
       )}
-      {jobs && jobs.length === 0 && !adding && <p className="empty-state">No jobs yet. A job starts an agent or messages a session at a time, every morning, or after another job.</p>}
+      {jobs && jobs.length === 0 && <p className="empty-state">No jobs yet. A job starts an agent or messages a session at a time, every morning, or after another job.</p>}
       {jobs && jobs.length > 0 && (
         <ul className="rows jobs-list">
           {jobs.map((j) => (
@@ -138,8 +146,13 @@ export function JobsView({ state, client, onOpenSession }: Props) {
                       Pause
                     </button>
                   ) : null}
+                  {editable(j) && j.state !== 'cancelled' && (
+                    <button className="btn small ghost" onClick={() => setEditing(j)}>
+                      Edit
+                    </button>
+                  )}
                   {!['cancelled', 'done'].includes(j.state) && (
-                    <button className="btn small ghost danger" onClick={() => act(j.id, 'cancel')}>
+                    <button className="btn small ghost danger" onClick={() => void cancel(j)}>
                       Cancel
                     </button>
                   )}
@@ -156,7 +169,8 @@ export function JobsView({ state, client, onOpenSession }: Props) {
                         {r.attempt > 1 ? ` · try ${r.attempt}` : ''}
                         {r.error ? ` · ${r.error}` : r.outcome.skippedBecause ? ` · ${r.outcome.skippedBecause}` : r.outcome.reply ? ` · ${r.outcome.reply.split('\n')[0].slice(0, 140)}` : ''}
                       </span>
-                      {r.sessionUid && (
+                      {/* Only while it's there to open. */}
+                      {r.sessionUid && state.windows.some((w) => w.uid === r.sessionUid) && (
                         <button className="btn small ghost" onClick={() => onOpenSession(r.sessionUid!)}>
                           Open session
                         </button>
@@ -170,94 +184,5 @@ export function JobsView({ state, client, onOpenSession }: Props) {
         </ul>
       )}
     </div>
-  );
-}
-
-/** A new job in the common shapes: start an agent with a prompt, now, at a time, daily, or after another job. */
-function NewJob({ state, client, jobs, onCreated, onCancel }: { state: State; client: HostApi; jobs: Job[]; onCreated: () => void; onCancel: () => void }) {
-  const agents = state.presets.filter((p) => p.available && !p.hidden && p.command && p.id !== 'shell');
-  const [name, setName] = useState('');
-  const [preset, setPreset] = useState(agents[0]?.id ?? '');
-  const [cwd, setCwd] = useState(state.windows.find((w) => w.agent)?.cwd ?? '~');
-  const [prompt, setPrompt] = useState('');
-  const [whenKind, setWhenKind] = useState<'now' | 'at' | 'daily' | 'after'>('now');
-  const [at, setAt] = useState('');
-  const [daily, setDaily] = useState('09:00');
-  const [after, setAfter] = useState(jobs[0]?.id ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    let trigger: JobTrigger;
-    if (whenKind === 'at') trigger = { kind: 'at', at: Math.floor(new Date(at).getTime() / 1000) };
-    else if (whenKind === 'daily') {
-      const [h, m] = daily.split(':').map(Number);
-      trigger = { kind: 'cron', expr: `${m} ${h} * * *`, tz };
-    } else if (whenKind === 'after') trigger = { kind: 'after', job: after, on: 'success' };
-    else trigger = { kind: 'manual' };
-    try {
-      const job = await client.createJob({ name: name.trim() || prompt.split('\n')[0].slice(0, 60) || 'Job', action: { kind: 'launch', preset, cwd: cwd.replace(/^~(?=\/|$)/, state.home), prompt }, trigger });
-      if (whenKind === 'now') await client.jobVerb(job.id, 'run');
-      onCreated();
-    } catch (err) {
-      setError(errorText(err));
-    }
-  }
-  return (
-    <form className="job-form" onSubmit={submit}>
-      <label className="field">
-        <span>Agent</span>
-        <select value={preset} onChange={(e) => setPreset(e.target.value)}>
-          {agents.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>Folder</span>
-        <input value={cwd} onChange={(e) => setCwd(e.target.value)} autoCapitalize="off" />
-      </label>
-      <label className="field">
-        <span>What to ask</span>
-        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} required placeholder="Run the test suite and fix what fails." />
-      </label>
-      <label className="field">
-        <span>Name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nightly tests" />
-      </label>
-      <div className="field">
-        <span>When</span>
-        <div className="seg" role="radiogroup" aria-label="When">
-          {(['now', 'at', 'daily', 'after'] as const).map((k) => (
-            <button type="button" key={k} role="radio" aria-checked={whenKind === k} className={whenKind === k ? 'on' : ''} onClick={() => setWhenKind(k)} disabled={k === 'after' && !jobs.length}>
-              {k === 'now' ? 'Now' : k === 'at' ? 'At a time' : k === 'daily' ? 'Every day' : 'After a job'}
-            </button>
-          ))}
-        </div>
-      </div>
-      {whenKind === 'at' && <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required aria-label="When" />}
-      {whenKind === 'daily' && <input type="time" value={daily} onChange={(e) => setDaily(e.target.value)} required aria-label="Time of day" />}
-      {whenKind === 'after' && (
-        <select value={after} onChange={(e) => setAfter(e.target.value)} aria-label="After which job">
-          {jobs.map((j) => (
-            <option key={j.id} value={j.id}>
-              {j.name} succeeds
-            </option>
-          ))}
-        </select>
-      )}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="btn primary">
-          {whenKind === 'now' ? 'Start' : 'Schedule'}
-        </button>
-      </div>
-    </form>
   );
 }
