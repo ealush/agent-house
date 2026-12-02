@@ -152,6 +152,26 @@ test('prompt titles skip injected context and keep the first line', () => {
   assert.equal(promptTitle('\n\n<pasted_content id="e3ce">\n# Mission\nmore\n</pasted_content>'), '# Mission', 'a paste is a prompt');
 });
 
+test("a conversation that opens with another session's message in ah's tag is a conversation, titled by its words", async () => {
+  const tag = '<ah-message kind="message" session="eb1be01e" title="Audit" agent="claude" role="chief" read="ah conversation eb1be01e" reply="ah mail send eb1be01e &quot;&lt;message&gt;&quot; --wake" sig="lIHfTFmD_S1tJPZZWT-gQ7">';
+  const message = `${tag}\nFix the flickering lamp.\nThen the bulb.\n</ah-message>`;
+  assert.equal(promptTitle(message), 'Fix the flickering lamp.');
+  assert.equal(promptTitle(`\n\n<pasted_content id="075c">\n${message}\n</pasted_content>`), 'Fix the flickering lamp.', 'as Claude Code has it: pasted');
+  assert.equal(promptTitle(`${tag}\n<system-reminder>x</system-reminder>\n</ah-message>`), null, 'its words are still what counts');
+  assert.equal(promptTitle('<ah-message-ish>x'), null, 'not our tag');
+  const dir = await mkdtemp(join(tmpdir(), 'ah-claude-'));
+  const file = join(dir, 'worker1.jsonl');
+  const lines = [
+    JSON.stringify({ type: 'user', isSidechain: false, cwd: '/home/u/code/proj', sessionId: 'worker1', message: { role: 'user', content: `\n\n<pasted_content id="075c">\n${message}\n</pasted_content>` } }),
+    JSON.stringify({ type: 'assistant', isSidechain: false, cwd: '/home/u/code/proj', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'On it.' }] } }),
+  ];
+  await writeFile(file, `${lines.join('\n')}\n`);
+  const t = await parseClaude(file, 123);
+  assert.equal(t?.harnessId, 'worker1');
+  assert.equal(t?.title, 'Fix the flickering lamp.');
+  await rm(dir, { recursive: true, force: true });
+});
+
 test('titles drop paste placeholders and markup', async () => {
   const { cleanTitle } = await import('./discovery.ts');
   assert.equal(cleanTitle('[Image #1] working indicator is out of sync'), 'working indicator is out of sync');
