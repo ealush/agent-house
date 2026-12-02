@@ -25,13 +25,13 @@ const skip = chrome ? false : 'no Chromium';
 /** What a layer may not exceed. Today's numbers with a margin; they tighten as the speed work lands. */
 const BUDGET = {
   /** Components one state patch redraws in the idle long conversation (none of its messages changed). */
-  idlePatch: 1400,
+  idlePatch: 60,
   /** BlockView renders for each message the agent adds. */
   blockViewsPerMessage: 500,
   /** Components one state patch redraws in the inbox. */
   inboxPatch: 100,
   /** The longest main-thread task on desktop, in ms. */
-  longTask: 600,
+  longTask: 150,
 };
 
 let ah: Ah;

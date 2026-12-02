@@ -378,32 +378,50 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // a picture, video or sound, streamed when this host streams media.
   const [preview, setPreview] = useState<string | null>(null);
   const streams = (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
+  // The context below changes only when what the transcript draws with it changes. It was new on
+  // every state patch (the sessions list, App's callbacks), and every message's markdown drew again.
+  // A chip's session, by what it shows: a patch that changed some other field keeps the lookup.
+  const sessionsKey = (hostSessions ?? []).map((s) => `${s.uid}\t${s.title || s.name}\t${s.supervision?.role ?? ''}\t${s.status}`).join('\n');
   const sessionLookup = useMemo(() => {
     const map = new Map<string, { uid: string; title: string; role?: string; status?: string }>();
     for (const s of hostSessions ?? []) {
       map.set(s.uid, { uid: s.uid, title: s.title || s.name, role: s.supervision?.role, status: s.status });
     }
     return map;
-  }, [hostSessions]);
+  }, [sessionsKey]);
   // A pull request's link opens its review, on the host this page is on (it reviews for its peers too).
   const review = useContext(ReviewContext);
   const repoList = useReviewRepoList(!!review);
   const reviewRepos = useReviewRepos(!!review);
   const reviewFeatures = useContext(HostFeaturesContext)(review?.host ?? '');
   const knownPulls = (reviewFeatures?.reviewKnownPulls ?? 0) >= 1;
+  // Callbacks reach the latest props through here, so passing new ones doesn't change the context.
+  const latest = useRef({ review, onOpenSession });
+  latest.current = { review, onOpenSession };
+  const reviewHost = review?.host;
+  const home = homeRepo(repoList, w.project);
   const pulls = useMemo(
     () =>
-      reviewRepos?.size && review
-        ? { repos: reviewRepos, home: homeRepo(repoList, w.project), known: knownPulls, open: (p: { repo: string; number: number }) => void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review")) }
+      reviewRepos?.size && reviewHost !== undefined
+        ? {
+            repos: reviewRepos,
+            home,
+            known: knownPulls,
+            open: (p: { repo: string; number: number }) => {
+              const review = latest.current.review;
+              if (review) void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review"));
+            },
+          }
         : undefined,
-    [reviewRepos, repoList, review, w.host, w.uid, w.project, knownPulls],
+    [reviewRepos, home, reviewHost, w.host, w.uid, knownPulls],
   );
   // A link to a review here: a chip with its title, opening it.
   const reviewState = review?.state ?? null;
   const reviews = useMemo(
-    () => (review ? { origin: location.origin, label: (r: ReviewRef) => reviewLabel(reviewState, r), open: (r: ReviewRef) => review.open(r.stack, r.pr) } : undefined),
-    [review, reviewState],
+    () => (reviewHost !== undefined ? { origin: location.origin, label: (r: ReviewRef) => reviewLabel(reviewState, r), open: (r: ReviewRef) => latest.current.review?.open(r.stack, r.pr) } : undefined),
+    [reviewHost, reviewState],
   );
+  const opensSessions = !!onOpenSession && sessionLookup.size > 0;
   const actions = useMemo<GuiActions>(
     () => ({
       reply: (text) => void client.send(w.uid, text, true).catch((e) => showError(e, "Couldn't send")),
@@ -417,11 +435,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       openSubagent: onOpenSubagent,
       mentions: { fs: client.fs, cwd: w.cwd, open: setPreview },
       media: streams ? { url: client.fs.media, open: setPreview } : undefined,
-      ...(onOpenSession && sessionLookup.size > 0 ? { sessions: { lookup: sessionLookup, open: onOpenSession } } : {}),
+      ...(opensSessions ? { sessions: { lookup: sessionLookup, open: (uid: string) => latest.current.onOpenSession?.(uid) } } : {}),
       pulls,
       reviews,
     }),
-    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, streams, onOpenSession, sessionLookup, pulls, reviews],
+    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, streams, opensSessions, sessionLookup, pulls, reviews],
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
