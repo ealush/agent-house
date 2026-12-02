@@ -57,6 +57,14 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
   // and React remounts every link and code block under it (and a code block's "copied" with them).
   const components = useMemo<Components>(
     () => ({
+      // An agent's headings sit under the conversation's (its title is the page's h1, the
+      // turns' its h2s): # is an h3, ## an h4, and so on, each still drawn at its own size.
+      h1: ({ node: _, ...p }) => <h3 className="md-h1" {...p} />,
+      h2: ({ node: _, ...p }) => <h4 className="md-h2" {...p} />,
+      h3: ({ node: _, ...p }) => <h5 className="md-h3" {...p} />,
+      h4: ({ node: _, ...p }) => <h6 className="md-h4" {...p} />,
+      h5: ({ node: _, ...p }) => <h6 className="md-h4" {...p} />,
+      h6: ({ node: _, ...p }) => <h6 className="md-h4" {...p} />,
       // A picture on the host draws (a relative one from the session's folder), and opens in
       // the viewer; one on the web stays its name, as the shared renderer has it.
       img: ({ src = '', alt }) => {

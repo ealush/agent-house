@@ -17,6 +17,8 @@ import { installSwitch } from './switch.ts';
 import { hostAnswers, lazyRetry } from './hostReach.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
+import { installTabStops } from './rove.ts';
+import { installTooltips } from './tooltip.ts';
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
 installClientLog();
@@ -30,6 +32,9 @@ installWindowControls();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
 installSwitch();
+// A radio group or a row of tabs is one Tab stop (rove.ts); a control's title shows to the keyboard too (tooltip.ts).
+installTabStops();
+installTooltips();
 // ⌘↵ / Ctrl+↵ presses the main button, signed in or on the lock screen (confirm.ts).
 window.addEventListener('keydown', confirmKey);
 // A deploy replaced the build this tab loaded, and a chunk it now asks for is gone: load the

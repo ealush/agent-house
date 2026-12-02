@@ -604,3 +604,41 @@ test('desktop: the switcher and the command palette are comboboxes: the current 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: the tab says where you are, a page has one h1, a row of tabs is one Tab stop, and a control\'s title shows to the keyboard', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.waitForFunction(() => /(^|\) )Inbox · ah$/.test(document.title));
+  assert.equal(await page.locator('h1').count(), 1, 'the inbox: one h1');
+  // A row of tabs (Group by: Status, Space) is one stop: Tab goes in on the chosen one, Tab again goes past it.
+  const tabs = page.getByRole('tablist', { name: 'Group by' });
+  await tabs.getByRole('tab').first().focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-selected')), 'true', 'in on the chosen tab');
+  await page.keyboard.press('Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role="tablist"]')?.getAttribute('aria-label') ?? null), 'Group by', 'one Tab and it is past the row');
+  // A session: its title in the tab, and its own h1 for a screen reader.
+  await page.evaluate((uid) => (location.hash = uid), await uidOf('alpha'));
+  await page.waitForFunction(() => /(^|\) )alpha · ah$/.test(document.title));
+  assert.deepEqual(await page.locator('h1').allTextContents(), ['alpha']);
+  // An icon button's title, reached with the keyboard: shown at once, and still its name.
+  // As someone arriving does: the session gives its terminal the keyboard, then their first
+  // key is theirs (until then the session keeps claiming it, and would take it back from More).
+  await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'));
+  await page.keyboard.press('Shift');
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await more.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const tip = page.locator('.tooltip[role="tooltip"]');
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), 'More');
+  assert.equal(await more.getAttribute('aria-label'), 'More', 'still named while the tooltip shows');
+  await page.keyboard.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+  assert.equal(await more.getAttribute('title'), 'More', 'its title back');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

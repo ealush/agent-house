@@ -1030,6 +1030,9 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     <>
       <MobileOverlay enabled={mobileGlass} edge="top" floating={floatGlass}>
       <header className="session-head">
+        {/* The page's heading for a screen reader: the session in the pane you're in is the h1;
+            another pane beside it is one of its sections. */}
+        {active ? <h1 className="sr-only">{w.title}</h1> : <h2 className="sr-only">{w.title}</h2>}
         {narrow && (
           <button className="icon-btn" onClick={onBack} aria-label="Back">
             <Icon name="back" size={24} />

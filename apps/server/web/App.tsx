@@ -140,6 +140,8 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
 const PAGES = ['settings', 'review', 'notes', 'jobs', 'usage'] as const;
 /** The sidebar's pages, top to bottom (its sessions follow), so navigation knows which way it goes. */
 const NAV_PAGES = ['inbox', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
+/** Each page's name in the tab's title. */
+const PAGE_TITLE: Record<string, string> = { inbox: 'Inbox', review: 'Review', notes: 'Notes', jobs: 'Jobs', usage: 'Usage', settings: 'Settings' };
 const sameRoute = (a: { page: Page; selected: string | null }, b: { page: Page; selected: string | null }) => a.page === b.page && a.selected === b.selected;
 
 /** A link to New session (the home-screen icon's shortcut, manifest.webmanifest): the Inbox, starting one. */
@@ -912,7 +914,6 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     prevStatus.current = new Map(windows.map((w) => [w.key, w.status]));
     const waiting = windows.filter((w) => w.status === 'waiting').length;
-    document.title = waiting ? `(${waiting}) ah` : 'ah';
     // An installed app's icon (dock, home screen) shows the same count.
     try {
       if (waiting) void navigator.setAppBadge?.(waiting).catch(() => {});
@@ -1060,6 +1061,13 @@ export function App({ onLock }: { onLock: () => void }) {
   );
 
   const current = state?.windows.find((w) => w.key === selected) ?? null;
+  // The tab's title says where you are ("Inbox · ah", a session's own title), after how many
+  // sessions need you; a screen reader reads it as the page's name.
+  const waitingCount = state?.windows.filter((w) => w.status === 'waiting').length ?? 0;
+  const where = current?.title ?? (inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
+  useEffect(() => {
+    document.title = `${waitingCount ? `(${waitingCount}) ` : ''}${where === 'ah' ? 'ah' : `${where} · ah`}`;
+  }, [waitingCount, where]);
   // A phone leaves a session the iPhone way too: swipe in from the left edge.
   const mainRef = useRef<HTMLElement>(null);
   const underRef = useRef<HTMLDivElement>(null);

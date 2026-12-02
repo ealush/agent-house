@@ -5697,11 +5697,11 @@ ul.queue-items {
   font-size: 15px;
 }
 
-.file-preview-doc.gui .md h1 {
+.file-preview-doc.gui .md :is(h1, .md-h1) {
   font-size: 1.6em;
 }
 
-.file-preview-doc.gui .md h2 {
+.file-preview-doc.gui .md :is(h2, .md-h2) {
   font-size: 1.3em;
 }
 
@@ -8154,9 +8154,9 @@ ul.queue-items {
 .btn .confirm-keys {
   margin-left: 8px;
   gap: 2px;
-  opacity: 0.75;
 }
 
+/* At full strength: dimmed, white keycaps on the pink button fell under 4.5:1 (axe). */
 .btn .confirm-keys kbd {
   min-width: 0;
   padding: 0 4px;
@@ -8165,7 +8165,6 @@ ul.queue-items {
   color: inherit;
   background: transparent;
   border-color: currentColor;
-  opacity: 0.8;
 }
 
 @media (hover: none) {
@@ -12165,4 +12164,23 @@ button.note-went {
     scale: none;
     opacity: 0.7;
   }
+}
+
+/* ---------- a control's description, for the pointer resting on it or the keyboard on it (tooltip.ts) */
+.tooltip[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(320px, calc(100vw - 8px));
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--elev-1);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  pointer-events: none;
+  animation: fade-in var(--dur-fade) var(--ease);
 }
