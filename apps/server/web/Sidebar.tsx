@@ -16,6 +16,8 @@ import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { useDismiss } from './useDismiss.ts';
 import { copySessionLink } from './selection.ts';
+import { canShare, shareLink } from './share.ts';
+import { sessionLink } from './sessionKeys.ts';
 import { unseen } from './status.ts';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
@@ -544,6 +546,16 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           >
             Copy Link
           </button>
+          {canShare && (
+            <button
+              onClick={() => {
+                api.setMenuKey(null);
+                shareLink(sessionLink(w.key, location.origin), w.title);
+              }}
+            >
+              Share…
+            </button>
+          )}
           {canFork && w.agent && (
             <button
               onClick={() => {

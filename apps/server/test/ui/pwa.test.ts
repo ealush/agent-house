@@ -572,3 +572,137 @@ test('push on here, and the host forgot this browser: the page subscribes it aga
     await ctx.close();
   }
 });
+
+/** A page whose browser has a share sheet (Linux Chromium has none): each share recorded, or refused with `refuse`. */
+async function sharing(refuse?: string) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript((refuse) => {
+    const shared: unknown[] = ((window as any).shared = []);
+    (navigator as any).share = async (d: unknown) => {
+      if (refuse) throw new DOMException('no', refuse);
+      shared.push(d);
+    };
+  }, refuse ?? '');
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+  const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
+  await row.waitFor({ timeout: 15_000 });
+  return { ctx, page, row };
+}
+
+test('a session’s link goes to the device’s share sheet, beside Copy Link', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, row } = await sharing();
+  try {
+    await row.click({ button: 'right' });
+    await page.getByRole('button', { name: 'Share…' }).click();
+    await until(async () => (await page.evaluate(() => (window as any).shared.length)) === 1, 5000, 'shared');
+    assert.deepEqual(await page.evaluate(() => (window as any).shared[0]), { title: 'PWA test', url: `http://localhost:${linkPort}/#${uid}` });
+  } finally {
+    await ctx.close();
+  }
+  // A sheet that won't open: the link is copied instead, and said.
+  const refused = await sharing('NotAllowedError');
+  try {
+    await refused.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await refused.row.click({ button: 'right' });
+    await refused.page.getByRole('button', { name: 'Share…' }).click();
+    await refused.page.getByText("Couldn't share, so the link is copied").waitFor({ timeout: 5000 });
+    assert.equal(await refused.page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${linkPort}/#${uid}`);
+  } finally {
+    await refused.ctx.close();
+  }
+  // Put away without sharing: nothing said.
+  const away = await sharing('AbortError');
+  try {
+    await away.row.click({ button: 'right' });
+    await away.page.getByRole('button', { name: 'Share…' }).click();
+    await away.page.waitForTimeout(800);
+    assert.equal(await away.page.locator('.toast').count(), 0);
+  } finally {
+    await away.ctx.close();
+  }
+});
+
+test('where the browser can’t share there’s no Share item', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+    const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
+    await row.click({ button: 'right' });
+    await page.getByRole('button', { name: 'Copy Link' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Share…' }).count(), 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the screen stays on while dictation listens, and lets go when it stops', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext(devices['iPhone 15 Pro']);
+  await ctx.addInitScript(() => {
+    const log: string[] = ((window as any).wake = []);
+    const wakeLock = {
+      request: async () => {
+        log.push('on');
+        const s = { released: false, release: async () => ((s.released = true), log.push('off')) };
+        (window as any).sentinel = s;
+        return s;
+      },
+    };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: wakeLock });
+    // A recognizer that listens until stopped (the browser's own needs a microphone).
+    (window as any).SpeechRecognition = class {
+      onend: (() => void) | null = null;
+      onresult = null;
+      onerror = null;
+      start() {}
+      stop() {
+        setTimeout(() => this.onend?.(), 10);
+      }
+    };
+  });
+  try {
+    const page = await ctx.newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
+    const mic = page.getByRole('button', { name: 'Dictate' });
+    await mic.click();
+    await until(async () => (await page.evaluate(() => (window as any).wake.join())) === 'on', 5000, 'the screen kept on');
+    // Put away, the browser lets go of it; back, it's taken again.
+    await page.evaluate(() => ((window as any).sentinel.released = true));
+    await visibility(page, 'hidden');
+    await visibility(page, 'visible');
+    await until(async () => (await page.evaluate(() => (window as any).wake.join())) === 'on,on', 5000, 'taken again on the way back');
+    await page.getByRole('button', { name: 'Stop dictation' }).click();
+    await until(async () => (await page.evaluate(() => (window as any).wake.join())) === 'on,on,off', 5000, 'let go once it stopped');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the master-password field offers this device’s passkey in its autofill', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript(() => {
+    const asked: string[] = ((window as any).asked = []);
+    (PublicKeyCredential as any).isConditionalMediationAvailable = async () => true;
+    navigator.credentials.get = (o: any) => (asked.push(String(o?.mediation)), new Promise(() => {}));
+  });
+  // A host that asks this device to sign in (its own sign-in is tested on the server).
+  await ctx.route('**/api/auth/status', (r) => r.fulfill({ json: { enabled: true, enrolled: true, authenticated: false, password: true } }));
+  let options = 0;
+  await ctx.route('**/api/auth/login/options', (r) => (options++, r.fulfill({ json: { challengeId: 'c1', options: { challenge: 'Y2hhbGxlbmdlLWNoYWxsZW5nZQ', rpId: 'localhost', allowCredentials: [], userVerification: 'preferred', timeout: 60000 } } })));
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+    await page.getByRole('button', { name: 'Unlock with passkey' }).waitFor();
+    assert.equal(options, 0, 'nothing asked before the field is there');
+    await page.getByRole('button', { name: 'Use master password' }).click();
+    const field = page.getByPlaceholder('Master password');
+    assert.equal(await field.getAttribute('autocomplete'), 'current-password webauthn');
+    await until(async () => (await page.evaluate(() => (window as any).asked.join())) === 'conditional', 5000, 'the passkey offered in autofill');
+    assert.equal(options, 1);
+  } finally {
+    await ctx.close();
+  }
+});

@@ -1,8 +1,7 @@
-import { Component, useEffect, useState, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
-import { Lock } from './Lock.tsx';
 import { authApi, type AuthStatus } from './auth.ts';
 import { openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
@@ -14,7 +13,9 @@ import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installSwitch } from './switch.ts';
-import { hostAnswers } from './hostReach.ts';
+import { hostAnswers, lazyRetry } from './hostReach.ts';
+// The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
+const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
 installClientLog();
@@ -117,7 +118,12 @@ function Gate() {
   }, []);
 
   if (!status) return away ? <Unreachable onRetry={check} /> : null;
-  if (status.enabled && !status.authenticated) return <Lock status={status} onUnlocked={check} />;
+  if (status.enabled && !status.authenticated)
+    return (
+      <Suspense fallback={null}>
+        <Lock status={status} onUnlocked={check} />
+      </Suspense>
+    );
   return <App onLock={check} />;
 }
 

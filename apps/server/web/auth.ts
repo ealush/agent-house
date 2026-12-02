@@ -63,6 +63,27 @@ export const authApi = {
     await call('POST', '/api/auth/login/verify', { challengeId, response, label });
   },
 
+  /**
+   * The same sign-in, offered in a field's autofill (conditional mediation): the passkey shows
+   * among the suggestions while you're in the master-password field, and picking it signs in.
+   * Resolves false where the browser can't offer it; stays pending until a passkey is picked.
+   * Asking for the passkey another way (Unlock with passkey) cancels it.
+   */
+  async autofill(label = deviceLabel()): Promise<boolean> {
+    const lib = await webauthn();
+    if (!(await lib.browserSupportsWebAuthnAutofill())) return false;
+    const { challengeId, options } = await call<{ challengeId: string; options: never }>('POST', '/api/auth/login/options');
+    const response = await lib.startAuthentication({ optionsJSON: options, useBrowserAutofill: true });
+    await call('POST', '/api/auth/login/verify', { challengeId, response, label });
+    return true;
+  },
+
+  /** The autofill offer withdrawn (its field went). */
+  stopAutofill: () => void webauthn().then((lib) => lib.WebAuthnAbortService.cancelCeremony(), () => {}),
+
+  /** The passkey helper fetched ahead, so a tap on Unlock doesn't wait for it. */
+  prepare: () => void webauthn().catch(() => {}),
+
   passwordSignIn: (password: string, label = deviceLabel()) => call('POST', '/api/auth/password/login', { password, label }),
   async signOut() {
     await clearFeedCache();

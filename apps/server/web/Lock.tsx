@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { authApi, explain, passkeysAvailable, type AuthStatus } from './auth.ts';
 import { AhMark } from './icons.tsx';
@@ -14,6 +14,25 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pk.ok) authApi.prepare();
+  }, []);
+
+  // In the master-password field, this device's passkey is offered too (autofill): picking it signs in.
+  useEffect(() => {
+    if (mode !== 'password' || !pk.ok || !status.enrolled) return;
+    let live = true;
+    authApi.autofill().then(
+      (used) => used && live && onUnlocked(),
+      // Put away, or cancelled by another way in: the field is still there.
+      () => {},
+    );
+    return () => {
+      live = false;
+      authApi.stopAutofill();
+    };
+  }, [mode]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -86,7 +105,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
             }}
           >
             <h1>Unlock</h1>
-            <input className="code-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Master password" autoComplete="current-password" autoFocus />
+            <input className="code-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Master password" autoComplete="current-password webauthn" autoFocus />
             <ConfirmButton className="btn primary big" disabled={busy || !password}>
               {busy ? 'Checking…' : 'Unlock'}
             </ConfirmButton>
