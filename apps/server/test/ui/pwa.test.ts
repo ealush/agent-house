@@ -298,3 +298,94 @@ test('the service worker keeps the page and its files, never what /api says', { 
     await ctx.close();
   }
 });
+
+/** The width and height a PNG says it is (its IHDR). */
+const pngSize = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+
+test('the manifest installs as an app: its own id, a maskable icon, shortcuts, a share target, one window', { skip, timeout: 60_000 }, async () => {
+  const res = await fetch(`http://localhost:${linkPort}/manifest.webmanifest`);
+  assert.equal(res.headers.get('content-type'), 'application/manifest+json');
+  const m = await res.json();
+  assert.equal(m.id, '/');
+  assert.equal(m.scope, '/');
+  assert.equal(m.start_url, '/');
+  assert.ok(m.description);
+  assert.deepEqual(m.launch_handler, { client_mode: ['focus-existing', 'auto'] });
+  // Every icon is there, the size it says, and one is Android's and Chrome's own shape.
+  for (const icon of m.icons) {
+    const file = await fetch(`http://localhost:${linkPort}${icon.src}`);
+    assert.equal(file.status, 200, icon.src);
+    if (icon.type === 'image/png') assert.deepEqual(pngSize(Buffer.from(await file.arrayBuffer())), icon.sizes.split('x').map(Number), icon.src);
+  }
+  assert.ok(m.icons.some((i: any) => i.purpose === 'maskable' && i.sizes === '512x512'));
+  assert.ok(m.icons.some((i: any) => i.sizes === '192x192' && i.type === 'image/png'));
+  assert.deepEqual(m.shortcuts.map((s: any) => [s.name, s.url]), [['New session', '/#new'], ['Search', '/#search'], ['Inbox', '/'], ['Review', '/#review']]);
+  assert.deepEqual(m.share_target, { action: '/share', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'title', text: 'text', url: 'url' } });
+
+  // As Chromium reads it, nothing in the way of installing (in a profile of its own: nothing installs incognito).
+  const ctx = await chromium.launchPersistentContext(join(scratch, 'profile'), { executablePath: CHROME });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+  const cdp = await ctx.newCDPSession(page);
+  const read = await cdp.send('Page.getAppManifest');
+  assert.deepEqual(read.errors, []);
+  let why: unknown = null;
+  await until(async () => ((why = (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors ?? []) as unknown[]).length === 0, 10_000, 'installable').catch((e) => {
+    throw new Error(`${e.message}: ${JSON.stringify(why)}`);
+  });
+  await ctx.close();
+});
+
+test('the New session shortcut opens New session', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext(devices['iPhone 15 Pro']);
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${linkPort}/#new`, { waitUntil: 'load' });
+  await page.getByRole('heading', { name: 'New session' }).waitFor({ timeout: 15_000 });
+  await ctx.close();
+});
+
+test('something shared to ah (Android’s share sheet) starts a session or becomes a note', { skip, timeout: 90_000 }, async () => {
+  const shared = `http://localhost:${linkPort}/share?title=${encodeURIComponent('Flaky test')}&text=${encodeURIComponent('It fails one run in five')}&url=${encodeURIComponent('https://example.com/run/42')}`;
+  for (const options of [devices['Pixel 7'], { viewport: { width: 1280, height: 900 } }]) {
+    const ctx = await browser.newContext(options);
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(shared, { waitUntil: 'load' });
+    const sheet = page.getByRole('dialog', { name: 'Shared to ah' });
+    await sheet.waitFor({ timeout: 15_000 });
+    assert.match(await sheet.innerText(), /It fails one run in five/);
+    // The address is ah's own again: a reload doesn't share it twice.
+    assert.equal(new URL(page.url()).pathname, '/');
+    await sheet.getByRole('button', { name: 'New session' }).click();
+    const prompt = page.getByRole('textbox', { name: 'Prompt' });
+    await prompt.waitFor();
+    assert.equal(await prompt.inputValue(), 'Flaky test\n\nIt fails one run in five\n\nhttps://example.com/run/42');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(shared, { waitUntil: 'load' });
+  await page.getByRole('dialog', { name: 'Shared to ah' }).getByRole('button', { name: 'Note' }).click();
+  await page.waitForURL(/#notes\/[\w-]+/);
+  await until(async () => (await page.locator('.note-editor textarea').first().inputValue().catch(() => '')).includes('It fails one run in five'), 10_000, 'the note');
+  await ctx.close();
+});
+
+test('the app already open takes a launch (a shortcut, a share) in its own window', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  // As Chromium hands an installed app's launch to the window it focuses (launch_handler focus-existing).
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'launchQueue', { configurable: true, value: { setConsumer: (f: (p: { targetURL: string }) => void) => ((window as any).launch = f) } });
+  });
+  await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
+  await page.getByRole('heading', { name: 'Inbox' }).first().waitFor();
+  await page.evaluate((u) => (window as any).launch({ targetURL: u }), `http://localhost:${linkPort}/#new`);
+  await page.getByRole('heading', { name: 'New session' }).waitFor({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await page.evaluate((u) => (window as any).launch({ targetURL: u }), `http://localhost:${linkPort}/share?text=${encodeURIComponent('from the share sheet')}`);
+  await page.getByRole('dialog', { name: 'Shared to ah' }).getByText('from the share sheet').waitFor({ timeout: 10_000 });
+  await ctx.close();
+});

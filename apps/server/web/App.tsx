@@ -87,6 +87,8 @@ const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ def
 // Not needed at first paint: they load right after, off the critical path.
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
+// Only when something was shared to ah (the share target).
+const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
 
 function scratchKey(): string | null {
@@ -154,6 +156,19 @@ const PAGES = ['settings', 'review', 'notes', 'jobs', 'usage'] as const;
 const NAV_PAGES = ['inbox', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
 const sameRoute = (a: { page: Page; selected: string | null }, b: { page: Page; selected: string | null }) => a.page === b.page && a.selected === b.selected;
 
+/** A link to New session (the home-screen icon's shortcut, manifest.webmanifest): the Inbox, starting one. */
+function newLink(): boolean {
+  return readHash(location.hash).path === 'new';
+}
+
+/** What was shared to ah (the manifest's share target, `/share?…`), taken off the address so a reload doesn't share it again. */
+function takeShared(): string | null {
+  if (location.pathname !== '/share') return null;
+  const query = location.search;
+  history.replaceState(history.state, '', '/' + location.hash);
+  return query;
+}
+
 /** A link to Search or History: the Inbox, searching. */
 function searchLink(): boolean {
   const { path } = readHash(location.hash);
@@ -170,7 +185,7 @@ function fromHash(): { page: Page; selected: string | null } {
   if (h.startsWith('notes/')) h = 'notes';
   // A notification about sessions a crash cut off (server/interruptions): their card is on the Inbox.
   if (h === 'interrupted' || h === 'sessions') return { page: 'inbox', selected: null };
-  if (searchLink()) return { page: 'inbox', selected: null };
+  if (searchLink() || newLink()) return { page: 'inbox', selected: null };
   if ((PAGES as readonly string[]).includes(h)) return { page: h as Page, selected: null };
   if (isSessionKey(h)) return { page: 'inbox', selected: h };
   return { page: 'inbox', selected: null };
@@ -214,6 +229,7 @@ export function App({ onLock }: { onLock: () => void }) {
   const [inboxProject, setInboxProject] = stored<string>('ah.inboxProject', '');
   // `noteId`: started from that note, which then says so (SCR-8).
   const [creating, setCreating] = useState<{ cwd?: string; host?: string; prompt?: string; preset?: string; project?: boolean; noteId?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } } | null>(null);
+  const [shared, setShared] = useState<string | null>(takeShared);
   const [forking, setForking] = useState<ForkTarget | null>(null);
   /** Move to another host: the History item being moved, while its dialog is open. */
   const [moving, setMoving] = useState<{ ref: string; host: string; title: string } | null>(null);
@@ -953,8 +969,26 @@ export function App({ onLock }: { onLock: () => void }) {
       if (!route.selected) leaveSplitRef.current();
       goRef.current(route, { history: 'none', still });
       handLinkPlace();
+      startFromLink();
+    };
+    /** #new: New session, and the address back to the Inbox's (Back doesn't open it again). */
+    const startFromLink = () => {
+      if (!newLink()) return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      setCreating({});
     };
     handLinkPlace();
+    startFromLink();
+    // The installed app already open takes a launch (a shortcut, a share) in this window
+    // (launch_handler focus-existing): its address, as if it had been opened.
+    (window as Window & { launchQueue?: { setConsumer: (f: (p: { targetURL?: string }) => void) => void } }).launchQueue?.setConsumer(({ targetURL }) => {
+      if (!targetURL) return;
+      const to = new URL(targetURL);
+      if (to.origin !== location.origin) return;
+      if (to.pathname === '/share') return setShared(to.search);
+      if (to.hash !== location.hash) location.hash = to.hash;
+      else onHash();
+    });
     window.addEventListener('popstate', onHash);
     window.addEventListener('hashchange', onHash);
     if (pushSupport() === 'ok') {
@@ -1539,6 +1573,23 @@ export function App({ onLock }: { onLock: () => void }) {
           </div>
         )}
       {/* Never a modal: the form takes the space a session would (phone and desktop alike). */}
+      {shared !== null && (
+        <Suspense fallback={null}>
+          <ShareDialog
+            query={shared}
+            notes={notesOn}
+            onClose={() => setShared(null)}
+            onSession={(text) => {
+              setShared(null);
+              setCreating({ prompt: text });
+            }}
+            onNote={(text) => {
+              setShared(null);
+              openNote(notesBook().create({ markdown: text }).id, { focus: true });
+            }}
+          />
+        </Suspense>
+      )}
       {creating && state && (
         <Suspense fallback={<div className="page" />}>
         <NewDialog

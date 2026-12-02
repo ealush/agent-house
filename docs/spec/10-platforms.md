@@ -143,6 +143,14 @@ open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
 
+**Installing.** The manifest names the app (`id`), gives Android and Chrome a
+maskable icon and a 192 px one, and the icon's menu New session, Search, Inbox
+and Review (`/#new` opens New session). Launched while it's already open, the
+installed app takes the launch in its window (`launch_handler`,
+`focus-existing`). Text or a link shared to ah from another app (the share
+target: Android, desktop Chrome; iOS Safari has none) opens "Shared to ah":
+start a new session with it, or keep it as a note.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;
