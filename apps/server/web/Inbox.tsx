@@ -294,11 +294,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             {/* In a Space, its notes are its page's (Sessions · Notes). */}
             {onNotes && !chosen?.name && (state.features?.notes ?? 0) > 0 && (
               <button className="icon-btn round" onClick={onNotes} aria-label="Notes">
-                <Icon name="note" size={19} />
+                <Icon name="note" size={18} />
               </button>
             )}
             <button className="icon-btn round" onClick={onSettings} aria-label="Settings">
-              <Icon name="gear" size={19} />
+              <Icon name="gear" size={18} />
             </button>
             <button className="icon-btn round light" onClick={onNew} aria-label="New session">
               <Icon name="plus" size={22} />

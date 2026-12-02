@@ -73,7 +73,7 @@ export function AttachmentTiles({ files, onRemove }: { files: Attachment[]; onRe
             </>
           )}
           <button type="button" className="composer-file-remove" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => onRemove(f.id)}>
-            <Icon name="close" size={10} />
+            <Icon name="close" size={12} />
           </button>
         </div>
       ))}

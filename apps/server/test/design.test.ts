@@ -76,9 +76,9 @@ const RATCHET: Record<string, { durations: number; fontPx: number }> = {
   'web/gui/gui.css': { durations: 0, fontPx: 0 },
   'web/review/review.css': { durations: 0, fontPx: 0 },
 };
-/** The icon sizes the app's scale has (tokens.css --icon-*). */
-const ICON_SCALE = new Set([12, 14, 16, 18, 20, 22, 24, 28]);
-const ICON_OFF_SCALE = 64;
+/** The icon sizes on the scale: the type scale's, as an icon sits beside text of its size (tokens.css --icon-*, --type-*). */
+const ICON_SCALE = new Set([12, 13, 14, 15, 16, 18, 20, 22, 24, 28]);
+const ICON_OFF_SCALE = 0;
 
 const counts = (file: string) => {
   const lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n');

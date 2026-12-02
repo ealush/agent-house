@@ -74,10 +74,15 @@ const PATHS: Record<string, string> = {
 
 export type IconName = keyof typeof PATHS;
 
-/** Pure, so a list re-rendering on a state tick doesn't redraw every icon in it. */
+/**
+ * Pure, so a list re-rendering on a state tick doesn't redraw every icon in it. `size` is in
+ * px at the browser's default text size and drawn in rem, so an icon grows with the reader's
+ * text as the words beside it do (tokens.css --type-*). Its sizes come from one scale
+ * (test/design.test.ts).
+ */
 export const Icon = memo(function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' || name === 'grip' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className="icon" width={size} height={size} style={{ '--icon': `${size / 14}rem` } as React.CSSProperties} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' || name === 'grip' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={PATHS[name]} />
     </svg>
   );

@@ -467,7 +467,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {draftSync.from && (
         <div className="composer-from" role="status">
-          <Icon name="send" size={11} /> Continued from {draftSync.from}
+          <Icon name="send" size={12} /> Continued from {draftSync.from}
         </div>
       )}
       <AttachmentTiles files={files} onRemove={removeFile} />

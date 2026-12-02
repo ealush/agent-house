@@ -115,6 +115,13 @@ code,
   position: fixed;
 }
 
+/* An icon in rem (icons.tsx): it grows with the reader's text. :where, so a rule that sizes
+   an icon in its place (a chip's logo, a phone's header buttons) still does. */
+:where(svg.icon) {
+  width: var(--icon);
+  height: var(--icon);
+}
+
 /* The page's text size is the reader's: 14px at the browser's default (16px), larger or
    smaller with their own setting, which rem follows (tokens.css --type-*). */
 html {
