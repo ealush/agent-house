@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazyRetry } from './hostReach.ts';
 import { createPortal } from 'react-dom';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Glide } from './Glide.tsx';
@@ -38,7 +39,7 @@ import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
-const FilesPanel = lazy(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
+const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
 
 /** What the Space's list shows: its sessions, or its notes. */
 export type PortalTab = 'overview' | 'notes';

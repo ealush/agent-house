@@ -3,7 +3,8 @@
 // reads typed transcript events. Session.tsx picks one with surfaceFor and shares
 // only what both have: the header and side panels. The graphical composer lives
 // only in the GUI view; the terminal supplies its own input.
-import { lazy, type ComponentType, type RefAttributes } from 'react';
+import { type ComponentType, type RefAttributes } from 'react';
+import { lazyRetry } from './hostReach.ts';
 import type { HistoryItem, HostApi, Win } from './api.ts';
 import { whenIdle } from './idle.ts';
 
@@ -58,7 +59,7 @@ const loadGui = () =>
     gui = m.default;
     return m;
   });
-const LazyGui = lazy(loadGui);
+const LazyGui = lazyRetry(loadGui);
 
 /**
  * The view a device starts in until you pick one: the GUI on touch screens,
@@ -80,7 +81,7 @@ const loadTerminal = () =>
     term = m.TerminalSurface;
     return { default: m.TerminalSurface };
   });
-const LazyTerminal = lazy(loadTerminal);
+const LazyTerminal = lazyRetry(loadTerminal);
 
 // Whichever view this device starts in is fetched at boot, next to the session list, when the
 // page opens on a session. Once loaded it is used directly: a lazy component suspends on every

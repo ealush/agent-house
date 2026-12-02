@@ -19,9 +19,10 @@ export type Overview = {
   address?: string | null;
 };
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
+    signal,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -46,7 +47,8 @@ export function passkeysAvailable(): { ok: boolean; why?: string } {
 }
 
 export const authApi = {
-  status: () => call<AuthStatus>('GET', '/api/auth/status'),
+  /** Asked first on every launch: a host that doesn't answer in 8 s is taken as out of reach. */
+  status: () => call<AuthStatus>('GET', '/api/auth/status', undefined, AbortSignal.timeout(8000)),
 
   /** Creates a passkey for this device: with a host-issued setup code, or while signed in. */
   async addPasskey(code?: string, label = deviceLabel()) {
