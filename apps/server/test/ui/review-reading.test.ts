@@ -153,3 +153,39 @@ test('phone: a stack that stops refreshing keeps what it read and says so', { sk
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: a reviewer question that failed is asked again with its own layer and evidence, after moving on', { skip, timeout: 120_000 }, async () => {
+  await fetched(2, 3);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  // A model to ask (the reviewer needs one), and an answer that fails the first time.
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  const asked: { pr: number | null; text: string; context: unknown[] }[] = [];
+  let failing = true;
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON();
+    asked.push(body);
+    if (failing) return route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } });
+    const msg = (id: number, role: string, text: string) => ({ id, role, text, at: 1, pr: body.pr, context: [] });
+    return route.fulfill({ json: { asked: msg(1, 'user', body.text), message: msg(2, 'assistant', 'It returns 2 now.'), followups: [], findings: [] } });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Discuss c.ts with the reviewer' }).click();
+  const box = page.getByRole('complementary', { name: 'Reviewer' }).getByRole('textbox');
+  await box.fill('Why does it return 1?');
+  await box.press('Enter');
+  const retry = page.locator('.sidechat-msg .msg-meta.failed').getByRole('button', { name: 'Retry' });
+  await retry.waitFor({ timeout: 20_000 });
+  assert.deepEqual(asked[0], { text: 'Why does it return 1?', pr: 2, context: [{ kind: 'file', pr: 2, path: 'c.ts' }] });
+
+  // On to #3, nothing attached there: the retry still asks about #2 and its file.
+  await page.evaluate((id) => (location.hash = `#review/${id}/3`), host.stackId);
+  await page.locator('header.layer-head h2', { hasText: 'Document c' }).waitFor({ timeout: 20_000 });
+  failing = false;
+  await retry.click();
+  await page.getByText('It returns 2 now.').waitFor({ timeout: 20_000 });
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked[1], asked[0], 'the same question, about the same layer and evidence');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

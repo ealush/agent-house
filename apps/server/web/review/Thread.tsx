@@ -7,7 +7,9 @@ import { Markdown } from '../Markdown.tsx';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { FindingRow } from './Findings.tsx';
 
-type Row = ThreadMsg & { key: string; pending?: boolean; failed?: string; followups?: Followup[] };
+/** A question as it was asked: its words, the layer it was about and what was attached. A retry sends exactly this. */
+type Question = { text: string; pr: number | null; attached: Attachment[] };
+type Row = ThreadMsg & { key: string; pending?: boolean; failed?: string; question?: Question; followups?: Followup[] };
 
 function Thinking({ since }: { since: number }) {
   const [, tick] = useState(0);
@@ -146,28 +148,33 @@ export function Thread({
     if (el) el.scrollTop = el.scrollHeight;
   }, [rows.length]);
 
-  async function ask(text: string) {
+  /** Ask about the layer you're on (unless you took its chip off), with what you attached. */
+  function ask(text: string) {
     const t = text.trim();
     if (!t || sending.current) return;
+    setDraft('');
+    // What goes with it leaves the field now; the question keeps it, for a retry.
+    onDetach(null);
+    return put({ text: t, pr: scoped ? pr : null, attached });
+  }
+
+  async function put(q: Question) {
+    if (sending.current) return;
     sending.current = true;
     setBusy(true);
     const mine = gen.current;
     const at = Math.floor(Date.now() / 1000);
-    setDraft('');
     const key = `u${Date.now()}`;
-    const on = scoped ? pr : null;
-    const sent = attached;
-    const shown = sent.map((a) => ({ ...a.ctx, label: a.label })) as ThreadMsg['context'];
-    setRows((r) => [...r, { role: 'user', text: t, at, id: -1, pr: on, context: shown, key }, { role: 'assistant', text: '', at, id: -2, pr: on, context: [], key: 'pending', pending: true }]);
-    onDetach(null);
+    const shown = q.attached.map((a) => ({ ...a.ctx, label: a.label })) as ThreadMsg['context'];
+    setRows((r) => [...r, { role: 'user', text: q.text, at, id: -1, pr: q.pr, context: shown, key, question: q }, { role: 'assistant', text: '', at, id: -2, pr: q.pr, context: [], key: 'pending', pending: true }]);
     try {
-      const out = await api.ask(stackId, on, t, subId, sent.map((a) => a.ctx));
+      const out = await api.ask(stackId, q.pr, q.text, subId, q.attached.map((a) => a.ctx));
       if (mine !== gen.current) return;
       setRows((r) => [...r.filter((x) => !x.pending).map((x) => (x.key === key ? { ...out.asked, key: `m${out.asked.id}` } : x)), { ...out.message, key: `m${out.message.id}`, followups: out.followups }]);
       setCards((c) => [...c, ...out.findings]);
     } catch (e) {
       if (mine !== gen.current) return;
-      setRows((r) => r.filter((x) => !x.pending).map((x) => (x.key.startsWith('u') && x.text === t && x.id === -1 ? { ...x, failed: (e as Error).message } : x)));
+      setRows((r) => r.filter((x) => !x.pending).map((x) => (x.key === key ? { ...x, failed: (e as Error).message } : x)));
     } finally {
       sending.current = false;
       setBusy(false);
@@ -244,10 +251,15 @@ export function Thread({
               {m.failed && (
                 <div className="msg-meta failed">
                   <span>Couldn't ask: {m.failed}</span>
-                  <button className="btn ghost small" disabled={busy} onClick={() => {
-                    setRows((r) => r.filter((x) => x.key !== m.key));
-                    void ask(m.text);
-                  }}>
+                  <button
+                    className="btn ghost small"
+                    disabled={busy}
+                    title={m.pr !== pr ? `Asks ${m.pr === null ? 'about the stack' : `about ${layers.find((l) => l.pr === m.pr)?.role || `#${m.pr}`}`} again, with what was attached` : undefined}
+                    onClick={() => {
+                      setRows((r) => r.filter((x) => x.key !== m.key));
+                      void put(m.question ?? { text: m.text, pr: m.pr, attached: [] });
+                    }}
+                  >
                     Retry
                   </button>
                 </div>
