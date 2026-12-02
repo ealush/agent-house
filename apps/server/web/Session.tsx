@@ -46,6 +46,7 @@ const ForksDialog = lazy(() => load.fork().then((m) => ({ default: m.ForksDialog
 const ContinueDialog = lazy(() => load.continueIn().then((m) => ({ default: m.ContinueDialog })));
 const SendToDialog = lazy(() => load.sendTo().then((m) => ({ default: m.SendToDialog })));
 const SnapshotsPanel = lazy(() => load.snapshots().then((m) => ({ default: m.SnapshotsPanel })));
+const MoveToSpaceDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazy(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
 if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 5000);
 import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
@@ -58,7 +59,6 @@ import { ActionSheet, SheetBar, useSheet } from './sheet.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
-import { MoveToSpaceDialog } from './SpaceDialogs.tsx';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
@@ -1649,6 +1649,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
 
       {capture !== null && <CaptureDialog text={capture} onClose={() => setCapture(null)} />}
       {movingSpace && (
+        <Suspense fallback={null}>
         <MoveToSpaceDialog
           client={client}
           uid={w.uid}
@@ -1660,6 +1661,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
           onClose={() => setMovingSpace(false)}
           onMoved={() => void refresh()}
         />
+        </Suspense>
       )}
       {branching && w.branch && <BranchSheet client={client} uid={w.uid} branch={w.branch} onSwitched={refresh} onClose={() => setBranching(false)} />}
       <Suspense fallback={null}>

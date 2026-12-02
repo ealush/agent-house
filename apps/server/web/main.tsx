@@ -48,6 +48,8 @@ import '@fontsource-variable/rubik';
 import './tokens.css';
 import './styles.css';
 import './site-theme.css';
+import { whenIdle } from './idle.ts';
+import { loadMarkdown } from './Markdown.tsx';
 
 /** A crash shows what happened and a way out, never a blank screen. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -100,6 +102,10 @@ function Gate() {
 // The state stream and the sign-in check set off together: the app mounts on the check, and
 // finds its first state already on the way (or here).
 openStateEarly();
+
+// The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
+// so opening one doesn't wait.
+whenIdle(() => void loadMarkdown().catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>

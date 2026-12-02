@@ -1,0 +1,38 @@
+// What a cold load of the page has to fetch before it can run: the scripts index.html names
+// (the entry and its preloads), in brotli as the host serves them. The markdown renderer, the
+// Space dialogs and the terminal load later; a change that pulls one of them back
+// into the entry shows up here. And the page's font is asked for with the page.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync } from 'node:zlib';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+/** KiB of brotli script on the critical path. 226 before the markdown renderer and dialogs left it. */
+const ENTRY_BUDGET = 190;
+
+test('the critical path stays under its budget, and the font is preloaded', { timeout: 300_000 }, () => {
+  let dist = process.env.AH_UI_DIST;
+  let scratch: string | null = null;
+  if (!dist) {
+    scratch = mkdtempSync(join(tmpdir(), 'ah-bundle-'));
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  }
+  try {
+    const html = readFileSync(join(dist, 'index.html'), 'utf8');
+    const scripts = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+    assert.ok(scripts.some((f) => /^assets\/index-/.test(f)), 'the entry');
+    const kib = scripts.reduce((n, f) => n + brotliCompressSync(readFileSync(join(dist!, f))).length, 0) / 1024;
+    console.log(`critical path: ${scripts.length} scripts, ${kib.toFixed(1)} KiB brotli (budget ${ENTRY_BUDGET})`);
+    assert.ok(kib <= ENTRY_BUDGET, `${kib.toFixed(1)} KiB of script before the page runs, over ${ENTRY_BUDGET}`);
+    assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|TerminalSurface|GuiSurface/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
+    assert.match(html, /<link rel="preload" as="font" type="font\/woff2" crossorigin(="")? href="\/assets\/rubik-latin-wght-normal-[\w-]+\.woff2">/);
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }
+});

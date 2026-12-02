@@ -1,66 +1,68 @@
-import { memo, useMemo, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { useEffect, useState, type ComponentType } from 'react';
+import type { MarkdownProps } from './MarkdownView.tsx';
 
-const PLUGINS = [remarkGfm];
+let View: ComponentType<MarkdownProps> | null = null;
+let loading: Promise<void> | null = null;
+/** Markdown still showing its words as written, told when the renderer is here. */
+const waiting = new Set<() => void>();
+/** How soon a renderer that didn't come is asked for again (and at once when the device is back online). */
+const RETRY_MS = 5000;
 
-const FILE = /^file:/i;
-// `file:` URLs reach the link renderers (the GUI opens them on the host); every other
-// unsafe URL is dropped as react-markdown does by default.
-const urlTransform = (url: string) => (FILE.test(url) ? url : defaultUrlTransform(url));
+/**
+ * Loads the renderer (MarkdownView.tsx), once; main.tsx asks for it when the page is idle.
+ * A load that fails (offline, Tailscale reconnecting, a deploy that took the chunk away, which
+ * main.tsx's `vite:preloadError` reload doesn't repeat within 30 s) is forgotten, so the next
+ * ask tries again: a failure kept would leave markdown unrendered until a reload.
+ */
+export function loadMarkdown(): Promise<void> {
+  loading ??= import('./MarkdownView.tsx')
+    .then((m) => {
+      // A failure main.tsx took over (to reload the page) arrives as nothing at all.
+      if (!m?.MarkdownView) throw new Error("the markdown renderer didn't load");
+      View = m.MarkdownView;
+      for (const done of waiting) done();
+    })
+    .catch((e) => {
+      loading = null;
+      throw e;
+    });
+  return loading;
+}
 
 /**
  * Model markdown: GFM tables, links, lists and code come free. Raw HTML is
  * never rendered (react-markdown's default) and unsafe URLs are dropped.
  * Pass resolveHref to route links somewhere custom (the GUI opens repo paths
  * through the files API); returning null renders the text without a link.
+ *
+ * The renderer is half the page's script and the first screen (the inbox) has no markdown:
+ * it loads on its own, and until it's here the text shows as it was written. Not React.lazy:
+ * a lazy component keeps a failed load, and throws it to the page's one error boundary.
  */
-/** Module-level: a renderer made in render is a new element type each time, and React remounts
- *  every table and picture under it. */
-const table: Components['table'] = ({ children }) => (
-  <div className="md-table">
-    <table>{children}</table>
-  </div>
-);
-const img: Components['img'] = ({ alt }) => <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
-
-export const Markdown = memo(function Markdown({
-  text,
-  resolveHref,
-  components: extra,
-  plugins,
-}: {
-  text: string;
-  resolveHref?: (href: string) => string | null;
-  /** Replaces a default element. The GUI uses this to put a copy button on code blocks. */
-  components?: Components;
-  /** More remark plugins, after GFM (the GUI's @mentions). */
-  plugins?: Options['remarkPlugins'];
-}) {
-  const components = useMemo<Components>(
-    () => ({
-      a: ({ href = '', children }: { href?: string; children?: ReactNode }) => {
-        // A `file:` link means a file on the host; without a renderer that knows the host, it's text.
-        const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
-        if (to === null || !to) return <>{children}</>;
-        return (
-          <a href={to} target="_blank" rel="noreferrer noopener">
-            {children}
-          </a>
-        );
-      },
-      table,
-      img,
-      ...extra,
-    }),
-    [resolveHref, extra],
-  );
-  const remarkPlugins = useMemo(() => (plugins ? [...PLUGINS, ...plugins] : PLUGINS), [plugins]);
-  return (
-    <div className="md">
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={urlTransform}>
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
-});
+export function Markdown(props: MarkdownProps) {
+  const [, loaded] = useState(0);
+  useEffect(() => {
+    if (View) return;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const done = () => !stopped && loaded((n) => n + 1);
+    const attempt = () => {
+      clearTimeout(retry);
+      void loadMarkdown().catch(() => {
+        if (!stopped) retry = setTimeout(attempt, RETRY_MS);
+      });
+    };
+    waiting.add(done);
+    // Loaded while this one was mounting.
+    if (View) done();
+    else attempt();
+    addEventListener('online', attempt);
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      waiting.delete(done);
+      removeEventListener('online', attempt);
+    };
+  }, []);
+  return View ? <View {...props} /> : <div className="md md-loading">{props.text}</div>;
+}

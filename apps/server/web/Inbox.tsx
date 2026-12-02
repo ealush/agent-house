@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DecisionCard } from './DecisionCard.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
@@ -24,10 +24,13 @@ import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A
 import { ActionSheet } from './sheet.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { focusFirst } from './rove.ts';
-import { NewSpaceDialog, SpaceSettingsDialog } from './SpaceDialogs.tsx';
 import { SpaceMenu, SpacePortal, spaceAbilities, type SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spacePortal.ts';
 import { plainSpaces, spaceOn, useSpaces } from './spaces.ts';
+
+// Dialogs: loaded when one opens, not with the page.
+const NewSpaceDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
+const SpaceSettingsDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
 
 export type InboxGroup = 'status' | 'host' | 'project';
 
@@ -313,6 +316,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
         )}
       </header>
       {/* Outside the title: a dialog there would wear the heading's type. */}
+      <Suspense fallback={null}>
       {spaceDialog === 'new' && hubSpaces && (
         <NewSpaceDialog
           client={clientFor(all.hostname)}
@@ -344,6 +348,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
           }}
         />
       )}
+      </Suspense>
       {searchBar}
       {searching ? (
         <div ref={results} onPointerDownCapture={() => (pressed.current = performance.now())} onPointerUpCapture={() => (pressed.current = performance.now())}>

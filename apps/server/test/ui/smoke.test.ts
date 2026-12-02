@@ -108,6 +108,26 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   await ctx.close();
 });
 
+test('desktop: the terminal is fetched once the inbox is up, and at once when the page opens on a session', { skip, timeout: 60_000 }, async () => {
+  const uid = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === 'zz-idle').uid;
+  const timing = async (hash: string) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const { page, errors } = await open(ctx, hash);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => r.name.includes('TerminalSurface')), null, { timeout: 15_000 });
+    const t = await page.evaluate(() => ({
+      terminal: performance.getEntriesByType('resource').find((r) => r.name.includes('TerminalSurface'))!.startTime,
+      loaded: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).loadEventEnd,
+    }));
+    assert.deepEqual(errors, []);
+    await ctx.close();
+    return t;
+  };
+  const inbox = await timing('');
+  assert.ok(inbox.terminal >= inbox.loaded, `the inbox: after the page loaded (${Math.round(inbox.terminal)} ms vs ${Math.round(inbox.loaded)} ms)`);
+  const session = await timing(`#${uid}`);
+  assert.ok(session.terminal < session.loaded, `a session: with the page (${Math.round(session.terminal)} ms vs ${Math.round(session.loaded)} ms)`);
+});
+
 test('desktop: a session opens its terminal, and Back returns to the inbox', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);

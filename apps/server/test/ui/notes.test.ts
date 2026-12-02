@@ -331,3 +331,32 @@ test('desktop: a note carries files: @ completion in its Space, a picture as a t
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("desktop: a note's preview shows its words while the markdown renderer can't load, and renders once it can", { skip, timeout: 120_000 }, async () => {
+  const id = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: '', markdown: '# Offline plan\n\n- **reconnect** first', project: null } });
+  assert.equal(put.status, 201, put.body);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // Inside #350's window: a chunk that fails right after a reload doesn't reload again. A phone
+  // offline, Tailscale reconnecting, or a deploy just now: the renderer's chunk doesn't come.
+  await ctx.addInitScript(() => sessionStorage.setItem('ah.chunkReload', String(Date.now())));
+  let blocked = 0;
+  await ctx.route(/\/assets\/MarkdownView-[\w-]+\.js$/, (r) => (blocked++, r.abort()));
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
+  await page.getByRole('radio', { name: 'Preview' }).click();
+  const preview = page.locator('.note-preview');
+  await preview.getByText('# Offline plan').waitFor();
+  assert.ok(blocked > 0, 'the renderer was asked for, and refused');
+  assert.equal(await preview.locator('h1').count(), 0, 'its words as written');
+  assert.equal(await page.getByText('Something broke').count(), 0, 'the page goes on');
+  // Back: the renderer comes, and the note is drawn.
+  await ctx.unroute(/\/assets\/MarkdownView-[\w-]+\.js$/);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await preview.locator('h1', { hasText: 'Offline plan' }).waitFor({ timeout: 15_000 });
+  assert.equal(await preview.locator('strong', { hasText: 'reconnect' }).count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
