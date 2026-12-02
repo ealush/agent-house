@@ -1832,7 +1832,7 @@ button.pill {
   padding: 8px 8px calc(6px + var(--safe-pad));
   overflow-x: auto;
   scrollbar-width: none;
-  touch-action: pan-x;
+  touch-action: pan-x pinch-zoom;
 }
 
 .keybar::-webkit-scrollbar {
@@ -9210,7 +9210,7 @@ select:not([multiple]) {
    one that's on lets go, and the thumb, a lens under the finger, lights up. */
 .seg,
 .view-toggle {
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .sliding > button[data-held] {
@@ -10281,7 +10281,8 @@ select:not([multiple]) {
 .swipe {
   position: relative;
   overflow: hidden;
-  touch-action: pan-y;
+  /* Two fingers still zoom the page (only a sideways drag is the row's). */
+  touch-action: pan-y pinch-zoom;
 }
 
 .swipe-front {

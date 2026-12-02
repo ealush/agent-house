@@ -642,3 +642,43 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** Every text field on the page (the terminal's hidden one too) under 16px: iOS zooms the page into those as they take focus. */
+const smallFields = (page: Page, where: string) =>
+  page.evaluate((w) => {
+    const sel = 'input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="file"], [type="button"], [type="submit"], [type="color"]), textarea, select, [contenteditable="true"]';
+    const all = [...document.querySelectorAll<HTMLElement>(sel)];
+    (window as unknown as { fieldsSeen: number }).fieldsSeen = ((window as unknown as { fieldsSeen?: number }).fieldsSeen ?? 0) + all.length;
+    return all.filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16).map((el) => `${w}: ${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${getComputedStyle(el).fontSize}`);
+  }, where);
+
+test('phone: the page can be pinch-zoomed, and no text field is small enough for iOS to zoom into as it takes focus', { skip, timeout: 90_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx);
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute('content');
+  assert.doesNotMatch(viewport ?? '', /maximum-scale|user-scalable\s*=\s*(no|0)/, 'zoom is the reader\'s (WCAG 1.4.4)');
+  const small: string[] = [];
+  await page.locator('.rows .row:visible').first().waitFor();
+  small.push(...(await smallFields(page, 'inbox')));
+  // Two fingers zoom anywhere: a surface that leaves panning to the page leaves pinching too.
+  const noPinch = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('*')].filter((el) => /pan-/.test(getComputedStyle(el).touchAction) && !/pinch-zoom/.test(getComputedStyle(el).touchAction)).map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${getComputedStyle(el).touchAction}`),
+  );
+  assert.deepEqual(noPinch, [], 'a pan-only surface stops a pinch');
+  await page.goto(`http://localhost:${ah.port}/#${await uidOf('alpha')}`, { waitUntil: 'networkidle' });
+  await page.locator('.xterm').first().waitFor();
+  small.push(...(await smallFields(page, 'session')));
+  for (const hash of ['settings', 'notes', 'review']) {
+    await page.goto(`http://localhost:${ah.port}/#${hash}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(500);
+    small.push(...(await smallFields(page, hash)));
+  }
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^New session/ }).first().tap();
+  await page.locator('#ns-prompt, .ns-screen').first().waitFor();
+  small.push(...(await smallFields(page, 'new session')));
+  assert.ok((await page.evaluate(() => (window as unknown as { fieldsSeen: number }).fieldsSeen)) >= 2, 'fields were there to look at');
+  assert.deepEqual(small, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
