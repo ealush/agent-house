@@ -145,6 +145,8 @@ whenIdle(() => void loadMarkdown().catch(() => {}));
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void loadMenus().catch(() => {}));
+// New session (App.tsx), so it opens at once.
+whenIdle(() => void import('./NewDialog.tsx').catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>
