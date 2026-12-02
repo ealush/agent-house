@@ -65,6 +65,7 @@ import { loadMarkdown } from './Markdown.tsx';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
 import { isNetworkError } from './errors.ts';
+import { loadMenus } from './AhMenu.tsx';
 
 /** A crash shows what happened and a way out, never a blank screen. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -137,6 +138,8 @@ openStateEarly();
 whenIdle(() => void loadMarkdown().catch(() => {}));
 // The page kept for a launch without the host (public/sw.js), once the first screen is up.
 whenIdle(() => void installWorker()?.catch(() => {}));
+// Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
+whenIdle(() => void loadMenus().catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>

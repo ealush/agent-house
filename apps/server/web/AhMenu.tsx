@@ -1,0 +1,221 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+
+// One menu for every ··· and row menu (A11Y-14): a real menu to a screen reader (menu,
+// menuitem, menuitemcheckbox), arrow keys and typeahead, Escape and focus back to where it
+// was, and it stays open when the pointer wanders off it. A popover beside its button on a
+// desktop or an iPad, an action sheet near the thumb on a phone.
+//
+// Its behaviour is React Aria's Menu (AhMenuView.tsx). That lives in its own chunk, fetched
+// once the page is idle (main.tsx) or when a menu first opens, so it costs the page's first
+// load nothing. The items are data, so building a menu never pulls React Aria in. A menu is
+// never dead for want of that chunk (offline before it came, a deploy that took it away):
+// it opens as a plain menu of the same items, and React Aria is asked for again.
+//
+//   <button ref={more} onClick={() => setOpen(!open)} aria-expanded={open}>···</button>
+//   <AhMenu label="More" trigger={more} open={open} onOpenChange={setOpen} sheet={narrow} items={[
+//     { id: 'rename', label: 'Rename', onAction: rename, end: <ShortcutHint id="rename" /> },
+//     { separator: true },
+//     { id: 'kill', label: 'Terminate', onAction: kill, danger: true },
+//   ]} />
+
+export type MenuAction = {
+  id: string;
+  /** What it says, and what typeahead matches. */
+  label: string;
+  onAction: () => void;
+  /** Before the label (an icon, a logo). */
+  icon?: ReactNode;
+  /** After it: a value, a count, a shortcut's keycaps. */
+  end?: ReactNode;
+  /** A screen reader's name when the label alone isn't it. */
+  ariaLabel?: string;
+  /** The label's own class (an agent's name under its logo). */
+  labelClassName?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  /** An on/off item (menuitemcheckbox): its state. */
+  checked?: boolean;
+  className?: string;
+};
+
+export type MenuEntry =
+  | MenuAction
+  | { separator: true }
+  /** Items under a heading (a screen reader hears the group's name). */
+  | { section: string; id: string; className?: string; style?: CSSProperties; items: MenuAction[] };
+
+export type AhMenuProps = {
+  /** The menu's name (its button's, usually). */
+  label: string;
+  /** The button that opens it: the popover is placed against it, and focus goes back to it. */
+  trigger: RefObject<HTMLElement | null>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  items: MenuEntry[];
+  /** A phone: an action sheet instead of a popover. */
+  sheet?: boolean;
+  className?: string;
+};
+
+type View = (props: AhMenuProps) => ReactNode;
+let View: View | null = null;
+let loading: Promise<void> | null = null;
+/** Menus waiting on the behaviour, told when it's here. */
+const waiting = new Set<() => void>();
+/** How soon a chunk that didn't come is asked for again (and at once when the device is back online). */
+const RETRY_MS = 5000;
+
+/**
+ * Fetch the menu's behaviour (React Aria) now; main.tsx asks once the page is idle. A load that
+ * fails (offline, a deploy that took the chunk away) is forgotten, so the next ask tries again.
+ */
+export function loadMenus(): Promise<void> {
+  loading ??= import('./AhMenuView.tsx')
+    .then((m) => {
+      // A failure main.tsx took over (to reload the page) arrives as nothing at all.
+      if (!m?.AhMenuView) throw new Error("the menu didn't load");
+      View = m.AhMenuView;
+      for (const done of waiting) done();
+    })
+    .catch((e) => {
+      loading = null;
+      throw e;
+    });
+  return loading;
+}
+
+/**
+ * A menu that is never dead: React Aria's once its chunk is here; while that chunk can't be
+ * had, a plain one with the same items (AhMenuFallback), retried every few seconds and when
+ * the device is back online.
+ */
+export function AhMenu(props: AhMenuProps) {
+  const [, loaded] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const { open } = props;
+  useEffect(() => {
+    if (!open || View) return;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const done = () => !stopped && loaded((n) => n + 1);
+    const attempt = () => {
+      clearTimeout(retry);
+      loadMenus().catch(() => {
+        if (stopped) return;
+        setFailed(true);
+        retry = setTimeout(attempt, RETRY_MS);
+      });
+    };
+    waiting.add(done);
+    attempt();
+    addEventListener('online', attempt);
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      waiting.delete(done);
+      removeEventListener('online', attempt);
+    };
+  }, [open]);
+  if (!open) return null;
+  if (View) return <View {...props} />;
+  return failed ? <AhMenuFallback {...props} /> : null;
+}
+
+/**
+ * The same menu without React Aria, for while its chunk can't be had: a menu of menu items,
+ * the first focused, arrows to move, Escape or a press outside to close, focus back to the
+ * button. Under the button, or at the bottom of a phone's screen.
+ */
+function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className = '' }: AhMenuProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const close = (refocus = true) => {
+    onOpenChange(false);
+    if (refocus) trigger.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    const r = trigger.current?.getBoundingClientRect();
+    if (r && !sheet) setAt({ top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) });
+  }, []);
+  // The first item takes focus once the menu is placed (hidden until then, it can't).
+  const placed = sheet || !!at;
+  useEffect(() => {
+    if (placed) box.current?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true });
+  }, [placed]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) close(false);
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, []);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = [...(box.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      all[(n + all.length) % all.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(all.length - 1);
+    else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      close();
+    }
+  };
+  const item = (a: MenuAction) => (
+    <button
+      key={a.id}
+      type="button"
+      role={a.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      aria-checked={a.checked}
+      aria-label={a.ariaLabel}
+      aria-disabled={a.disabled || undefined}
+      tabIndex={-1}
+      className={`${a.danger ? 'danger' : ''} ${a.className ?? ''}`}
+      onClick={() => {
+        if (a.disabled) return;
+        close(false);
+        a.onAction();
+      }}
+    >
+      {a.icon}
+      <span className={a.labelClassName ?? 'grow'}>{a.label}</span>
+      {a.checked && <span className="check" aria-hidden>✓</span>}
+      {a.end}
+    </button>
+  );
+  return createPortal(
+    <div
+      ref={box}
+      role="menu"
+      aria-label={label}
+      className={`menu ah-menu ah-menu-plain ${sheet ? 'sheet' : ''} ${className}`}
+      style={
+        sheet
+          ? { position: 'fixed', left: 8, right: 8, bottom: 'calc(8px + var(--safe-bottom))', zIndex: 90 }
+          : { position: 'fixed', top: at?.top ?? 0, right: at?.right ?? 8, left: 'auto', zIndex: 90, visibility: at ? undefined : 'hidden' }
+      }
+      onKeyDown={onKeyDown}
+    >
+      {items.map((e, i) =>
+        'separator' in e ? (
+          <div key={`sep-${i}`} role="separator" className="menu-sep" />
+        ) : 'section' in e ? (
+          <div key={e.id} role="group" aria-label={e.section} className={e.className} style={e.style}>
+            <span className="menu-section-label" aria-hidden>
+              {e.section}
+            </span>
+            {e.items.map(item)}
+          </div>
+        ) : (
+          item(e)
+        ),
+      )}
+    </div>,
+    document.body,
+  );
+}

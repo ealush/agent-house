@@ -123,7 +123,8 @@ test('phone: the branch sheet opens the review of the session’s pull request; 
   await page.route(`**/api/sessions/${host.agentUid}/pull`, (route) => route.fulfill({ json: PR2 }));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /More|Session menu/ }).first().tap();
-  await page.getByRole('button', { name: /Switch branch|Branch/ }).first().tap();
+  // A menu's item, in the ··· action sheet.
+  await page.getByRole('menuitem', { name: /Switch branch|Branch/ }).first().tap();
   const sheet = page.getByRole('dialog', { name: 'Branch' });
   await sheet.waitFor({ timeout: 10_000 });
   const gh = sheet.getByRole('link', { name: 'Open #2 on GitHub' });

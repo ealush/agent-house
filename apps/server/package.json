@@ -52,6 +52,7 @@
     "playwright-core": "1.64.0",
     "prisma": "^6.19.3",
     "react": "^19.3.0",
+    "react-aria-components": "1.22.1",
     "react-dom": "^19.3.0",
     "react-markdown": "^10.1.0",
     "rehype-raw": "^7.0.0",

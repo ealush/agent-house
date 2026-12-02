@@ -58,7 +58,7 @@ test('desktop: Continue in Codex previews what carries over, then opens a Codex 
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/#${claude.uid}`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'More' }).first().click();
-  await page.getByRole('button', { name: 'Continue in Codex' }).click();
+  await page.getByRole('menuitem', { name: 'Continue in Codex' }).click();
   const dialog = page.locator('dialog[open]', { hasText: 'Continue in Codex' });
   await dialog.getByText('does not transfer').first().waitFor({ timeout: 8000 }).catch(async (err) => {
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'continue-0-failed.png') });

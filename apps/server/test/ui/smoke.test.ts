@@ -693,7 +693,11 @@ const SMALL = () => {
     .filter((el) => {
       const r = el.getBoundingClientRect();
       const st = getComputedStyle(el);
-      const shown = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && st.visibility !== 'hidden' && st.opacity !== '0' && st.pointerEvents !== 'none';
+      // Clipped to nothing (visually hidden, for a screen reader only: React Aria's Dismiss in its
+      // clipped box) is no pointer's target.
+      let clipped = false;
+      for (let n: HTMLElement | null = el, up = 0; n && up < 3 && !clipped; n = n.parentElement, up++) clipped = getComputedStyle(n).clipPath === 'inset(50%)';
+      const shown = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && st.visibility !== 'hidden' && st.opacity !== '0' && st.pointerEvents !== 'none' && !clipped;
       return shown && (r.width < 31.5 || r.height < 31.5);
     })
     .map((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)} ${el.className} "${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 30)}"`);

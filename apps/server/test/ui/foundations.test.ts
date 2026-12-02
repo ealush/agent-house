@@ -256,7 +256,7 @@ test("desktop: a failure is an error toast, not a dialog in your way: it's said 
   const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
   await page.route('**/api/sessions/*/pin', (route) => route.abort('failed'));
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('menu').getByRole('button', { name: /^Pin/ }).click();
+  await page.getByRole('menuitem', { name: /^Pin/ }).click();
   const failed = page.locator('.toast.error');
   await failed.waitFor();
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('dialog[open]')].some((d) => d.matches(':modal'))), false, 'no modal dialog');
@@ -306,3 +306,95 @@ test('desktop: toasts stack four at most, wait while the pointer is on them, and
   await ctx.close();
 });
 
+
+test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape back to its button, and it stays open when the pointer leaves", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'More' });
+  await menu.waitFor();
+  // Items a screen reader hears as a menu's, the first one current.
+  const items = menu.getByRole('menuitem');
+  assert.ok((await items.count()) > 8, 'menu items');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/);
+  await page.keyboard.press('ArrowDown');
+  assert.doesNotMatch(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/, 'arrows move');
+  // Typeahead: typing a name goes to it.
+  await page.keyboard.type('Scro');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Scrollback as text/);
+  // The pointer wandering off it closes nothing.
+  const box = (await menu.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.move(box.x - 200, box.y + box.height + 100, { steps: 5 });
+  await page.waitForTimeout(300);
+  assert.equal(await menu.isVisible(), true, 'still open with the pointer away');
+  // Escape: closed, and focus is back on its button.
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
+  // Its items still act: Terminal's panel from the menu.
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Scrollback as text' }).click();
+  await menu.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("phone: the session's ··· menu is an action sheet of menu items near the thumb", { skip, timeout: 60_000 }, async () => {
+  const ctx = await phone();
+  const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  const sheet = page.locator('.action-sheet');
+  await sheet.getByRole('menu', { name: 'More' }).waitFor();
+  await sheet.getByRole('menuitem', { name: 'Rename' }).waitFor();
+  const r = (await sheet.boundingBox())!;
+  const tall = await page.evaluate(() => innerHeight);
+  assert.ok(r.y + r.height > tall - 120, `at the bottom, near the thumb (${r.y + r.height} of ${tall})`);
+  await sheet.getByRole('button', { name: 'Cancel' }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: with React Aria's chunk out of reach, the ··· menu still opens as a plain menu, and React Aria takes over once it's back", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // A deploy took the chunk away within main.tsx's no-second-reload window: no reload saves it.
+  await ctx.addInitScript(() => sessionStorage.setItem('ah.chunkReload', String(Date.now())));
+  const blocked = (route: import('playwright-core').Route) => route.abort('internetdisconnected');
+  await ctx.route('**/assets/AhMenuView-*.js', blocked);
+  const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'More' });
+  await menu.waitFor();
+  assert.equal(await menu.locator('[data-rac]').count(), 0, 'the plain menu, not React Aria');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/);
+  await page.keyboard.press('ArrowDown');
+  assert.doesNotMatch(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/, 'arrows move');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
+  // Its items act.
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Scrollback as text' }).click();
+  await menu.waitFor({ state: 'detached' });
+  await page.locator('dialog.capture').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.capture').waitFor({ state: 'detached' });
+  // The chunk back (the device online again): the next menu is React Aria's.
+  await ctx.unroute('**/assets/AhMenuView-*.js', blocked);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await more.click();
+  await page.waitForFunction(() => !!document.querySelector('[role=menu] [data-rac]'), null, { timeout: 10_000 }).catch(async () => {
+    // Asked again on its own a few seconds on.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(5500);
+    await more.click();
+    await page.waitForFunction(() => !!document.querySelector('[role=menu] [data-rac]'), null, { timeout: 10_000 });
+  });
+  assert.deepEqual(errors.filter((e) => !/AhMenuView|Failed to fetch dynamically imported|net::ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)), []);
+  await ctx.close();
+});

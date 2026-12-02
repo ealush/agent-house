@@ -1986,7 +1986,7 @@ a.btn {
   z-index: 30;
 }
 
-.menu button {
+.menu :is(button, .ah-item) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2003,17 +2003,17 @@ a.btn {
 /* The item with focus is the current one however focus got there: a chord with a modifier
    (Ctrl+Alt+.) doesn't count as :focus-visible, and its menu showed no current item. Not
    for a finger: a sheet opened by a tap focuses its first row, which isn't a choice. */
-:where(:root:not([data-touch])) .menu button:hover,
-:where(:root:not([data-touch])) .menu button:focus,
-.menu button:focus-visible {
+:where(:root:not([data-touch])) .menu :is(button, .ah-item):hover,
+:where(:root:not([data-touch])) .menu :is(button, .ah-item):focus,
+.menu :is(button, .ah-item):focus-visible {
   background: var(--line);
 }
 
-.menu button .grow {
+.menu :is(button, .ah-item) .grow {
   flex: 1;
 }
 
-.menu button.danger {
+.menu :is(button, .ah-item).danger {
   color: var(--danger);
 }
 
@@ -2021,6 +2021,62 @@ a.btn {
   border: 0;
   border-top: 1px solid var(--line);
   margin: 4px 2px;
+}
+
+/* AhMenu (AhMenu.tsx, React Aria): the same menu (the .menu rules take its items too), in a
+   popover React Aria places against the button. The popover is only a frame for it. */
+.ah-menu-popover {
+  display: flex;
+  flex-direction: column;
+  z-index: 90;
+  outline: none;
+}
+
+.ah-menu-popover > .menu {
+  position: static;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+}
+
+.ah-menu-popover[data-placement='top'] > .menu {
+  transform-origin: bottom right;
+}
+
+/* The current item, however it got there: the pointer over it, arrows, typeahead. Not for a
+   finger (a sheet focuses its first row as it opens, which isn't a choice): pressed instead. */
+:where(:root:not([data-touch])) .menu .ah-item[data-focused],
+.menu .ah-item[data-focus-visible],
+.menu .ah-item[data-pressed] {
+  background: var(--line);
+}
+
+.menu .ah-item[data-disabled] {
+  opacity: 0.5;
+}
+
+/* Not a button: no pointer cursor, and the focus ring is the row's background. */
+.menu .ah-item {
+  cursor: default;
+  outline: none;
+}
+
+.menu-agents > .menu-section-label {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  padding: 0 0 2px 8px;
+  font-size: 13px;
+}
+
+.menu .menu-sep {
+  border-top: 1px solid var(--line);
+  margin: 4px 2px;
+}
+
+.menu .menu-section-label {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ---------- dialogs */
@@ -9234,7 +9290,7 @@ select:not([multiple]) {
   .row:active,
   .side-session:active,
   .nav-item:active,
-  .menu button:active,
+  .menu :is(button, .ah-item):active,
   .fs-row:active {
     background: var(--line);
   }
@@ -9393,7 +9449,7 @@ select:not([multiple]) {
 }
 
 /* Rows a thumb can hit: 48px, concentric with the 16px card and its 6px inset. */
-.menu.sheet button {
+.menu.sheet :is(button, .ah-item) {
   min-height: 48px;
   padding: 12px 14px;
   border-radius: 10px;
@@ -9555,7 +9611,7 @@ select:not([multiple]) {
   }
 
   /* An iPad's menus are dropdowns, not sheets, but a finger still needs 44px rows. */
-  .menu button {
+  .menu :is(button, .ah-item) {
     min-height: 44px;
   }
 }
@@ -11126,7 +11182,7 @@ button.note-went {
   gap: 8px;
   margin-top: 10px;
 }
-.menu button:disabled {
+.menu :is(button, .ah-item):disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -11800,7 +11856,7 @@ button.note-went {
 
 /* Spaces 3 (docs/spec/17-spaces.md): a Space's projects beside it in the Inbox's menu, the
    projects picker in New Space and Space settings, and Move to Space. */
-.menu button .menu-item-text {
+.menu :is(button, .ah-item) .menu-item-text {
   display: grid;
   gap: 1px;
   min-width: 0;
@@ -11812,7 +11868,7 @@ button.note-went {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.menu button.menu-none {
+.menu :is(button, .ah-item).menu-none {
   font-style: italic;
   color: var(--muted);
 }
