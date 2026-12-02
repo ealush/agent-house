@@ -77,6 +77,65 @@ for (const [name, options] of [
   });
 }
 
+// The session's own pull request (its branch's) and its stack's, as the session header, the
+// branch sheet and the stack panel show them: a plain click opens the review here, and
+// GitHub is a link of its own (REV-17).
+const PR2 = { number: 2, url: 'https://github.com/me/proj/pull/2' };
+const stackOf = (stackId: string) => ({
+  repo: 'me/proj', root: '/x', trunk: 'main', source: 'chain', branch: 'feat', ghStack: null,
+  branches: [
+    { branch: 'base', current: false, pr: { number: 1, title: 'Add b', url: 'https://github.com/me/proj/pull/1', state: 'OPEN', draft: false, checks: { pass: 1, fail: 0, pending: 0 }, additions: 1, deletions: 0 }, layer: { status: 'unreviewed', role: '' } },
+    { branch: 'feat', current: true, pr: { number: 2, title: 'Add c', url: PR2.url, state: 'OPEN', draft: false, checks: { pass: 1, fail: 0, pending: 0 }, additions: 1, deletions: 0 }, layer: { status: 'unreviewed', role: '' } },
+  ],
+  review: { id: stackId, title: 'Add b', alerts: 0 },
+  start: null,
+});
+
+test('desktop: the session’s pull request in its header and its stack panel open the review on a plain click; GitHub is its own link', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
+  await page.route(`**/api/sessions/${host.agentUid}/pull`, (route) => route.fulfill({ json: PR2 }));
+  await page.route(`**/api/review/sessions/${host.agentUid}/stack`, (route) => route.fulfill({ json: stackOf(host.stackId) }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const pill = page.getByRole('link', { name: 'Open #2 in Review' });
+  await pill.waitFor({ timeout: 20_000 });
+  const gh = page.getByRole('link', { name: 'Open #2 on GitHub' });
+  assert.equal(await gh.getAttribute('href'), PR2.url);
+  assert.equal(await gh.getAttribute('target'), '_blank');
+  await pill.click();
+  await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
+  // The stack panel: its titles open the review too.
+  await page.evaluate((uid) => {
+    localStorage.setItem('ah.panel', 'stack');
+    location.hash = `#${uid}`;
+  }, host.agentUid!);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const title = page.locator('.ss-row').filter({ hasText: 'Add b' }).getByRole('link', { name: /#1 Add b/ });
+  await title.waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('.ss-row').filter({ hasText: 'Add b' }).getByRole('link', { name: 'Open #1 on GitHub' }).getAttribute('href'), 'https://github.com/me/proj/pull/1');
+  await title.click();
+  await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/1`, 10_000, 'its review');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: the branch sheet opens the review of the session’s pull request; GitHub stays a link of its own', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 13'], host.agentUid!, 'dark');
+  await page.route(`**/api/sessions/${host.agentUid}/pull`, (route) => route.fulfill({ json: PR2 }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: /More|Session menu/ }).first().tap();
+  await page.getByRole('button', { name: /Switch branch|Branch/ }).first().tap();
+  const sheet = page.getByRole('dialog', { name: 'Branch' });
+  await sheet.waitFor({ timeout: 10_000 });
+  const gh = sheet.getByRole('link', { name: 'Open #2 on GitHub' });
+  await gh.waitFor({ timeout: 10_000 });
+  assert.equal(await gh.getAttribute('href'), PR2.url);
+  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'phone-branch-sheet.png') }));
+  await sheet.getByRole('link', { name: 'Open #2 in Review' }).tap();
+  await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // Last: these take the stack out of review.
 async function outOfReview() {
   const stacks = (await http(host.ah, 'GET', '/api/review/stacks')).json() as { id: string }[];
