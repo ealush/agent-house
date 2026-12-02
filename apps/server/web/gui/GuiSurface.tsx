@@ -543,11 +543,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   };
 
   const waiting = w.status === 'waiting' && w.ask;
-  // For a screen reader: working, needs you, finished; each once, as it happens.
-  const [said, setSaid] = useState('');
-  useEffect(() => {
-    setSaid((was) => (w.status === 'busy' ? 'Working' : w.status === 'waiting' ? `${w.title} needs you` : was === 'Working' ? 'Finished' : ''));
-  }, [w.status, w.title]);
+  // For a screen reader: working, once, as it starts. That it needs you or finished is said for
+  // every session alike, this one too (App, announce.ts).
+  const said = w.status === 'busy' ? 'Working' : '';
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
   const blank = !!recent && !blocks.length && !outgoing.length && w.status === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');

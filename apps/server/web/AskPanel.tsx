@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
 import type { HostApi, Question, QuestionAnswer, Win } from './api.ts';
 import { showError } from './ask.tsx';
+import { haptic } from './haptic.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
@@ -190,10 +191,25 @@ function ApproveDeny({ keys, onApprove, onDeny }: { keys: AskKeys; onApprove: ()
   useAskKeys(keys, move);
   return (
     <div className="actions" ref={box} onKeyDown={move}>
-      <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={onApprove}>
+      {/* Felt as the app's: Approve a success, Deny a firm tap (an answer, not a failure). */}
+      <button
+        className="btn primary"
+        title={shortcutTitle('Approve', 'approve')}
+        onClick={() => {
+          haptic('success');
+          onApprove();
+        }}
+      >
         Approve
       </button>
-      <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={onDeny}>
+      <button
+        className="btn"
+        title={shortcutTitle('Deny', 'deny')}
+        onClick={() => {
+          haptic('threshold');
+          onDeny();
+        }}
+      >
         Deny
       </button>
     </div>
@@ -216,6 +232,7 @@ function ScreenChoices({ keys, w, client, options }: { keys: AskKeys; w: Win; cl
   }, [sent]);
   const pick = async (key: string) => {
     if (sent) return;
+    haptic('selection');
     setSent(key);
     try {
       await client.choose(w.uid, key);

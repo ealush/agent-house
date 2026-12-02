@@ -1,6 +1,7 @@
 import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
+import { haptic } from './haptic.ts';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { clipboardFiles } from './clipboard.ts';
@@ -311,6 +312,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const typed = text;
     const sentFiles = files;
     if ((!typed.trim() && !sentFiles.length) || busy || uploading) return;
+    haptic('tap');
     const draft = withAttachments(sentFiles, typed);
     const before = requeueBefore.get(target);
     requeueBefore.delete(target);

@@ -6,16 +6,25 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
-import { cleanup, startAh, type Ah } from '../helpers.ts';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+
+// A stand-in agent: named `claude` so ah detects it, drawing Claude's permission prompt.
+const FAKE_CLAUDE = `#!/bin/bash
+sleep "\${FAKE_DELAY:-0}"
+printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+IFS= read -rsn1 key
+printf '\\033[2J\\033[Hanswered\\n'
+sleep 600
+`;
 
 let ah: Ah;
 let browser: Browser;
@@ -29,13 +38,22 @@ before(async () => {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
-  const saved = process.env.AH_DIST;
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'claude'), FAKE_CLAUDE);
+  chmodSync(join(bin, 'claude'), 0o755);
+  // Never the real GitHub from a test.
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(bin, 'gh'), 0o755);
+  const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
     ah = await startAh({ auth: { mode: 'off' } });
   } finally {
-    if (saved === undefined) delete process.env.AH_DIST;
-    else process.env.AH_DIST = saved;
+    process.env.PATH = saved.path;
+    if (saved.dist === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved.dist;
   }
   ah.tmux('new-session', '-d', '-s', 'fdn', '-n', 'alpha');
   ah.tmux('new-window', '-t', 'fdn', '-n', 'bravo');
@@ -108,7 +126,7 @@ test("phone: a quick flick opens a row's actions, and a flick back shuts them, w
   assert.equal(await row.evaluate((el) => el.classList.contains('open')), true, 'a flick opens the actions');
 
   // Shut it, then drag it open slowly past half, and flick back a little.
-  await page.locator('h1.page-title').tap();
+  await page.locator('.tagline').first().tap();
   await page.waitForFunction((el) => !el.classList.contains('open'), await row.elementHandle());
   await still(page);
   const slow = line(from, { x: from.x - 130, y }, 13, 40);
@@ -143,6 +161,89 @@ test('phone: a sheet dragged down past a quarter and flicked back up stays up; a
   // A short flick down, not far at all: it goes.
   await finger(page, cdp, [top, ...line(top, { x: top.x, y: top.y + 60 }, 3)]);
   await sheet.waitFor({ state: 'detached', timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/** Every vibrate() the page asks for, from the start: the pattern of each haptic it gives. */
+async function feel(ctx: BrowserContext) {
+  await ctx.addInitScript(() => {
+    const w = window as unknown as { felt: unknown[] };
+    w.felt = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p: unknown) => (w.felt.push(p), true) });
+  });
+  return (page: Page) => page.evaluate(() => (window as unknown as { felt: unknown[] }).felt);
+}
+
+/** A stand-in Claude asking for permission (`delay` s after it starts), in a window of its own; resolves to its session's uid. */
+async function asking(name: string, delay = 0) {
+  ah.tmux('new-window', '-t', 'fdn', '-n', name, '-e', `FAKE_DELAY=${delay}`, 'claude');
+  const w = await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((x: { name: string; status: string }) => x.name === name && x.status === 'waiting'), 20_000, `${name} waiting`);
+  return w.uid as string;
+}
+
+test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swipe's point ticks (threshold), a choice picks (selection)", { skip, timeout: 90_000 }, async () => {
+  const ctx = await phone();
+  const felt = await feel(ctx);
+  const { page, errors } = await open(ctx);
+  const cdp = await ctx.newCDPSession(page);
+  const row = page.locator('.swipe', { hasText: 'bravo' }).first();
+  await row.waitFor();
+  const box = (await row.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const from = { x: box.x + box.width - 30, y };
+
+  // Slowly past the full swipe's point and back short of it: a tick each way, nothing run.
+  const out = line(from, { x: box.x + 40, y }, 16, 30);
+  await finger(page, cdp, [from, ...out, ...line(out.at(-1)!, { x: from.x - 100, y }, 10, 30)]);
+  await still(page);
+  assert.deepEqual(await felt(page), [14, 14], 'a threshold tick each way past the point');
+
+  // Held: the row lifts into its menu.
+  await page.locator('.tagline').first().tap();
+  await still(page);
+  const mid = { x: box.x + box.width / 2, y };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...mid, id: 1 }] });
+  await page.locator('.press-menu').waitFor();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.deepEqual((await felt(page)).slice(2), [12], 'the lift is rigid');
+  await page.keyboard.press('Escape');
+  await page.locator('.press-menu').waitFor({ state: 'detached' });
+
+  // A permission prompt's choice, from its card in the inbox.
+  await asking('ask-haptic');
+  const card = page.locator('.ask-options').first();
+  await card.waitFor({ timeout: 20_000 });
+  await card.getByRole('button', { name: /Yes/ }).tap();
+  assert.deepEqual((await felt(page)).slice(3), [6], 'a choice picked is a selection');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: another session needing you is said aloud, through a region that was already there', { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.evaluate(() => {
+    const w = window as unknown as { said: string[]; born: string[] };
+    w.said = [];
+    w.born = [];
+    const live = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
+    new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.addedNodes) if (n instanceof HTMLElement && n.matches(live) && n.textContent?.trim()) w.born.push(n.textContent.trim());
+        const region = (r.target instanceof Element ? r.target : r.target.parentElement)?.closest(live);
+        const words = region?.textContent?.trim();
+        if (region && words && !(r.type === 'childList' && [...r.addedNodes].includes(region))) w.said.push(words);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  // Seen working first, then asking: what changed is said, not what a page opened on.
+  await asking('ask-spoken', 4);
+  await page.waitForFunction(() => (window as unknown as { said: string[] }).said.some((t) => /needs you$/.test(t)), null, { timeout: 15_000 });
+  const said = await page.evaluate(() => (window as unknown as { said: string[] }).said.filter((t) => /needs you$/.test(t)));
+  assert.equal(said.length, 1, `said once: ${said.join(' | ')}`);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { born: string[] }).born), []);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
-import { createPortal } from 'react-dom';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type State, type Win } from './api.ts';
@@ -75,6 +74,7 @@ import { ReviewContext } from './reviewContext.ts';
 import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
 import { Finishes } from '../server/finishes.ts';
+import { announce as say, prepareAnnouncements } from './announce.ts';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
@@ -206,15 +206,6 @@ function handLinkPlace() {
   window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
 }
 
-/** The modal dialog on top, if one is open: the only part of the page a screen reader still reads. */
-function topModal(): HTMLDialogElement | null {
-  try {
-    return [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).pop() ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** What a message held behind a screen in front of the agent's prompt waits for. */
 const HELD: Record<NonNullable<SendResult['held']>, string> = {
   signin: "Your message goes in once you've signed in",
@@ -243,12 +234,6 @@ export function App({ onLock }: { onLock: () => void }) {
   const [dialog, setDialog] = useState<'worktrees' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastOut, setToastOut] = useState(false);
-  // The toast's words for a screen reader, in a region that's always there (one born with its
-  // words is mostly not heard). Emptied first, so the same words twice are said twice.
-  const [spoken, setSpoken] = useState('');
-  // While a modal dialog is open everything behind it is inert, its live regions too: the
-  // region then speaks from inside the dialog (mounted empty first, so its words are heard).
-  const [speakIn, setSpeakIn] = useState<HTMLDialogElement | null>(null);
   const toastNow = useRef<string | null>(null);
   const [replyKey, setReplyKey] = useState(0);
   // Portrait phones, and a phone turned sideways: short, coarse, and still
@@ -263,6 +248,8 @@ export function App({ onLock }: { onLock: () => void }) {
     if (searchLink() && !touch && !narrow) setFocusSearch((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The page's live regions are there, empty, before anything is said into them (announce.ts).
+  useEffect(prepareAnnouncements, []);
   // Too narrow to keep the sidebar beside the page, too wide for the phone's layout: an iPad in
   // portrait, a Stage Manager window, a narrow desktop window. The sidebar slides over the page
   // instead, as iPadOS apps' do (the same widths are in web/styles.css).
@@ -919,17 +906,14 @@ export function App({ onLock }: { onLock: () => void }) {
     toastNow.current = msg;
     setToast(msg);
     setToastOut(false);
-    setSpoken('');
-    setSpeakIn(topModal());
-    requestAnimationFrame(() => toastNow.current === msg && setSpoken(msg));
+    // Said too, through a region that was there before it (announce.ts).
+    say(msg);
     // As long as it takes to read: a short confirmation goes quickly, an error stays.
     // It rises away before it goes, instead of vanishing mid-read.
     const ms = Math.min(4500, Math.max(1600, 1200 + msg.length * 55));
     window.setTimeout(() => toastNow.current === msg && setToastOut(true), ms - 200);
     window.setTimeout(() => {
       setToast((t) => (t === msg ? null : t));
-      setSpoken((t) => (t === msg ? '' : t));
-      if (toastNow.current === msg) setSpeakIn(null);
     }, ms);
   }
 
@@ -947,6 +931,9 @@ export function App({ onLock }: { onLock: () => void }) {
     for (const w of windows) {
       const was = prev.get(w.key);
       const alerting = (w.status === 'waiting' && was !== undefined && was !== w.status) || finished.has(w.key);
+      // Said aloud for every session, the open one too, in the app's words (SessionScreen,
+      // Overlays): with a screen reader on, a dot changing colour says nothing.
+      if (alerting) say(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`);
       if (alerting && !pushActive.current && 'Notification' in window && Notification.permission === 'granted') {
         if (document.hidden || w.key !== selectedRef.current) {
           notifyFromPage(w.status === 'waiting' ? `${w.title} needs you` : `${w.title} finished`, { body: `${w.project} · ${look(w.agent).name}`, tag: w.key, url: `/#${w.key}` }, () => open(w.key));
@@ -1808,18 +1795,6 @@ export function App({ onLock }: { onLock: () => void }) {
       {toast && (
         <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} aria-hidden>
           {toast}
-        </div>
-      )}
-      {speakIn?.isConnected ? (
-        createPortal(
-          <div className="sr-only" role="status">
-            {spoken}
-          </div>,
-          speakIn,
-        )
-      ) : (
-        <div className="sr-only" role="status">
-          {spoken}
         </div>
       )}
     </div>
