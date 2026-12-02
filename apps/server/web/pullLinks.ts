@@ -224,6 +224,8 @@ export type Creation = {
   /** The pull request on GitHub. */
   url: string;
   shown: boolean;
+  /** The dialog came up (600 ms in, as the app's sheet): a quick answer before then opens the review straight away. */
+  told?: boolean;
   phase: 'creating' | 'ready' | 'failed';
   error?: string;
   route?: { stack: string; pr: number };
@@ -256,28 +258,40 @@ export function dropCreation() {
   set(null);
 }
 
+/** How long a review's start can take before the dialog says it's being created: the app's 600 ms. */
+export const CREATING_AFTER_MS = 600;
+
 /**
  * Opens a pull request's review. A layer in review now opens at once, from the live state. Else
- * the host starts its review, which takes GitHub a few seconds: a dialog says so meanwhile, and
- * the layer opens when it's ready (`from` is the session the link was in).
+ * the host finds its review (one that's done, in a moment) or starts one, which takes GitHub a few
+ * seconds: only past 600 ms does a dialog say so, and the layer opens when it's ready (`from` is
+ * the session the link was in). Shown at once, it flashed up over answers that came straight back.
  */
 export async function openPullReview(p: PullRef, review: Review, from?: string): Promise<void> {
   const known = review.state?.branches.find((b) => b.repo.toLowerCase() === p.repo.toLowerCase() && b.pr === p.number);
   if (known) return review.open(known.stackId, known.pr);
   const id = ++made;
-  set({ id, pull: p, url: `https://github.com/${p.repo}/pull/${p.number}`, shown: true, phase: 'creating' });
+  set({ id, pull: p, url: `https://github.com/${p.repo}/pull/${p.number}`, shown: false, phase: 'creating' });
   const mine = () => (creation?.id === id ? creation : null);
+  const telling = setTimeout(() => {
+    const now = mine();
+    if (now?.phase === 'creating') set({ ...now, shown: true, told: true });
+  }, CREATING_AFTER_MS);
   try {
     const out = await reviewApi().openPull(p.repo, p.number, from);
     const route = { stack: out.stack.id, pr: out.pr };
     const now = mine();
     if (!now) return;
-    if (now.shown) {
+    // Still in the dialog, or answered before it came up: straight there. Gone back to the session: a notice.
+    if (now.shown || !now.told) {
       set(null);
       review.open(route.stack, route.pr);
     } else set({ ...now, phase: 'ready', route });
   } catch (e) {
     const now = mine();
-    if (now) set({ ...now, phase: 'failed', error: e instanceof Error ? e.message : String(e) });
+    // A failure says so in the dialog, unless you went back to the session (a notice then).
+    if (now) set({ ...now, shown: now.shown || !now.told, phase: 'failed', error: e instanceof Error ? e.message : String(e) });
+  } finally {
+    clearTimeout(telling);
   }
 }

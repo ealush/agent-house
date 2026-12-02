@@ -139,3 +139,27 @@ test('back to the session while it is created: a notice says when it is ready, a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('an answer within 600 ms opens the review without the Creating review dialog flashing up, as the app does', { skip, timeout: 120_000 }, async () => {
+  await outOfReview();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
+  // Anything that ever shows the dialog, even for a frame, is caught.
+  await page.evaluate(() => {
+    const w = window as unknown as { flashed: boolean };
+    w.flashed = false;
+    new MutationObserver(() => {
+      if (document.querySelector('dialog.creating-review[open]')) w.flashed = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+  });
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
+  await chip.waitFor({ timeout: 20_000 });
+  // A quick answer, as for a review that's done: the host knows it in a moment (stood in here: a
+  // real one takes GitHub a second or two to make).
+  await page.route('**/api/review/pulls/open', (route) => setTimeout(() => void route.fulfill({ json: { stack: { id: 'quick1' }, pr: 2, created: false } }), 150));
+  await chip.click();
+  await until(async () => (await page.evaluate(() => location.hash)) === '#review/quick1/2', 20_000, 'its review');
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => (window as unknown as { flashed: boolean }).flashed), false, 'no dialog for a quick answer');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
