@@ -1,6 +1,6 @@
 // Small request/response helpers shared by the routes.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { brotliCompress, gzip, constants } from 'node:zlib';
+import { brotliCompress, createGzip, gzip, constants } from 'node:zlib';
 import { pickEncoding } from './compress.ts';
 import { DomainError } from './errors.ts';
 
@@ -99,6 +99,49 @@ export function sse(res: ServerResponse, chunk: string) {
   if (res.destroyed) return;
   if (res.writableLength > 8 * 1024 * 1024) return void res.destroy();
   res.write(chunk);
+}
+
+/** Past this much unread (a phone asleep behind tailscale serve, a stalled proxy), a stream is dropped. */
+const UNREAD_MAX = 8 * 1024 * 1024;
+
+export type EventStream = { send: (chunk: string) => void; end: () => void };
+
+/**
+ * A server-sent event stream, gzipped for a client that takes it: the state's first frame is
+ * ~40 KB and a transcript's snapshot hundreds, resent on every return of a phone that dropped the
+ * connection. The compressor is flushed after each event, so every one goes out whole as it
+ * happens (and Tailscale Serve passes event streams on unbuffered). Its window carries over from
+ * event to event, which is what makes small patches small. Past UNREAD_MAX, as sse().
+ *
+ * Never brotli, though it's smaller: libcurl's decoder (URLSession on Linux) leaves the end of a
+ * flushed, highly compressed brotli event in the decoder until more input comes, so a long
+ * transcript's snapshot (megabytes of screenshots' text in one line) never arrived whole there.
+ * Every client that streams takes gzip: browsers, URLSession on Apple platforms and Linux.
+ */
+export function eventStream(req: IncomingMessage, res: ServerResponse): EventStream {
+  const gzip = pickEncoding(req.headers['accept-encoding'], ['gzip']) === 'gzip';
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+    ...(gzip ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}),
+  });
+  if (!gzip) return { send: (chunk) => sse(res, chunk), end: () => res.end() };
+  // A fast level and the default window: one of these lives per open stream.
+  const z = createGzip({ level: 6, memLevel: 8 });
+  z.on('error', () => res.destroy());
+  z.pipe(res);
+  res.on('close', () => z.destroy());
+  return {
+    send(chunk) {
+      if (res.destroyed || z.destroyed) return;
+      if (res.writableLength + z.writableLength + z.readableLength > UNREAD_MAX) return void res.destroy();
+      z.write(chunk);
+      z.flush(constants.Z_SYNC_FLUSH);
+    },
+    end: () => z.end(),
+  };
 }
 
 /** Extracts the acting session uid from `X-AH-Session` when a CLI/session calls the daemon. */

@@ -1,7 +1,7 @@
 // A session's conversation as a feed (docs/gui.md): a page of it, its prompts, and a
 // server-sent stream that resumes from what the client already has (feed/stream.ts).
 import { SNAPSHOT, feedPage, feedPrompts, streamFeed } from '../feed/stream.ts';
-import { HttpError, send, sse } from '../http.ts';
+import { HttpError, eventStream, send } from '../http.ts';
 import { addViewer, clientId } from '../terminal.ts';
 import type { Auth } from '../auth.ts';
 import type { Core } from '../core.ts';
@@ -18,10 +18,10 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
     // snapshot/append messages, plus pages of older entries on demand.
     route('GET', /^\/api\/sessions\/([\w:.-]{1,80})\/feed\/stream$/, ({ req, res, url, m, caller }) => {
       const ref = m[1];
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      const stream = eventStream(req, res);
       const done = new AbortController();
-      const ping = setInterval(() => sse(res, ': ping\n\n'), 25_000);
-      const untrack = auth.track(caller, { close: () => res.end() });
+      const ping = setInterval(() => stream.send(': ping\n\n'), 25_000);
+      const untrack = auth.track(caller, { close: () => stream.end() });
       // Reading the GUI is looking at the session, the same as its terminal.
       const device = (url.searchParams.get('device') ?? '').slice(0, 60) || 'browser';
       let leave: (() => void) | null = null;
@@ -38,7 +38,7 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
       // A viewer holding the transcript up to an entry carries on from it (feed/stream.ts Resume).
       const after = Number(url.searchParams.get('after'));
       const resume = Number.isInteger(after) && after > 0 ? { after, id: url.searchParams.get('id') ?? '', harness: url.searchParams.get('harness') ?? '' } : null;
-      streamFeed((fresh) => core.feedSource(ref, fresh ? 3000 : 15_000), (msg) => sse(res, `event: ${msg.type}\ndata: ${JSON.stringify(msg)}\n\n`), done.signal, resume);
+      streamFeed((fresh) => core.feedSource(ref, fresh ? 3000 : 15_000), (msg) => stream.send(`event: ${msg.type}\ndata: ${JSON.stringify(msg)}\n\n`), done.signal, resume);
       return;
     }),
     route('GET', /^\/api\/sessions\/([\w:.-]{1,80})\/feed\/prompts$/, async ({ res, m }) => {

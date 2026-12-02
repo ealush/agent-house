@@ -15,8 +15,8 @@ const COMPRESSIBLE = /^(?:text\/|application\/(?:json|manifest\+json|javascript)
 /** Below this, the header costs about what compression saves. */
 const MIN_BYTES = 1024;
 
-/** What the client takes, best first: brotli, then gzip; an explicit q=0 refuses one. */
-export function pickEncoding(accept: string | undefined): Encoding | null {
+/** What the client takes, best first: brotli, then gzip (or only those in `among`); an explicit q=0 refuses one. */
+export function pickEncoding(accept: string | undefined, among: Encoding[] = ['br', 'gzip']): Encoding | null {
   if (!accept) return null;
   const q = new Map<string, number>();
   for (const part of accept.toLowerCase().split(',')) {
@@ -25,9 +25,7 @@ export function pickEncoding(accept: string | undefined): Encoding | null {
     q.set(name.trim(), weight ? Number(weight.slice(2)) || 0 : 1);
   }
   const takes = (e: string) => (q.get(e) ?? q.get('*') ?? 0) > 0;
-  if (takes('br')) return 'br';
-  if (takes('gzip')) return 'gzip';
-  return null;
+  return among.find(takes) ?? null;
 }
 
 export const compressible = (type: string) => COMPRESSIBLE.test(type);
