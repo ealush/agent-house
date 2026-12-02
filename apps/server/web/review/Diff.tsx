@@ -9,6 +9,9 @@ export type { AskedLines };
 export type Severity = 'blocking' | 'should' | 'nit';
 
 const STATE_WORD: Record<string, string> = { sent: 'with the agent', addressed: 'fixed', wontfix: "won't fix" };
+/** What a line is, said without its colour: the sign a patch gives it, and the word for a screen reader. */
+const SIGN = { add: '+', del: '−', ctx: ' ' } as const;
+const KIND_WORD = { add: 'Added', del: 'Removed', ctx: 'Unchanged' } as const;
 
 /** Lockfiles, generated outputs, and size baselines start folded so real code comes first. */
 export function isGeneratedFile(path: string): boolean {
@@ -146,7 +149,7 @@ export function ReviewDiff({
                 {generated ? `Generated · Show ${f.lines.length} lines` : `Show ${f.lines.length} lines`}
               </button>
             ) : (
-              f.lines.map((l, i) => {
+              f.lines.map((l, i, all) => {
                 const here = l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? marks.get(`${f.path}:${l.n}`) : undefined;
                 // A finding goes on a line of the new side; a question can be about any line, removed ones too.
                 const fileable = !!onFile && l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null;
@@ -161,6 +164,10 @@ export function ReviewDiff({
                 const rangeStart = selectedNewNums.length ? Math.min(...selectedNewNums) : null;
                 const rangeEnd = selectedNewNums.length ? Math.max(...selectedNewNums) : null;
                 const anchorFileable = !!onFile && rangeStart !== null && rangeEnd !== null;
+                // One Tab stop a file, its first line you can pick; the arrows move between its lines (data-rove).
+                const stop = pickable && all.findIndex((x) => x.kind !== 'hunk' && ((!!onFile && x.kind !== 'del' && x.n !== null) || !!onAsk)) === i;
+                const kind = l.kind === 'hunk' ? null : l.kind;
+                const marked = here ? `, ${here.length} finding${here.length > 1 ? 's' : ''}` : '';
                 const pick = (shift: boolean) => {
                   // By touch there's no Shift: a tap on another line of the file stretches the selection to it.
                   if ((shift || touch) && mine && !(touch && i === open.i && open.j === undefined)) setOpen({ file: f.path, i: open.i, j: i === open.i ? undefined : i });
@@ -170,16 +177,25 @@ export function ReviewDiff({
                   <div key={i}>
                     <div
                       className={`dl ${l.kind} ${pickable ? 'pickable' : ''} ${here ? 'marked' : ''} ${inRange ? 'picked' : ''}`}
-                      tabIndex={pickable ? 0 : undefined}
+                      tabIndex={pickable ? (stop ? 0 : -1) : undefined}
+                      role={pickable ? 'button' : undefined}
+                      aria-pressed={pickable ? inRange : undefined}
+                      aria-label={pickable && kind ? `${KIND_WORD[kind]} line ${l.n ?? ''}: ${l.text}${marked}` : undefined}
                       onClick={(e) => pickable && pick(e.shiftKey)}
                       onKeyDown={(e) => {
-                        if (pickable && e.key === 'Enter') {
+                        if (pickable && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           pick(e.shiftKey);
                         }
                       }}
                     >
-                      <span className="ln">{here ? <span className={`mark sev-${here[0].severity}`} aria-label={`${here.length} finding${here.length > 1 ? 's' : ''}`} /> : null}{l.n ?? ''}</span>
+                      <span className="ln">{here ? <span className={`mark sev-${here[0].severity}`} aria-hidden /> : null}{l.n ?? ''}</span>
+                      {kind && (
+                        <span className="sign" aria-hidden>
+                          {SIGN[kind]}
+                        </span>
+                      )}
+                      {kind && !pickable && <span className="sr-only">{`${KIND_WORD[kind]} line${marked}: `}</span>}
                       <span className="code">{l.text || ' '}</span>
                     </div>
                     {here?.map((x) => {
