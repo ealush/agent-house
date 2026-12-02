@@ -260,7 +260,7 @@ button.pill {
   filter: blur(10px);
   opacity: var(--glow-opacity);
   z-index: 0;
-  animation: ah-rotate-glow 12s linear infinite;
+  animation: ah-rotate-glow var(--dur-glow) linear infinite;
 }
 .glow > * {
   position: relative;
@@ -279,7 +279,7 @@ button.pill {
   height: 8px;
   border-radius: 50%;
   background: var(--cyan);
-  animation: ah-pulse 1.6s ease-in-out infinite;
+  animation: ah-pulse var(--dur-breathe) ease-in-out infinite;
 }
 @keyframes ah-pulse {
   0%, 100% { opacity: 0.35; }

@@ -119,8 +119,23 @@
   --dur-1: 120ms; /* state changes */
   --dur-2: 200ms; /* arrivals */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
-  --dur-sheet: 280ms;
-  --dur-fade: 150ms;
+  --dur-sheet: 280ms; /* a sheet or panel sliding in or out (sheet.tsx dismisses in it too) */
+  --dur-fade: 150ms; /* what Reduce Motion keeps: fades, a quick appearance */
+  /* the rest of the scale, every duration in the stylesheets comes from it */
+  --dur-none: 0s;
+  --dur-instant: 1ms;
+  --dur-out: 80ms; /* a view leaving as the next arrives */
+  --dur-move: 250ms; /* something moving or growing in place */
+  --dur-rise: 380ms; /* a phone sheet rising from the bottom */
+  --delay-hand: 50ms; /* the next view, after the last has started to go */
+  --delay-step: 150ms; /* one of a row of dots after the one before */
+  --dur-spin: 0.8s; /* a spinner's turn */
+  --dur-beat: 1.2s; /* something thinking, breathing */
+  --dur-pulse: 1.4s; /* the working dot's ring (the app's PulseRing) */
+  --dur-breathe: 1.6s; /* a placeholder's shimmer, a slow pulse */
+  --dur-flash: 2.4s; /* a place you jumped to, flashing once */
+  --dur-undo: 6s; /* time to reach an Undo */
+  --dur-glow: 12s; /* the brand mark's slow turn */
   --spring-snappy: linear(0, 0.0637, 0.2032, 0.3651, 0.5198, 0.6532, 0.7605, 0.8423, 0.9018, 0.9432, 0.9707, 0.988, 0.9981, 1.0035, 1.0058, 1.0063, 1.0058, 1.0049, 1.0039, 1.0029, 1.0021, 1.0015, 1);
   --dur-snappy: 350ms; /* .snappy(duration: 0.25): state changes, a drag let go */
   --spring-smooth: linear(0, 0.089, 0.2613, 0.4382, 0.5897, 0.7086, 0.7973, 0.8612, 0.9061, 0.9371, 0.9582, 0.9724, 0.9819, 0.9882, 0.9923, 0.995, 0.9968, 0.9979, 0.9987, 1);

@@ -1909,7 +1909,7 @@
   display: inline-grid;
   color: var(--faint);
   transform: rotate(180deg);
-  transition: transform 0.16s ease;
+  transition: transform var(--dur-fade) ease;
 }
 
 .layer-findings.open .findings-fold .fold-mark {
@@ -2565,7 +2565,7 @@
   height: 8px;
   border-radius: 999px;
   background: var(--run);
-  animation: review-pulse 1.6s var(--ease) infinite;
+  animation: review-pulse var(--dur-breathe) var(--ease) infinite;
 }
 
 @keyframes review-pulse {
@@ -3809,7 +3809,7 @@ button.findings-label {
   z-index: 40;
   background: var(--scrim);
   opacity: 0.35;
-  animation: rs-fade 0.22s ease both;
+  animation: rs-fade var(--dur-2) ease both;
 }
 
 .rs-scrim.full {
@@ -3832,10 +3832,10 @@ button.findings-label {
   box-shadow: var(--elev-2);
   padding-bottom: var(--safe-bottom, 0px);
   transition:
-    top 0.3s var(--ease-sheet),
-    height 0.3s var(--ease-sheet),
-    transform 0.26s var(--ease-sheet);
-  animation: rs-rise 0.32s var(--ease-sheet) both;
+    top var(--dur-sheet) var(--ease-sheet),
+    height var(--dur-sheet) var(--ease-sheet),
+    transform var(--dur-move) var(--ease-sheet);
+  animation: rs-rise var(--dur-sheet) var(--ease-sheet) both;
 }
 
 .reviewer-sheet.full {
@@ -3849,7 +3849,7 @@ button.findings-label {
 
 .rs-scrim.leaving {
   opacity: 0;
-  transition: opacity 0.22s ease;
+  transition: opacity var(--dur-2) ease;
 }
 
 .rs-grabber {
@@ -4001,7 +4001,7 @@ button.findings-label {
   border: 1px solid var(--border);
   background: var(--surface);
   overflow: hidden;
-  transition: opacity 0.15s ease, border-color 0.15s ease;
+  transition: opacity var(--dur-fade) ease, border-color var(--dur-fade) ease;
 }
 
 :where(:root:not([data-touch])) .stack-card-wrap:hover {
@@ -4083,7 +4083,7 @@ button.findings-label {
   font-size: var(--type-12);
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.12s ease, transform 0.08s ease;
+  transition: background var(--dur-1) ease, transform var(--dur-out) ease;
 }
 
 :where(:root:not([data-touch])) .session-link-chip:hover {
@@ -4186,7 +4186,7 @@ button.findings-label {
 .layer-diff.is-loading .review-diff,
 .layer-diff.is-loading .range-diff {
   opacity: 0.45;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--dur-fade) ease;
 }
 
 
@@ -5105,7 +5105,7 @@ button.findings-label {
 }
 
 .review-diff .dl.flash {
-  animation: dl-flash 1.6s var(--ease);
+  animation: dl-flash var(--dur-breathe) var(--ease);
 }
 
 @keyframes dl-flash {

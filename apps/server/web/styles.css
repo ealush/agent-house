@@ -624,7 +624,7 @@ kbd {
   inset: 0;
   border-radius: 50%;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--run) 60%, transparent);
-  animation: ring 1.4s ease-out infinite;
+  animation: ring var(--dur-pulse) ease-out infinite;
   pointer-events: none;
 }
 
@@ -684,7 +684,7 @@ kbd {
   height: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, var(--line) 0%, var(--line-2) 50%, var(--line) 100%) 0 0 / 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  animation: shimmer var(--dur-breathe) linear infinite;
 }
 
 .skeleton-line:nth-child(3n + 2) {
@@ -2467,7 +2467,7 @@ a.btn {
   font-size: var(--type-13);
   color: var(--muted);
   min-width: 0;
-  animation: fade-in 0.16s ease-out;
+  animation: fade-in var(--dur-fade) ease-out;
 }
 
 .new-dir > svg {
@@ -2979,7 +2979,7 @@ a.btn {
 }
 
 .jump-flash {
-  animation: jump-flash 2.4s ease-out;
+  animation: jump-flash var(--dur-flash) ease-out;
 }
 
 @keyframes jump-flash {
@@ -3114,7 +3114,7 @@ a.btn {
   background: conic-gradient(currentColor var(--left), color-mix(in srgb, currentColor 20%, transparent) 0);
   -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
   mask: radial-gradient(circle, transparent 4px, #000 4.5px);
-  animation: toast-count var(--ms, 6s) linear forwards;
+  animation: toast-count var(--ms, var(--dur-undo)) linear forwards;
   animation-play-state: var(--play, running);
 }
 
@@ -4153,15 +4153,15 @@ a.btn {
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
-  animation: thinking-pulse 1.2s ease-in-out infinite;
+  animation: thinking-pulse var(--dur-beat) ease-in-out infinite;
 }
 
 .thinking-dots i:nth-child(2) {
-  animation-delay: 0.15s;
+  animation-delay: var(--delay-step);
 }
 
 .thinking-dots i:nth-child(3) {
-  animation-delay: 0.3s;
+  animation-delay: calc(var(--delay-step) * 2);
 }
 
 @keyframes thinking-pulse {
@@ -8360,7 +8360,7 @@ ul.queue-items {
   gap: 6px;
   font-size: var(--type-12);
   color: var(--faint);
-  animation: fade-in 0.25s ease-out;
+  animation: fade-in var(--dur-move) ease-out;
 }
 
 @keyframes fade-in {
@@ -8387,7 +8387,7 @@ ul.queue-items {
   border: 1px solid var(--line-2);
   border-radius: 12px;
   background: var(--raised);
-  animation: handoff-in 0.3s var(--ease);
+  animation: handoff-in var(--dur-sheet) var(--ease);
 }
 
 .handoff-open {
@@ -8440,10 +8440,10 @@ ul.queue-items {
 .reveal {
   display: grid;
   grid-template-rows: 1fr;
-  animation: reveal-in 260ms var(--ease);
+  animation: reveal-in var(--dur-move) var(--ease);
   transition:
-    grid-template-rows 240ms var(--ease),
-    opacity 200ms var(--ease);
+    grid-template-rows var(--dur-move) var(--ease),
+    opacity var(--dur-2) var(--ease);
 }
 
 .reveal > .reveal-in {
@@ -8581,11 +8581,11 @@ ul.queue-items {
 /* One view after the other, never both legible at once: the old one is gone (80ms)
    just as the new one arrives, so two sessions' titles and controls never double up. */
 ::view-transition-old(ah-main) {
-  animation: 80ms ease-in both vt-out;
+  animation: var(--dur-out) ease-in both vt-out;
 }
 
 ::view-transition-new(ah-main) {
-  animation: 160ms var(--ease) 50ms both vt-in;
+  animation: var(--dur-fade) var(--ease) var(--delay-hand) both vt-in;
 }
 
 @keyframes vt-out {
@@ -8603,19 +8603,19 @@ ul.queue-items {
 
 /* Down or up the sidebar: the next view comes from that side (motion.ts Heading). */
 :root[data-vt='down']::view-transition-old(ah-main) {
-  animation: 80ms ease-in both vt-out-up;
+  animation: var(--dur-out) ease-in both vt-out-up;
 }
 
 :root[data-vt='down']::view-transition-new(ah-main) {
-  animation: var(--dur-2) var(--ease) 50ms both vt-in-below;
+  animation: var(--dur-2) var(--ease) var(--delay-hand) both vt-in-below;
 }
 
 :root[data-vt='up']::view-transition-old(ah-main) {
-  animation: 80ms ease-in both vt-out-down;
+  animation: var(--dur-out) ease-in both vt-out-down;
 }
 
 :root[data-vt='up']::view-transition-new(ah-main) {
-  animation: var(--dur-2) var(--ease) 50ms both vt-in-above;
+  animation: var(--dur-2) var(--ease) var(--delay-hand) both vt-in-above;
 }
 
 @keyframes vt-out-up {
@@ -8652,11 +8652,11 @@ ul.queue-items {
 :root[data-vt='prev']::view-transition-old(ah-main),
 :root[data-vt='prev']::view-transition-new(ah-main) {
   mix-blend-mode: normal;
-  animation-duration: 260ms;
+  animation-duration: var(--dur-move);
   animation-timing-function: var(--ease);
   animation-fill-mode: both;
   /* Both halves together: a slide is one motion, not the fade's one-after-the-other. */
-  animation-delay: 0ms;
+  animation-delay: var(--dur-none);
 }
 
 :root[data-vt='next']::view-transition-old(ah-main) {
@@ -8709,11 +8709,11 @@ ul.queue-items {
 :root[data-vt='pop']::view-transition-old(ah-main),
 :root[data-vt='pop']::view-transition-new(ah-main) {
   mix-blend-mode: normal;
-  animation-duration: 320ms;
+  animation-duration: var(--dur-sheet);
   animation-timing-function: var(--ease-sheet);
   animation-fill-mode: both;
   /* Both halves together: a slide is one motion, not the fade's one-after-the-other. */
-  animation-delay: 0ms;
+  animation-delay: var(--dur-none);
 }
 
 :root[data-vt='push']::view-transition-old(ah-main) {
@@ -8877,7 +8877,7 @@ ul.queue-items {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-1);
-  animation: whichkey-in 0.14s ease-out;
+  animation: whichkey-in var(--dur-fade) ease-out;
 }
 
 .whichkey-head {
@@ -8955,7 +8955,7 @@ ul.queue-items {
 .menu,
 .popover {
   transform-origin: top right;
-  animation: pop-in 160ms var(--ease);
+  animation: pop-in var(--dur-fade) var(--ease);
 }
 
 .popover {
@@ -9054,7 +9054,7 @@ button.tool-chip:active,
 .sheet-bar .sheet-x:active {
   transform: scale(1.08);
   box-shadow: inset 0 0 0 44px var(--glass-press), var(--elev-1);
-  transition-duration: 160ms, var(--dur-1);
+  transition-duration: var(--dur-fade), var(--dur-1);
 }
 
 /* Inside a glass capsule, the button you press gets the lens. */
@@ -9163,13 +9163,13 @@ select:not([multiple]) {
   ::before,
   ::after,
   ::backdrop {
-    animation-duration: 1ms !important;
+    animation-duration: var(--dur-instant) !important;
     animation-iteration-count: 1 !important;
     /* 0s, not 1ms: transition-property defaults to "all", so a 1ms duration on every
        element turned every style change into a transition (hundreds per frame in a busy
        terminal). Nothing waits on transitionend without a timer backstop. */
-    transition-duration: 0s !important;
-    transition-delay: 0s !important;
+    transition-duration: var(--dur-none) !important;
+    transition-delay: var(--dur-none) !important;
   }
 }
 
@@ -9520,7 +9520,7 @@ select:not([multiple]) {
   /* An iPhone's action sheet keeps a column's width on its side; centred, not edge to edge. */
   max-width: 420px;
   margin-inline: auto;
-  animation: sheet-up 320ms var(--ease-sheet);
+  animation: sheet-up var(--dur-sheet) var(--ease-sheet);
 }
 
 .menu.sheet {
@@ -9753,7 +9753,7 @@ select:not([multiple]) {
 
   .dialog:not(.ask)[open],
   .ns-screen {
-    animation: sheet-rise 380ms var(--ease-sheet);
+    animation: sheet-rise var(--dur-rise) var(--ease-sheet);
   }
 
   /* Dragging the sheet down uncovers what it was over. */
@@ -10193,7 +10193,7 @@ select:not([multiple]) {
   overflow: hidden;
   background: var(--raised);
   box-shadow: var(--elev-2);
-  animation: press-lift 340ms var(--ease-sheet) forwards;
+  animation: press-lift var(--dur-rise) var(--ease-sheet) forwards;
 }
 
 .press-lift > * {
@@ -10210,7 +10210,7 @@ select:not([multiple]) {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-2);
-  animation: press-list 300ms var(--ease-sheet) both;
+  animation: press-list var(--dur-sheet) var(--ease-sheet) both;
 }
 
 .press-list button {
@@ -10246,7 +10246,7 @@ select:not([multiple]) {
 }
 
 .press-menu.closing {
-  animation: press-fade 160ms var(--ease) forwards;
+  animation: press-fade var(--dur-fade) var(--ease) forwards;
 }
 
 @keyframes press-fade {
@@ -10256,7 +10256,7 @@ select:not([multiple]) {
 }
 
 .press-menu.closing .press-lift {
-  animation: press-drop 160ms var(--ease) forwards;
+  animation: press-drop var(--dur-fade) var(--ease) forwards;
 }
 
 @keyframes press-lift {
@@ -10340,7 +10340,7 @@ select:not([multiple]) {
   font-size: var(--type-12);
   font-weight: 600;
   background: var(--raised);
-  transition: width 200ms var(--ease-sheet);
+  transition: width var(--dur-2) var(--ease-sheet);
 }
 
 /* The page's ground as the ink: dark on the bright dark-theme colors, white on the deep light-theme ones. */
@@ -10484,7 +10484,7 @@ label:has(> input[type='checkbox'][switch]) {
   border-radius: 999px;
   background: var(--line-2);
   cursor: pointer;
-  transition: background var(--dur-1, 120ms) var(--ease);
+  transition: background var(--dur-1) var(--ease);
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]::before {
@@ -10497,7 +10497,7 @@ label:has(> input[type='checkbox'][switch]) {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 220ms var(--ease-sheet);
+  transition: transform var(--dur-2) var(--ease-sheet);
 }
 
 :root:not([data-native-switch]) input[type='checkbox'][switch]:checked {
@@ -11612,7 +11612,7 @@ button.note-went {
   color: var(--text);
   font-size: var(--type-12);
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--dur-fade) ease, background var(--dur-fade) ease;
 }
 :where(:root:not([data-touch])) .worker-chip:hover {
   border-color: var(--accent);
@@ -12102,7 +12102,7 @@ button.note-went {
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
+  animation: spin var(--dur-spin) linear infinite;
 }
 
 @keyframes spin {
@@ -12113,7 +12113,7 @@ button.note-went {
 
 @media (prefers-reduced-motion: reduce) {
   .spinner {
-    animation-duration: 2.4s;
+    animation-duration: calc(var(--dur-spin) * 3);
   }
 }
 

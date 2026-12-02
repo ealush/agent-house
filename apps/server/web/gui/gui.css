@@ -32,7 +32,7 @@
 
 /* Search jump target (issue #9): the entry a result opened at. */
 .gui .jump-flash {
-  animation: gui-jump-flash 2.4s ease-out;
+  animation: gui-jump-flash var(--dur-flash) ease-out;
   border-radius: 12px;
 }
 
@@ -276,7 +276,7 @@
   border: 1px solid var(--line-2);
   background: var(--sunken);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
-  transition: transform 220ms var(--ease-sheet);
+  transition: transform var(--dur-2) var(--ease-sheet);
 }
 
 .gui .pile-card.top {
@@ -894,7 +894,7 @@
 
 .gui .tool-dot.running {
   background: var(--run);
-  animation: gui-pulse 1.2s ease-in-out infinite;
+  animation: gui-pulse var(--dur-beat) ease-in-out infinite;
 }
 
 .gui .tool-dot.error {
@@ -920,7 +920,7 @@
 
 .gui .tool-dot.awaiting {
   background: var(--brand);
-  animation: gui-pulse 1.2s ease-in-out infinite;
+  animation: gui-pulse var(--dur-beat) ease-in-out infinite;
 }
 
 .gui .tool.awaiting .tool-state {
@@ -1623,7 +1623,7 @@
   color: #fff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 150ms ease, opacity 200ms ease;
+  transition: background-color var(--dur-fade) ease, opacity var(--dur-2) ease;
 }
 
 :where(:root:not([data-touch])) .gallery-btn:hover {
@@ -1698,7 +1698,7 @@
   height: 6px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.4);
-  transition: background-color 200ms ease, transform 200ms ease;
+  transition: background-color var(--dur-2) ease, transform var(--dur-2) ease;
 }
 
 .gallery-dots button.on::after {
@@ -1710,7 +1710,7 @@
 .gallery-bar,
 .gallery-step,
 .gallery-dots {
-  transition: opacity 200ms ease;
+  transition: opacity var(--dur-2) ease;
 }
 
 .gallery.bare .gallery-bar,

@@ -71,10 +71,10 @@ test('no easing curve is written out outside tokens.css and motion.ts', () => {
 // counts may only fall. A raw duration in a transition or animation, a font size in px, an
 // icon at a size off the scale. Lower a number when you take some out; never raise one.
 const RATCHET: Record<string, { durations: number; fontPx: number }> = {
-  'web/styles.css': { durations: 41, fontPx: 0 },
-  'web/site-theme.css': { durations: 2, fontPx: 0 },
-  'web/gui/gui.css': { durations: 7, fontPx: 0 },
-  'web/review/review.css': { durations: 12, fontPx: 0 },
+  'web/styles.css': { durations: 0, fontPx: 0 },
+  'web/site-theme.css': { durations: 0, fontPx: 0 },
+  'web/gui/gui.css': { durations: 0, fontPx: 0 },
+  'web/review/review.css': { durations: 0, fontPx: 0 },
 };
 /** The icon sizes the app's scale has (tokens.css --icon-*). */
 const ICON_SCALE = new Set([12, 14, 16, 18, 20, 22, 24, 28]);
