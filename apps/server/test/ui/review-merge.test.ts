@@ -92,7 +92,17 @@ test('desktop: a stack card merges just the next layer, and the rest stays in re
   await card.getByRole('button', { name: /^Merge / }).click();
   const dialog = page.locator('dialog.review-merge-stack');
   await dialog.waitFor();
-  // Nothing marked reviewed yet: merging marks what lands, and all three can.
+  // Nothing marked reviewed yet: the merge stops at the first layer you haven't reviewed, as the app's does.
+  await dialog.locator('.land-row.unreviewed').first().waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Nothing can land yet' }).isDisabled(), true);
+  assert.match((await dialog.locator('.land-row.unreviewed .land-note').first().textContent()) ?? '', /Not marked reviewed at [0-9a-f]{7}/);
+  if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-held.png') });
+  // Marking them reviewed as it merges is yours to ask for, and names each head it marks.
+  const optIn = dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ });
+  const heads = await dialog.locator('.mark-heads li').allInnerTexts();
+  assert.equal(heads.length, 3);
+  for (const h of heads) assert.match(h, /#\d[\s\S]*[0-9a-f]{7}/, `a head: ${h}`);
+  await optIn.check();
   const scope = dialog.getByRole('radiogroup', { name: 'What lands' });
   await scope.getByRole('radio', { name: 'All 3' }).waitFor();
   assert.equal(await scope.getByRole('radio', { name: 'All 3' }).getAttribute('aria-checked'), 'true', 'the whole stack, until you say otherwise');
@@ -117,6 +127,7 @@ test('phone: the same card merges what is left of the stack, in a sheet', { skip
   await card.getByRole('button', { name: /^Merge / }).tap();
   const dialog = page.locator('dialog.review-merge-stack');
   await dialog.waitFor();
+  await dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ }).tap();
   await dialog.getByRole('radio', { name: 'All 2' }).waitFor();
   if (shots) await page.waitForTimeout(500).then(() => page.screenshot({ path: join(shots, 'phone-dialog.png') }));
   await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).tap();

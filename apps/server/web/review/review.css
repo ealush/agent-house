@@ -5547,3 +5547,59 @@ button.findings-label {
 :where(:root:not([data-touch])) .arch-node:hover {
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
+
+/* ---------- merging stops at the first layer you haven't reviewed; marking them is asked for, by head */
+
+.stack-land .land-row.unreviewed .land-mark {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+}
+
+.stack-land .land-row.unreviewed .land-note {
+  color: var(--accent);
+}
+
+.review-merge-stack .merge-note.mark-reviewed {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.review-merge-stack .merge-note.mark-reviewed.on {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.review-merge-stack .mark-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.review-merge-stack .mark-opt input {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.review-merge-stack .mark-heads {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 26px;
+  list-style: none;
+}
+
+.review-merge-stack .mark-heads li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.review-merge-stack .mark-heads .ellipsis {
+  flex: 1;
+  min-width: 0;
+}

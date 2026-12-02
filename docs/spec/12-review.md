@@ -178,10 +178,14 @@ just before. Its dialog lists every layer as landing, held (by what), waiting
 behind a held one, or needing a restack; where more than one layer could land
 it asks what lands, *Just <next layer>* or *All <n>* (the rest then stays in
 review); and it picks the method (merge commits,
-squash, rebase: the stack keeps it). Layers you haven't marked reviewed are
-marked at their current heads as it merges (*Mark reviewed & merge*); a
-blocking finding, a failing check or a conflict still holds the layer, and
-the merge lands what's below it. Squash or rebase on a chain lands one step:
+squash, rebase: the stack keeps it). It stops at the first layer you haven't
+marked reviewed at its current head, in both clients, and lands what's below
+it. On the web, marking them as it merges is an explicit choice in the same
+dialog (*Mark these reviewed and merge them*), which lists each layer and the
+head it would mark; only then does the button read *Mark reviewed & merge*.
+The app has no such choice: there you review each layer first. A blocking
+finding, a failing check or a conflict still holds the layer, and the merge
+lands what's below it. Squash or rebase on a chain lands one step:
 what sat on it then needs a restack, which ah leaves to the agent. It stops at
 the first step GitHub refuses or hasn't finished, and says where. On a phone the
 dialog is a sheet: each layer's title over its note, a full-width method
