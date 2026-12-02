@@ -8,7 +8,8 @@ import UIKit
 ///   no host yet (a demo host from `scripts/demo/host.mjs`).
 /// - `AH_SNAPSHOT_DIR=<folder>`: each `notifyutil -p dev.ealush.ah.native.snapshot` writes
 ///   every window, as the app draws it, to `<folder>/window-N.png`, and its topmost sheet to
-///   `window-N-sheet.png` (no screen recording permission involved).
+///   `window-N-sheet.png` (no screen recording permission involved). On the Mac it also writes
+///   the app menu's items to `debug.log` ("About Agent House", "Quit Agent House").
 /// - `AH_DEBUG_OPEN=<agenthub: link>` follows that link in the window a few seconds after
 ///   launch (once a pairing has had time to land), without asking LaunchServices: another
 ///   copy of the app (an installed one) would get the link.
@@ -68,6 +69,14 @@ enum DebugHooks {
 
     static func snapshot() {
         guard let folder = snapshotFolder else { return }
+        #if targetEnvironment(macCatalyst)
+        // The menu bar's app menu, as words: the menu bar itself can't be captured unattended.
+        if let application = (NSClassFromString("NSApplication") as? NSObject.Type)?.value(forKey: "sharedApplication") as? NSObject,
+           let items = application.value(forKeyPath: "mainMenu.itemArray") as? [NSObject], let appMenu = items.first {
+            let titles = (appMenu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []).filter { !$0.isEmpty }
+            trace("app menu \(appMenu.value(forKey: "title") ?? "-"): \(titles.joined(separator: " | "))")
+        }
+        #endif
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow ?? ($0 as? UIWindowScene)?.windows.first }
         for (index, window) in windows.enumerated() {

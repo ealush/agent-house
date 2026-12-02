@@ -52,6 +52,11 @@ targets:
         # The Mac's own: the same Keychain group, and the microphone under the hardened runtime.
         'CODE_SIGN_ENTITLEMENTS[sdk=macosx*]': Config/AgentHubNative-macOS.entitlements
         PRODUCT_NAME: AgentHubNative
+        # The name a Mac shows for the app: its menu bar, About, Quit and Hide, the Dock. The
+        # product, module, executable and bundle ID stay AgentHubNative, and the iPhone and iPad
+        # bundle keeps the CFBundleName it always had (the home screen shows CFBundleDisplayName).
+        AH_BUNDLE_NAME: $(PRODUCT_NAME)
+        'AH_BUNDLE_NAME[sdk=macosx*]': Agent House
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         MARKETING_VERSION: 1.1.3
