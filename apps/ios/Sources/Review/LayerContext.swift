@@ -10,8 +10,11 @@ struct LayerContext: Decodable, Equatable, Sendable {
     let events: [LayerContextEvent]?
     /// Who the host's gh is signed in as (`reviewVerdict`): on their own PR GitHub takes only a comment.
     let viewer: String?
+    /// Why GitHub couldn't be read just now, when a host says so (`github` is then its last answer,
+    /// or nil). Older hosts never send it: their nil `github` covers both no answer and a failure.
+    let githubError: String?
 
-    private enum CodingKeys: String, CodingKey { case pr, url, github, events, viewer }
+    private enum CodingKeys: String, CodingKey { case pr, url, github, events, viewer, githubError }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pr = try c.decodeIfPresent(Int.self, forKey: .pr)
@@ -19,6 +22,7 @@ struct LayerContext: Decodable, Equatable, Sendable {
         github = try c.decodeIfPresent(GitHubLayerContext.self, forKey: .github)
         events = try c.decodeIfPresent([LayerContextEvent].self, forKey: .events)?.filter { $0.knownKind }
         viewer = try c.decodeIfPresent(String.self, forKey: .viewer)
+        githubError = try c.decodeIfPresent(String.self, forKey: .githubError)
     }
 
     /// Someone else's PR, as far as the host knows: nil when it can't say who's signed in.
@@ -204,6 +208,8 @@ final class LayerContextStore {
             guard entries[key]?.request == request else { return }
             try Task.checkCancellation()
             entries[key]?.value = value
+            // GitHub failed behind the host: said as a failed read (with Try Again), over its last answer.
+            entries[key]?.error = value.githubError
         } catch {
             guard entries[key]?.request == request else { return }
             if !Task.isCancelled { entries[key]?.error = APIError.shown(error) }

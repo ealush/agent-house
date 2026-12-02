@@ -67,14 +67,19 @@ private func contextLayer(_ pr: Int, base: Int? = nil, lines: Int = 0) -> Layer 
 private actor ContextHost: HTTPTransport {
     var calls = 0
     let fails: Bool
-    init(fails: Bool = false) { self.fails = fails }
+    /// What it answers instead of a fresh read, when set.
+    let answer: String?
+    init(fails: Bool = false, answer: String? = nil) {
+        self.fails = fails
+        self.answer = answer
+    }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         calls += 1
         let call = calls
         #expect(request.url?.path == "/api/review/stacks/stack/layers/1351/context")
         // A late, non-cooperative answer exercises the store's request guard and cancellation.
         if call == 1 { try? await Task.sleep(for: .milliseconds(100)) }
-        let body = fails ? #"{"error":"gh unavailable"}"# : "{\"pr\":1351,\"github\":{\"body\":\"read \(call)\"}}"
+        let body = fails ? #"{"error":"gh unavailable"}"# : answer ?? "{\"pr\":1351,\"github\":{\"body\":\"read \(call)\"}}"
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: fails ? 503 : 200, httpVersion: nil, headerFields: nil)!)
     }
     nonisolated func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { fatalError("unused") }
@@ -135,4 +140,21 @@ private actor ContextHost: HTTPTransport {
     #expect(!blocks.contains { if case .html(let text) = $0 { text.contains("machine metadata") } else { false } })
     #expect(blocks.contains(.code(language: "html", text: "<!-- keep this -->\n<details>example</details>")))
     #expect(blocks.contains { if case .paragraph(let text) = $0 { text == [.text("Useful words.")] } else { false } })
+}
+
+@MainActor @Test func gitHubFailingBehindTheHostIsSaidWithTheLastAnswer() async throws {
+    // A host with githubError: GitHub didn't answer it, and it sent the last answer it had.
+    let said = #"{"pr":1351,"github":{"body":"read before"},"githubError":"GitHub had trouble answering (HTTP 502)","events":[{"kind":"revision","source":"review"}]}"#
+    let decoded = try JSONDecoder().decode(LayerContext.self, from: Data(said.utf8))
+    #expect(decoded.githubError == "GitHub had trouble answering (HTTP 502)")
+    let store = contextStore(ContextHost(answer: said))
+    await store.load(stack: "stack", pr: 1351, head: "h", supported: true)
+    let entry = try #require(store.entry(stack: "stack", pr: 1351))
+    #expect(entry.error == "GitHub had trouble answering (HTTP 502)", "said as a failed read, with Try Again")
+    #expect(entry.value?.github?.body == "read before", "the last answer stays on show")
+    #expect(entry.loading == false)
+    // An older host never sends it: a plain answer is no error.
+    let older = contextStore(ContextHost())
+    await older.load(stack: "stack", pr: 1351, head: "h", supported: true)
+    #expect(older.entry(stack: "stack", pr: 1351)?.error == nil)
 }
