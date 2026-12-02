@@ -198,7 +198,7 @@ export class NotesBook {
 
   /** Live notes, the latest written first. */
   list(): Note[] {
-    return [...this.notes.values()].filter((n) => n.deletedAt === null).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    return [...this.notes.values()].filter((n) => n.deletedAt === null).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   }
   get(id: string): Note | null {
     const n = this.notes.get(id);

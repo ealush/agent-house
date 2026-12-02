@@ -432,7 +432,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
       {preview ? (
         <div className="note-preview">{note.markdown.trim() ? <NotePreview markdown={note.markdown} client={client} dir={dir} /> : <p className="hint">Nothing written yet.</p>}</div>
       ) : (
-        <NoteText ref={text} files={files} client={client} dir={dir} absolute={!here} />
+        <NoteText ref={text} files={files} client={client} dir={dir} absolute={!here} noteId={note.id} />
       )}
       <footer className="note-foot">
         <span className={`note-sync ${word}`} role="status">

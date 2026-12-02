@@ -133,11 +133,48 @@ type TextProps = {
   dir: string;
   /** A note in no Space completes to whole paths: whoever takes it on works somewhere else. */
   absolute: boolean;
+  /** The note's id: its caret and scroll are kept for it, and are where it opens next time. */
+  noteId?: string;
 };
 
+const CARETS = 'ah.noteCarets';
+type Caret = { start: number; end: number; top: number };
+function carets(): Record<string, Caret> {
+  try {
+    return JSON.parse(localStorage.getItem(CARETS) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+function keepCaret(id: string, c: Caret) {
+  try {
+    const all = carets();
+    delete all[id];
+    all[id] = c;
+    // The last hundred notes' places, at most.
+    localStorage.setItem(CARETS, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-100))));
+  } catch {}
+}
+
 /** The note's text: a native textarea (dictation, autocorrect, selection) with its chips over it. */
-export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText({ files, client, dir, absolute }, ref) {
+export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText({ files, client, dir, absolute, noteId }, ref) {
   const area = useRef<HTMLTextAreaElement>(null);
+  // Where it was left (the app's NoteEditor keeps it too): restored as it opens, kept as it goes.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!noteId || !el) return;
+    const was = carets()[noteId];
+    if (was) {
+      el.setSelectionRange(Math.min(was.start, el.value.length), Math.min(was.end, el.value.length));
+      el.scrollTop = was.top;
+    }
+    const keep = () => keepCaret(noteId, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
+    addEventListener('pagehide', keep);
+    return () => {
+      removeEventListener('pagehide', keep);
+      keep();
+    };
+  }, [noteId]);
   const text = files.shown.text;
   /** The caret after a change made here, set once React has drawn the new text. */
   const caretTo = useRef<number | null>(null);
