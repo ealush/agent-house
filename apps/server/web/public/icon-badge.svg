@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="148 148 728 728">
+  <!-- The notification badge Android draws in the status bar: the mark alone, one colour on nothing (it tints it itself). -->
+  <path d="M268 492 512 248 756 492M404 548v228M620 548v228" fill="none" stroke="#fff" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

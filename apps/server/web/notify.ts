@@ -46,7 +46,7 @@ export function notifyFromPage(title: string, o: { body: string; tag: string; ur
   try {
     void navigator.serviceWorker
       ?.getRegistration()
-      .then((r) => r?.showNotification(title, { body: o.body, tag: o.tag, icon: '/icon-512.png', badge: '/icon-512.png', data: { url: o.url } }))
+      .then((r) => r?.showNotification(title, { body: o.body, tag: o.tag, icon: '/icon-512.png', badge: '/icon-badge-96.png', data: { url: o.url } }))
       .catch(() => {});
   } catch {}
 }
@@ -73,18 +73,39 @@ export async function pushStatus(): Promise<PushEvents | null> {
   return events;
 }
 
+/** This device's choice, kept so a subscription the browser or the host lost is made again with it. */
+const CHOSEN = 'ah.pushEvents';
+export function chosen(): PushEvents | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHOSEN) ?? 'null');
+    return v && (v.waiting || v.done) ? { waiting: !!v.waiting, done: !!v.done } : null;
+  } catch {
+    return null;
+  }
+}
+function choose(events: PushEvents | null) {
+  try {
+    if (events) localStorage.setItem(CHOSEN, JSON.stringify(events));
+    else localStorage.removeItem(CHOSEN);
+  } catch {}
+}
+
 export async function enablePush(events: PushEvents): Promise<void> {
-  const reg = await registerWorker();
+  const reg = registerWorker();
   if (!reg) throw new Error('Push needs HTTPS (pnpm serve) and, on iPhone/iPad, the home-screen app.');
+  // Asked first, while the tap that asked is still the browser's to honour (WebKit drops it across an await).
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.');
   const { key } = await (await fetch('/api/push/key')).json();
+  const worker = await reg;
   const sub =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
+    (await worker.pushManager.getSubscription()) ??
+    (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
   await post('/api/push/subscribe', { subscription: sub.toJSON(), events, label: deviceLabel() });
+  choose(events);
 }
 
 export async function disablePush(): Promise<void> {
+  choose(null);
   const reg = await registerWorker();
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return;
@@ -94,6 +115,7 @@ export async function disablePush(): Promise<void> {
 
 function deviceLabel(): string {
   const ua = navigator.userAgent;
-  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(ua) ? 'iPad' : /Mac/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : 'device';
+  // An iPad's Safari says Macintosh; a Mac has no touch points.
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Mac/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : 'device';
   return `${os} · ${new Date().toLocaleDateString()}`;
 }

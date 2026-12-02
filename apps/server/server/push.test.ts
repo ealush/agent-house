@@ -214,3 +214,48 @@ test('supervised worker alerts are muted while supervisor is live and fail open 
     t.mock.timers.reset();
   }
 });
+
+const SUB = (n: number) => ({ endpoint: `https://push.example/${n}`, keys: { p256dh: 'p', auth: 'a' } });
+
+/** What Web Push carried to each browser, as sw.js reads it. */
+async function carried(t: any, push: InstanceType<typeof Push>) {
+  const webpush = (await import('web-push')).default;
+  const out: Array<{ endpoint: string; payload: any }> = [];
+  t.mock.method(webpush, 'sendNotification', async (sub: { endpoint: string }, payload: string) => void out.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) }));
+  return out;
+}
+
+test('a browser alert says which event it is, and an answerable prompt carries its session and ask id (Deny from the notification)', async (t) => {
+  const push = new Push();
+  const out = await carried(t, push);
+  push.subscribe(SUB(1), { waiting: true, done: true }, 'Pixel');
+  const w = { ...win('g', 'busy'), title: 'Tidy logs' };
+  push.observe([w]);
+  push.observe([{ ...w, status: 'waiting', answerable: true, askId: 'ask-7', ask: { kind: 'command', text: 'Bash command\n  rm -rf build\nDo you want to proceed?' } }]);
+  assert.equal(out.length, 1);
+  assert.deepEqual({ ...out[0].payload, body: undefined }, { title: 'Tidy logs needs you', body: undefined, tag: 'g', url: '/#g', badge: '1', event: 'waiting', uid: 'g', ask: 'ask-7' });
+  // A question it can't answer with Approve/Deny (or with no ask id to hold it to): no answer from the notification.
+  const q = { ...win('h', 'busy'), title: 'Pick a name' };
+  push.observe([q]);
+  push.observe([{ ...q, status: 'waiting', answerable: false, askId: 'ask-8' }]);
+  assert.equal(out[1].payload.event, 'waiting');
+  assert.equal(out[1].payload.ask, undefined);
+  assert.equal(out[1].payload.uid, undefined);
+  push.unsubscribe(SUB(1).endpoint);
+});
+
+test('a browser that renewed its subscription keeps its events and name, and the old one goes', async (t) => {
+  const push = new Push();
+  push.subscribe(SUB(2), { waiting: true, done: true }, 'iPad · 1/12');
+  push.renew(SUB(2).endpoint, SUB(3));
+  assert.equal(push.settings(SUB(2).endpoint), null);
+  assert.deepEqual(push.settings(SUB(3).endpoint), { waiting: true, done: true });
+  const out = await carried(t, push);
+  push.alert({ title: 'x', body: 'y', tag: 't', url: '/' });
+  assert.deepEqual(out.map((o) => o.endpoint), [SUB(3).endpoint]);
+  // One it never had: needs-you only, as a new device starts.
+  push.renew('https://push.example/unknown', SUB(4));
+  assert.deepEqual(push.settings(SUB(4).endpoint), { waiting: true, done: false });
+  push.unsubscribe(SUB(3).endpoint);
+  push.unsubscribe(SUB(4).endpoint);
+});

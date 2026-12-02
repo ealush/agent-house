@@ -95,39 +95,110 @@ async function asset(req) {
   return res;
 }
 
+/** waitUntil, where the event takes one (a test dispatches its own, which doesn't). */
+function keep(event, promise) {
+  try {
+    event.waitUntil(promise);
+  } catch {}
+  return promise;
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch {}
-  // The home-screen icon carries the needs-you count, even with ah closed.
-  const badge = Number(data.badge);
-  const badged = !Number.isFinite(badge) || !('setAppBadge' in self.navigator) ? Promise.resolve() : (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
-  event.waitUntil(
-    badged.then(() => self.registration.showNotification(data.title || 'ah', {
-      body: data.body || '',
-      tag: data.tag,
-      renotify: true,
-      icon: '/icon-512.png',
-      badge: '/icon-512.png',
-      data: { url: data.url || '/' },
-    })),
-  );
+  keep(event, show(data));
 });
 
+/**
+ * One alert. A prompt Deny can answer (`ask`: its ask id) gets Deny, which answers here, and
+ * Approve…, which opens ah on the session: approving needs the device unlocked, as the app's
+ * Approve does (iOS asks for Face ID first), and a browser's notification can't ask for that.
+ */
+async function show(data) {
+  // The home-screen icon carries the needs-you count, even with ah closed; beside the alert, never
+  // ahead of it (a browser that keeps no badge may never settle the call).
+  const badge = Number(data.badge);
+  if (Number.isFinite(badge) && 'setAppBadge' in self.navigator) void (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
+  const answerable = !!(data.uid && data.ask);
+  await self.registration.showNotification(data.title || 'ah', {
+    body: data.body || '',
+    tag: data.tag,
+    renotify: true,
+    icon: '/icon-512.png',
+    // Android's status bar: one colour on nothing.
+    badge: '/icon-badge-96.png',
+    data: { url: data.url || '/', event: data.event || null, uid: data.uid || null, ask: data.ask || null },
+    actions: answerable ? [{ action: 'deny', title: 'Deny' }, { action: 'approve', title: 'Approve…' }] : [],
+  });
+}
+
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
-  event.waitUntil(
+  const n = event.notification;
+  n.close();
+  const data = n.data || {};
+  if (event.action === 'deny' && data.uid && data.ask) return void keep(event, deny(data, n));
+  // A tap, or Approve…: ah on the session (which never puts Approve under your finger).
+  keep(event, openAt(new URL(data.url || '/', self.location.origin).href));
+});
+
+/** Deny, answered on the host for the prompt this alert was about; it says so if that didn't take. */
+async function deny(data, n) {
+  let why = null;
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(data.uid)}/answer`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-ah': '1' },
+      body: JSON.stringify({ answer: 'deny', prompt: data.ask }),
+    });
+    if (res.ok) return;
+    why = (await res.json().catch(() => ({}))).error || `the host said ${res.status}`;
+  } catch {
+    why = "the host can't be reached";
+  }
+  await self.registration.showNotification(`Couldn't deny: ${why}`, {
+    body: n.title,
+    tag: n.tag,
+    icon: '/icon-512.png',
+    badge: '/icon-badge-96.png',
+    data: { url: data.url, event: null, uid: null, ask: null },
+  });
+}
+
+/** The page at `url`: the open one if there is one (moved there, then brought forward), else a new one. */
+async function openAt(url) {
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of open) {
+    if (new URL(client.url).origin !== self.location.origin) continue;
+    const moved = await client.navigate(url).catch(() => client);
+    await (moved || client).focus().catch(() => {});
+    return;
+  }
+  return self.clients.openWindow(url);
+}
+
+/**
+ * The push service replaced this browser's subscription (Firefox, Chrome on some platforms): the
+ * host is told the new one, which keeps the old one's settings; without it alerts stop for good.
+ */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  keep(
+    event,
     (async () => {
-      const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of open) {
-        if (new URL(client.url).origin === self.location.origin) {
-          await client.focus();
-          return client.navigate(url);
-        }
+      const old = event.oldSubscription || null;
+      let sub = event.newSubscription || null;
+      if (!sub) {
+        const key = old?.options?.applicationServerKey || (await (await fetch('/api/push/key')).json()).key;
+        sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       }
-      return self.clients.openWindow(url);
-    })(),
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-ah': '1' },
+        body: JSON.stringify({ subscription: sub.toJSON(), ...(old ? { replaces: old.endpoint } : {}) }),
+      });
+    })().catch(() => {}),
   );
 });
