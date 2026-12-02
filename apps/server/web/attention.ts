@@ -163,13 +163,23 @@ export function attend(o: { open: (key: string) => void; pushOn: () => boolean; 
     tidied = '';
     tidy();
   });
-  // The service worker asks before it alerts: is the page in front showing this session?
+  // The service worker asks before it alerts (is the page in front showing this session?), and
+  // has the page go where a tapped alert leads, in place: no reload of its terminals and splits.
   navigator.serviceWorker?.startMessages?.();
   navigator.serviceWorker?.addEventListener('message', (e) => {
     const m = e.data;
-    if (m?.type !== 'ah:shows' || !e.ports[0]) return;
-    const w = state?.windows.find((x) => x.uid === m.tag && x.host === state!.hostname);
-    e.ports[0].postMessage({ shows: !!w && shown(w.key) });
+    const reply = e.ports[0];
+    if (!reply) return;
+    if (m?.type === 'ah:shows') {
+      const w = state?.windows.find((x) => x.uid === m.tag && x.host === state!.hostname);
+      reply.postMessage({ shows: !!w && shown(w.key) });
+    } else if (m?.type === 'ah:open') {
+      const to = new URL(String(m.url), location.href);
+      // Only ah's own page goes there in place; anything else is the worker's to open.
+      if (to.origin !== location.origin || to.pathname !== location.pathname) return reply.postMessage({ ok: false });
+      if (to.hash !== location.hash) location.hash = to.hash;
+      reply.postMessage({ ok: true });
+    }
   });
 }
 

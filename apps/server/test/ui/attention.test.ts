@@ -232,10 +232,13 @@ async function withWorker(hash: string) {
   await sw.evaluate(() => {
     const g = self as any;
     g.shownLog = [];
+    g.kept = {};
     const reg = g.registration;
     const real = reg.showNotification.bind(reg);
     reg.showNotification = async (title: string, o: any = {}) => {
       await real(title, o);
+      const [n] = await reg.getNotifications({ tag: o.tag });
+      if (n) g.kept[o.tag] = n;
       g.shownLog.push({ title, tag: o.tag ?? '', silent: !!o.silent });
       g.options = { ...(g.options ?? {}), [o.tag]: { requireInteraction: !!o.requireInteraction, timestamp: o.timestamp ?? null } };
     };
@@ -394,6 +397,80 @@ test('a needs-you alert answered elsewhere is replaced in place, quietly; one al
     await pushed(sw, { title: 'Bump the deps · ended', body: '', tag: 'r-2', url: '/#r-2', event: 'resolved', badge: '0' });
     await until(async () => (await sw.evaluate(() => (self as any).closedLog)).includes('r-2'), 5000, 'taken down');
     assert.deepEqual(await sw.evaluate(() => (self as any).badges), [2, 1, 0]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+/** Every navigate() and openWindow() the worker makes, recorded (they still run). */
+const watchMoves = (sw: import('playwright-core').Worker) =>
+  sw.evaluate(() => {
+    const g = self as any;
+    g.moves = [];
+    const navigate = WindowClient.prototype.navigate;
+    WindowClient.prototype.navigate = function (this: WindowClient, url: string) {
+      g.moves.push(`navigate ${new URL(url).hash}`);
+      return navigate.call(this, url);
+    };
+    const open = g.clients.openWindow.bind(g.clients);
+    g.clients.openWindow = (url: string) => (g.moves.push(`open ${new URL(url, location.href).hash}`), open(url));
+  });
+const tap = (sw: import('playwright-core').Worker, tag: string) =>
+  sw.evaluate((tag) => void self.dispatchEvent(new (self as any).NotificationEvent('notificationclick', { notification: (self as any).kept[tag] })), tag);
+
+test('a tapped alert has the open page go there itself, as a tap in it would: the worker moves no window', { skip, timeout: 90_000 }, async () => {
+  const idle = await uidOf('zz-idle');
+  const { ctx, page, sw } = await withWorker(`#${idle}`);
+  try {
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => ((window as any).stillHere = true));
+    await watchMoves(sw);
+    const other = await asking();
+    await pushed(sw, { title: `${other.name} needs you`, body: '', tag: other.uid, url: `/#${other.uid}`, event: 'waiting', badge: '1' });
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    await tap(sw, other.uid);
+    await page.waitForURL(new RegExp(`#${other.uid}$`), { timeout: 10_000 });
+    await page.waitForTimeout(800);
+    assert.deepEqual(await sw.evaluate(() => (self as any).moves), [], 'the page went there itself');
+    assert.equal(await page.evaluate(() => (window as any).stillHere), true, 'the same page');
+    // As a tap in the page: Back returns to the session you were in.
+    await page.goBack();
+    await page.waitForURL(new RegExp(`#${idle}$`), { timeout: 5000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a tapped alert still moves the window when no page answers', { skip, timeout: 90_000 }, async () => {
+  const idle = await uidOf('zz-idle');
+  const { ctx, page, sw } = await withWorker(`#${idle}`);
+  try {
+    await page.waitForTimeout(2000);
+    // A page that can't answer (say, still loading the part that does).
+    await page.evaluate(() => {
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (this: MessagePort, m: any, ...rest: any[]) {
+        if (m && 'ok' in m) return;
+        return (post as any).call(this, m, ...rest);
+      };
+    });
+    await watchMoves(sw);
+    await pushed(sw, { title: 'elsewhere needs you', body: '', tag: 'el', url: '/#el', event: 'waiting', badge: '1' });
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    await tap(sw, 'el');
+    await until(async () => (await sw.evaluate(() => (self as any).moves)).length > 0, 5000, 'the window moved');
+    assert.deepEqual(await sw.evaluate(() => (self as any).moves), ['navigate #el']);
+    await page.waitForURL(/#el$/, { timeout: 10_000 });
+    // The worker's navigate() settles before the page goes.
+    await page.waitForTimeout(1500);
+    // None open: a new one.
+    await page.goto('about:blank');
+    // Once the worker no longer counts it as one of its windows (that can lag the page leaving).
+    await until(async () => (await sw.evaluate(async () => (await (self as any).clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c: any) => new URL(c.url).origin === location.origin).length)) === 0, 10_000, 'no ah window left');
+    await sw.evaluate(() => ((self as any).moves = []));
+    await tap(sw, 'el');
+    await until(async () => (await sw.evaluate(() => (self as any).moves)).length > 0, 5000, 'a window opened');
+    assert.deepEqual(await sw.evaluate(() => (self as any).moves), ['open #el']);
   } finally {
     await ctx.close();
   }
