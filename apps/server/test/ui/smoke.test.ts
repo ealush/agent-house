@@ -1238,9 +1238,7 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
 });
 
 // Accessibility, checked by axe on what people use most, at a phone's and a desktop's size: a new
-// violation fails here (A11Y-16). One rule is left out on purpose: meta-viewport flags
-// maximum-scale=1, which keeps iOS from zooming into a field as it's focused; iOS Safari
-// still lets a person pinch to zoom whatever the page says.
+// violation fails here (A11Y-16). Every rule, the viewport's too: zoom is the reader's.
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 test('axe: no accessibility violations on the inbox, a session and its menu, Settings, the switcher, the palette and New session, on a phone and a desktop', { skip, timeout: 120_000 }, async () => {
   const uid = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === 'zz-idle').uid;
@@ -1254,7 +1252,7 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
       if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: AXE });
       const v = await page.evaluate(async (sel) => {
         const root = sel === 'document' ? document : document.querySelector(sel)!;
-        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }> } }).axe.run(root, { rules: { 'meta-viewport': { enabled: false } }, resultTypes: ['violations'] });
+        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }> } }).axe.run(root, { resultTypes: ['violations'] });
         return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);
       }, scope);
       found.push(...v.map((x) => `${device} ${where}: ${x}`));
