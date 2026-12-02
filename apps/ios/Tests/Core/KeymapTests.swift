@@ -25,15 +25,18 @@ private struct Keymap: Decodable {
     let commands: [String: Entry]
 }
 
-/// "ctrl+alt+shift+meta+key", the keymap's way of writing a chord ("Space" for " ").
+/// "ctrl+alt+shift+meta+key", the keymap's way of writing a chord ("Space" for " "); a two-key
+/// chord's steps spaced ("ctrl+k ctrl+s").
 private func chordText(_ chord: Chord) -> String {
-    var parts: [String] = []
-    if chord.ctrl { parts.append("ctrl") }
-    if chord.alt { parts.append("alt") }
-    if chord.shift { parts.append("shift") }
-    if chord.meta { parts.append("meta") }
-    parts.append(chord.key == " " ? "Space" : chord.key)
-    return parts.joined(separator: "+")
+    chord.steps.map { step in
+        var parts: [String] = []
+        if step.ctrl { parts.append("ctrl") }
+        if step.alt { parts.append("alt") }
+        if step.shift { parts.append("shift") }
+        if step.meta { parts.append("meta") }
+        parts.append(step.key == " " ? "Space" : step.key)
+        return parts.joined(separator: "+")
+    }.joined(separator: " ")
 }
 
 @Test func theAppsDefaultChordsAreTheSharedKeymaps() throws {

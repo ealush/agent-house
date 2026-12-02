@@ -7,6 +7,7 @@ import {
   COMMANDS,
   bindingError,
   chordFromEvent,
+  commandActive,
   commandDetail,
   formatChord,
   hintChord,
@@ -129,6 +130,9 @@ const COMMAND_ICONS = Object.fromEntries([
   ]),
 ]) as Record<CommandId, IconName>;
 
+/** How soon a second key has to follow the first, when recording, to make a two-key chord (the app's). */
+const SECOND_KEY_MS = 1400;
+
 function resolved(id: CommandId, overrides: Overrides): Chord[] {
   if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id] ?? [];
   return COMMANDS.find((c) => c.id === id)?.chords ?? [];
@@ -150,6 +154,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
   const [pending, setPending] = useState<Chord | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const firstAt = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const any = COMMANDS.some((c) => isOverridden(c.id, overrides));
   const q = query.trim().toLowerCase();
@@ -182,8 +187,12 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
       }
       const chord = chordFromEvent(e);
       if (!chord) return;
-      setPending(chord);
-      setError(bindingError(recording, chord, loadOverrides(), mac));
+      // A second key soon after the first makes a two-key chord (⌃K ⌃S), as the app records one.
+      const first = pendingRef.current;
+      const next = first && !first.then && performance.now() - firstAt.current < SECOND_KEY_MS ? { ...first, then: chord } : chord;
+      if (next === chord) firstAt.current = performance.now();
+      setPending(next);
+      setError(bindingError(recording, next, loadOverrides(), mac));
     });
     return () => setShortcutCapture(null);
   }, [recording, mac]);
@@ -249,6 +258,8 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
               const here = mac || user ? all : all.filter((c) => !c.meta);
               const chords = here.length ? here : all;
               const live = recording === cmd.id;
+              // Nothing on screen offers it right now (Approve with no question, Close pane with no split).
+              const off = !commandActive(cmd.id);
               return (
                 <Fragment key={cmd.id}>
                   {head && (
@@ -256,7 +267,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                       <td colSpan={5}>{cmd.group}</td>
                     </tr>
                   )}
-                  <tr className={live ? 'recording' : undefined}>
+                  <tr className={[live && 'recording', off && 'unavailable'].filter(Boolean).join(' ') || undefined}>
                     <td>
                       <div className="keymap-cmd">
                         <Icon name={COMMAND_ICONS[cmd.id]} size={16} />
@@ -269,7 +280,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                     <td>
                       {live ? (
                         <div className="keymap-record">
-                          {pending ? <Keycaps chord={pending} /> : <span className="hint">Press a shortcut, then Enter</span>}
+                          {pending ? <Keycaps chord={pending} /> : <span className="hint">Press a shortcut (a second key right after makes a two-key chord), then Enter</span>}
                           <span className="hint keymap-how">
                             <Keycaps keys={[returnKey()]} /> saves
                             <Keycaps keys={['Esc']} /> cancels
@@ -283,7 +294,10 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                         </button>
                       )}
                     </td>
-                    <td className="keymap-when">{whenLabel(cmd.id)}</td>
+                    <td className="keymap-when">
+                      {whenLabel(cmd.id)}
+                      {off && <span className="keymap-off"> · Not available here</span>}
+                    </td>
                     <td className="keymap-source">{user ? 'This device' : 'Default'}</td>
                     <td className="keymap-actions">
                       {user && (
@@ -485,9 +499,11 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         } else if (e.key === 'Enter') {
           choose(selected);
         } else if (e.key === 'Escape' && query) {
-          // First Escape clears the search; the next one closes.
+          // Escape steps back one level: the search, then out of a category, then the palette closes.
           setQuery('');
           setI(0);
+        } else if (e.key === 'Escape' && stack.length > 1) {
+          up();
         } else if (e.key === 'Home' && !query) {
           setI(0);
         } else if (e.key === 'End' && !query) {
@@ -570,7 +586,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
             <Keycaps keys={[modLabel(mac ? 'meta' : 'ctrl'), returnKey()]} /> beside
           </span>
         )}
-        <span><Keycaps keys={['Esc']} /> {query ? 'clear' : 'close'}</span>
+        <span><Keycaps keys={['Esc']} /> {query ? 'clear' : stack.length > 1 ? 'back' : 'close'}</span>
       </footer>
     </dialog>
   );
