@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { parsePatch } from '../Git.tsx';
+import type { FileDiff } from '../patch.ts';
 import { Icon } from '../icons.tsx';
 import type { Finding } from '../reviewApi.ts';
 import { pickedLines, type AskedLines } from './askLines.ts';
@@ -64,7 +64,7 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
  * write is the finding's title. Large files start folded.
  */
 export function ReviewDiff({
-  patch,
+  files,
   findings,
   onFile,
   onSendLine,
@@ -74,8 +74,11 @@ export function ReviewDiff({
   touch = false,
   jump = null,
   onJumpMissed,
+  viewed,
+  onViewed,
 }: {
-  patch: string;
+  /** The patch, read into files (parsePatch). */
+  files: FileDiff[];
   findings: Finding[];
   onFile?: (f: { path: string; lineStart: number; lineEnd: number; title: string; body: string; severity: Severity }) => Promise<void>;
   /** Log a line comment and send it straight back to the originating/owner session. */
@@ -86,12 +89,14 @@ export function ReviewDiff({
   onAskFile?: (path: string) => void;
   /** A finger, not a pointer: a second tap stretches the selection, and a bar at the bottom asks or files. */
   touch?: boolean;
-  /** A line to bring into view (a finding's), by its number on the new side; `n` tells one ask from the next. */
-  jump?: { path: string; line: number; n: number } | null;
-  /** The line asked for isn't in this patch. */
+  /** A file or a line to bring into view (a finding's line by its number on the new side, or a file's header); `n` tells one ask from the next. */
+  jump?: { path: string; line: number | null; n: number } | null;
+  /** The file or line asked for isn't in this patch. */
   onJumpMissed?: () => void;
+  /** Files you've marked viewed: they start folded. */
+  viewed?: Set<string>;
+  onViewed?: (path: string, on: boolean) => void;
 }) {
-  const files = useMemo(() => parsePatch(patch), [patch]);
   // The line you clicked, and the other end of a Shift+click range.
   const [open, setOpen] = useState<{ file: string; i: number; j?: number; writing?: boolean } | null>(null);
   const [draft, setDraft] = useState('');
@@ -110,19 +115,29 @@ export function ReviewDiff({
   }, [findings]);
 
   // Bring the asked-for line into view: its file unfolded first, then the line centred and focused.
-  const [landing, setLanding] = useState<{ path: string; line: number } | null>(null);
+  const [landing, setLanding] = useState<{ path: string; line: number | null } | null>(null);
   useEffect(() => {
     if (!jump) return;
     const file = files.find((f) => f.path === jump.path);
-    if (!file || !file.lines.some((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line)) return onJumpMissed?.();
-    setFolded((s) => (s.has(jump.path) ? new Set([...s].filter((x) => x !== jump.path)) : s));
-    setUnfolded((s) => (s.has(jump.path) ? s : new Set([...s, jump.path])));
+    if (!file || (jump.line !== null && !file.lines.some((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line))) return onJumpMissed?.();
+    // A file's header shows it as it is (folded or not); a line needs its file open.
+    if (jump.line !== null) {
+      setFolded((s) => (s.has(jump.path) ? new Set([...s].filter((x) => x !== jump.path)) : s));
+      setUnfolded((s) => (s.has(jump.path) ? s : new Set([...s, jump.path])));
+    }
     setLanding({ path: jump.path, line: jump.line });
   }, [jump?.n, files]);
   useEffect(() => {
     if (!landing) return;
-    const el = [...document.querySelectorAll<HTMLElement>('.review-diff section[data-path]')].find((x) => x.dataset.path === landing.path)?.querySelector<HTMLElement>(`.dl[data-n="${landing.line}"]`);
+    const section = [...document.querySelectorAll<HTMLElement>('.review-diff section[data-path]')].find((x) => x.dataset.path === landing.path);
+    const el = landing.line === null ? section?.querySelector<HTMLElement>('.diff-file') : section?.querySelector<HTMLElement>(`.dl[data-n="${landing.line}"]`);
     if (!el) return;
+    if (landing.line === null) {
+      setLanding(null);
+      section!.scrollIntoView({ block: 'start' });
+      el.focus({ preventScroll: true });
+      return;
+    }
     setLanding(null);
     bringIntoView(el, 'center');
     if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
@@ -133,7 +148,7 @@ export function ReviewDiff({
 
   if (!files.length) return <p className="panel-msg">No changes.</p>;
 
-  function ask(lines: ReturnType<typeof parsePatch>[number]['lines'], path: string) {
+  function ask(lines: FileDiff['lines'], path: string) {
     if (!open || !onAsk) return;
     onAsk(pickedLines(lines, path, open.i, open.j), draft.trim());
     setOpen(null);
@@ -159,7 +174,8 @@ export function ReviewDiff({
       {files.map((f, fi) => {
         const generated = isGeneratedFile(f.path);
         const big = f.lines.length > 400;
-        const autoFold = big || generated;
+        const seen = !!viewed?.has(f.path);
+        const autoFold = big || generated || seen;
         const shut = folded.has(f.path) || (autoFold && !unfolded.has(f.path));
         const toggle = () => {
           if (autoFold) setUnfolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
@@ -178,6 +194,26 @@ export function ReviewDiff({
                 <span className="del-n">−{f.del}</span>
                 {files.length > 1 && <span className="file-n">{`${fi + 1} of ${files.length}`}</span>}
               </button>
+              {onViewed && (
+                <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
+                  <input
+                    type="checkbox"
+                    checked={seen}
+                    aria-label={`Viewed ${f.path}`}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      // Viewed folds it (and a fold you opened goes with it); its header stays where you can see it.
+                      setUnfolded((s) => new Set([...s].filter((x) => x !== f.path)));
+                      setFolded((s) => new Set([...s].filter((x) => x !== f.path)));
+                      if (on && open?.file === f.path) setOpen(null);
+                      onViewed(f.path, on);
+                      const section = e.target.closest('section');
+                      if (on && section && section.getBoundingClientRect().top < 0) requestAnimationFrame(() => section.scrollIntoView({ block: 'start' }));
+                    }}
+                  />
+                  <span>Viewed</span>
+                </label>
+              )}
               {onAskFile && (
                 <button type="button" className="icon-btn file-ask" onClick={() => onAskFile(f.path)} aria-label={`Discuss ${f.path} with the reviewer`} title="Discuss this file with the reviewer">
                   <Icon name="chat" size={16} />
@@ -186,7 +222,7 @@ export function ReviewDiff({
             </div>
             {shut ? (
               <button type="button" className="diff-fold" onClick={toggle}>
-                {generated ? `Generated · Show ${f.lines.length} lines` : `Show ${f.lines.length} lines`}
+                {`${seen ? 'Viewed · ' : generated ? 'Generated · ' : ''}Show ${f.lines.length} line${f.lines.length === 1 ? '' : 's'}`}
               </button>
             ) : (
               f.lines.map((l, i, all) => {

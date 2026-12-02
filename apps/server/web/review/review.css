@@ -5101,3 +5101,137 @@ button.findings-label {
     box-shadow: inset 3px 0 0 var(--accent);
   }
 }
+
+/* ---------- what changed: files by folder, a Files menu, Viewed boxes and progress */
+
+.inventory {
+  margin-top: 14px;
+}
+
+.inventory .inv-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.inventory .inv-head .grow {
+  flex: 1;
+}
+
+.inventory .inv-head .mono {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.inv-folder ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inv-dir {
+  margin: 10px 0 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.inv-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.inv-file > svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.inv-file.viewed > svg {
+  color: var(--done);
+}
+
+.inv-file .inv-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.inv-counts {
+  flex: none;
+  font-size: 12px;
+}
+
+:where(:root:not([data-touch])) .inv-file:hover,
+.inv-file:focus-visible {
+  background: var(--line);
+}
+
+.files-menu {
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+}
+
+.files-menu .inv-dir {
+  margin: 8px 10px 2px;
+}
+
+.viewed-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.viewed-progress progress {
+  width: 64px;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line-2);
+  accent-color: var(--done);
+}
+
+.viewed-progress progress::-webkit-progress-bar {
+  background: var(--line-2);
+}
+
+.viewed-progress progress::-webkit-progress-value {
+  background: var(--done);
+}
+
+.viewed-progress progress::-moz-progress-bar {
+  background: var(--done);
+}
+
+.viewed-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.viewed-box input {
+  accent-color: var(--done);
+}
