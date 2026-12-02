@@ -21,6 +21,8 @@ import { GuiContext, type GuiActions } from './context.ts';
 import { ItemView, PartView, UserParts, UserText, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
+import { Glyph } from './glyphs.tsx';
+import { haptic } from '../haptic.ts';
 import './gui.css';
 import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
@@ -44,6 +46,18 @@ const FIRST_BLOCKS = 16;
 const MORE_BLOCKS = 40;
 
 const time = (at: number) => (at ? clock(at) : '');
+
+/** The part of the feed a reader sees: the scroller less what its glass bars cover (a phone's scroll-padding). */
+function room(el: HTMLElement) {
+  const cs = getComputedStyle(el);
+  const box = el.getBoundingClientRect();
+  return { top: box.top + (parseFloat(cs.scrollPaddingTop) || 0), bottom: box.bottom - (parseFloat(cs.scrollPaddingBottom) || 0) };
+}
+
+/** A question counts as seen once this much of it is in the room (the app's 24 pt). */
+const ASK_SEEN = 24;
+/** Taller than the room less this, a question is shown from its top (8 px under the bar), not its last button. */
+const ASK_SLACK = 48;
 
 /** Hover-only copy action below a message. The row is always laid out (see
  *  gui.css: visibility, not display), so appearing never shifts the feed. */
@@ -354,6 +368,17 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [away, setAway] = useState(false);
+  // A question waiting below while you read above: the one button takes you to it instead (SES-02).
+  const approval = useRef<HTMLDivElement>(null);
+  const [askAway, setAskAway] = useState(false);
+  const measureAsk = () => {
+    const el = scroller.current;
+    const ask = approval.current;
+    if (!el || !ask) return setAskAway(false);
+    const r = room(el);
+    const a = ask.getBoundingClientRect();
+    setAskAway(Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) < ASK_SEEN);
+  };
   const prevHeight = useRef(0);
   const prevFirst = useRef<number | undefined>(undefined);
   const prevOut = useRef(0);
@@ -368,6 +393,20 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   }
 
   const askRef = useRef<AskHandle>(null);
+  /** To the question: all of it when it fits (the end), its top when it doesn't. A keyboard lands on it with nothing picked. */
+  function jumpAsk() {
+    const el = scroller.current;
+    const ask = approval.current;
+    if (!el || !ask) return;
+    haptic('threshold');
+    const r = room(el);
+    const a = ask.getBoundingClientRect();
+    if (a.height > r.bottom - r.top - ASK_SLACK) {
+      stick.current = false;
+      el.scrollTo({ top: el.scrollTop + a.top - r.top - 8, behavior: el.closest('.mobile-chat') ? 'instant' : 'smooth' });
+    } else jumpLatest();
+    if (matchMedia('(pointer: fine)').matches) askRef.current?.focus({ preventScroll: true });
+  }
   // Typing into the agent's input goes through the same path as the terminal.
   useImperativeHandle(ref, () => ({
     insert: (text) => void client.send(w.uid, text, false).catch((e) => showError(e, "Couldn't send")),
@@ -539,10 +578,24 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stick.current = atBottom;
     setAway(!atBottom);
+    measureAsk();
     if (el.scrollTop < 200 && allShown && state.hasOlder && !loadingOlder) loadOlder();
   };
 
   const waiting = w.status === 'waiting' && w.ask;
+  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length]);
+  // A question arriving while you follow the end: one taller than the room shows its top, not its last button.
+  const asked = !!waiting;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const ask = approval.current;
+    if (!asked || !stick.current || !el || !ask) return;
+    const r = room(el);
+    const a = ask.getBoundingClientRect();
+    if (a.height <= r.bottom - r.top - ASK_SLACK) return;
+    stick.current = false;
+    el.scrollTop += a.top - r.top - 8;
+  }, [asked]);
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = w.status === 'busy' ? 'Working' : '';
@@ -557,6 +610,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const follow = new ResizeObserver(() => {
       if (stick.current) el.scrollTop = el.scrollHeight;
+      measureAsk();
     });
     follow.observe(el);
     // Border boxes: a phone's growing draft only pads the feed (--mobile-composer-height).
@@ -648,7 +702,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             ))}
 
             {waiting && (
-              <div className="approval">
+              <div className="approval" ref={approval}>
                 <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
               </div>
             )}
@@ -667,11 +721,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             }}
           />
         )}
-        {away && (
-          <button className="gui-latest" onClick={jumpLatest}>
-            <Icon name="arrow-down" size={16} />
-            Latest
+        {waiting && askAway ? (
+          <button key="ask" className="gui-latest ask" onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
+            <Glyph name="hand" size={16} />
+            Question
           </button>
+        ) : (
+          away && (
+            <button key="latest" className="gui-latest" onClick={jumpLatest} aria-label="Jump to the newest message" title="Jump to the newest message">
+              <Icon name="arrow-down" size={16} />
+              Latest
+            </button>
+          )
         )}
         {state.status === 'connecting' && blocks.length > 0 && <div className="gui-conn">Reconnecting…</div>}
       </div>

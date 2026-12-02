@@ -15,7 +15,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 // right then must not approve a prompt nobody has read. An arrow puts the cursor on a
 // choice, a digit picks one, Esc goes back to the input.
 
-export type AskHandle = { focus: () => boolean };
+export type AskHandle = { focus: (options?: FocusOptions) => boolean };
 
 /** The keys of the choices on show, for while the panel itself has the keyboard (the app's AskKeyInput). */
 type AskKeys = { current: ((e: KeyboardEvent<HTMLElement>) => void) | null };
@@ -93,8 +93,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const keys = useRef<AskKeys['current']>(null);
   const id = useId();
   useImperativeHandle(ref, () => ({
-    focus: () => {
-      root.current?.focus();
+    focus: (options) => {
+      root.current?.focus(options);
       return !!root.current;
     },
   }));

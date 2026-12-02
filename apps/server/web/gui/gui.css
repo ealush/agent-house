@@ -1276,6 +1276,16 @@
   transform: translateX(-50%) scale(0.96);
 }
 
+/* A question waiting below: the same button, in the accent, pointing at it (the app's hand). */
+.gui .gui-latest.ask {
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+}
+
+:where(:root:not([data-touch])) .gui .gui-latest.ask:hover {
+  background: linear-gradient(var(--glass-press), var(--glass-press)), var(--accent-strong);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .gui .gui-latest {
     animation: latest-in var(--dur-2) var(--ease);
