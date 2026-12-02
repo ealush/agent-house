@@ -179,11 +179,20 @@ export function askFingerprint(ask: Ask | null): string | null {
 function promptText(text: string): string {
   return text.split('\n').filter((line) => {
     if (/^\s*(?:⚠\s*)?Claude Code will automatically deny this request in \d+:\d{2}\b.*$/.test(line)) return false;
-    // Claude's animated progress glyph and elapsed time/token count (or interrupt hint).
-    if (/^\s*[·✢✳✶✻✽⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+.*(?:…|\.\.\.)\s*\((?=[^)]*(?:\d+(?:\.\d+)?[hms]\b|esc to interrupt\b))[^)]*\)\s*$/.test(line)) return false;
+    // An animated progress glyph and elapsed time/token count (or interrupt hint), Claude's.
+    if (PROGRESS_ROW.test(line)) return false;
     return true;
-  }).join('\n');
+  }).map((line) => line.replace(SPINNER_FRAME, '$1')).join('\n');
 }
+
+/** A spinner's glyphs: any braille frame (Antigravity's ⣟, the ⠋ dots), Claude's ✻, the turning circles. */
+const SPINNER = String.raw`[\u2800-\u28FF·✢✳✶✻✽◐◓◑◒◴◵◶◷]`;
+const PROGRESS_ROW = new RegExp(String.raw`^\s*${SPINNER}\s+.*(?:…|\.\.\.)\s*\((?=[^)]*(?:\d+(?:\.\d+)?[hms]\b|esc to interrupt\b))[^)]*\)\s*$`, 'u');
+/**
+ * A spinner's frame alone at the start of a line ("⣟  Signing in..."): it turns with each
+ * redraw. Only the glyph goes; the words beside it stay the prompt's.
+ */
+const SPINNER_FRAME = new RegExp(String.raw`^(\s*)${SPINNER}(?:\s+|$)`, 'u');
 
 /**
  * Claude Code's question dialog: its footer, and the free-text row only that dialog has; or,

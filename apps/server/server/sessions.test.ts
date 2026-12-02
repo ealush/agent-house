@@ -428,6 +428,28 @@ test('prompt fingerprints ignore countdown and progress rows, preserving command
   assert.notEqual(askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:52' }, { key: '2', label: 'No' }] }), askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:48' }, { key: '2', label: 'No' }] }));
 });
 
+test('prompt fingerprints ignore a spinner frame at the start of a line, timer or not, and keep its words', async () => {
+  const { askFingerprint } = await import('./sessions.ts');
+  // Antigravity's sign-in screen: its braille spinner turns, one frame a redraw.
+  const signin = (frame: string) => ({ kind: 'screen' as const, text: `Welcome to the Antigravity CLI. You are currently not signed in.\n${frame}  Signing in...` });
+  const id = askFingerprint(signin('⣟'));
+  for (const frame of ['⣽', '⣻', '⢿', '⡿', '⣷', '⣯', '⣾', '⠋', '⠙', '⠿']) assert.equal(askFingerprint(signin(frame)), id, `frame ${frame}`);
+  // Other spinners, alone at the start of a line with or without a timer.
+  for (const [a, b] of [
+    ['✻ Thinking…', '✽ Thinking…'],
+    ['· Working', '✢ Working'],
+    ['◐ Loading', '◓ Loading'],
+    ['  ⠹ Connecting (3s)', '  ⠸ Connecting (3s)'],
+    ['⣾', '⣽'],
+    ['⣟ Signing in... (3s)', '⣽ Signing in... (4s)'],
+  ]) assert.equal(askFingerprint({ kind: 'screen', text: `Allow?\n${a}` }), askFingerprint({ kind: 'screen', text: `Allow?\n${b}` }), `${a} / ${b}`);
+  // The words beside the frame are still the prompt's, and so is braille that isn't a frame.
+  assert.notEqual(askFingerprint(signin('⣟')), askFingerprint({ kind: 'screen', text: 'Welcome to the Antigravity CLI. You are currently not signed in.\n⣟  Signed in.' }));
+  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Print this?\n⣿⣿⣿ logo' }), askFingerprint({ kind: 'screen', text: 'Print this?\n⣾⣿⣿ logo' }), 'braille art is text');
+  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Run it?\n  echo ⣟ done' }), askFingerprint({ kind: 'screen', text: 'Run it?\n  echo ⣽ done' }), 'a glyph inside a command is text');
+  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Pick:\n- one' }), askFingerprint({ kind: 'screen', text: 'Pick:\n- two' }));
+});
+
 // Grok 1.0.92 asks before a command (plan mode, or any it isn't allowed to run alone) with radio
 // rows over a "2/4:select" footer, and its turn timer runs on meanwhile: ah read it as working
 // for as long as it waited, with nothing to answer it from (found running reviews on ah).
