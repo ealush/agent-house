@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileDiff } from '../patch.ts';
 import { Icon } from '../icons.tsx';
 import type { Finding } from '../reviewApi.ts';
@@ -104,6 +104,8 @@ export function ReviewDiff({
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  // Long files you asked to see whole.
+  const [whole, setWhole] = useState<Set<string>>(() => new Set());
   const marks = useMemo(() => {
     const m = new Map<string, Finding[]>();
     for (const f of findings) {
@@ -124,6 +126,7 @@ export function ReviewDiff({
     if (jump.line !== null) {
       setFolded((s) => (s.has(jump.path) ? new Set([...s].filter((x) => x !== jump.path)) : s));
       setUnfolded((s) => (s.has(jump.path) ? s : new Set([...s, jump.path])));
+      if (file.lines.findIndex((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line) >= FIRST_LINES) setWhole((s) => new Set([...s, jump.path]));
     }
     setLanding({ path: jump.path, line: jump.line });
   }, [jump?.n, files]);
@@ -144,7 +147,11 @@ export function ReviewDiff({
     el.focus({ preventScroll: true });
     el.classList.add('flash');
     setTimeout(() => el.classList.remove('flash'), 1600);
-  }, [landing, unfolded, folded]);
+  }, [landing, unfolded, folded, whole]);
+
+  // Hoisted (function declarations below): read by the file blocks when they're called.
+  const ctl = useRef<Ctl>({ submit, ask, onAskFile, onViewed });
+  ctl.current = { submit, ask, onAskFile, onViewed };
 
   if (!files.length) return <p className="panel-msg">No changes.</p>;
 
@@ -172,184 +179,37 @@ export function ReviewDiff({
   return (
     <div className="diff review-diff" data-rove=".dl.pickable">
       {files.map((f, fi) => {
-        const generated = isGeneratedFile(f.path);
-        const big = f.lines.length > 400;
-        const seen = !!viewed?.has(f.path);
-        const autoFold = big || generated || seen;
-        const shut = folded.has(f.path) || (autoFold && !unfolded.has(f.path));
-        const toggle = () => {
-          if (autoFold) setUnfolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
-          else setFolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
-        };
+        const mine = open?.file === f.path;
         return (
-          <section key={f.path} className="diff-block" data-path={f.path}>
-            <div className="diff-file-row">
-              <button type="button" className="diff-file" onClick={toggle} aria-expanded={!shut}>
-                <span className={`fold-mark ${shut ? 'shut' : ''}`} aria-hidden>
-                  <Icon name="chevron-down" size={14} />
-                </span>
-                <span className="grow">{f.path}</span>
-                {generated && <span className="file-tag">generated</span>}
-                <span className="add-n">+{f.add}</span>
-                <span className="del-n">−{f.del}</span>
-                {files.length > 1 && <span className="file-n">{`${fi + 1} of ${files.length}`}</span>}
-              </button>
-              {onViewed && (
-                <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
-                  <input
-                    type="checkbox"
-                    checked={seen}
-                    aria-label={`Viewed ${f.path}`}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      // Viewed folds it (and a fold you opened goes with it); its header stays where you can see it.
-                      setUnfolded((s) => new Set([...s].filter((x) => x !== f.path)));
-                      setFolded((s) => new Set([...s].filter((x) => x !== f.path)));
-                      if (on && open?.file === f.path) setOpen(null);
-                      onViewed(f.path, on);
-                      const section = e.target.closest('section');
-                      if (on && section && section.getBoundingClientRect().top < 0) requestAnimationFrame(() => section.scrollIntoView({ block: 'start' }));
-                    }}
-                  />
-                  <span>Viewed</span>
-                </label>
-              )}
-              {onAskFile && (
-                <button type="button" className="icon-btn file-ask" onClick={() => onAskFile(f.path)} aria-label={`Discuss ${f.path} with the reviewer`} title="Discuss this file with the reviewer">
-                  <Icon name="chat" size={16} />
-                </button>
-              )}
-            </div>
-            {shut ? (
-              <button type="button" className="diff-fold" onClick={toggle}>
-                {`${seen ? 'Viewed · ' : generated ? 'Generated · ' : ''}Show ${f.lines.length} line${f.lines.length === 1 ? '' : 's'}`}
-              </button>
-            ) : (
-              f.lines.map((l, i, all) => {
-                const here = l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? marks.get(`${f.path}:${l.n}`) : undefined;
-                // A finding goes on a line of the new side; a question can be about any line, removed ones too.
-                const fileable = !!onFile && l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null;
-                const pickable = l.kind !== 'hunk' && (fileable || !!onAsk);
-                const mine = open?.file === f.path;
-                const first = mine ? Math.min(open.i, open.j ?? open.i) : -1;
-                const last = mine ? Math.max(open.i, open.j ?? open.i) : -1;
-                const inRange = mine && i >= first && i <= last;
-                // By touch, the box opens only once you choose Comment in the bar.
-                const isOpen = mine && i === last && (!touch || !!open.writing);
-                const selectedNewNums = mine ? f.lines.slice(first, last + 1).filter((x) => x.kind !== 'hunk' && x.kind !== 'del' && x.n !== null).map((x) => x.n!) : [];
-                const rangeStart = selectedNewNums.length ? Math.min(...selectedNewNums) : null;
-                const rangeEnd = selectedNewNums.length ? Math.max(...selectedNewNums) : null;
-                const anchorFileable = !!onFile && rangeStart !== null && rangeEnd !== null;
-                // One Tab stop a file, its first line you can pick; the arrows move between its lines (data-rove).
-                const stop = pickable && all.findIndex((x) => x.kind !== 'hunk' && ((!!onFile && x.kind !== 'del' && x.n !== null) || !!onAsk)) === i;
-                const kind = l.kind === 'hunk' ? null : l.kind;
-                const marked = here ? `, ${here.length} finding${here.length > 1 ? 's' : ''}` : '';
-                const pick = (shift: boolean) => {
-                  // By touch there's no Shift: a tap on another line of the file stretches the selection to it.
-                  if ((shift || touch) && mine && !(touch && i === open.i && open.j === undefined)) setOpen({ file: f.path, i: open.i, j: i === open.i ? undefined : i });
-                  else setOpen(mine && open.i === i && open.j === undefined ? null : { file: f.path, i });
-                };
-                return (
-                  <div key={i}>
-                    <div
-                      className={`dl ${l.kind} ${pickable ? 'pickable' : ''} ${here ? 'marked' : ''} ${inRange ? 'picked' : ''}`}
-                      tabIndex={pickable ? (stop ? 0 : -1) : undefined}
-                      data-n={l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? l.n : undefined}
-                      role={pickable ? 'button' : undefined}
-                      aria-pressed={pickable ? inRange : undefined}
-                      aria-label={pickable && kind ? `${KIND_WORD[kind]} line ${l.n ?? ''}: ${l.text}${marked}` : undefined}
-                      onClick={(e) => pickable && pick(e.shiftKey)}
-                      onKeyDown={(e) => {
-                        if (pickable && (e.key === 'Enter' || e.key === ' ')) {
-                          e.preventDefault();
-                          pick(e.shiftKey);
-                        }
-                      }}
-                    >
-                      <span className="ln">{here ? <span className={`mark sev-${here[0].severity}`} aria-hidden /> : null}{l.n ?? ''}</span>
-                      {kind && (
-                        <span className="sign" aria-hidden>
-                          {SIGN[kind]}
-                        </span>
-                      )}
-                      {kind && !pickable && <span className="sr-only">{`${KIND_WORD[kind]} line${marked}: `}</span>}
-                      <span className="code">{l.text || ' '}</span>
-                    </div>
-                    {here?.map((x) => {
-                      const why = (x.note && x.state !== 'open' ? x.note : x.body.split('\n---\n')[0]).split('\n')[0].trim();
-                      return (
-                        <div key={x.id} className={`finding-inline sev-${x.severity} ${x.state}`}>
-                          <span className="fi-head">
-                            <span className={`sev-chip sev-${x.severity}`}>{x.severity}</span>
-                            <span className="grow">{x.title}</span>
-                            {x.state !== 'open' && <span className="hint">{STATE_WORD[x.state] ?? x.state}</span>}
-                          </span>
-                          {why && <span className="fi-body">{why.length > 200 ? `${why.slice(0, 199)}…` : why}</span>}
-                        </div>
-                      );
-                    })}
-                    {isOpen && (
-                      <form
-                        className="comment-box"
-                        data-confirm
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
-                        }}
-                      >
-                        {open.j !== undefined && <p className="hint range-hint">{(() => { const p = pickedLines(f.lines, f.path, open.i, open.j); return `${p.removed ? 'Removed lines' : 'Lines'} ${p.start}–${p.end}`; })()}</p>}
-                        <textarea
-                          autoFocus
-                          value={draft}
-                          disabled={busy !== null}
-                          onChange={(e) => setDraft(e.target.value)}
-                          placeholder={anchorFileable ? `Comment on ${f.path}:${rangeStart}${rangeEnd! > rangeStart! ? `–${rangeEnd}` : ''}… Send directly to ${sessionName || 'the session'}, queue as a finding, or ask the reviewer.` : 'What do you want to know about these lines?'}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              setOpen(null);
-                            }
-                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                              e.preventDefault();
-                              if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
-                              else ask(f.lines, f.path);
-                            }
-                          }}
-                        />
-                        <div className="row-actions">
-                          {anchorFileable && <SeveritySeg value={sev} onChange={setSev} />}
-                          <span className="spacer" />
-                          <button type="button" className="btn ghost small" disabled={busy !== null} onClick={() => setOpen(null)}>
-                            Cancel
-                          </button>
-                          {onAsk && (
-                            <button type="button" className={`btn small ${anchorFileable ? '' : 'primary'}`} disabled={busy !== null} onClick={() => ask(f.lines, f.path)} title="Bring these lines to the reviewer, with what you wrote">
-                              <Icon name="chat" size={14} /> Ask reviewer
-                            </button>
-                          )}
-                          {anchorFileable && (
-                            <button type="button" className="btn small" disabled={busy !== null || !draft.trim()} onClick={() => void submit(f.path, rangeStart!, rangeEnd!, false)} title="Queue this comment so you can send several together">
-                              {busy === 'save' ? 'Saving…' : 'Queue comment'}
-                            </button>
-                          )}
-                          {anchorFileable && onSendLine && (
-                            <button type="submit" className="btn primary small" disabled={busy !== null || !draft.trim()} title={`Send this comment straight to ${sessionName || 'the session'} to fix`}>
-                              <Icon name="send" size={13} /> {busy === 'send' ? 'Sending…' : `Send to ${sessionName || 'session'}`}
-                            </button>
-                          )}
-                          {anchorFileable && !onSendLine && (
-                            <button type="submit" className="btn primary small" disabled={busy !== null || !draft.trim()}>
-                              {busy === 'save' ? 'Saving…' : 'Add finding'}
-                            </button>
-                          )}
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </section>
+          <FileBlock
+            key={f.path}
+            f={f}
+            fi={fi}
+            count={files.length}
+            seen={!!viewed?.has(f.path)}
+            isFolded={folded.has(f.path)}
+            isUnfolded={unfolded.has(f.path)}
+            full={whole.has(f.path)}
+            open={mine ? open : null}
+            draft={mine ? draft : ''}
+            sev={mine ? sev : 'should'}
+            busy={mine ? busy : null}
+            marks={marks}
+            touch={touch}
+            sessionName={sessionName ?? null}
+            canFile={!!onFile}
+            canSend={!!onSendLine}
+            canAsk={!!onAsk}
+            canAskFile={!!onAskFile}
+            canView={!!onViewed}
+            setOpen={setOpen}
+            setDraft={setDraft}
+            setSev={setSev}
+            setFolded={setFolded}
+            setUnfolded={setUnfolded}
+            setWhole={setWhole}
+            ctl={ctl}
+          />
         );
       })}
       {touch && open && !open.writing && (() => {
@@ -387,3 +247,272 @@ export function ReviewDiff({
     </div>
   );
 }
+
+/** Lines of a file shown before "Show all": the app's 300. */
+const FIRST_LINES = 300;
+
+type Picked = { file: string; i: number; j?: number; writing?: boolean };
+type Set_<T> = React.Dispatch<React.SetStateAction<T>>;
+/** What a file's block calls back into the diff for, read when it's called (the block itself redraws only when its own props change). */
+type Ctl = {
+  submit: (path: string, lineStart: number, lineEnd: number, sendNow?: boolean) => Promise<void>;
+  ask: (lines: FileDiff['lines'], path: string) => void;
+  onAskFile?: (path: string) => void;
+  onViewed?: (path: string, on: boolean) => void;
+};
+
+/**
+ * One file of the patch: its header (pinned while you read it), its lines, the findings on
+ * them and the comment box on the line you picked. Memoized: picking a line, typing a comment
+ * or a finding landing on one file redraws that file, not the whole patch.
+ */
+const FileBlock = memo(function FileBlock({
+  f,
+  fi,
+  count,
+  seen,
+  isFolded,
+  isUnfolded,
+  full,
+  open,
+  draft,
+  sev,
+  busy,
+  marks,
+  touch,
+  sessionName,
+  canFile,
+  canSend,
+  canAsk,
+  canAskFile,
+  canView,
+  setOpen,
+  setDraft,
+  setSev,
+  setFolded,
+  setUnfolded,
+  setWhole,
+  ctl,
+}: {
+  f: FileDiff;
+  fi: number;
+  count: number;
+  seen: boolean;
+  isFolded: boolean;
+  isUnfolded: boolean;
+  full: boolean;
+  open: Picked | null;
+  draft: string;
+  sev: Severity;
+  busy: 'save' | 'send' | null;
+  marks: Map<string, Finding[]>;
+  touch: boolean;
+  sessionName: string | null;
+  canFile: boolean;
+  canSend: boolean;
+  canAsk: boolean;
+  canAskFile: boolean;
+  canView: boolean;
+  setOpen: Set_<Picked | null>;
+  setDraft: Set_<string>;
+  setSev: Set_<Severity>;
+  setFolded: Set_<Set<string>>;
+  setUnfolded: Set_<Set<string>>;
+  setWhole: Set_<Set<string>>;
+  ctl: React.RefObject<Ctl>;
+}) {
+  const onFile = canFile;
+  const onSendLine = canSend;
+  const onAsk = canAsk;
+  const onAskFile = canAskFile ? (path: string) => ctl.current.onAskFile?.(path) : undefined;
+  const onViewed = canView ? (path: string, on: boolean) => ctl.current.onViewed?.(path, on) : undefined;
+  const submit = (path: string, a: number, b: number, now?: boolean) => ctl.current.submit(path, a, b, now);
+  const ask = (lines: FileDiff['lines'], path: string) => ctl.current.ask(lines, path);
+        const generated = isGeneratedFile(f.path);
+  const big = f.lines.length > 400;
+  const autoFold = big || generated || seen;
+  const shut = isFolded || (autoFold && !isUnfolded);
+  // A long file shows its first lines, then the rest on asking: thousands of lines aren't built until you want them.
+  const shown = full || f.lines.length <= FIRST_LINES ? f.lines : f.lines.slice(0, FIRST_LINES);
+  const toggle = () => {
+    if (autoFold) setUnfolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
+    else setFolded((s) => (s.has(f.path) ? new Set([...s].filter((x) => x !== f.path)) : new Set([...s, f.path])));
+  };
+  return (
+    <section key={f.path} className="diff-block" data-path={f.path}>
+      <div className="diff-file-row">
+        <button type="button" className="diff-file" onClick={toggle} aria-expanded={!shut}>
+          <span className={`fold-mark ${shut ? 'shut' : ''}`} aria-hidden>
+            <Icon name="chevron-down" size={14} />
+          </span>
+          <span className="grow">{f.path}</span>
+          {generated && <span className="file-tag">generated</span>}
+          <span className="add-n">+{f.add}</span>
+          <span className="del-n">−{f.del}</span>
+          {count > 1 && <span className="file-n">{`${fi + 1} of ${count}`}</span>}
+        </button>
+        {onViewed && (
+          <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
+            <input
+              type="checkbox"
+              checked={seen}
+              aria-label={`Viewed ${f.path}`}
+              onChange={(e) => {
+                const on = e.target.checked;
+                // Viewed folds it (and a fold you opened goes with it); its header stays where you can see it.
+                setUnfolded((s) => new Set([...s].filter((x) => x !== f.path)));
+                setFolded((s) => new Set([...s].filter((x) => x !== f.path)));
+                if (on && open?.file === f.path) setOpen(null);
+                onViewed(f.path, on);
+                const section = e.target.closest('section');
+                if (on && section && section.getBoundingClientRect().top < 0) requestAnimationFrame(() => section.scrollIntoView({ block: 'start' }));
+              }}
+            />
+            <span>Viewed</span>
+          </label>
+        )}
+        {onAskFile && (
+          <button type="button" className="icon-btn file-ask" onClick={() => onAskFile(f.path)} aria-label={`Discuss ${f.path} with the reviewer`} title="Discuss this file with the reviewer">
+            <Icon name="chat" size={16} />
+          </button>
+        )}
+      </div>
+      {shut ? (
+        <button type="button" className="diff-fold" onClick={toggle}>
+          {`${seen ? 'Viewed · ' : generated ? 'Generated · ' : ''}Show ${f.lines.length} line${f.lines.length === 1 ? '' : 's'}`}
+        </button>
+      ) : (
+        <>
+          {shown.map((l, i) => {
+            const here = l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? marks.get(`${f.path}:${l.n}`) : undefined;
+            // A finding goes on a line of the new side; a question can be about any line, removed ones too.
+            const fileable = !!onFile && l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null;
+            const pickable = l.kind !== 'hunk' && (fileable || !!onAsk);
+            const mine = open?.file === f.path;
+            const first = mine ? Math.min(open.i, open.j ?? open.i) : -1;
+            const last = mine ? Math.max(open.i, open.j ?? open.i) : -1;
+            const inRange = mine && i >= first && i <= last;
+            // By touch, the box opens only once you choose Comment in the bar.
+            const isOpen = mine && i === last && (!touch || !!open.writing);
+            const selectedNewNums = mine ? f.lines.slice(first, last + 1).filter((x) => x.kind !== 'hunk' && x.kind !== 'del' && x.n !== null).map((x) => x.n!) : [];
+            const rangeStart = selectedNewNums.length ? Math.min(...selectedNewNums) : null;
+            const rangeEnd = selectedNewNums.length ? Math.max(...selectedNewNums) : null;
+            const anchorFileable = !!onFile && rangeStart !== null && rangeEnd !== null;
+            // One Tab stop a file, its first line you can pick; the arrows move between its lines (data-rove).
+            const stop = pickable && f.lines.findIndex((x) => x.kind !== 'hunk' && ((!!onFile && x.kind !== 'del' && x.n !== null) || !!onAsk)) === i;
+            const kind = l.kind === 'hunk' ? null : l.kind;
+            const marked = here ? `, ${here.length} finding${here.length > 1 ? 's' : ''}` : '';
+            const pick = (shift: boolean) => {
+              // By touch there's no Shift: a tap on another line of the file stretches the selection to it.
+              if ((shift || touch) && mine && !(touch && i === open.i && open.j === undefined)) setOpen({ file: f.path, i: open.i, j: i === open.i ? undefined : i });
+              else setOpen(mine && open.i === i && open.j === undefined ? null : { file: f.path, i });
+            };
+            return (
+              <div key={i}>
+                <div
+                  className={`dl ${l.kind} ${pickable ? 'pickable' : ''} ${here ? 'marked' : ''} ${inRange ? 'picked' : ''}`}
+                  tabIndex={pickable ? (stop ? 0 : -1) : undefined}
+                  data-n={l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? l.n : undefined}
+                  role={pickable ? 'button' : undefined}
+                  aria-pressed={pickable ? inRange : undefined}
+                  aria-label={pickable && kind ? `${KIND_WORD[kind]} line ${l.n ?? ''}: ${l.text}${marked}` : undefined}
+                  onClick={(e) => pickable && pick(e.shiftKey)}
+                  onKeyDown={(e) => {
+                    if (pickable && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      pick(e.shiftKey);
+                    }
+                  }}
+                >
+                  <span className="ln">{here ? <span className={`mark sev-${here[0].severity}`} aria-hidden /> : null}{l.n ?? ''}</span>
+                  {kind && (
+                    <span className="sign" aria-hidden>
+                      {SIGN[kind]}
+                    </span>
+                  )}
+                  {kind && !pickable && <span className="sr-only">{`${KIND_WORD[kind]} line${marked}: `}</span>}
+                  <span className="code">{l.text || ' '}</span>
+                </div>
+                {here?.map((x) => {
+                  const why = (x.note && x.state !== 'open' ? x.note : x.body.split('\n---\n')[0]).split('\n')[0].trim();
+                  return (
+                    <div key={x.id} className={`finding-inline sev-${x.severity} ${x.state}`}>
+                      <span className="fi-head">
+                        <span className={`sev-chip sev-${x.severity}`}>{x.severity}</span>
+                        <span className="grow">{x.title}</span>
+                        {x.state !== 'open' && <span className="hint">{STATE_WORD[x.state] ?? x.state}</span>}
+                      </span>
+                      {why && <span className="fi-body">{why.length > 200 ? `${why.slice(0, 199)}…` : why}</span>}
+                    </div>
+                  );
+                })}
+                {isOpen && (
+                  <form
+                    className="comment-box"
+                    data-confirm
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
+                    }}
+                  >
+                    {open.j !== undefined && <p className="hint range-hint">{(() => { const p = pickedLines(f.lines, f.path, open.i, open.j); return `${p.removed ? 'Removed lines' : 'Lines'} ${p.start}–${p.end}`; })()}</p>}
+                    <textarea
+                      autoFocus
+                      value={draft}
+                      disabled={busy !== null}
+                      onChange={(e) => setDraft(e.target.value)}
+                      placeholder={anchorFileable ? `Comment on ${f.path}:${rangeStart}${rangeEnd! > rangeStart! ? `–${rangeEnd}` : ''}… Send directly to ${sessionName || 'the session'}, queue as a finding, or ask the reviewer.` : 'What do you want to know about these lines?'}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setOpen(null);
+                        }
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault();
+                          if (anchorFileable) void submit(f.path, rangeStart!, rangeEnd!, !!onSendLine);
+                          else ask(f.lines, f.path);
+                        }
+                      }}
+                    />
+                    <div className="row-actions">
+                      {anchorFileable && <SeveritySeg value={sev} onChange={setSev} />}
+                      <span className="spacer" />
+                      <button type="button" className="btn ghost small" disabled={busy !== null} onClick={() => setOpen(null)}>
+                        Cancel
+                      </button>
+                      {onAsk && (
+                        <button type="button" className={`btn small ${anchorFileable ? '' : 'primary'}`} disabled={busy !== null} onClick={() => ask(f.lines, f.path)} title="Bring these lines to the reviewer, with what you wrote">
+                          <Icon name="chat" size={14} /> Ask reviewer
+                        </button>
+                      )}
+                      {anchorFileable && (
+                        <button type="button" className="btn small" disabled={busy !== null || !draft.trim()} onClick={() => void submit(f.path, rangeStart!, rangeEnd!, false)} title="Queue this comment so you can send several together">
+                          {busy === 'save' ? 'Saving…' : 'Queue comment'}
+                        </button>
+                      )}
+                      {anchorFileable && onSendLine && (
+                        <button type="submit" className="btn primary small" disabled={busy !== null || !draft.trim()} title={`Send this comment straight to ${sessionName || 'the session'} to fix`}>
+                          <Icon name="send" size={13} /> {busy === 'send' ? 'Sending…' : `Send to ${sessionName || 'session'}`}
+                        </button>
+                      )}
+                      {anchorFileable && !onSendLine && (
+                        <button type="submit" className="btn primary small" disabled={busy !== null || !draft.trim()}>
+                          {busy === 'save' ? 'Saving…' : 'Add finding'}
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })}
+          {shown.length < f.lines.length && (
+            <button type="button" className="diff-fold more" onClick={() => setWhole((s) => new Set([...s, f.path]))}>
+              Show all {f.lines.length} lines ({f.lines.length - shown.length} more)
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+});
