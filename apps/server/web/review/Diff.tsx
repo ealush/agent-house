@@ -90,7 +90,7 @@ export function ReviewDiff({
   /** A finger, not a pointer: a second tap stretches the selection, and a bar at the bottom asks or files. */
   touch?: boolean;
   /** A file or a line to bring into view (a finding's line by its number on the new side, or a file's header); `n` tells one ask from the next. */
-  jump?: { path: string; line: number | null; n: number } | null;
+  jump?: { path: string; line: number | null; removed?: boolean; n: number } | null;
   /** The file or line asked for isn't in this patch. */
   onJumpMissed?: () => void;
   /** Files you've marked viewed: they start folded. */
@@ -117,23 +117,25 @@ export function ReviewDiff({
   }, [findings]);
 
   // Bring the asked-for line into view: its file unfolded first, then the line centred and focused.
-  const [landing, setLanding] = useState<{ path: string; line: number | null } | null>(null);
+  const [landing, setLanding] = useState<{ path: string; line: number | null; removed: boolean } | null>(null);
   useEffect(() => {
     if (!jump) return;
     const file = files.find((f) => f.path === jump.path);
-    if (!file || (jump.line !== null && !file.lines.some((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line))) return onJumpMissed?.();
+    // A line by its number on its side: the new side, or the old one for a removed line.
+    const at = (l: FileDiff['lines'][number]) => l.n === jump.line && (jump.removed ? l.kind === 'del' : l.kind === 'add' || l.kind === 'ctx');
+    if (!file || (jump.line !== null && !file.lines.some(at))) return onJumpMissed?.();
     // A file's header shows it as it is (folded or not); a line needs its file open.
     if (jump.line !== null) {
       setFolded((s) => (s.has(jump.path) ? new Set([...s].filter((x) => x !== jump.path)) : s));
       setUnfolded((s) => (s.has(jump.path) ? s : new Set([...s, jump.path])));
-      if (file.lines.findIndex((l) => l.kind !== 'hunk' && l.kind !== 'del' && l.n === jump.line) >= FIRST_LINES) setWhole((s) => new Set([...s, jump.path]));
+      if (file.lines.findIndex(at) >= FIRST_LINES) setWhole((s) => new Set([...s, jump.path]));
     }
-    setLanding({ path: jump.path, line: jump.line });
+    setLanding({ path: jump.path, line: jump.line, removed: !!jump.removed });
   }, [jump?.n, files]);
   useEffect(() => {
     if (!landing) return;
     const section = [...document.querySelectorAll<HTMLElement>('.review-diff section[data-path]')].find((x) => x.dataset.path === landing.path);
-    const el = landing.line === null ? section?.querySelector<HTMLElement>('.diff-file') : section?.querySelector<HTMLElement>(`.dl[data-n="${landing.line}"]`);
+    const el = landing.line === null ? section?.querySelector<HTMLElement>('.diff-file') : section?.querySelector<HTMLElement>(landing.removed ? `.dl.del[data-o="${landing.line}"]` : `.dl[data-n="${landing.line}"]`);
     if (!el) return;
     if (landing.line === null) {
       setLanding(null);
@@ -413,6 +415,7 @@ const FileBlock = memo(function FileBlock({
                   className={`dl ${l.kind} ${pickable ? 'pickable' : ''} ${here ? 'marked' : ''} ${inRange ? 'picked' : ''}`}
                   tabIndex={pickable ? (stop ? 0 : -1) : undefined}
                   data-n={l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? l.n : undefined}
+                data-o={l.kind === 'del' && l.n !== null ? l.n : undefined}
                   role={pickable ? 'button' : undefined}
                   aria-pressed={pickable ? inRange : undefined}
                   aria-label={pickable && kind ? `${KIND_WORD[kind]} line ${l.n ?? ''}: ${l.text}${marked}` : undefined}
