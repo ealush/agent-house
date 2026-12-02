@@ -73,8 +73,15 @@ export function StackMergeDialog({
   const [error, setError] = useState<string | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const [scope, setScope] = useState<'next' | 'all'>('all');
-  const full = useMemo(() => planStackMerge(stack, method), [stack, method]);
+  // Merging stops at the first layer you haven't marked reviewed. Marking them as it merges is
+  // yours to ask for, here, with each head it would mark named.
+  const [mark, setMark] = useState(false);
+  const held = useMemo(() => planStackMerge(stack, method), [stack, method]);
+  const marking = useMemo(() => planStackMerge(stack, method, { markReviewed: true }), [stack, method]);
+  const full = mark ? marking : held;
   const plan = scope === 'next' && full.lands.length > 1 ? mergeUpTo(full, full.lands[0].pr) : full;
+  // The heads marking would mark, as far as it would go.
+  const marks = (scope === 'next' && marking.lands.length > 1 ? mergeUpTo(marking, marking.lands[0].pr) : marking).review;
   const name = (pr: number) => {
     const l = stack.layers.find((x) => x.pr === pr);
     return l ? l.role || `#${l.pr}` : `#${pr}`;
@@ -85,9 +92,10 @@ export function StackMergeDialog({
   const verb = plan.review.length ? 'Mark reviewed & merge' : 'Merge';
   const button = all ? `${verb} ${plan.lands.length === 1 ? 'it' : `all ${plan.lands.length}`}` : `${verb} ${range}`;
   // The agent can do the restacks ah won't; it stops only where a gate holds a layer (whatever the method).
+  // Nor does it merge what you haven't reviewed.
   const gated = useMemo(() => planStackMerge(stack, 'merge'), [stack]);
-  const held = gated.rows.findIndex((r) => r.state === 'held');
-  const agentUpTo = scope === 'next' && plan !== full ? plan.upTo : (held < 0 ? gated.rows.at(-1) : gated.rows[held - 1])?.layer ?? null;
+  const stops = gated.rows.findIndex((r) => r.state === 'held' || r.state === 'unreviewed');
+  const agentUpTo = scope === 'next' && plan !== full ? plan.upTo : (stops < 0 ? gated.rows.at(-1) : gated.rows[stops - 1])?.layer ?? null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,7 +103,7 @@ export function StackMergeDialog({
     setBusy(true);
     setError(null);
     try {
-      const out = await api.mergeStack(stack.id, { method, markReviewed: plan.review.length > 0, upTo: plan.upTo.pr });
+      const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr });
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
       toast(
         out.waiting
@@ -129,7 +137,10 @@ export function StackMergeDialog({
           </h2>
         </header>
         <p className="hint">
-          Bottom up, {steps === 1 ? 'in one step' : `in ${steps} steps`}, each at the head you reviewed{plan.lands.some((l) => l.ghStack !== null) ? "; a run of layers in one GitHub stack lands through GitHub's stack merge, all or none" : ''}. It stops at the first step GitHub refuses.
+          {!plan.upTo && plan.stop?.state === 'unreviewed'
+            ? `Merging stops at the first layer you haven't marked reviewed: ${name(plan.stop.layer.pr)}. Review it first, or mark the layers below reviewed as it merges.`
+            : null}
+          {plan.upTo && <>Bottom up, {steps === 1 ? 'in one step' : `in ${steps} steps`}, each at the head you reviewed{plan.lands.some((l) => l.ghStack !== null) ? "; a run of layers in one GitHub stack lands through GitHub's stack merge, all or none" : ''}. It stops at the first step GitHub refuses.</>}
         </p>
         <MethodSwitch methods={stack.methods} method={method} onChange={setMethod} />
         {full.lands.length > 1 && <ScopeSwitch next={name(full.lands[0].pr)} all={full.lands.length} scope={scope} onChange={setScope} />}
@@ -151,21 +162,32 @@ export function StackMergeDialog({
             </li>
           ))}
         </ol>
-        {plan.review.length > 0 && (
-          <p className="merge-note">
-            <Icon name="check" size={16} />
-            <span>
-              You haven't marked {plan.review.map((l) => name(l.pr)).join(', ')} reviewed at {plan.review.length === 1 ? 'its' : 'their'} current head{plan.review.length === 1 ? '' : 's'}. Merging marks {plan.review.length === 1 ? 'it' : 'them'}.
-            </span>
-          </p>
+        {(held.unreviewed.length > 0 || mark) && (
+          <div className={`merge-note mark-reviewed ${mark ? 'on' : ''}`}>
+            <label className="mark-opt">
+              <input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} />
+              <span>
+                Mark these reviewed and merge them: you haven't marked {marks.length === 1 ? 'it' : 'them'} reviewed at {marks.length === 1 ? 'its' : 'their'} current head{marks.length === 1 ? '' : 's'}
+              </span>
+            </label>
+            <ul className="mark-heads">
+              {marks.map((l) => (
+                <li key={l.pr}>
+                  {l.role && <span className="role-chip">{l.role}</span>} <span className="mono">#{l.pr}</span> <span className="ellipsis">{l.title}</span> <span className="mono faint">at {l.current?.headSha.slice(0, 7) ?? 'its head'}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
-        {plan.stop && (
+        {plan.stop && (plan.stop.state !== 'unreviewed' || plan.upTo) && (
           <p className="merge-note held">
             <Icon name="ban" size={16} />
             <span>
               {plan.stop.state === 'restack'
                 ? `${METHOD[method]} rewrites what ${name(plan.stop.layer.pr)} sits on, so it needs a restack before it can land, and ah doesn't rewrite branches. Ask the agent, which restacks as it goes${stack.link?.ok ? ', make it a stack on GitHub (··· menu) so GitHub restacks it' : ''}, or merge with merge commits.`
-                : `${name(plan.stop.layer.pr)} is held: ${plan.stop.why}.${plan.upTo ? ` ${range} can land now; the rest waits.` : ''}`}
+                : plan.stop.state === 'unreviewed'
+                  ? `You haven't marked ${name(plan.stop.layer.pr)} reviewed at its current head. ${range} can land now; the rest waits.`
+                  : `${name(plan.stop.layer.pr)} is held: ${plan.stop.why}.${plan.upTo ? ` ${range} can land now; the rest waits.` : ''}`}
             </span>
           </p>
         )}

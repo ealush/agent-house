@@ -13,7 +13,22 @@ function layer(pr: number, head: string, base: string, extra: Partial<Layer> = {
 const stack = (layers: Layer[]) => ({ layers, trunk: 'main' }) as unknown as Stack;
 
 test('a chain lands whole; layers on the one under them only need it to land first', () => {
-  const p = planStackMerge(stack([layer(1, 'a', 'main'), layer(2, 'b', 'a', {}, [no('base', 'Targets a'), no('order', '#1 comes first'), no('reviewed', 'Not marked reviewed yet')])]), 'merge');
+  const p = planStackMerge(stack([layer(1, 'a', 'main'), layer(2, 'b', 'a', {}, [no('base', 'Targets a'), no('order', '#1 comes first')])]), 'merge');
+  assert.deepEqual(p.lands.map((l) => l.pr), [1, 2]);
+  assert.deepEqual(p.review, []);
+  assert.equal(p.stop, null);
+});
+
+test('it stops at the first layer you haven\'t marked reviewed, as the app does; the ones above it wait', () => {
+  const p = planStackMerge(stack([layer(1, 'a', 'main'), layer(2, 'b', 'a', { current: { headSha: 'bbbbbbbbbb' } } as Partial<Layer>, [no('reviewed', 'Not marked reviewed yet')]), layer(3, 'c', 'b')]), 'merge');
+  assert.deepEqual(p.lands.map((l) => l.pr), [1]);
+  assert.deepEqual(p.rows.map((r) => [r.layer.pr, r.state, r.why]), [[1, 'ready', null], [2, 'unreviewed', 'Not marked reviewed at bbbbbbb'], [3, 'waits', 'Waits for L2']]);
+  assert.deepEqual(p.review, [], 'nothing is marked reviewed');
+  assert.deepEqual(p.unreviewed.map((l) => l.pr), [2], 'what marking reviewed would let land');
+});
+
+test('marking reviewed as you merge is asked for: then what you haven\'t reviewed lands too, and is marked', () => {
+  const p = planStackMerge(stack([layer(1, 'a', 'main'), layer(2, 'b', 'a', {}, [no('base', 'Targets a'), no('order', '#1 comes first'), no('reviewed', 'Not marked reviewed yet')])]), 'merge', { markReviewed: true });
   assert.deepEqual(p.lands.map((l) => l.pr), [1, 2]);
   assert.deepEqual(p.review.map((l) => l.pr), [2]);
   assert.equal(p.stop, null);
@@ -53,7 +68,7 @@ test('squash with a layer outside the GitHub stack: it needs a restack, the GitH
 });
 
 test('merging only the next layer: it lands, and the rest stays in review', () => {
-  const p = mergeUpTo(planStackMerge(stack([layer(1, 'a', 'main', {}, [no('reviewed', 'Not marked reviewed yet')]), layer(2, 'b', 'a', {}, [no('reviewed', 'Not marked reviewed yet')]), layer(3, 'c', 'b', {}, [no('findings', '1 blocking')])]), 'merge'), 1);
+  const p = mergeUpTo(planStackMerge(stack([layer(1, 'a', 'main', {}, [no('reviewed', 'Not marked reviewed yet')]), layer(2, 'b', 'a', {}, [no('reviewed', 'Not marked reviewed yet')]), layer(3, 'c', 'b', {}, [no('findings', '1 blocking')])]), 'merge', { markReviewed: true }), 1);
   assert.deepEqual(p.lands.map((l) => l.pr), [1]);
   assert.equal(p.upTo?.pr, 1);
   assert.deepEqual(p.review.map((l) => l.pr), [1], 'only what lands is marked reviewed');

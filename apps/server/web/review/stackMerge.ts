@@ -3,15 +3,21 @@
 import type { Layer, Stack } from '../reviewApi.ts';
 
 export type Method = Stack['mergeMethod'];
-/** A layer in the merge: it lands; it lands once marked reviewed; it's held (and why); it waits behind one that is; or it stays open (above where you chose to stop). */
-export type MergeRow = { layer: Layer; state: 'ready' | 'review' | 'held' | 'waits' | 'restack' | 'stays'; why: string | null; step: number };
+/**
+ * A layer in the merge: it lands; it lands and is marked reviewed (when you asked for that);
+ * it isn't marked reviewed, so the merge stops there; it's held (and why); it waits behind one
+ * that is; or it stays open (above where you chose to stop).
+ */
+export type MergeRow = { layer: Layer; state: 'ready' | 'review' | 'unreviewed' | 'held' | 'waits' | 'restack' | 'stays'; why: string | null; step: number };
 export type MergePlan = {
   rows: MergeRow[];
   /** The last layer that lands, or null when none can. */
   upTo: Layer | null;
   lands: Layer[];
-  /** Layers you haven't marked reviewed at their current heads: merging marks them. */
+  /** Layers you haven't marked reviewed at their current heads that land: merging marks them (only when asked to). */
   review: Layer[];
+  /** Without marking: the layers from the first unreviewed one up that marking them reviewed would let land, each at its head. */
+  unreviewed: Layer[];
   /** What stops the merge short of the top, if anything. */
   stop: MergeRow | null;
 };
@@ -24,8 +30,11 @@ const name = (l: Layer) => l.role || `#${l.pr}`;
  * your review mark. The layers in one GitHub stack, next to each other in the
  * order, land in one step. Squash or rebase on a chain lands one step: what's
  * above it then needs a restack, which is the agent's to do.
+ *
+ * A layer you haven't marked reviewed at its current head stops the merge, as the app's does,
+ * unless `markReviewed` (an explicit choice, naming the heads) marks it as it lands.
  */
-export function planStackMerge(stack: Stack, method: Method): MergePlan {
+export function planStackMerge(stack: Stack, method: Method, opts: { markReviewed?: boolean } = {}): MergePlan {
   const open = stack.layers.filter((l) => l.state === 'open');
   const rows: MergeRow[] = [];
   const heads = new Set<string>();
@@ -54,11 +63,18 @@ export function planStackMerge(stack: Stack, method: Method): MergePlan {
       continue;
     }
     const review = l.gates.some((g) => g.key === 'reviewed' && !g.ok);
+    if (review && !opts.markReviewed) {
+      stop = { layer: l, state: 'unreviewed', why: `Not marked reviewed at ${l.current?.headSha.slice(0, 7) ?? 'its head'}`, step };
+      rows.push(stop);
+      continue;
+    }
     rows.push({ layer: l, state: review ? 'review' : 'ready', why: null, step });
     heads.add(l.headRef);
   }
   const lands = rows.filter((r) => r.state === 'ready' || r.state === 'review').map((r) => r.layer);
-  return { rows, upTo: lands.at(-1) ?? null, lands, review: rows.filter((r) => r.state === 'review').map((r) => r.layer), stop };
+  // What marking would let land: the same plan with marking, less what lands without it.
+  const unreviewed = stop?.state === 'unreviewed' ? planStackMerge(stack, method, { markReviewed: true }).review.filter((l) => !lands.includes(l)) : [];
+  return { rows, upTo: lands.at(-1) ?? null, lands, review: rows.filter((r) => r.state === 'review').map((r) => r.layer), unreviewed, stop };
 }
 
 /**
@@ -71,5 +87,5 @@ export function mergeUpTo(plan: MergePlan, pr: number): MergePlan {
   const lands = plan.lands.slice(0, end + 1);
   const at = plan.rows.findIndex((r) => r.layer.pr === pr);
   const rows = plan.rows.map((r, i): MergeRow => (i <= at ? r : { ...r, state: 'stays', why: 'Stays in review' }));
-  return { rows, upTo: lands[end], lands, review: plan.review.filter((l) => lands.includes(l)), stop: null };
+  return { rows, upTo: lands[end], lands, review: plan.review.filter((l) => lands.includes(l)), unreviewed: [], stop: null };
 }
