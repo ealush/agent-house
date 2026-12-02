@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
-import { askConfirm, askText, showError } from '../ask.tsx';
+import { askText, showError } from '../ask.tsx';
 import { age } from '../agents.ts';
 import { Icon } from '../icons.tsx';
 import { SeveritySeg, splitNote, type Severity } from './Diff.tsx';
 import { GitHubThread, commenter } from './GitHubText.tsx';
+import { SheetBar, useSheet } from '../sheet.tsx';
+import { errorText } from '../errors.ts';
 
 const SOURCE = (s: string) => (s === 'you' ? 'You' : s === 'reviewer' ? 'Reviewer' : commenter(s.replace(/^(bot|gh):/, '')));
 
@@ -85,19 +87,7 @@ export function FindingRow({
     const note = await askText({ title: 'Waive this blocking finding?', body: 'It stops blocking the merge. The reason stays on the finding.', label: 'Why', value: f.note ?? '', confirm: 'Waive' });
     if (note?.trim()) await set({ state: 'wontfix', note: note.trim() }, 'Waiving…');
   };
-  const resolve = async () => {
-    const ok = await askConfirm({ title: 'Resolve the thread on GitHub?', body: f.note ? `Replies "${f.note.slice(0, 120)}", then resolves it.` : 'Resolves it without a reply.', confirm: 'Resolve' });
-    if (!ok) return;
-    setBusy('Resolving…');
-    try {
-      await api.resolveThread(stackId, f.id, f.note ?? '');
-      onChanged();
-    } catch (e) {
-      showError(e, "Couldn't resolve the thread");
-    } finally {
-      setBusy(null);
-    }
-  };
+  const [resolving, setResolving] = useState(false);
   const saveEdit = async () => {
     const { title, body } = splitNote(editing ?? '');
     if (!title) return;
@@ -239,8 +229,8 @@ export function FindingRow({
             </button>
           )}
           {f.ghThread && f.state !== 'proposed' && (
-            <button className="btn ghost small" disabled={!!busy} onClick={resolve}>
-              {busy === 'Resolving…' ? 'Resolving…' : 'Resolve on GitHub'}
+            <button className="btn ghost small" disabled={!!busy} onClick={() => setResolving(true)}>
+              Resolve on GitHub
             </button>
           )}
         </div>
@@ -260,7 +250,83 @@ export function FindingRow({
           )}
         </div>
       )}
+      {resolving && <ResolveDialog f={f} api={api} stackId={stackId} onClose={() => setResolving(false)} onResolved={onChanged} />}
     </li>
+  );
+}
+
+/** Reply on a GitHub review thread, then resolve it, as the app's Reply and Resolve does. A reply that fails stays, with its words. */
+function ResolveDialog({ f, api, stackId, onClose, onResolved }: { f: Finding; api: ReviewApi; stackId: string; onClose: () => void; onResolved: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const { dismiss } = useSheet(dialog, onClose);
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+    // A dialog's showModal() takes focus from autoFocus: give it to the reply.
+    area.current?.focus();
+  }, []);
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.resolveThread(stackId, f.id, reply.trim());
+      onResolved();
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <dialog ref={dialog} className="dialog review-resolve" aria-labelledby={`resolve-${f.id}`} onClose={onClose} onClick={(e) => e.target === dialog.current && !busy && onClose()}>
+      <SheetBar onClose={dismiss} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <header className="ns-head">
+          <h2 id={`resolve-${f.id}`}>Reply and resolve on GitHub</h2>
+        </header>
+        <p className="hint">{f.title}</p>
+        <label className="field">
+          <span>Your reply</span>
+          <textarea
+            ref={area}
+            value={reply}
+            rows={4}
+            disabled={busy}
+            placeholder="What changed, or why it stays (optional)"
+            onChange={(e) => setReply(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+          />
+        </label>
+        {error && (
+          <p className="dialog-error" role="alert">
+            Couldn't resolve it: {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" className="btn ghost" disabled={busy} onClick={dismiss}>
+            Cancel
+          </button>
+          <span className="spacer" />
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Resolving…' : reply.trim() ? 'Reply and resolve' : 'Resolve without a reply'}
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
