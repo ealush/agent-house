@@ -197,6 +197,12 @@ export function Thread({
   }
 
   const noSub = subs !== null && subs.length === 0;
+  // In a phone's sheet the question had focus; with no model it's disabled, and focus would fall
+  // out of the sheet: it goes to where you add a model instead.
+  const addRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (noSub && sheet && (document.activeElement === document.body || document.activeElement === areaRef.current)) addRef.current?.focus({ preventScroll: true });
+  }, [noSub, sheet]);
   const layer = pr === null ? null : (layers.find((l) => l.pr === pr) ?? null);
   const on = scoped ? layer : null;
   const sendLabel = sessionLabel ? `Send to ${sessionLabel}` : 'Send to session';
@@ -222,7 +228,11 @@ export function Thread({
       </header>
       {noSub && (
         <p className="panel-msg">
-          The reviewer needs a model. <a href="#settings/subscriptions">Add one under Settings → Subscriptions</a>.
+          The reviewer needs a model.{' '}
+          <a ref={addRef} href="#settings/subscriptions">
+            Add one under Settings → Subscriptions
+          </a>
+          .
         </p>
       )}
       {error && <p className="panel-msg">{error}</p>}
