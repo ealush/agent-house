@@ -87,7 +87,7 @@ test('desktop: Send to terminal runs beside the conversation, reuses its attachm
   // Hiding and reopening via the session menu keeps the same process.
   await page.getByRole('button', { name: 'Close panel', exact: true }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('menu').getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Terminal', exact: true }).click();
   await page.getByLabel('Attached terminal', { exact: true }).waitFor();
   assert.equal((await terminal())?.id, shell.id);
   assert.deepEqual(errors, []);

@@ -231,7 +231,7 @@ export function Sheet({ label, className = '', onClose, title, onBack, backLabel
  * near the thumb, Cancel apart under them, over a scrim. Drags down to close
  * like any sheet.
  */
-export function ActionSheet({ onClose, scrim, children }: { onClose: () => void; scrim?: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+export function ActionSheet({ onClose, scrim, label, children }: { onClose: () => void; scrim?: RefObject<HTMLDivElement | null>; /** Its name to a screen reader: it's a modal dialog over the page. */ label?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const { dismiss } = useSheet(ref, onClose);
   // Closed by a choice (its action unmounts the sheet at once): it still goes down, as an
@@ -264,7 +264,7 @@ export function ActionSheet({ onClose, scrim, children }: { onClose: () => void;
   return (
     <>
       <div ref={scrim} className="sheet-scrim" onClick={dismiss} />
-      <div ref={ref} className="action-sheet" tabIndex={-1}>
+      <div ref={ref} className="action-sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
         {children}
         <button type="button" className="sheet-cancel" onClick={dismiss}>
           Cancel

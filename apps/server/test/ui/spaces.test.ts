@@ -159,7 +159,7 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   // Move to Space…: out of every Space, though its project is attached.
   await page.goto(`http://localhost:${ah.port}/#${notes.uid}`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'More' }).first().click();
-  await page.getByRole('button', { name: /Move to Space/ }).click();
+  await page.getByRole('menuitem', { name: /Move to Space/ }).click();
   const move = page.locator('dialog.space-dialog', { has: page.getByRole('heading', { name: 'Move to Space' }) });
   await move.getByRole('menuitemradio', { name: /^Release/ }).waitFor();
   await shot(page, 'spaces-7-move.png');
