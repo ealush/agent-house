@@ -18,6 +18,10 @@ private actor UpdateHost {
     var commit = "aaaaaaaa11111111"
     var update: (status: Int, body: String) = (200, "")
     var restartsAfter = 0
+    /// Extra fields of the check's answer and the version's (a host that records what it runs), as JSON members.
+    var checkExtra = ""
+    var versionExtra = ""
+    var behind = 3
     struct Sent: Decodable { let check: Bool?; let requires: [String: Int] }
     private(set) var sent: [Sent] = []
     private var versionAsks = 0
@@ -28,17 +32,23 @@ private actor UpdateHost {
             versionAsks += 1
             // Down while it restarts, for `restartsAfter` asks.
             if versionAsks <= restartsAfter { return (502, #"{"error":"bad gateway"}"#) }
-            return (200, #"{"api":28,"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0","1.1"]}"#)
+            return (200, #"{"api":28,"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0","1.1"]\#(versionExtra)}"#)
         case ("POST", "/api/system/update"):
             guard let body = try? JSONDecoder().decode(Sent.self, from: request.httpBody ?? Data()) else { return (400, #"{"error":"bad body"}"#) }
             sent.append(body)
             if body.check == true {
-                return (200, #"{"current":{"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0"]},"target":{"commit":"bbbbbbbb22222222","committedAt":"2026-11-28T12:00:00+00:00","subject":"newer"},"behind":3,"missing":[]}"#)
+                return (200, #"{"current":{"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0"]},"target":{"commit":"bbbbbbbb22222222","committedAt":"2026-11-28T12:00:00+00:00","subject":"newer"},"behind":\#(behind),"missing":[]\#(checkExtra)}"#)
             }
             return update
         default:
             return (404, #"{"error":"not found"}"#)
         }
+    }
+
+    func set(behind: Int, check: String = "", version: String = "") {
+        self.behind = behind
+        checkExtra = check
+        versionExtra = version
     }
 
     func set(update: (Int, String), restartsAfter: Int = 0, thenCommit: String? = nil) {
@@ -130,4 +140,55 @@ private func updater(_ host: UpdateHost, requires: [String: Int] = ["notes": 2, 
     // Before the host answers: nothing to say.
     #expect(hub.hostBehind.isEmpty)
     #expect(hub.hostUpdate.requires == AppProtocol.requires)
+}
+
+// 2026-12-02: a host whose checkout was pulled by hand, unbuilt and not restarted, ran old code
+// while its check said "Up to date with GitHub.". A host that records what it runs (#429) says
+// so (`running`) and why the checkout as it is needs building (`rebuild`); one from before doesn't.
+@MainActor
+@Test func aCheckWithNothingBehindButARebuildSaysWhyAndWhatRuns() async throws {
+    let host = UpdateHost()
+    let model = updater(host)
+    let running = #","running":{"commit":"9999999933333333","startedAt":"2026-12-02T12:44:00.000Z"}"#
+    await host.set(behind: 0, check: running + #","rebuild":{"code":"checkout_moved","message":"The host runs 99999999, but its checkout is at aaaaaaaa: it moved without a build and a restart. Updating builds it and restarts into it."}"#, version: running)
+    await model.loadVersion()
+    #expect(model.version?.running == HostRunning(commit: "9999999933333333", startedAt: "2026-12-02T12:44:00.000Z"))
+    #expect(model.version?.running?.short == "99999999")
+    await model.lookForUpdate()
+    let check = try #require(model.check)
+    #expect(check.rebuild?.code == "checkout_moved")
+    #expect(check.running?.commit == "9999999933333333")
+    // The check's `current` is the checkout alone: what runs stays what the version said, and the check.
+    #expect(model.version?.commit == "aaaaaaaa11111111")
+    #expect(model.version?.running?.commit == "9999999933333333", "a check keeps what runs")
+    #expect(check.summary.hasPrefix("The host runs 99999999, but its checkout is at aaaaaaaa"))
+    #expect(!check.summary.contains("Up to date"))
+}
+
+@MainActor
+@Test func aHostFromBeforeSaysNeitherAndReadsAsBefore() async throws {
+    let host = UpdateHost()
+    let model = updater(host)
+    await host.set(behind: 0)
+    await model.loadVersion()
+    #expect(model.version?.running == nil)
+    await model.lookForUpdate()
+    let check = try #require(model.check)
+    #expect(check.rebuild == nil && check.running == nil)
+    #expect(check.summary == "Up to date with GitHub.")
+    await host.set(behind: 2)
+    await model.lookForUpdate()
+    #expect(model.check?.summary == "GitHub’s main is 2 commits ahead: bbbbbbbb, “newer”.")
+}
+
+@MainActor
+@Test func whatGitHubHasComesFirstThenWhatNeedsBuilding() async throws {
+    let host = UpdateHost()
+    let model = updater(host)
+    await host.set(behind: 1, check: #","rebuild":{"code":"checkout_moved","message":"The host runs 99999999."}"#)
+    await model.lookForUpdate()
+    #expect(model.check?.summary == "GitHub’s main is 1 commit ahead: bbbbbbbb, “newer”.")
+    await host.set(behind: 0, check: #","rebuild":{"code":"build_older","message":"The host’s page was built before its checkout last moved to aaaaaaaa. Updating builds it again and restarts."}"#)
+    await model.lookForUpdate()
+    #expect(model.check?.summary.hasPrefix("The host’s page was built before") == true)
 }

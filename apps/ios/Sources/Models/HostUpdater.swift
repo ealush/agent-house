@@ -57,7 +57,10 @@ final class HostUpdater {
         do {
             let found = try await api.checkHostUpdate(requires: requires)
             check = found
-            version = found.current
+            // Its `current` is the checkout alone; what runs is the check's own, or as the version said.
+            var current = found.current
+            current.running = found.running ?? version?.running
+            version = current
         } catch {
             self.error = APIError.shown(error)
         }

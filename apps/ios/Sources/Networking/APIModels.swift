@@ -480,6 +480,18 @@ struct HostVersion: Codable, Equatable, Sendable {
     let clean: Bool
     /// App releases (`ios/v<version>` tags) the checkout contains, oldest first.
     let appReleases: [String]
+    /// What the server runs: the commit it started from, which a checkout moved on by hand
+    /// (without a build and a restart) isn't. Nil from a host that doesn't say (then: `commit`).
+    var running: HostRunning?
+
+    var short: String { String(commit.prefix(8)) }
+}
+
+/// What a host's server loaded (`running`): its checkout's commit when it started.
+struct HostRunning: Codable, Equatable, Sendable {
+    let commit: String
+    /// ISO 8601.
+    let startedAt: String
 
     var short: String { String(commit.prefix(8)) }
 }
@@ -495,7 +507,15 @@ struct HostUpdateCheck: Codable, Equatable, Sendable {
         let code: String
         let message: String
     }
+    /// Why the checkout as it is needs building and restarting into, though GitHub has nothing
+    /// newer: `checkout_moved` (it isn't what runs), `build_older` (the page predates its last move).
+    struct Rebuild: Codable, Equatable, Sendable {
+        let code: String
+        let message: String
+    }
     let current: HostVersion
+    /// What the server runs. Nil from a host that doesn't say: then `behind` counts from `current`.
+    let running: HostRunning?
     /// GitHub's main as just fetched.
     let target: Target
     /// Commits the host is behind it; 0: up to date.
@@ -504,6 +524,16 @@ struct HostUpdateCheck: Codable, Equatable, Sendable {
     let missing: [String]
     /// Why the host's checkout can't move to it (another branch, local changes, commits of its own).
     let blocked: Blocked?
+    /// Set when an update would build and restart into the checkout as it is. Nil from a host that doesn't say.
+    let rebuild: Rebuild?
+
+    /// What the check says, in a line: why it can't, what GitHub has, what needs building, or up to date.
+    var summary: String {
+        if let blocked { return blocked.message }
+        if !missing.isEmpty { return "GitHub’s main doesn’t have \(missing.joined(separator: ", ")) yet, so updating wouldn’t help." }
+        if behind > 0 { return "GitHub’s main is \(behind) commit\(behind == 1 ? "" : "s") ahead: \(target.commit.prefix(8)), “\(target.subject)”." }
+        return rebuild?.message ?? "Up to date with GitHub."
+    }
 }
 
 /// An update's answer: the host built `to` and restarts into it, or was already there.

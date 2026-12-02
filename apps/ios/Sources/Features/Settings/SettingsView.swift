@@ -1814,7 +1814,13 @@ private struct HostVersionSection: View {
         let missing = hub.hostBehind
         Section {
             if let v = updater.version {
-                LabeledContent("Running", value: "\(v.short) · \(Self.day(v.committedAt))")
+                // What the server loaded; its checkout too, when that moved on without a restart.
+                if let running = v.running, running.commit != v.commit {
+                    LabeledContent("Running", value: "\(running.short) · since \(Self.day(running.startedAt))")
+                    LabeledContent("Checkout", value: "\(v.short) · \(Self.day(v.committedAt))")
+                } else {
+                    LabeledContent("Running", value: "\(v.short) · \(Self.day(v.committedAt))")
+                }
                 Text(v.subject).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 if v.branch != "main" || !v.clean {
                     Label(v.branch == "main" ? "Has local changes" : "On \(v.branch.map { "branch \($0)" } ?? "a detached commit"), not main", systemImage: "exclamationmark.circle")
@@ -1828,7 +1834,8 @@ private struct HostVersionSection: View {
             }
             if canUpdate {
                 if let check = updater.check {
-                    Text(Self.describe(check)).font(.ah(.caption)).foregroundStyle(check.blocked != nil || !check.missing.isEmpty ? theme.limited : theme.muted)
+                    Text(check.summary).font(.ah(.caption)).foregroundStyle(check.blocked != nil || !check.missing.isEmpty || (check.behind == 0 && check.rebuild != nil) ? theme.limited : theme.muted)
+                        .accessibilityIdentifier("hostVersion.check")
                 }
                 if updater.alreadyCurrent { Text("Already up to date; nothing restarted.").font(.ah(.caption)).foregroundStyle(theme.muted) }
                 if let error = updater.error { Text(error).font(.ah(.caption)).foregroundStyle(theme.danger) }
@@ -1874,21 +1881,22 @@ private struct HostVersionSection: View {
             Button("Cancel", role: .cancel) {}
             Button("Update and Restart") { Task { await updater.update() } }
         } message: {
-            Text("Your host moves to GitHub’s newest main that has everything this app uses, installs and builds it, then Agent House restarts. That can take a few minutes; sessions keep running. If the build fails, it goes back to what it runs now.")
+            if let check = updater.check, check.behind == 0, check.rebuild != nil {
+                Text("Your host builds its checkout as it is and Agent House restarts into it. That can take a few minutes; sessions keep running. If the build fails, it goes back to what it runs now.")
+            } else {
+                Text("Your host moves to GitHub’s newest main that has everything this app uses, installs and builds it, then Agent House restarts. That can take a few minutes; sessions keep running. If the build fails, it goes back to what it runs now.")
+            }
         }
     }
 
     private static func day(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        // A commit's time has no fraction of a second; a server's start (`running.startedAt`) does.
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions.insert(.withFractionalSeconds)
+        guard let date = ISO8601DateFormatter().date(from: iso) ?? fractional.date(from: iso) else { return iso }
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
-    private static func describe(_ check: HostUpdateCheck) -> String {
-        if let blocked = check.blocked { return blocked.message }
-        if !check.missing.isEmpty { return "GitHub’s main doesn’t have \(check.missing.joined(separator: ", ")) yet, so updating wouldn’t help." }
-        if check.behind == 0 { return "Up to date with GitHub." }
-        return "GitHub’s main is \(check.behind) commit\(check.behind == 1 ? "" : "s") ahead: \(check.target.commit.prefix(8)), “\(check.target.subject)”."
-    }
 }
 
 // MARK: Developer
