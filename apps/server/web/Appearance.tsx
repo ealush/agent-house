@@ -1,4 +1,5 @@
-import { getOmarchyPalette, setThemeMode } from './theme.ts';
+import { getOmarchyPalette, getPalette, setPalette, setThemeMode, type BuiltinPalette } from './theme.ts';
+import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
 import { useTheme } from './useTheme.ts';
 import { THEMES } from './settingsMenu.ts';
 import { setWindowControls, useWindowControls, type WindowControlsMode } from './windowControls.ts';
@@ -41,6 +42,8 @@ export function AppearancePanel() {
             ? getOmarchyPalette()
               ? `Wearing the host's Omarchy theme (${getOmarchyPalette()!.name || 'current'}) on this device; it changes when you switch themes there.`
               : "Following the host's Omarchy theme. None found yet: is the host running Omarchy?"
+            : mode === 'palette'
+            ? `Wearing ${getPalette()?.name ?? 'a palette'} on this device, the terminal too.`
             : mode === 'system'
             ? 'Following your OS setting on this device.'
             : mode === 'dark'
@@ -48,8 +51,37 @@ export function AppearancePanel() {
               : 'Light on this device, whatever the OS says.'}
         </p>
       </div>
+      <Palettes on={mode === 'palette' ? getPalette()?.id : undefined} />
       <PicturesInMessages />
       <WindowButtons />
+    </div>
+  );
+}
+
+/** The palettes both clients carry (packages/design/palettes.json), as in the app's Appearance. */
+function Palettes({ on }: { on?: string }) {
+  return (
+    <div className="sec-card">
+      <h2>Palettes</h2>
+      <div className="palettes" role="radiogroup" aria-label="Palette">
+        {(palettes.palettes as BuiltinPalette[]).map((p) => (
+          <button
+            key={p.id}
+            role="radio"
+            aria-checked={on === p.id}
+            className={on === p.id ? 'palette on' : 'palette'}
+            style={{ '--p-bg': p.colors.background, '--p-fg': p.colors.foreground, '--p-accent': p.colors.accent } as React.CSSProperties}
+            onClick={() => setPalette(p)}
+          >
+            <span className="palette-swatch" aria-hidden>
+              <i style={{ background: p.colors.accent }} />
+              <i style={{ background: p.colors.green }} />
+              <i style={{ background: p.colors.red }} />
+            </span>
+            {p.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

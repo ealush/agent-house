@@ -16,7 +16,7 @@ import { ShortcutsPanel } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
 import { openSection, placeSettingsScroll, SECTIONS, sectionHash, useSectionPart, type Section } from './settingsMenu.ts';
-import { getMode } from './theme.ts';
+import { getMode, getPalette } from './theme.ts';
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
@@ -127,7 +127,7 @@ function SettingsList() {
                       <Icon name={s.icon} size={16} />
                     </span>
                     <span className="ios-label">{s.label}</span>
-                    {id === 'appearance' && <span className="ios-value">{theme[0].toUpperCase() + theme.slice(1)}</span>}
+                    {id === 'appearance' && <span className="ios-value">{theme === 'palette' ? getPalette()?.name : theme[0].toUpperCase() + theme.slice(1)}</span>}
                     <span className="ios-chevron" aria-hidden>
                       <Icon name="back" size={16} />
                     </span>

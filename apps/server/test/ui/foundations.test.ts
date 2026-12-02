@@ -751,3 +751,36 @@ test("desktop: text follows the reader's text size: 14px at the browser's defaul
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("desktop: Appearance has the app's palettes: picking one repaints the page and the terminal in it, and it's there again after a reload", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx, '#settings/appearance');
+  const group = page.getByRole('radiogroup', { name: 'Palette' });
+  // The app's fifteen, in its order (packages/design/palettes.json).
+  assert.equal(await group.getByRole('radio').count(), 15);
+  assert.equal((await group.getByRole('radio').first().textContent())?.trim(), 'Tokyo Night');
+  await group.getByRole('radio', { name: 'Everforest' }).click();
+  const painted = () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.documentElement);
+      return { theme: document.documentElement.dataset.theme, bg: s.getPropertyValue('--bg').trim(), limited: s.getPropertyValue('--limited').trim(), term: s.getPropertyValue('--term-bg').trim() };
+    });
+  // Everforest, mapped as the app maps it: background, amber from its yellow, the terminal on its background.
+  assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
+  assert.equal(await group.getByRole('radio', { name: 'Everforest' }).getAttribute('aria-checked'), 'true');
+  await page.getByText('Wearing Everforest on this device').waitFor();
+  // A light one turns the page light.
+  await group.getByRole('radio', { name: /Latte|Light/ }).first().click();
+  assert.equal((await painted()).theme, 'light');
+  await group.getByRole('radio', { name: 'Everforest' }).click();
+  // The first paint after a reload is already the palette's (theme-boot.js), and it stays.
+  await page.reload({ waitUntil: 'commit' });
+  assert.equal(await page.evaluate(() => document.documentElement.style.background), 'rgb(45, 53, 59)');
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
+  // Back to ah's own: nothing of the palette is left on the page.
+  await page.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark' }).click();
+  assert.notEqual((await painted()).bg, '#2d353b');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

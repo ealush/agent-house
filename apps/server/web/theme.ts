@@ -3,20 +3,21 @@
 // flips at once; xterm palettes live here too so the terminal follows.
 // Pure logic (no React) so node --test can import this directly.
 
-export type ThemeMode = 'system' | 'dark' | 'light' | 'omarchy';
+export type ThemeMode = 'system' | 'dark' | 'light' | 'omarchy' | 'palette';
 export type ResolvedTheme = 'dark' | 'light';
 
 export const THEME_KEY = 'ah.theme';
 
-const MODES: ThemeMode[] = ['system', 'dark', 'light', 'omarchy'];
+const MODES: ThemeMode[] = ['system', 'dark', 'light', 'omarchy', 'palette'];
 
 /** Unknown / corrupt values fall back to following the OS. */
 export function parseThemeMode(v: unknown): ThemeMode {
-  return v === 'dark' || v === 'light' || v === 'system' || v === 'omarchy' ? v : 'system';
+  return v === 'dark' || v === 'light' || v === 'system' || v === 'omarchy' || v === 'palette' ? v : 'system';
 }
 
 export function resolveTheme(mode: ThemeMode, systemDark: boolean): ResolvedTheme {
   if (mode === 'omarchy') return omarchy?.mode ?? (systemDark ? 'dark' : 'light');
+  if (mode === 'palette') return palette?.mode ?? (systemDark ? 'dark' : 'light');
   if (mode === 'dark') return 'dark';
   if (mode === 'light') return 'light';
   return systemDark ? 'dark' : 'light';
@@ -109,6 +110,8 @@ export function omarchyVars(p: OmarchyPalette): Record<string, string> {
     '--cyan': pick('cyan', 'blue'),
     '--run': pick('cyan', 'blue'),
     '--done': pick('green'),
+    // A session stopped on its plan's limit: amber, as in the app (ThemePalette.omarchy).
+    '--limited': pick('yellow', 'accent'),
     '--danger': pick('red'),
     '--danger-ink': c.background,
     '--amber': pick('yellow', 'accent'),
@@ -159,9 +162,36 @@ export function getOmarchyPalette(): OmarchyPalette | null {
   return omarchy;
 }
 
+// ---------- a palette of one's own: one of those both clients carry (packages/design/palettes.json)
+
+export type BuiltinPalette = OmarchyPalette & { id: string };
+const PALETTE_KEY = 'ah.palette';
+let palette: BuiltinPalette | null = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(PALETTE_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+})();
+
+/** Wear one of the built-in palettes on this device, mapped as a host's Omarchy theme is (as the app does). */
+export function setPalette(p: BuiltinPalette): void {
+  palette = p;
+  try {
+    localStorage.setItem(PALETTE_KEY, JSON.stringify(p));
+  } catch {}
+  setThemeMode('palette');
+}
+
+export function getPalette(): BuiltinPalette | null {
+  return palette;
+}
+
 /** xterm's palette right now: Omarchy's while following it, else ah's own. */
 export function terminalTheme(): Record<string, string> {
-  return cachedMode === 'omarchy' && omarchy ? omarchyTerminal(omarchy) : TERMINAL_THEME;
+  if (cachedMode === 'omarchy' && omarchy) return omarchyTerminal(omarchy);
+  if (cachedMode === 'palette' && palette) return omarchyTerminal(palette);
+  return TERMINAL_THEME;
 }
 
 let painted: string[] = [];
@@ -176,7 +206,7 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     root.dataset.theme = resolved;
     for (const k of painted) root.style.removeProperty(k);
     painted = [];
-    const vars = mode === 'omarchy' && omarchy ? omarchyVars(omarchy) : null;
+    const vars = mode === 'omarchy' && omarchy ? omarchyVars(omarchy) : mode === 'palette' && palette ? omarchyVars(palette) : null;
     if (vars) {
       for (const [k, v] of Object.entries(vars)) if (v) root.style.setProperty(k, v);
       painted = Object.keys(vars);
