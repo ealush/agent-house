@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { age } from './agents.ts';
 import { shellQuote, type FsEntry, type FsListing, type HostApi } from './api.ts';
 import { askText } from './ask.tsx';
+import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 
@@ -15,6 +17,13 @@ type Props = {
   cwd: string;
   agent: string | null;
   onInsert: (text: string) => void;
+  /** Opens a file to read where you are (FilePreview), in place of the panel's own plain look. */
+  onOpenFile?: (path: string) => void;
+  /**
+   * What a row's actions are, in place of Insert (a Space's: Send to its Chief, Copy Path):
+   * each its button's words and what it says to a screen reader about this file.
+   */
+  rowActions?: (path: string, name: string) => Array<{ label: string; aria: string; run: () => void }>;
 };
 
 const MENTION_AGENTS = new Set(['claude', 'codex', 'gemini', 'opencode']);
@@ -33,7 +42,7 @@ export function relativeTo(cwd: string, path: string): string {
   return path.startsWith(cwd + '/') ? path.slice(cwd.length + 1) : path;
 }
 
-export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
+export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowActions }: Props) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [path, setPath] = useState(start);
   const [hidden, setHidden] = useState(false);
@@ -69,6 +78,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
   async function open(e: FsEntry) {
     const abs = `${listing!.path}/${e.name}`.replace(/\/+/g, '/');
     if (e.type === 'dir') return setPath(abs);
+    if (onOpenFile) return onOpenFile(abs);
     if (isImage(e.name)) return setPreview({ path: abs });
     if (e.size > 1024 * 1024) return setPreview({ path: abs, text: '(too large to preview — download it instead)' });
     const res = await fetch(fs.url(abs));
@@ -180,13 +190,29 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
                     {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : '·'}
                   </span>
                   <span className="fs-label">{e.name}</span>
-                  {e.type === 'file' && <span className="fs-size">{size(e.size)}</span>}
+                  {e.type === 'file' && (
+                    <span className="fs-size">
+                      {size(e.size)}
+                      {e.mtime ? ` · ${age(e.mtime)}` : ''}
+                    </span>
+                  )}
                 </button>
-                <button className="btn ghost small" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
-                  Insert
-                </button>
+                {rowActions ? (
+                  <>
+                    {rowActions(abs, e.name).map((a) => (
+                      <button key={a.label} className="btn ghost small fs-act" onClick={a.run} aria-label={a.aria}>
+                        {a.label}
+                      </button>
+                    ))}
+                    <RowMenu name={e.name} actions={rowActions(abs, e.name)} download={e.type === 'file' ? fs.url(abs, true) : null} />
+                  </>
+                ) : (
+                  <button className="btn ghost small" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
+                    Insert
+                  </button>
+                )}
                 {e.type === 'file' && (
-                  <a className="btn ghost small" href={fs.url(abs, true)} download={e.name} title="Download to this device" aria-label={`Download ${e.name}`}>
+                  <a className="btn ghost small fs-act" href={fs.url(abs, true)} download={e.name} title="Download to this device" aria-label={`Download ${e.name}`}>
                     ↓
                   </a>
                 )}
@@ -202,9 +228,17 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
           <span>@mention</span>
         </label>
         <span className="spacer" />
-        <button className="btn ghost small" onClick={() => insert(listing?.path ?? path)}>
-          Insert folder
-        </button>
+        {rowActions ? (
+          rowActions(listing?.path ?? path, crumbs.at(-1) ?? '/').map((a) => (
+            <button key={a.label} className="btn ghost small" onClick={a.run} aria-label={`${a.aria} (this folder)`}>
+              {a.label}
+            </button>
+          ))
+        ) : (
+          <button className="btn ghost small" onClick={() => insert(listing?.path ?? path)}>
+            Insert folder
+          </button>
+        )}
         <label className="btn small primary">
           {uploading ? `Uploading ${uploading}…` : 'Upload here'}
           <input type="file" multiple hidden onChange={(e) => e.target.files && uploadFiles(e.target.files)} />
@@ -233,5 +267,36 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+/** A phone's row: its actions in a menu (an action sheet), not buttons that push its name off. */
+function RowMenu({ name, actions, download }: { name: string; actions: Array<{ label: string; run: () => void }>; download: string | null }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const items = [
+    ...actions.map((a) => ({ id: a.label, label: a.label, onAction: a.run })),
+    ...(download
+      ? [
+          {
+            id: 'download',
+            label: 'Download',
+            onAction: () => {
+              const a = document.createElement('a');
+              a.href = download;
+              a.download = name;
+              a.click();
+            },
+          },
+        ]
+      : []),
+  ];
+  return (
+    <span className="menu-wrap fs-row-menu">
+      <button ref={button} className="icon-btn small" aria-label={`${name}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="more" size={16} />
+      </button>
+      <AhMenu label={name} trigger={button} open={open} onOpenChange={setOpen} sheet items={items} />
+    </span>
   );
 }

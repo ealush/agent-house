@@ -4665,7 +4665,21 @@ a.btn {
   background: var(--accent-bg);
 }
 
-/* Files: a row's actions show where a pointer is (hover or keyboard focus); on touch, always. */
+/* Files: a row's actions show where a pointer is (hover or keyboard focus); on touch, always.
+   A phone's rows that have more to do than Insert keep them in a menu (Files.tsx RowMenu). */
+.fs-row-menu {
+  display: none;
+}
+.narrow .fs-row:has(.fs-row-menu) > .fs-act {
+  display: none;
+}
+.narrow .fs-row-menu {
+  display: inline-flex;
+}
+/* In a Space's sheet the browser keeps to the screen: a long path scrolls in its bar. */
+.space-files-pane {
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (hover: hover) {
   .fs-row > .btn {
     visibility: hidden;
