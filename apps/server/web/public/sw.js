@@ -133,6 +133,10 @@ async function show(data) {
     tag: data.tag,
     renotify: !where,
     silent: !!where,
+    // Needing you stays until it's seen (a desktop's alert otherwise slides away); finished goes as
+    // alerts do. Its time is when it happened, not when a phone that was offline got it.
+    requireInteraction: data.event === 'waiting' && !where,
+    timestamp: Number(data.at) || Date.now(),
     icon: '/icon-512.png',
     // Android's status bar: one colour on nothing.
     badge: '/icon-badge-96.png',

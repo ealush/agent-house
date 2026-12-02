@@ -232,7 +232,8 @@ test('a browser alert says which event it is, and an answerable prompt carries i
   push.observe([w]);
   push.observe([{ ...w, status: 'waiting', answerable: true, askId: 'ask-7', ask: { kind: 'command', text: 'Bash command\n  rm -rf build\nDo you want to proceed?' } }]);
   assert.equal(out.length, 1);
-  assert.deepEqual({ ...out[0].payload, body: undefined }, { title: 'Tidy logs needs you', body: undefined, tag: 'g', url: '/#g', badge: '1', event: 'waiting', uid: 'g', ask: 'ask-7' });
+  assert.deepEqual({ ...out[0].payload, body: undefined }, { title: 'Tidy logs needs you', body: undefined, tag: 'g', url: '/#g', badge: '1', event: 'waiting', at: out[0].payload.at, uid: 'g', ask: 'ask-7' });
+  assert.equal(typeof out[0].payload.at, 'number', 'when it happened');
   // A question it can't answer with Approve/Deny (or with no ask id to hold it to): no answer from the notification.
   const q = { ...win('h', 'busy'), title: 'Pick a name' };
   push.observe([q]);
@@ -275,4 +276,38 @@ test('hosts starting while the keys are still being written all start, and the k
   for (let i = 0; i < 100 && (!existsSync(join(dir, 'vapid.json')) || parts()?.length); i++) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(parts(), [], 'no part file left behind');
   assert.ok(JSON.parse(readFileSync(join(dir, 'vapid.json'), 'utf8')).publicKey);
+});
+
+test('a device that hides what alerts say gets only that a session needs you or finished; the choice survives a renewal', async (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const out = await carried(t, push);
+  push.subscribe(SUB(5), { waiting: true, done: true }, 'iPhone', 'private');
+  push.subscribe(SUB(6), { waiting: true, done: true }, 'Mac');
+  const w = { ...win('p', 'busy'), title: 'Rotate the keys', ask: { kind: 'command', text: 'Bash command\n  cat secrets.env\nDo you want to proceed?' } };
+  push.observe([w]);
+  push.observe([{ ...w, status: 'waiting' }]);
+  const of = (sub: { endpoint: string }) => out.filter((o) => o.endpoint === sub.endpoint).map((o) => o.payload);
+  assert.deepEqual(
+    of(SUB(5)).map((p) => [p.title, p.body, p.tag, p.event]),
+    [['A session needs you', '', 'p', 'waiting']],
+  );
+  assert.match(of(SUB(6))[0].body, /cat secrets\.env/, 'a device that shows everything still does');
+  assert.equal(of(SUB(6))[0].at, Date.now(), 'when it happened, for the alert’s time');
+  push.observe([{ ...w, status: 'busy' }]);
+  push.observe([{ ...w, status: 'attention' }]);
+  at(31);
+  push.observe([{ ...w, status: 'attention' }]);
+  assert.deepEqual(
+    of(SUB(5)).map((p) => [p.title, p.body]),
+    [
+      ['A session needs you', ''],
+      ['A session finished', ''],
+    ],
+  );
+  assert.equal(push.preview(SUB(5).endpoint), 'private');
+  push.renew(SUB(5).endpoint, SUB(7));
+  assert.equal(push.preview(SUB(7).endpoint), 'private');
+  assert.equal(push.preview(SUB(6).endpoint), 'full');
+  for (const n of [6, 7]) push.unsubscribe(SUB(n).endpoint);
 });

@@ -4968,6 +4968,18 @@ a.btn {
   font-size: var(--type-13);
 }
 
+/* Settings → Notifications: why alerts don't come (NotifyDialog.tsx), with the way to bring them back. */
+.notify-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.notify-off > span {
+  flex: 1 1 220px;
+}
+
 /* A setting chip's name, quieter than its value (the design system's Chip). */
 .chip-key {
   color: var(--muted);
