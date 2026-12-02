@@ -71,9 +71,9 @@ test('no easing curve is written out outside tokens.css and motion.ts', () => {
 // counts may only fall. A raw duration in a transition or animation, a font size in px, an
 // icon at a size off the scale. Lower a number when you take some out; never raise one.
 const RATCHET: Record<string, { durations: number; fontPx: number }> = {
-  'web/styles.css': { durations: 41, fontPx: 275 },
-  'web/site-theme.css': { durations: 2, fontPx: 10 },
-  'web/gui/gui.css': { durations: 7, fontPx: 36 },
+  'web/styles.css': { durations: 41, fontPx: 274 },
+  'web/site-theme.css': { durations: 2, fontPx: 0 },
+  'web/gui/gui.css': { durations: 7, fontPx: 0 },
   'web/review/review.css': { durations: 12, fontPx: 158 },
 };
 /** The icon sizes the app's scale has (tokens.css --icon-*). */
@@ -84,7 +84,12 @@ const counts = (file: string) => {
   const lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n');
   return {
     durations: lines.filter((l) => /(?<![\w.#-])\d*\.?\d+m?s\b/.test(l) && !/^\s*\/?\*/.test(l)).length,
-    fontPx: lines.filter((l) => /font-size:\s*[0-9.]+px/.test(l) || /font:\s*(?:\d{3}\s+)?[0-9.]+px/.test(l)).length,
+    // A px anywhere in a size: on its own, in a clamp() or a calc(), or a font shorthand's
+    // size (before its /line-height). Not the 16px floor that keeps iOS from zooming into a field.
+    fontPx: lines.filter((l) => {
+      const size = l.match(/(?:^|[\s{;])font-size:\s*([^;]*)/)?.[1] ?? l.match(/(?:^|[\s{;])font:\s*([^;/]*)/)?.[1];
+      return !!size && /\d(?:\.\d+)?px/.test(size.replace(/max\(16px, 1em\)/g, ''));
+    }).length,
   };
 };
 

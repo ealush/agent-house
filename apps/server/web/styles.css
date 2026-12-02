@@ -11,7 +11,7 @@ body,
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.45 var(--ui);
+  font: inherit;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
@@ -113,6 +113,12 @@ code,
 /* Typing: fixed, so WebKit leaves the page alone per keystroke, and still full height. */
 :root.ios-shim.ios-shim-typing .app {
   position: fixed;
+}
+
+/* The page's text size is the reader's: 14px at the browser's default (16px), larger or
+   smaller with their own setting, which rem follows (tokens.css --type-*). */
+html {
+  font: 87.5%/1.45 var(--ui);
 }
 
 /* Under 16px, iOS zooms the page into a field that takes focus, and the layout

@@ -67,7 +67,7 @@
 }
 
 .gui .small {
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* JetBrains Mono draws => as an arrow through contextual alternates, not just ligatures. */
@@ -123,7 +123,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .gui .from-head .session-chip {
@@ -185,7 +185,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-13);
   text-align: left;
   color: var(--muted);
   overflow: hidden;
@@ -215,7 +215,7 @@
   border: 1px solid var(--line-2);
   background: var(--sunken);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-13);
   text-decoration: none;
 }
 
@@ -329,7 +329,7 @@
   border-radius: 999px;
   background: rgb(0 0 0 / 0.6);
   color: #fff;
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 18px;
@@ -347,7 +347,7 @@
 }
 
 .gui .msg-time {
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--faint);
 }
 
@@ -365,7 +365,7 @@
 
 .gui .notice {
   align-self: center;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
   padding: 2px 10px;
   border: 1px solid var(--line);
@@ -423,7 +423,7 @@
   background: none;
   color: var(--faint);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-12);
   cursor: pointer;
 }
 
@@ -561,7 +561,7 @@
   border-radius: 10px;
   background: var(--sunken);
   border: 1px solid var(--line);
-  font: 13px/1.55 var(--mono);
+  font: var(--type-13)/1.55 var(--mono);
   font-variant-ligatures: none;
   overflow-x: auto;
   white-space: pre;
@@ -616,7 +616,7 @@
   gap: 6px;
   min-width: 32px;
   width: auto;
-  font-size: 12px;
+  font-size: var(--type-12);
   white-space: nowrap;
 }
 
@@ -672,7 +672,7 @@
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .gui .md-table th,
@@ -721,7 +721,7 @@
 
 .gui .mermaid-diagram.loading {
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .gui .mermaid-toggle {
@@ -736,7 +736,7 @@
 .gui .mermaid-note {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .gui .md hr {
@@ -755,7 +755,7 @@
   border: 0;
   background: none;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .gui .reasoning-head span {
@@ -772,7 +772,7 @@
   padding-left: 10px;
   border-left: 2px solid var(--line);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 /* ---------- tool calls */
@@ -805,14 +805,14 @@
 
 .gui .tool-label {
   flex: none;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
 .gui .tool-summary {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--type-13);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -820,7 +820,7 @@
 
 .gui .tool-state {
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -833,7 +833,7 @@
   border: 0;
   background: none;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 :where(:root:not([data-touch])) .gui .tool-fold:hover {
@@ -957,7 +957,7 @@
 
 .gui .gui-diff-file {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
@@ -990,7 +990,7 @@
 
 .gui .widget-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--type-14);
   font-weight: 600;
 }
 
@@ -1084,18 +1084,18 @@
 }
 
 .gui .stat-label {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
 .gui .stat-value {
-  font-size: 22px;
+  font-size: var(--type-22);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .gui .stat-delta {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -1121,7 +1121,7 @@
   grid-template-columns: minmax(60px, 30%) 1fr;
   gap: 10px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .gui .bar-label {
@@ -1205,7 +1205,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   padding-left: 34px;
 }
 
@@ -1221,13 +1221,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .gui .working-hint {
   margin-left: auto;
   flex: none;
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--faint);
 }
 
@@ -1262,7 +1262,7 @@
   box-shadow: var(--glass-depth), var(--elev-2);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 600;
   transform: translateX(-50%);
   cursor: pointer;
@@ -1369,7 +1369,7 @@
   border: 1px solid var(--line);
   background: var(--raised);
   box-shadow: var(--elev-1);
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -1395,7 +1395,7 @@
   top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 12px;
+  font-size: var(--type-12);
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--raised);
@@ -1406,13 +1406,13 @@
   padding: 10px 12px 16px;
   /* A phone reads a conversation at its body size, near the 17px you type it at: 14px
      shrank your own message once it was sent. Tool rows, code and times keep theirs. */
-  font-size: 16px;
+  font-size: var(--type-16);
   line-height: 1.5;
 }
 
 /* Steps stay the quieter line under the prose. */
 .narrow .gui .gui-feed .tool-head {
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 /* The conversation paints behind the mobile glass. Insets reserve a readable
@@ -1505,7 +1505,7 @@
 
 .gui .gui-blank-title {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--type-17);
   font-weight: 600;
   color: var(--text);
 }
@@ -1599,12 +1599,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--type-14);
   font-weight: 500;
 }
 
 .gallery-count {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: rgb(255 255 255 / 0.7);
   font-variant-numeric: tabular-nums;
   padding-right: 4px;
