@@ -4,7 +4,8 @@ import type { HostApi, SendResult, Subscription, Win } from './api.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
 import { look } from './agents.ts';
 import { handoffText, readHandoff } from './gui/reducer.ts';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 
 const STATUS = { waiting: 'Needs you', busy: 'Working', attention: 'Done', idle: 'Idle' } as const;
@@ -47,7 +48,7 @@ function groupsOf(list: Win[], multiHost: boolean): { id: string; windows: Win[]
  */
 export function SendToDialog({ client, clientFor, source, windows, multiHost, onClose, onSent, onNewSession }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const box = useRef<HTMLTextAreaElement>(null);
   const transcriptRef = useRef('');
   const latestRef = useRef('');
@@ -173,14 +174,14 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
     ));
 
   return (
-    <dialog ref={dialog} className="dialog wide send-to" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog wide send-to" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
           <h2>Send to…</h2>
         </header>
         <p className="hint">A summary of this session, then its latest reply. Edit it, then send it on. A busy session queues it until the agent is free. New session starts another one with this as its first message.</p>
-        {loadError && <p className="form-error">{loadError}</p>}
+        {loadError && <p className="form-error" role="alert">{loadError}</p>}
         {noSub && (
           <p className="hint">
             No chat subscription yet, so there is no summary.{' '}
@@ -190,7 +191,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
             to include one.
           </p>
         )}
-        {summaryError && <p className="form-error">{summaryError}</p>}
+        {summaryError && <p className="form-error" role="alert">{summaryError}</p>}
         {subs.length > 0 && (
           <div className="field">
             <span>Summary by</span>
@@ -238,7 +239,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
               : options(others)}
           </select>
         </label>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel

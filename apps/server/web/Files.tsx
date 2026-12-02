@@ -168,7 +168,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert }: Props) {
       </div>
 
       <div className="fs-list">
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         {listing && listing.entries.length === 0 && <p className="hint">Empty folder. Drop files here to upload them.</p>}
         <ul>
           {listing?.entries.map((e) => {

@@ -89,7 +89,7 @@ export function SubscriptionsPanel() {
           The <b>active</b> one answers everywhere you haven't picked another. A side chat or Review thread can switch from its own menu and keeps that pick.
         </p>
       )}
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       {!list && !error && <p className="hint">Loading…</p>}
       {list && list.length > 0 && (
         <ul className="worktrees subs" role={list.length > 1 ? 'radiogroup' : undefined} aria-label="Active subscription">

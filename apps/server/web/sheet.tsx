@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { calm, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
+import { calm, DUR, EASE_SHEET as EASE, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { Icon } from './icons.tsx';
 
@@ -39,12 +39,21 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   close.current = onClose;
   const leaving = useRef(false);
 
-  /** Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on at. */
+  /**
+   * Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on
+   * at. On a desktop (and under Reduce Motion) it fades out instead, as it faded in.
+   */
   const leave = (speed: number) => {
     const el = ref.current;
     if (leaving.current) return;
-    if (!el || !phone() || calm()) return close.current();
+    if (!el?.isConnected) return close.current();
     leaving.current = true;
+    if (!phone() || calm()) {
+      const out = el.animate([{ opacity: 1, transform: 'none' }, calm() ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.97)' }], { duration: DUR.fade, easing: EASE, fill: 'forwards' });
+      fadeDim(el, DUR.fade);
+      out.finished.then(() => done(el), () => done(el));
+      return;
+    }
     // All the way off: a sheet that floats above the bottom edge has further to go than its height.
     const away = Math.max(el.getBoundingClientRect().height, innerHeight - el.getBoundingClientRect().top);
     const at = new DOMMatrix(getComputedStyle(el).transform).m42;
@@ -52,7 +61,19 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     const a = speed > 0 ? settle(el, { transform: `translate3d(0, ${away}px, 0)` }, { speed, distance: away - at, spring: SPRINGS.smooth }) : el.animate([{ transform: `translate3d(0, ${at}px, 0)` }, { transform: `translate3d(0, ${away}px, 0)` }], { duration: 280, easing: EASE, fill: 'forwards' });
     fadeDim(el, Math.min(280, Number(a.effect?.getTiming().duration) || 280));
     el.style.setProperty('--drag', '1');
-    a.finished.then(() => close.current(), () => close.current());
+    a.finished.then(() => done(el), () => done(el));
+  };
+  /** Gone: `onClose`. Still here a moment later (its owner kept it: a question first), it comes back. */
+  const done = (el: HTMLElement) => {
+    close.current();
+    window.setTimeout(() => {
+      if (!el.isConnected) return;
+      leaving.current = false;
+      el.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+      scrimOf(el)?.getAnimations().forEach((a) => a.cancel());
+      el.style.removeProperty('--drag');
+      el.style.transform = '';
+    }, 120);
   };
   const dismiss = () => leave(0);
   const out = useRef(leave);
@@ -61,8 +82,11 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   // A dialog that goes away gives focus back to what had it, as a native one does when
   // closed: React removes the element instead of closing it, which would leave focus on
   // the page. Not when what follows has already taken focus (a command that opened a session).
+  // What had it is read as the dialog is first drawn: by its effects, a field's autoFocus has
+  // already taken focus into the dialog, and there'd be nothing to give it back to.
+  const opener = useRef<Element | null>(typeof document === 'undefined' ? null : document.activeElement);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = opener.current as HTMLElement | null;
     return () => {
       const now = document.activeElement;
       const lost = !now || now === document.body || !now.isConnected || !!ref.current?.contains(now);

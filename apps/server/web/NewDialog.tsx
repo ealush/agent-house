@@ -11,7 +11,8 @@ import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Glide } from './Glide.tsx';
 import { EffortPicker, ModelPicker, Popover, effectiveModel, effortsFor, type Pick } from './ModelPicker.tsx';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, withAttachments, type Attachment } from './attachments.tsx';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
@@ -255,7 +256,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [error, setError] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const screenRef = useRef<HTMLElement>(null);
-  const { dismiss } = useSheet(screen ? screenRef : dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog<HTMLElement>(screen ? screenRef : dialog, onClose);
 
   // A screen is no dialog, so nothing moves the keyboard into it: start on the agent
   // chosen, where the arrows pick another (and never on the page underneath). Once.
@@ -933,7 +934,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     );
 
   return (
-    <dialog ref={dialog} className="dialog new-session" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       {form}
     </dialog>

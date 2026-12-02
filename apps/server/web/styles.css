@@ -9076,6 +9076,19 @@ select:not([multiple]) {
   }
 }
 
+/* What Reduce Motion keeps (the app's substitute for movement, DS-03): a dialog, a menu, a
+   popover and a toast still fade in, and their backdrop with them, without moving. They fade
+   out the same way (sheet.tsx, toast.tsx). */
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open],
+  .dialog[open]::backdrop,
+  .menu,
+  .popover,
+  .toast {
+    animation: fade-in var(--dur-fade) var(--ease) !important;
+  }
+}
+
 /* ---------- the selection glides (web/Glide.tsx): one highlight that moves to what you picked */
 
 :where(.glides) {

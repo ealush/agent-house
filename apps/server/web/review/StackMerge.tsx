@@ -5,7 +5,8 @@ import type { ReviewApi, Stack } from '../reviewApi.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
 import { Icon } from '../icons.tsx';
-import { SheetBar, useSheet } from '../sheet.tsx';
+import { SheetBar } from '../sheet.tsx';
+import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
 import { mergeUpTo, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
 
@@ -67,7 +68,7 @@ export function StackMergeDialog({
   onAskAgent?: (method: Method, upTo: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [method, setMethod] = useState<Method>(stack.mergeMethod);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +129,7 @@ export function StackMergeDialog({
   };
 
   return (
-    <dialog ref={dialog} className="dialog wide review-merge-stack" aria-labelledby="merge-stack-title" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog wide review-merge-stack" aria-labelledby="merge-stack-title" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
@@ -191,7 +192,7 @@ export function StackMergeDialog({
             </span>
           </p>
         )}
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel

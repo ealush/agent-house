@@ -32,7 +32,7 @@ export function DecisionCard({ d, client, onDone }: { d: JobsState['waiting'][nu
         <span className="card-title">{d.title}</span>
       </div>
       {d.body && <p className="decision-body">{d.body.length > 600 ? `${d.body.slice(0, 600)}…` : d.body}</p>}
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card-foot">
         <button className="btn primary" disabled={busy} onClick={() => void answer(true)}>
           Go ahead

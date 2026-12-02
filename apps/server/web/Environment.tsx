@@ -90,7 +90,7 @@ export function EnvironmentPanel() {
           Every session ah starts on this host gets these variables: new sessions, resumes and restarts. Use them for keys and settings your agents' tools need, like an
           image API key for a CLI the agent runs. Secret values stay on this host, alongside ah's other secrets, and once saved show only their first and last few characters.
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         {!state && !error && <p className="hint">Loading…</p>}
         {empty && !form && <p className="hint">No variables yet.</p>}
         {state && !empty && (

@@ -398,3 +398,82 @@ test("desktop: with React Aria's chunk out of reach, the ··· menu still opens
   assert.deepEqual(errors.filter((e) => !/AhMenuView|Failed to fetch dynamically imported|net::ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)), []);
   await ctx.close();
 });
+/** The switcher (Search or jump), from its chord: a dialog with a field. */
+async function switcher(page: Page) {
+  await page.keyboard.press('Control+Shift+K');
+  const dialog = page.locator('dialog[open]').first();
+  await dialog.waitFor();
+  return dialog;
+}
+
+test('desktop: a selection dragged out of a dialog\'s field onto the backdrop leaves it, and its words, open', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  const dialog = await switcher(page);
+  // Words typed, then selected by a drag that ends out on the backdrop.
+  const field = dialog.locator('input').first();
+  await field.fill('Keep these words');
+  const f = (await field.boundingBox())!;
+  const d = (await dialog.boundingBox())!;
+  await page.mouse.move(f.x + f.width - 8, f.y + f.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(d.x + d.width + 60, d.y + d.height + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  assert.equal(await dialog.isVisible(), true, 'still open');
+  assert.equal(await field.inputValue(), 'Keep these words');
+  // A real press on the backdrop still closes it.
+  await page.mouse.click(d.x + d.width + 60, d.y + 20);
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: every dialog has a name: its own, or its heading\'s', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  const named = () =>
+    page.evaluate(() => {
+      const d = document.querySelector('dialog[open]')!;
+      const by = d.getAttribute('aria-labelledby');
+      return d.getAttribute('aria-label') ?? (by ? (document.getElementById(by)?.textContent ?? '') : '');
+    });
+  // One that says it itself (the switcher), one named by its heading (Keyboard shortcuts).
+  await switcher(page);
+  assert.equal(await named(), 'Search or jump');
+  await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await page.locator('.tagline').first().click();
+  await page.keyboard.press('Control+Shift+Slash');
+  await page.locator('dialog[open]').waitFor();
+  assert.equal(await named(), 'Keyboard shortcuts');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: Escape plays a dialog out before it goes; under Reduce Motion it fades in and out without moving', { skip, timeout: 60_000 }, async () => {
+  for (const reduce of [false, true]) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+    const { page, errors } = await open(ctx);
+    await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+    const dialog = await switcher(page);
+    if (reduce) {
+      const anim = await dialog.evaluate((d) => ({ name: getComputedStyle(d).animationName, ms: parseFloat(getComputedStyle(d).animationDuration) * 1000 }));
+      assert.deepEqual(anim, { name: 'fade-in', ms: 150 }, 'a fade, not a 1 ms jump');
+    }
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Escape');
+    const leaving = await page.evaluate(() =>
+      document
+        .querySelector('dialog[open]')
+        ?.getAnimations()
+        .map((a) => Object.keys((a.effect as KeyframeEffect).getKeyframes()[1]).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort().join('+')),
+    );
+    assert.deepEqual(leaving, [reduce ? 'opacity' : 'opacity+transform'], `${reduce ? 'reduced' : 'full'}: an exit plays`);
+    await dialog.waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});

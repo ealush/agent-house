@@ -2,7 +2,8 @@
 // changes, Approve or Comment, with the findings you pick and your words.
 import { useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Stack } from '../reviewApi.ts';
-import { SheetBar, useSheet } from '../sheet.tsx';
+import { SheetBar } from '../sheet.tsx';
+import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
 
 export type Verdict = 'REQUEST_CHANGES' | 'APPROVE' | 'COMMENT';
@@ -37,7 +38,7 @@ export function GitHubReviewDialog({
   onPosted: (s: Stack, url: string | null, verdict: Verdict) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
   const [verdict, setVerdict] = useState<Verdict>(own ? 'COMMENT' : start);
   const [ids, setIds] = useState<Set<number>>(() => new Set(picked));
@@ -64,7 +65,7 @@ export function GitHubReviewDialog({
   }
 
   return (
-    <dialog ref={dialog} className="dialog wide send-to gh-review" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="dialog wide send-to gh-review" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <form onSubmit={submit}>
         <header className="ns-head">
@@ -109,7 +110,7 @@ export function GitHubReviewDialog({
           <span>Your words</span>
           <textarea aria-label="What to say on GitHub" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={verdict === 'APPROVE' ? 'Optional' : 'What to change, and why'} />
         </label>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel

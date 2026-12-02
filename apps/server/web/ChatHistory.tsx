@@ -3,7 +3,8 @@ import type { ChatMsg, ChatSummary, HostApi } from './api.ts';
 import { showNotice } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { clock, day } from './dates.ts';
 
@@ -134,9 +135,9 @@ export function ChatHistory({ client, jump }: { client: HostApi; jump?: { uid: s
 /** Opens search hits from ended sessions without launching an agent. */
 export function ChatSearchDialog({ client, jump, onClose }: { client: HostApi; jump: { uid: string; msgId: number }; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="dialog" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+  return <dialog ref={dialog} className="dialog" {...dialogProps}>
   return   <SheetBar onClose={dismiss} />
     <header className="dialog-head"><h2>Past chat</h2><button className="icon-btn desk-close" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
     <ChatHistory client={client} jump={jump} />

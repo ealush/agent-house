@@ -4,7 +4,8 @@ import type { BranchList, Changes, CheckoutsOverview, CheckoutView, HostApi, Pul
 import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
-import { SheetBar, useSheet } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
+import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
 
@@ -294,7 +295,7 @@ function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: 
  */
 export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { client: HostApi; uid: string; branch: string; onSwitched: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [pr, setPr] = useState<PullInfo | null>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -306,7 +307,7 @@ export function BranchSheet({ client, uid, branch, onSwitched, onClose }: { clie
       .catch(() => {});
   }, [client, uid, branch]);
   return (
-    <dialog ref={ref} className="dialog branch-sheet" aria-label="Branch" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog branch-sheet" aria-label="Branch" {...dialogProps}>
       <SheetBar onClose={dismiss} title="Branch" />
       <p className="branch-now">
         <Icon name="branch" size={14} /> <span className="mono">{branch}</span>
@@ -413,7 +414,7 @@ function CheckoutsDialog({
   onNewSession?: (cwd: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [data, setData] = useState<CheckoutsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -514,7 +515,7 @@ function CheckoutsDialog({
 
   const s = data?.storage;
   return (
-    <dialog ref={ref} className="dialog wide" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog wide" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
         <h2>Checkouts &amp; Storage</h2>
@@ -686,7 +687,7 @@ function CheckoutsDialog({
 
 function LegacyWorktreesDialog({ client, onClose, onShell }: { client: HostApi; onClose: () => void; onShell: (path: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss } = useSheet(ref, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [list, setList] = useState<WorktreeInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bySize, setBySize] = useState(false);
@@ -784,7 +785,7 @@ function LegacyWorktreesDialog({ client, onClose, onShell }: { client: HostApi; 
   }
 
   return (
-    <dialog ref={ref} className="dialog wide" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog wide" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
         <h2>Worktrees</h2>

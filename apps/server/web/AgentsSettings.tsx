@@ -70,7 +70,7 @@ export function AgentsPanel() {
           New session offers the agents installed on this host. ah asks each one its version, and when it updates, reads what the new version offers: new permission
           modes and effort levels show up, and ones it dropped go.
         </p>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         {!data && !error && <p className="hint">Loading…</p>}
         {agents.length > 0 && (
           <ul className="rows agent-rows">
