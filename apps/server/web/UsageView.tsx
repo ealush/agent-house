@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostApi, State, UsageLimits, UsageReport, UsageRow } from './api.ts';
 import { look } from './agents.ts';
 import { errorText } from './errors.ts';
+import { short, usd } from './usageWords.ts';
+
+const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+/** This browser hands a file to the device's share sheet (an iPhone, an iPad, Android, a Mac's Safari). */
+const sharesFiles = () => {
+  try {
+    return typeof navigator.share === 'function' && !!navigator.canShare?.({ files: [new File([''], 'usage.csv', { type: 'text/csv' })] });
+  } catch {
+    return false;
+  }
+};
 
 const RANGES = [7, 30, 90] as const;
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-/** 1234567 → "1.2M": counts at a glance (the table has the exact numbers). */
-function short(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
-  return String(Math.round(n));
-}
-const usd = (n: number | null) => (n === null ? '—' : n < 0.01 && n > 0 ? '< $0.01' : `$${n.toFixed(2)}`);
 const total = (r: UsageRow) => r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite;
 const time = (at: number) => new Date(at * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -24,6 +28,13 @@ export function UsageView({ state, client, onOpenSession }: Props) {
   const [days, setDays] = useState<(typeof RANGES)[number]>(30);
   const [byDay, setByDay] = useState<UsageReport | null>(null);
   const [byModel, setByModel] = useState<UsageReport | null>(null);
+  const [byProvider, setByProvider] = useState<UsageReport | null>(null);
+  /** The table under the chart: by model, or by who serves them (as the app's By provider). */
+  const [group, setGroup] = useState<'model' | 'provider'>('model');
+  /** Bumped by Read again: everything asked for afresh. */
+  const [reads, setReads] = useState(0);
+  const [reading, setReading] = useState(false);
+
   const [bySession, setBySession] = useState<UsageReport | null>(null);
   const [limits, setLimits] = useState<UsageLimits | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,13 +42,29 @@ export function UsageView({ state, client, onOpenSession }: Props) {
   useEffect(() => {
     let live = true;
     const from = day(days - 1);
-    Promise.all([client.usage({ by: 'day', from }), client.usage({ by: 'model', from }), client.usage({ by: 'session', from }), client.usageLimits()])
-      .then(([d, m, s, l]) => live && (setByDay(d), setByModel(m), setBySession(s), setLimits(l), setError(null)))
+    Promise.all([client.usage({ by: 'day', from }), client.usage({ by: 'model', from }), client.usage({ by: 'session', from }), client.usageLimits(), client.usage({ by: 'provider', from })])
+      .then(([d, m, s, l, p]) => live && (setByDay(d), setByModel(m), setBySession(s), setLimits(l), setByProvider(p), setError(null)))
       .catch((e) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
-  }, [client, days]);
+  }, [client, days, reads]);
+
+  /** The host reads every transcript again now (it does by itself every few minutes). */
+  const readAgain = async () => {
+    setReading(true);
+    try {
+      const r = await client.usageRefresh();
+      toast(`Read ${r.files} transcript${r.files === 1 ? '' : 's'}`);
+      setReads((n) => n + 1);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setReading(false);
+    }
+  };
+  const titleOf = (uid: string) => state.history.find((h) => h.ref === uid)?.title ?? state.windows.find((w) => w.uid === uid)?.title ?? uid;
+  const grouped = group === 'model' ? byModel : byProvider;
 
   const sum = useMemo(() => {
     const rows = byModel?.rows ?? [];
@@ -105,6 +132,11 @@ export function UsageView({ state, client, onOpenSession }: Props) {
                 <span className="grow">
                   {look(w.harness).name} · {w.window} window{w.windowMinutes ? ` (${w.windowMinutes >= 1440 ? `${Math.round(w.windowMinutes / 1440)} days` : `${Math.round(w.windowMinutes / 60)} h`})` : ''}
                 </span>
+                {w.usedPercent !== null && (
+                  <span className="usage-bar" role="meter" aria-label={`${look(w.harness).name} ${w.window} window used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
+                    <span style={{ inlineSize: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />
+                  </span>
+                )}
                 <span className="tag">{w.usedPercent === null ? 'use unknown' : `${w.usedPercent}% used`}</span>
                 <span className="meta">{w.resetsAt ? `resets ${time(w.resetsAt)}` : ''} · reported by the provider</span>
               </li>
@@ -121,13 +153,22 @@ export function UsageView({ state, client, onOpenSession }: Props) {
         </section>
       )}
 
-      {byModel && byModel.rows.length > 0 && (
+      {grouped && (byModel?.rows.length ?? 0) > 0 && (
         <section className="usage-section">
-          <h2 className="section-label">By model</h2>
+          <div className="usage-section-head">
+            <h2 className="section-label">{group === 'model' ? 'By model' : 'By provider'}</h2>
+            <div className="seg" role="radiogroup" aria-label="Group by">
+              {(['model', 'provider'] as const).map((g) => (
+                <button key={g} role="radio" aria-checked={group === g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>
+                  {g === 'model' ? 'By model' : 'By provider'}
+                </button>
+              ))}
+            </div>
+          </div>
           <table className="usage-table">
             <thead>
               <tr>
-                <th>Model</th>
+                <th>{group === 'model' ? 'Model' : 'Provider'}</th>
                 <th>In</th>
                 <th>Out</th>
                 <th>Cache reads</th>
@@ -136,7 +177,7 @@ export function UsageView({ state, client, onOpenSession }: Props) {
               </tr>
             </thead>
             <tbody>
-              {byModel.rows.map((r) => (
+              {grouped.rows.map((r) => (
                 <tr key={r.key}>
                   <td className="usage-key">{r.key}</td>
                   <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
@@ -158,8 +199,8 @@ export function UsageView({ state, client, onOpenSession }: Props) {
             {bySession.rows.slice(0, 8).map((r) => (
               <li key={r.key}>
                 {r.uid ? (
-                  <button className="link grow" onClick={() => onOpenSession(r.uid!)}>
-                    {state.history.find((h) => h.ref === r.uid)?.title ?? state.windows.find((w) => w.uid === r.uid)?.title ?? r.key}
+                  <button className="link grow" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
+                    {titleOf(r.uid)}
                   </button>
                 ) : (
                   <span className="grow">{r.key}</span>
@@ -173,16 +214,65 @@ export function UsageView({ state, client, onOpenSession }: Props) {
       )}
 
       <p className="hint">
-        {byModel?.notes.tokens} {unmetered.length > 0 && `Running here without usage records: ${unmetered.join(', ')}.`} Export:{' '}
-        <a href={client.usageExportUrl('csv')} download>
-          CSV
-        </a>{' '}
-        ·{' '}
-        <a href={client.usageExportUrl('json')} download>
-          JSON
-        </a>
+        {byModel?.notes.tokens} {unmetered.length > 0 && `Running here without usage records: ${unmetered.join(', ')}.`}
       </p>
+      <div className="usage-foot">
+        <button className="btn small" disabled={reading} onClick={() => void readAgain()}>
+          {reading ? 'Reading…' : 'Read again'}
+        </button>
+        <Export client={client} key={reads} />
+      </div>
     </div>
+  );
+}
+
+/**
+ * Export as a file to the device's share sheet (Files, Mail, AirDrop…), as the app's Share; a
+ * download where the browser can't share files. The files are fetched ahead, so the share is
+ * made inside the tap (Safari opens its sheet for nothing else).
+ */
+function Export({ client }: { client: HostApi }) {
+  const share = useMemo(sharesFiles, []);
+  const files = useRef<Partial<Record<'csv' | 'json', File>>>({});
+  useEffect(() => {
+    if (!share) return;
+    const day = new Date().toISOString().slice(0, 10);
+    for (const f of ['csv', 'json'] as const) {
+      void fetch(client.usageExportUrl(f))
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => (files.current[f] = new File([b], `ah-usage-${day}.${f}`, { type: f === 'csv' ? 'text/csv' : 'application/json' })))
+        .catch(() => {});
+    }
+  }, [client, share]);
+  const download = (f: 'csv' | 'json') => {
+    const a = document.createElement('a');
+    a.href = client.usageExportUrl(f);
+    a.download = '';
+    a.click();
+  };
+  const go = (f: 'csv' | 'json') => {
+    const file = files.current[f];
+    if (!file) return download(f);
+    navigator.share({ files: [file], title: file.name }).catch((e: unknown) => (e as Error)?.name !== 'AbortError' && download(f));
+  };
+  return share ? (
+    <>
+      <button className="btn small ghost" onClick={() => go('csv')}>
+        Share CSV
+      </button>
+      <button className="btn small ghost" onClick={() => go('json')}>
+        Share JSON
+      </button>
+    </>
+  ) : (
+    <>
+      <a className="btn small ghost" href={client.usageExportUrl('csv')} download>
+        Download CSV
+      </a>
+      <a className="btn small ghost" href={client.usageExportUrl('json')} download>
+        Download JSON
+      </a>
+    </>
   );
 }
 
@@ -202,6 +292,7 @@ function Stat({ label, value, hint, estimate }: { label: string; value: string; 
 /** Tokens per day: one series in one hue, thin bars anchored at the baseline, a hover readout. */
 function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: number }) {
   const [hover, setHover] = useState<number | null>(null);
+  const pressed = useRef(false);
   const byDay = new Map(rows.map((r) => [r.key, r]));
   const series = Array.from({ length: days }, (_, i) => {
     const d = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10);
@@ -216,9 +307,48 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
   const bar = Math.max(2, Math.min(18, slot - 2));
   const y = (v: number) => pad.top + (H - pad.top - pad.bottom) * (1 - v / max);
   const shown = hover === null ? null : series[hover];
+  const words = shown
+    ? shown.row
+      ? `${shown.day}: ${short(shown.value)} tokens · in ${short(shown.row.tokens.input + shown.row.tokens.cacheWrite)} · out ${short(shown.row.tokens.output)} · cache reads ${short(shown.row.tokens.cacheRead)}`
+      : `${shown.day}: nothing recorded`
+    : TOUCH
+      ? 'Touch a day, or draw a finger across, for its numbers.'
+      : 'Hover a day, or step with the arrow keys, for its numbers.';
+  /** The day under a pointer: its column, from where it is across the chart. */
+  const at = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(days - 1, Math.floor(((e.clientX - r.left) / r.width) * days)));
+  };
   return (
     <figure className="usage-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Tokens per day, last ${days} days; the most was ${short(max)}`} onMouseLeave={() => setHover(null)}>
+      {/* A slider over the days, as the app's chart scrubs: a finger drawn across it, or the arrow keys. */}
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="slider"
+        tabIndex={0}
+        aria-label={`Tokens per day, last ${days} days; the most was ${short(max)}`}
+        aria-valuemin={0}
+        aria-valuemax={days - 1}
+        aria-valuenow={hover ?? days - 1}
+        aria-valuetext={words}
+        onMouseLeave={() => !pressed.current && setHover(null)}
+        onPointerDown={(e) => {
+          pressed.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setHover(at(e));
+        }}
+        onPointerMove={(e) => (pressed.current || e.pointerType === 'mouse') && setHover(at(e))}
+        onPointerUp={() => (pressed.current = false)}
+        onPointerCancel={() => (pressed.current = false)}
+        onKeyDown={(e) => {
+          const from = hover ?? days - 1;
+          const to = e.key === 'ArrowLeft' ? from - 1 : e.key === 'ArrowRight' ? from + 1 : e.key === 'PageUp' ? from - 7 : e.key === 'PageDown' ? from + 7 : e.key === 'Home' ? 0 : e.key === 'End' ? days - 1 : null;
+          if (to === null) return;
+          e.preventDefault();
+          setHover(Math.max(0, Math.min(days - 1, to)));
+        }}
+        onBlur={() => setHover(null)}
+      >
         <line x1={0} x2={W} y1={y(max)} y2={y(max)} className="grid" />
         <line x1={0} x2={W} y1={y(max / 2)} y2={y(max / 2)} className="grid" />
         <line x1={0} x2={W} y1={H - pad.bottom} y2={H - pad.bottom} className="axis" />
@@ -242,12 +372,9 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
         <span>most in a day: {short(max)}</span>
         <span>{series.at(-1)?.day.slice(5)}</span>
       </div>
-      <figcaption className="usage-tip" aria-live="polite">
-        {shown
-          ? shown.row
-            ? `${shown.day}: ${short(shown.value)} tokens · in ${short(shown.row.tokens.input + shown.row.tokens.cacheWrite)} · out ${short(shown.row.tokens.output)} · cache reads ${short(shown.row.tokens.cacheRead)}`
-            : `${shown.day}: nothing recorded`
-          : 'Hover a day for its numbers.'}
+      {/* The slider says its value itself (aria-valuetext): the readout is for the eye. */}
+      <figcaption className="usage-tip" aria-hidden>
+        {words}
       </figcaption>
     </figure>
   );

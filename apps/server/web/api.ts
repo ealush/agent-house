@@ -393,6 +393,12 @@ export type UsageRow = {
   sessions: number;
   cost: { estimateUsd: number | null; basis: string | null; unpricedTokens: number; billing: string | null };
 };
+/** One conversation's usage, per model; `metered` false: its agent keeps no record of it. */
+export type SessionUsage = {
+  metered: boolean;
+  models: Array<{ model: string; input: number; output: number; cacheRead: number; cacheWrite: number; messages: number; cost: UsageRow['cost'] }>;
+  notes?: { tokens: string; cost: string } | null;
+};
 export type UsageReport = { from: string; to: string; by: string; rows: UsageRow[]; notes: { tokens: string; cost: string; listPricesAsOf: string } };
 export type UsageLimits = {
   windows: Array<{ harness: string; provider: string; window: string; usedPercent: number | null; windowMinutes: number | null; resetsAt: number | null; source: string; observedAt: number }>;
@@ -637,6 +643,9 @@ export function hostApi(base: string) {
     usage: (o: { by: 'day' | 'model' | 'provider' | 'harness' | 'session'; from?: string; to?: string }) =>
       r<UsageReport>('GET', `/api/usage?by=${o.by}${o.from ? `&from=${o.from}` : ''}${o.to ? `&to=${o.to}` : ''}`),
     usageLimits: () => r<UsageLimits>('GET', '/api/usage/limits'),
+    /** The transcripts read again now: how many files, bytes and events. */
+    usageRefresh: () => r<{ files: number; bytes: number; events: number }>('POST', '/api/usage/refresh'),
+    sessionUsage: (uid: string) => r<SessionUsage>('GET', `/api/sessions/${enc(uid)}/usage`),
     usageExportUrl: (format: 'csv' | 'json') => `${base}/api/usage/export?format=${format}`,
     restore: (uid: string, note = true) => r<Restored>('POST', `/api/sessions/${enc(uid)}/restore`, note ? {} : { note: false }),
     restoreInterrupted: (target: InterruptTarget) => r<{ restored: Restored[]; failed: Array<{ uid: string; error: string; code: string }> }>('POST', '/api/interruptions/restore', target),

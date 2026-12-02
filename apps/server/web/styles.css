@@ -11013,7 +11013,14 @@ label:has(> input[type='checkbox'][switch]) {
 .usage-chart {
   margin: 8px 0 0;
 }
+.usage-chart svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .usage-chart svg {
+  /* A finger drawn across reads the days; up and down still scrolls the page. */
+  touch-action: pan-y;
   width: 100%;
   height: auto;
   display: block;
@@ -11129,6 +11136,73 @@ label:has(> input[type='checkbox'][switch]) {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
+}
+/* How much of a limit window is used: a bar, as the app's. */
+.usage-bar {
+  flex: 0 0 72px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--sunken);
+}
+.usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.usage-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 24px;
+}
+/* One conversation's usage (web/SessionUsage.tsx). */
+.dialog.session-usage .sheet-body {
+  padding: 20px;
+}
+.dialog.session-usage h2 {
+  margin: 0 0 14px;
+}
+.session-usage-sum {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.session-usage-sum dt {
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+.session-usage-sum dd {
+  margin: 0;
+  font-size: var(--type-20);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.session-usage-models {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.session-usage-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+}
+.session-usage-model .name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.session-usage-model .cost {
+  font-variant-numeric: tabular-nums;
+}
+.session-usage-model .sub {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--type-12);
 }
 .usage-limits .meta {
   color: var(--muted);

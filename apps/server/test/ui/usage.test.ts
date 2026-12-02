@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
-import { cleanup, http } from '../helpers.ts';
+import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -108,3 +108,102 @@ for (const width of [320, 390]) {
     await ctx.close();
   });
 }
+
+test('desktop: the chart steps day by day from the keyboard, the readout saying each; By provider; Read again; Export shares a file; a conversation has its own usage', { skip, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  // A browser with a share sheet: what it was handed is kept.
+  await ctx.addInitScript(() => {
+    const w = window as unknown as { shared: Array<{ name: string; type: string; size: number }> };
+    w.shared = [];
+    Object.defineProperty(navigator, 'canShare', { value: (d: { files?: File[] }) => !!d.files?.length, configurable: true });
+    Object.defineProperty(navigator, 'share', { value: async (d: { files: File[] }) => void w.shared.push(...d.files.map((f) => ({ name: f.name, type: f.type, size: f.size }))), configurable: true });
+  });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
+
+  // The keyboard: the chart takes focus, the arrows step a day, End goes to today.
+  const chart = page.getByRole('slider', { name: /Tokens per day/ });
+  await chart.focus();
+  await page.keyboard.press('End');
+  const today = new Date().toISOString().slice(0, 10);
+  await page.locator('.usage-tip', { hasText: `${today}:` }).waitFor();
+  assert.match(await page.locator('.usage-tip').innerText(), /tokens · in/);
+  await page.keyboard.press('ArrowLeft');
+  assert.doesNotMatch(await page.locator('.usage-tip').innerText(), new RegExp(today));
+  await page.keyboard.press('ArrowRight');
+  await page.locator('.usage-tip', { hasText: `${today}:` }).waitFor();
+  assert.equal(await chart.getAttribute('aria-valuetext'), await page.locator('.usage-tip').innerText());
+
+  // By provider: the same table, by who serves the models.
+  await page.getByRole('radio', { name: 'By provider' }).click();
+  await page.locator('.usage-table td', { hasText: 'anthropic' }).first().waitFor();
+  await shot(page, 'usage-provider.png');
+
+  // Read again: the host reads the transcripts afresh, and says what it read.
+  const refreshed = page.waitForRequest((r) => r.url().endsWith('/api/usage/refresh') && r.method() === 'POST');
+  await page.getByRole('button', { name: 'Read again' }).click();
+  await refreshed;
+  await page.locator('.toast', { hasText: /Read \d+ transcripts?/ }).waitFor();
+
+  // Export: a file to the device's share sheet.
+  await page.getByRole('button', { name: 'Share CSV' }).click();
+  await until(() => page.evaluate(() => (window as unknown as { shared: unknown[] }).shared.length === 1), 5000, 'shared');
+  const [file] = await page.evaluate(() => (window as unknown as { shared: Array<{ name: string; type: string; size: number }> }).shared);
+  assert.match(file.name, /^ah-usage-.*\.csv$/);
+  assert.ok(file.size > 0);
+
+  // A conversation's own usage, from Busiest conversations: by model, with Open.
+  await page.locator('.usage-section', { hasText: 'Busiest conversations' }).getByRole('button', { name: /Metered/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Usage of Metered' });
+  await sheet.locator('.session-usage-model').first().waitFor();
+  assert.match(await sheet.innerText(), /in .* · out .* · cache reads .* · \d+ messages?/);
+  await shot(page, 'usage-session.png');
+  await sheet.getByRole('button', { name: 'Open session' }).click();
+  await page.locator('.term, .gui').first().waitFor();
+
+  // And from the session's own menu.
+  await page.getByRole('button', { name: 'More' }).first().click();
+  await page.getByRole('menuitem', { name: 'Usage…' }).click();
+  await page.getByRole('dialog', { name: 'Usage of Metered' }).locator('.session-usage-model').first().waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a finger drawn across the chart reads each day it passes', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
+  const svg = page.locator('.usage-chart svg');
+  await svg.waitFor();
+  const b = (await svg.boundingBox())!;
+  const cdp = await ctx.newCDPSession(page);
+  const y = b.y + b.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 4, y, id: 1 }] });
+  const first = await page.locator('.usage-tip').innerText();
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x + 4 + ((b.width - 8) * i) / 10, y, id: 1 }] });
+    await page.waitForTimeout(16);
+  }
+  const last = await page.locator('.usage-tip').innerText();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.match(first, /^\d{4}-\d{2}-\d{2}: /, 'a day under the finger as it lands');
+  assert.match(last, new RegExp(`^${new Date().toISOString().slice(0, 10)}: `), 'today at the right edge');
+  await ctx.close();
+});
+
+test('phone: a conversation\'s usage is a sheet over the page', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
+  await page.locator('.usage-section', { hasText: 'Busiest conversations' }).getByRole('button', { name: /Metered/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Usage of Metered' });
+  await sheet.locator('.session-usage-model').first().waitFor();
+  const b = (await sheet.boundingBox())!;
+  assert.ok(b.x >= 0 && b.x + b.width <= 391, 'on the screen');
+  await shot(page, 'usage-session-phone.png');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  await ctx.close();
+});
