@@ -250,12 +250,12 @@ test('an open page that loses the host says so over what it last showed, and sto
   for (const options of [{ viewport: { width: 1280, height: 900 } }, devices['iPhone 15 Pro']]) {
     const { ctx, page, loads } = await open(options);
     try {
-      await page.getByText('Ready.').first().waitFor();
+      await page.locator('main').getByText('Ready.').first().waitFor();
       reachable(false);
       const said = page.getByRole('status').getByText(/Can.t reach|offline/);
       await page.getByRole('status').getByText("Can't reach").waitFor({ timeout: 15_000 });
       // What it last showed stays: the conversation is still there.
-      assert.ok(await page.getByText('Ready.').first().isVisible());
+      assert.ok(await page.locator('main').getByText('Ready.').first().isVisible());
       // A page's code it hasn't loaded yet can't come either: that's no deploy, and no reload
       // (it would land on "Can't reach", the conversation gone).
       await page.evaluate(() => (location.hash = '#settings'));
@@ -285,7 +285,7 @@ test('the service worker keeps the page and its files, never what /api says', { 
   const { ctx, page } = await installed();
   try {
     // A conversation, the state, a draft: the page has asked for plenty under /api by now.
-    await page.getByText('Ready.').first().waitFor();
+    await page.locator('main').getByText('Ready.').first().waitFor();
     const kept = await page.evaluate(async () => {
       const urls: string[] = [];
       for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(new URL(r.url).pathname);

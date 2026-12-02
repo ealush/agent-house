@@ -58,7 +58,7 @@ async function shot(page: Page, name: string) {
 test('phone: a session goes back with a swipe from the middle of the screen, the Inbox under it', { skip, timeout: 90_000 }, async () => {
   const { ctx, page, errors } = await h.open(PHONE, h.agentUid!);
   await page.locator('main.main .session-head').waitFor();
-  await page.getByText('The fix is in').first().waitFor({ timeout: 20_000 });
+  await page.locator('main.main').getByText('The fix is in').first().waitFor({ timeout: 20_000 });
   await settled(page);
   const { width, height } = page.viewportSize()!;
   // Short of halfway, slowly: it settles back.
@@ -82,7 +82,7 @@ test('phone: a session goes back with a swipe from the middle of the screen, the
 test('phone: a drag on something that scrolls sideways scrolls it, and never goes back', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await h.open(PHONE, h.agentUid!);
   await page.locator('main.main .session-head').waitFor();
-  await page.getByText('The fix is in').first().waitFor({ timeout: 20_000 });
+  await page.locator('main.main').getByText('The fix is in').first().waitFor({ timeout: 20_000 });
   await settled(page);
   // A wide code block, scrolled along: a drag right on it brings its start back.
   const box = await page.evaluate(() => {

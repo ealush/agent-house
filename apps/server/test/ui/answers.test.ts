@@ -80,7 +80,7 @@ async function open(steps: 'hidden' | 'shown') {
     localStorage.setItem('ah.steps', steps);
   }, steps);
   await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('Going with those.').waitFor({ timeout: 20_000 });
+  await page.locator('main').getByText('Going with those.').waitFor({ timeout: 20_000 });
   return { page, errors };
 }
 
