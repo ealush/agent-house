@@ -277,7 +277,9 @@ export function LayerView({
   // loading, never the last one's diff under the new one's name and line actions.
   const [loaded, setDiff] = useState<{ key: string; diff: DiffOut } | { key: string; error: string } | null>(null);
   const [findingsOpen, setFindingsOpen] = stored<'open' | 'closed'>('ah.review.findings', 'open');
-  const [tab, setTab] = useState<PhoneTab>('findings');
+  // A phone starts a first read on its overview, and a layer that came back on what changed.
+  const firstTab = (): PhoneTab => (layer.status === 'rereview' ? 'diff' : 'findings');
+  const [tab, setTab] = useState<PhoneTab>(firstTab);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [sending, setSending] = useState<{ ids: number[]; extra: string; kind?: 'restack' } | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -325,7 +327,7 @@ export function LayerView({
     setCard(firstCard());
     setView('changes');
     setSelected(new Set());
-    setTab('findings');
+    setTab(firstTab());
     setChecksOpen(layer.checks.fail > 0);
     fileJumpRef.current = -1;
     findingJumpRef.current = -1;
@@ -1225,7 +1227,12 @@ export function LayerView({
               <Gates layer={layer} />
             </>
           )}
-          {tab === 'diff' && diffPane}
+          {tab === 'diff' && (
+            <>
+              {layer.status === 'rereview' && banner}
+              {diffPane}
+            </>
+          )}
           {tab === 'talk' && <Conversation ctx={context} image={image} />}
           {tab === 'history' && <History ctx={context} stack={stack} onNavigate={onNavigate} />}
         </div>

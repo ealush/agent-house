@@ -28,6 +28,8 @@ export type ReviewHost = {
   agentUid: string | null;
   /** The reviews posted on the stand-in GitHub. */
   reviews: () => { n: number; body: string; comments: { path: string; line: number; body: string }[] }[];
+  /** Push a commit to a layer's branch, as its agent would: GitHub's head moves, and the stack syncs. */
+  push: (n: number, file: string, text: string) => Promise<void>;
   open: (options: BrowserContextOptions, hash: string, theme?: string) => Promise<{ ctx: import('playwright-core').BrowserContext; page: import('playwright-core').Page; errors: string[] }>;
   stop: () => Promise<void>;
 };
@@ -103,6 +105,16 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     prs: () => JSON.parse(readFileSync(w.stateFile, 'utf8')).prs,
     reviews: () => JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? [],
     ghLog: () => (existsSync(`${w.stateFile}.log`) ? readFileSync(`${w.stateFile}.log`, 'utf8') : ''),
+    push: async (n, file, text) => {
+      const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+      const p = st.prs.find((x: GhPr & { headRefName: string }) => x.number === n);
+      w.g('checkout', '-q', p.headRefName);
+      await w.commit(file, text, `change ${file}`);
+      p.headRefOid = w.publish(p.headRefName, n);
+      writeFileSync(w.stateFile, JSON.stringify(st));
+      const synced = await http(ah, 'POST', `/api/review/stacks/${made.json().id}/sync`);
+      if (synced.status !== 200) throw new Error(`sync: ${synced.status} ${synced.body}`);
+    },
     open: async (options, hash, theme = 'light') => {
       for (const previous of browser.contexts()) await previous.close();
       const ctx = await browser.newContext(options);
