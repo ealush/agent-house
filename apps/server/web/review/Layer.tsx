@@ -806,7 +806,7 @@ export function LayerView({
   );
   const head = (
     <header className="layer-head">
-      <button className="icon-btn round" onClick={onBack} aria-label="Stack overview">
+      <button className="icon-btn round" onClick={onBack} aria-label="Stack overview" data-back>
         <Icon name="back" size={20} />
       </button>
       <div className="grow layer-id">

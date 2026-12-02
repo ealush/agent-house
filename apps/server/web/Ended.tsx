@@ -105,7 +105,7 @@ export function EndedSession({ item, client, feed, narrow, onResume, onClose, cl
     <div className="ended-session" data-confirm>
       <header className="session-head">
         {narrow ? (
-          <button className="icon-btn" onClick={onClose} aria-label="Back">
+          <button className="icon-btn" onClick={onClose} aria-label="Back" data-back>
             <Icon name="back" size={24} />
           </button>
         ) : (

@@ -1057,7 +1057,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
             another pane beside it is one of its sections. */}
         {active ? <h1 className="sr-only">{w.title}</h1> : <h2 className="sr-only">{w.title}</h2>}
         {narrow && (
-          <button className="icon-btn" onClick={onBack} aria-label="Back">
+          <button className="icon-btn" onClick={onBack} aria-label="Back" data-back>
             <Icon name="back" size={24} />
           </button>
         )}

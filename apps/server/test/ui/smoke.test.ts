@@ -654,7 +654,7 @@ test('phone: a swipe back lands on the inbox once, even when the browser is slow
   await ctx.close();
 });
 
-test("phone: a touch from the screen's edge keeps the browser's own swipe off, and still taps and scrolls", { skip, timeout: 60_000 }, async () => {
+test("phone: a touch from the screen's edge is the browser's own swipe where ah has no Back; where it has, ah keeps it off and still taps and scrolls", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   const { page, errors } = await open(ctx);
   // What a later listener sees: iOS starts its Back/Forward swipe only from a touchstart left alone.
@@ -674,11 +674,12 @@ test("phone: a touch from the screen's edge keeps the browser's own swipe off, a
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
 
-  // A tap at the very edge of a row opens it, as anywhere else on it would.
+  // The Inbox has no Back: a touch at its very edge is the browser's (its swipe), and a tap there
+  // opens the row under it as anywhere else on it would.
   const row = (await page.locator('.rows .row', { hasText: 'zz-idle' }).first().boundingBox())!;
   await touch([{ x: 8, y: row.y + row.height / 2 }]);
   await page.locator('main.main .session-head').first().waitFor();
-  assert.deepEqual(await kept(), [true]);
+  assert.deepEqual(await kept(), [false]);
   // A touch during the page's fade lands on <html>, not on what's drawn.
   await page.waitForFunction(() => !document.getAnimations().some((a) => String((a.effect as KeyframeEffect | null)?.pseudoElement).startsWith('::view-transition')));
 
@@ -686,17 +687,28 @@ test("phone: a touch from the screen's edge keeps the browser's own swipe off, a
   await touch([{ x: 200, y: 600 }]);
   assert.deepEqual(await kept(), [false]);
 
-  // A drag up from the edge scrolls what it's on.
+  // The session has a Back: the edge is ah's swipe, and a drag up from it scrolls what it's on.
   await page.evaluate(() => {
     const box = document.createElement('div');
     box.id = 'edge-scroll';
     box.style.cssText = 'position:fixed;inset:120px 0 auto 0;height:300px;overflow-y:auto;z-index:9999;background:#000';
     box.innerHTML = '<div style="height:3000px"></div>';
-    document.body.append(box);
+    document.querySelector('main.main')!.append(box);
   });
   await touch([350, 320, 290, 260, 230, 200].map((y) => ({ x: 6, y })));
   assert.deepEqual(await kept(), [true]);
   assert.ok((await page.evaluate(() => document.getElementById('edge-scroll')!.scrollTop)) >= 140);
+  // And a tap there still clicks what it's on.
+  await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.id = 'edge-tap';
+    b.style.cssText = 'position:fixed;left:0;top:500px;width:60px;height:60px;z-index:9999';
+    b.onclick = () => (b.dataset.hit = '1');
+    document.querySelector('main.main')!.append(b);
+  });
+  await touch([{ x: 6, y: 530 }]);
+  assert.deepEqual(await kept(), [true]);
+  assert.equal(await page.evaluate(() => document.getElementById('edge-tap')!.dataset.hit), '1');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

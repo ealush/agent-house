@@ -10722,6 +10722,37 @@ select:not([multiple]) {
   will-change: transform, filter;
 }
 
+/* A screen with a Back goes back by a finger dragged right from anywhere on it (backSwipe.ts):
+   sideways drags there are the page's, never the browser's own (Chrome goes back on a sideways
+   overscroll). Chrome starts again at each box that scrolls, so its lists say it too; what
+   scrolls sideways inside them (code, a diff) still does. */
+[data-screen]:has([data-back]),
+[data-screen]:has([data-back]) :is(.page, .gui-scroll, .panel-body, .queue-panel, .file-preview-body, .review-main, .layer-diff, .spine, .ns-body, .note-text) {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* What any other screen with a Back was opened from, under it while a finger takes it back
+   (backSwipe.ts): a picture of that screen as it was left, placed where the screen is. */
+.under-snap {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  transform: translate3d(-28%, 0, 0);
+  filter: brightness(0.7);
+  will-change: transform, filter;
+  pointer-events: none;
+}
+
+.under-snap > * {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  transform: none;
+}
+
 /* ---------- touch without a keyboard: no key hints; controls a finger can hit */
 
 @media (hover: none) {

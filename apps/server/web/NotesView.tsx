@@ -352,7 +352,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
     <article className="note-editor" aria-label={noteTitle(note)}>
       <div className="note-bar">
         {narrow && (
-          <button className="icon-btn" onClick={onBack} aria-label={history.state?.back && history.state.back.page !== 'notes' ? 'Back' : 'Notes'}>
+          <button className="icon-btn" onClick={onBack} aria-label={history.state?.back && history.state.back.page !== 'notes' ? 'Back' : 'Notes'} data-back>
             <Icon name="back" />
           </button>
         )}

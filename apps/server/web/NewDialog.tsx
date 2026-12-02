@@ -589,7 +589,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       <form onSubmit={submit}>
         <header className="ns-head">
           {screen && (
-            <button type="button" className="icon-btn ns-back" onClick={onClose} aria-label="Back">
+            <button type="button" className="icon-btn ns-back" onClick={onClose} aria-label="Back" data-back>
               <Icon name="back" size={22} />
             </button>
           )}
@@ -976,7 +976,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
 
   if (screen)
     return (
-      <section ref={screenRef} className="ns-screen new-session" aria-label="New session" tabIndex={-1} data-confirm data-focus-owner>
+      <section ref={screenRef} className="ns-screen new-session" aria-label="New session" tabIndex={-1} data-confirm data-focus-owner data-screen="over">
         <SheetBar onClose={dismiss} />
         {form}
       </section>
