@@ -5,6 +5,7 @@ import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
 import { score } from './Switcher.tsx';
 import { sessionLine } from './sessionLine.tsx';
+import { StatusDot } from './states.tsx';
 
 // What goes in a new or replaced pane, chosen inside the pane itself (not a
 // modal): your other sessions, a new shell, or a new session with options.
@@ -156,7 +157,7 @@ export function PanePicker({
                 <span className="name">{r.w.title}</span>
                 <span className="hint">{sessionLine(r.w, { project: true })}</span>
               </span>
-              <span className={`dot ${r.w.status}`} />
+              <StatusDot w={r.w} />
             </li>
           );
         })}

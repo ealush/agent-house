@@ -587,28 +587,11 @@ kbd {
   animation: dot-in var(--dur-2) var(--ease);
 }
 
-/* The ring is a disk behind the dot that grows and fades: transform and opacity
-   only, so the compositor runs it. A box-shadow ring repainted every frame, for
-   as long as a session waited (hours, on a phone's battery). */
+/* Needs you: a filled pink dot with a still halo (the app's StatusDot). The pink and the
+   word carry the urgency; what moves is work going on (below). */
 .dot.waiting {
-  position: relative;
-  isolation: isolate;
   background: var(--brand);
-}
-
-.dot.waiting::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 60%, transparent);
-  animation: ring 1.8s ease-out infinite;
-  pointer-events: none;
-}
-
-.dot.waiting.pop::before {
-  animation-delay: var(--dur-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent);
 }
 
 @keyframes dot-in {
@@ -621,8 +604,22 @@ kbd {
   }
 }
 
+/* Working: a ring, and a second ring that grows from it and fades, again and again (the
+   app's PulseRing: 1.4 s, out to 2.2 times its size). Transform and opacity only, so the
+   compositor runs it; still under Reduce Motion. */
 .dot.busy {
+  position: relative;
   box-shadow: inset 0 0 0 2px var(--run);
+}
+
+.dot.busy::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--run) 60%, transparent);
+  animation: ring 1.4s ease-out infinite;
+  pointer-events: none;
 }
 
 .dot.attention {
@@ -649,17 +646,84 @@ kbd {
     opacity: 1;
   }
   100% {
-    /* 8px out to 22px across, where the shadow's 7px spread ended */
-    transform: scale(2.75);
+    transform: scale(2.2);
     opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot.waiting::before {
+  .dot.busy::before {
     animation: none;
     opacity: 0;
   }
+}
+
+/* ---------- loading and empty (web/states.tsx) */
+
+.loading {
+  width: 100%;
+  padding: 6px 0;
+}
+
+/* As wide as the text it stands for, even in a centred panel that would shrink it to nothing. */
+.skeleton {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: min(240px, 100%);
+}
+
+.skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line) 0%, var(--line-2) 50%, var(--line) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+.skeleton-line:nth-child(3n + 2) {
+  width: 82%;
+}
+
+.skeleton-line:nth-child(3n) {
+  width: 64%;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-state-icon {
+  color: var(--faint);
+}
+
+.empty-state-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.empty-state-detail {
+  margin: 0;
+  max-width: 36ch;
 }
 
 .pill {

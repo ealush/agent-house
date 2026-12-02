@@ -7,6 +7,7 @@ import { MermaidDiagram, fenceOf } from './Mermaid.tsx';
 import { CodeBlock } from './gui/CodeBlock.tsx';
 import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } from './media.ts';
 import './gui/gui.css';
+import { Loading } from './states.tsx';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
 // the feed opens it here, and so does a link to a file on the host. Text and images show, a
@@ -83,7 +84,7 @@ export function FilePreview({ fs, path: first, title, media, onClose }: { fs: Ho
       </div>
       <div className="file-preview-body" key={path}>
         {!shown ? (
-          <p className="muted small">Loading…</p>
+          <Loading className="muted small" />
         ) : 'image' in shown || ('media' in shown && shown.media === 'image') ? (
           <img src={src} alt={name} />
         ) : 'media' in shown && shown.media === 'video' ? (

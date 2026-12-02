@@ -4,6 +4,7 @@ import { look } from './agents.ts';
 import { api, type EnvState, type EnvVar } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { errorText } from './errors.ts';
+import { Loading } from './states.tsx';
 
 // Session environment (server/env.ts): variables every session window starts
 // with, and chat subscriptions whose key sessions get too. A running process
@@ -91,7 +92,7 @@ export function EnvironmentPanel() {
           image API key for a CLI the agent runs. Secret values stay on this host, alongside ah's other secrets, and once saved show only their first and last few characters.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {!state && !error && <p className="hint">Loading…</p>}
+        {!state && !error && <Loading />}
         {empty && !form && <p className="hint">No variables yet.</p>}
         {state && !empty && (
           <ul className="worktrees">

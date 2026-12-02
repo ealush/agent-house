@@ -7,6 +7,7 @@ import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { clock, day } from './dates.ts';
+import { Loading } from './states.tsx';
 
 function fmtDate(at: number): string {
   const d = new Date(at * 1000);
@@ -116,7 +117,7 @@ export function ChatHistory({ client, jump }: { client: HostApi; jump?: { uid: s
       </div>
       {error && <p className="panel-msg">{error}</p>}
       <div className="sidechat-log">
-        {list === null && !error && <p className="panel-msg">Loading…</p>}
+        {list === null && !error && <Loading className="panel-msg" />}
         {list && list.length === 0 && <p className="panel-msg">{q ? 'No past chats match.' : 'No past chats yet.'}</p>}
         {list?.map((c) => (
           <button key={c.uid} className="past-row" onClick={() => enter(c)}>

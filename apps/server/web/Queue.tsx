@@ -4,6 +4,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { errorText } from './errors.ts';
 import { offerResume } from './ask.tsx';
 import { every } from './poll.ts';
+import { Loading } from './states.tsx';
 
 /** This conversation's queue, as a side panel: review, send now, or cancel follow-ups. */
 export function QueuePanel({ client, uid, canResume, onChange }: {
@@ -71,7 +72,7 @@ export function QueuePanel({ client, uid, canResume, onChange }: {
     <div className="queue-panel">
       <p className="hint">Queued for this conversation, sent in order when the agent is free. Messages already sent cannot be cancelled.</p>
       {error && <p role="alert">{error}</p>}
-      {items === null && !error && <p className="hint">Loading…</p>}
+      {items === null && !error && <Loading />}
       {items?.length === 0 && <p className="hint">No queued messages.</p>}
       <ol className="queue-items" data-rove>
         {items?.map((item) => (

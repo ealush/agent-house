@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type SearchStatus } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { every } from './poll.ts';
+import { Loading } from './states.tsx';
 
 // Content search controls (issue #9): what is indexed, and the off switch
 // that deletes the index. The index lives on this host only; the text in it
@@ -50,7 +51,7 @@ export function SearchSettingsPanel() {
         stays on this host, in the same database file as the chats themselves, and is only served to your signed-in devices.
       </p>
       {error && <p className="panel-msg">{error}</p>}
-      {!status && !error && <p className="panel-msg">Loading…</p>}
+      {!status && !error && <Loading className="panel-msg" />}
       {status && (
         <>
           <label className="search-toggle">

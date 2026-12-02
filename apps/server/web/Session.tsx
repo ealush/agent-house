@@ -60,6 +60,7 @@ import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
+import { StatusDot } from './states.tsx';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -1254,7 +1255,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                   onClick={() => onOpenKey?.(manager.key)}
                   title={`Open Chief ${manager.title || manager.name}`}
                 >
-                  <span className={`dot ${manager.status}`} />
+                  <StatusDot w={manager} />
                   <span>♛ {manager.title || manager.name}</span>
                 </button>
               </div>

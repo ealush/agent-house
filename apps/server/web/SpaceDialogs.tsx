@@ -7,6 +7,7 @@ import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { attachedSpaceFor, KIND_LABEL, knownProjects, projectName, removalText } from './spaces.ts';
+import { Loading } from './states.tsx';
 
 /** The projects to offer: what New session offers on this host (`/api/projects`) and `extra` (live sessions' projects). */
 function useKnownProjects(client: HostApi, extra: string[], root: string, on: boolean): string[] {
@@ -365,7 +366,7 @@ export function SpaceSettingsDialog({
                   </div>
                 </>
               ) : (
-                !error && <p className="hint">Loading…</p>
+                !error && <Loading />
               )}
             </section>
             <section className="space-section">
@@ -374,7 +375,7 @@ export function SpaceSettingsDialog({
                 What agents here keep for the next conversation, in <code>memory/</code>: they read <code>MEMORY.md</code> first.
               </p>
               {memory === null ? (
-                !error && <p className="hint">Loading…</p>
+                !error && <Loading />
               ) : (
                 memory.map((f) => (
                   <MemoryRow
@@ -501,7 +502,7 @@ export function MoveToSpaceDialog({ client, uid, title, current, projectPath, ho
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="menu space-move-list" role="menu" aria-label="Spaces">
-          {list === null && !error && <p className="hint">Loading…</p>}
+          {list === null && !error && <Loading />}
           {(list ?? []).map((s) => option(s.name, s.name, (s.projects ?? []).map(projectName).join(', ') || null, current === s.name, s.name))}
           {spaced && own && own !== current && option('own', `Back to ${own}`, `the Space ${projectName(projectPath)} is attached to`, false, null)}
           {option('none', 'No Space', spaced && own ? `even though ${projectName(projectPath)} is attached to ${own}` : null, !current, spaced ? '' : null)}

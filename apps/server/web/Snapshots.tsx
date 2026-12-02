@@ -4,6 +4,7 @@ import { askConfirm } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
 import { every } from './poll.ts';
+import { Loading } from './states.tsx';
 
 const time = (at: number) => (at ? stamp(at * 1000) : '');
 
@@ -119,7 +120,7 @@ export function SnapshotsPanel({ client, w, onChange }: { client: HostApi; w: Wi
           session
         </label>
       )}
-      {data === null && !error && <p className="hint">Loading…</p>}
+      {data === null && !error && <Loading />}
       {data?.snapshots.length === 0 && data.available && <p className="hint">No snapshots yet. The next turn will take the first one.</p>}
       {/* Each row names its turn: no list numbers beside "Before turn 4". */}
       <ul className="queue-items">
