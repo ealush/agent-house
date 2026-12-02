@@ -1,6 +1,6 @@
 import { useNotes } from './useNotes.ts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { contextMenu, useFitMenu } from './contextMenu.ts';
+import { contextMenu } from './contextMenu.ts';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
 import { AhMark, Icon } from './icons.tsx';
@@ -14,7 +14,7 @@ import { commandLabel, isMac, runCommand, runCommandSoon, type CommandId } from 
 import { ShortcutHint, shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
-import { useDismiss } from './useDismiss.ts';
+import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
@@ -95,10 +95,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   const [overAfter, setOverAfter] = useState(false);
   const [overGroup, setOverGroup] = useState<string | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
-  const menuRow = useRef<HTMLDivElement>(null);
-  useDismiss(menuKey !== null, menuRow, () => setMenuKey(null));
-  const rowMenuEl = useRef<HTMLDivElement>(null);
-  useFitMenu(rowMenuEl, menuKey !== null);
 
   const sections = sidebarSections(windows, multiHost, savedGroups);
   const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'));
@@ -144,8 +140,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   const rowApi = useMemo<SideRowApi>(() => {
     const groupOf = (w: Win) => latest.current.sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [];
     return {
-      menuRow,
-      rowMenuEl,
       setMenuKey,
       select: (key) => latest.current.onSelect(key),
       kill: (w) => latest.current.onKill(w),
@@ -401,8 +395,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
 }
 
 type SideRowApi = {
-  menuRow: React.RefObject<HTMLDivElement | null>;
-  rowMenuEl: React.RefObject<HTMLDivElement | null>;
   setMenuKey: (key: string | null) => void;
   select: (key: string) => void;
   kill: (w: Win) => void;
@@ -431,9 +423,42 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
   const modelLabel = shortModel(w.model);
   // Its ··· menu, from a secondary click or a finger held on the row too.
   const press = contextMenu(() => api.setMenuKey(w.key));
+  const more = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLButtonElement>(null);
+  // The session menu's own rows and words: opening the session, then the command, as its ··· would.
+  const go = (fn: () => void) => () => {
+    api.setMenuKey(null);
+    fn();
+  };
+  const items: MenuEntry[] = menu
+    ? [
+        { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
+        ...(['panel-terminal', 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => ({
+          id,
+          label: id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id),
+          onAction: go(() => {
+            api.select(w.key);
+            runCommandSoon(id);
+          }),
+        })),
+        // To paste into another session's box.
+        { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
+        ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
+        ...(canFork && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+        {
+          id: 'terminate',
+          label: commandLabel('terminate'),
+          danger: true,
+          onAction: go(() =>
+            void confirmTerminate(w).then((ok) => {
+              if (ok) api.kill(w);
+            }),
+          ),
+        },
+      ]
+    : [];
   return (
     <div
-      ref={menu ? api.menuRow : undefined}
       data-flip={w.key}
       className={`side-row ${over} ${dragging ? 'dragging' : ''}`}
       {...press}
@@ -461,6 +486,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
       }}
     >
       <button
+        ref={row}
         className={`side-session ${w.agent ? '' : 'shellish'}${active ? ' on' : ''}${seen && !active ? ' visible' : ''}${unseen(w) ? ' unseen' : ''}`}
         style={{ '--agent': color } as React.CSSProperties}
         onClick={() => api.select(w.key)}
@@ -511,74 +537,10 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
       >
         <Icon name="trash" size={14} />
       </button>
-      <button className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => api.setMenuKey(menu ? null : w.key)}>
+      <button ref={more} className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => api.setMenuKey(menu ? null : w.key)}>
         <Icon name="more" size={14} />
       </button>
-      {menu && (
-        <div className="menu row-menu" ref={api.rowMenuEl} onMouseLeave={() => api.setMenuKey(null)}>
-          {/* The session menu's own rows and words: opening the session, then the command, as its ··· would. */}
-          <button
-            onClick={() => {
-              api.setMenuKey(null);
-              api.select(w.key);
-            }}
-          >
-            Open
-          </button>
-          {(['panel-terminal', 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => (
-            <button
-              key={id}
-              onClick={() => {
-                api.setMenuKey(null);
-                api.select(w.key);
-                runCommandSoon(id);
-              }}
-            >
-              {id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id)}
-            </button>
-          ))}
-          {/* To paste into another session's box. */}
-          <button
-            onClick={() => {
-              api.setMenuKey(null);
-              copySessionLink(w.key);
-            }}
-          >
-            Copy Link
-          </button>
-          {canShare && (
-            <button
-              onClick={() => {
-                api.setMenuKey(null);
-                shareLink(sessionLink(w.key, location.origin), w.title);
-              }}
-            >
-              Share…
-            </button>
-          )}
-          {canFork && w.agent && (
-            <button
-              onClick={() => {
-                api.setMenuKey(null);
-                api.fork(w);
-              }}
-            >
-              {commandLabel('fork')}
-            </button>
-          )}
-          <button
-            className="danger"
-            onClick={() => {
-              api.setMenuKey(null);
-              void confirmTerminate(w).then((ok) => {
-                if (ok) api.kill(w);
-              });
-            }}
-          >
-            {commandLabel('terminate')}
-          </button>
-        </div>
-      )}
+      <AhMenu label={`Actions for ${w.title}`} trigger={more} returnFocus={row} open={menu} onOpenChange={(open) => api.setMenuKey(open ? w.key : null)} items={items} className="row-menu" />
     </div>
   );
 });

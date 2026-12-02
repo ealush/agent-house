@@ -63,7 +63,7 @@ test('phone: off at first, nothing more goes on GitHub, and turned on it stays o
   // The layer's bar, once the layer is in: its menu has the send.
   await page.getByRole('button', { name: 'Next layer, #3' }).waitFor({ timeout: 20_000 });
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
-  await page.getByRole('button', { name: /^Send feedback to / }).tap();
+  await page.getByRole('menuitem', { name: /^Send feedback to / }).tap();
   const dialog = page.locator('dialog.review-dispatch');
   const message = dialog.getByRole('textbox', { name: 'Message' });
   await message.waitFor({ timeout: 20_000 });
@@ -76,13 +76,13 @@ test('phone: off at first, nothing more goes on GitHub, and turned on it stays o
   assert.equal(host.reviews().length, 1, 'nothing more on GitHub');
 
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
-  await page.getByRole('button', { name: /^Send feedback to / }).tap();
+  await page.getByRole('menuitem', { name: /^Send feedback to / }).tap();
   await dialog.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 20_000 });
   await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).check();
   await dialog.getByRole('button', { name: 'Close' }).tap();
   await dialog.waitFor({ state: 'detached', timeout: 20_000 });
   await page.getByRole('button', { name: /^(Layer|More)$/ }).first().tap();
-  await page.getByRole('button', { name: /^Send feedback to / }).tap();
+  await page.getByRole('menuitem', { name: /^Send feedback to / }).tap();
   await dialog.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 20_000 });
   assert.equal(await dialog.getByRole('checkbox', { name: 'Also post on GitHub' }).isChecked(), true, 'remembered');
   assert.equal(host.reviews().length, 1, 'turning it on posts nothing by itself');
@@ -115,7 +115,7 @@ test('a clean layer nobody has reviewed offers Mark reviewed first; approving an
   await page.getByRole('button', { name: 'Mark reviewed', exact: true }).first().waitFor({ timeout: 20_000 });
   assert.equal(await page.getByRole('button', { name: /^Approve & merge to main$/ }).count(), 0, 'not the main action');
   await page.locator('button[title="Layer"]').first().click();
-  await page.getByRole('button', { name: 'Approve & merge to main…' }).waitFor({ timeout: 10_000 });
+  await page.getByRole('menuitem', { name: 'Approve & merge to main…' }).waitFor({ timeout: 10_000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

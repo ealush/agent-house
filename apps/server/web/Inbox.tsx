@@ -1,6 +1,5 @@
 import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
-import { createPortal } from 'react-dom';
 import { DecisionCard } from './DecisionCard.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
@@ -23,9 +22,7 @@ import { useNow } from './clock.ts';
 import { Swipe } from './Swipe.tsx';
 import { SearchResults } from './SearchResults.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
-import { ActionSheet } from './sheet.tsx';
-import { useDismiss } from './useDismiss.ts';
-import { focusFirst } from './rove.ts';
+import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import { SpaceMenu, SpacePortal, spaceAbilities, type SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spacePortal.ts';
 import { plainSpaces, spaceOn, useSpaces } from './spaces.ts';
@@ -448,73 +445,35 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
  */
 function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, narrow, onPick, onNewSpace }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void }) {
   const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  useDismiss(open && !narrow, wrap, () => setOpen(false));
-  useEffect(() => {
-    if (!open) return;
-    // Opens on the current choice, as a native menu does; arrows move from there.
-    requestAnimationFrame(() => {
-      const on = menu.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-      if (on) on.focus();
-      else focusFirst(menu.current);
-    });
-    // Closed by a choice or Escape: the keyboard goes back to the title.
-    return () => {
-      const a = document.activeElement;
-      if (!a || a === document.body || menu.current?.contains(a) || !a.isConnected) requestAnimationFrame(() => button.current?.focus({ preventScroll: true }));
-    };
-  }, [open]);
-  const pick = (p: InboxProject | null) => {
-    setOpen(false);
-    onPick(p);
-  };
-  const item = (p: InboxProject | null) => {
-    const on = p ? !!chosen && p.name === chosen.name && p.host === chosen.host : !chosen;
+  const item = (p: InboxProject | null): MenuAction => {
     const detail = p?.name ? detailOf(p) : '';
-    return (
-      <button key={p ? `${p.host}\n${p.name}` : 'all'} role="menuitemradio" aria-checked={on} onClick={() => pick(p)} className={p && !p.name ? 'menu-none' : undefined}>
-        <span className="grow menu-item-text">
-          <span>{p ? projectLabel(p, multiHost) : 'All sessions'}</span>
-          {detail && <span className="menu-item-detail">{detail}</span>}
-        </span>
-        {on && <Icon name="check" size={15} />}
-      </button>
-    );
+    const label = p ? projectLabel(p, multiHost) : 'All sessions';
+    return {
+      id: p ? `${p.host}\n${p.name}` : 'all',
+      label,
+      checked: p ? !!chosen && p.name === chosen.name && p.host === chosen.host : !chosen,
+      className: p && !p.name ? 'menu-none' : undefined,
+      labelClassName: 'grow menu-item-text',
+      detail: detail || undefined,
+      onAction: () => onPick(p),
+    };
   };
   const virtualSpaces = projects.filter((p) => virtualSpaceKeys.has(`${p.host}\n${p.name}`));
   // Not in a Space (name ''): a spaces 3 host's sessions in none, after the Spaces.
   const none = projects.filter((p) => !p.name);
   // An older host's projects, which were its Spaces.
   const repoProjects = projects.filter((p) => p.name && !virtualSpaceKeys.has(`${p.host}\n${p.name}`));
-  const body = (
-    <div ref={menu} data-rove role="menu" aria-label="Show sessions from" className={narrow ? 'menu sheet' : 'menu project-menu'} style={narrow ? { margin: 0 } : undefined}>
-      {item(null)}
-      {virtualSpaces.length > 0 && (
-        <>
-          <div className="menu-section" role="presentation">Spaces</div>
-          {virtualSpaces.map(item)}
-        </>
-      )}
-      {none.map(item)}
-      {repoProjects.length > 0 && (
-        <>
-          {virtualSpaces.length > 0 && <div className="menu-section" role="presentation">Projects</div>}
-          {repoProjects.map(item)}
-        </>
-      )}
-      {onNewSpace && <hr />}
-      {onNewSpace && (
-        <button role="menuitem" onClick={() => (setOpen(false), onNewSpace())}>
-          <span className="grow">New Space…</span>
-          <Icon name="plus" size={15} />
-        </button>
-      )}
-    </div>
-  );
+  // One choice across them all: each block is a group of radio items.
+  const items: MenuEntry[] = [
+    { section: '', label: 'All', id: 'all-group', radio: true, items: [item(null)] },
+    ...(virtualSpaces.length > 0 ? [{ section: 'Spaces', id: 'spaces', radio: true, items: virtualSpaces.map(item) }] : []),
+    ...(none.length > 0 ? [{ section: '', label: 'Not in a Space', id: 'none', radio: true, items: none.map(item) }] : []),
+    ...(repoProjects.length > 0 ? [{ section: virtualSpaces.length > 0 ? 'Projects' : '', label: 'Projects', id: 'projects', radio: true, items: repoProjects.map(item) }] : []),
+    ...(onNewSpace ? [{ separator: true } as const, { id: 'new-space', label: 'New Space…', onAction: onNewSpace, end: <Icon name="plus" size={15} /> }] : []),
+  ];
   return (
-    <span className="menu-wrap title-menu" ref={wrap}>
+    <span className="menu-wrap title-menu">
       <button ref={button} type="button" className={`title-pick ${chosen ? 'chosen' : ''}`} aria-haspopup="menu" aria-expanded={open} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space only'} onClick={() => setOpen(!open)}>
         {/* A Space's name stands in for "Inbox"; a long one ends in an ellipsis, as an iOS title does. */}
         <span className="title-name">
@@ -523,7 +482,7 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
         </span>
         <Icon name="chevron-down" size={narrow ? 18 : 16} />
       </button>
-      {open && (narrow ? createPortal(<ActionSheet onClose={() => setOpen(false)}>{body}</ActionSheet>, document.body) : body)}
+      <AhMenu label="Show sessions from" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} items={items} className="project-menu" />
     </span>
   );
 }

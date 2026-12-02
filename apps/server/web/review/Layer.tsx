@@ -717,46 +717,46 @@ export function LayerView({
   const secondaryItems = (close: () => void) => (
     <>
       {narrow && !chosen.length && layer.state === 'open' && (
-        <button disabled={busy} onClick={() => (close(), setSending({ ids: [...openIds], extra: '' }))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), setSending({ ids: [...openIds], extra: '' }))}>
           {openIds.size ? `Send ${openIds.size} comment${openIds.size === 1 ? '' : 's'} to ${agent}` : `Send feedback to ${agent}`}
         </button>
       )}
       {rev && layer.state === 'open' && reviewedNow && (
-        <button disabled={busy} onClick={() => (close(), void approve(false))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), void approve(false))}>
           Take back the review
         </button>
       )}
       {rev && layer.state === 'open' && !reviewedNow && main?.text !== 'Mark reviewed' && (
-        <button disabled={busy} onClick={() => (close(), void approve(true))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), void approve(true))}>
           Mark reviewed (without merging)
         </button>
       )}
       {onlyNeedsReview && main?.text === 'Mark reviewed' && (
-        <button disabled={busy} onClick={() => (close(), void merge(false, true))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(false, true))}>
           Approve & merge to {stack.trunk}…
         </button>
       )}
       {onlyOrder && (
-        <button disabled={busy} onClick={() => (close(), void merge(true, false))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), void merge(true, false))}>
           {under.length ? `Merge with ${names(under)}` : 'Merge out of order'}
         </button>
       )}
       {layer.state === 'open' && layer.draft && (
-        <button disabled={busy} onClick={() => (close(), void readyOne())}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), void readyOne())}>
           Ready for review
         </button>
       )}
       {layer.state === 'open' && (
-        <button className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
+        <button role="menuitem" className="danger" disabled={busy} onClick={() => (close(), setRejecting(true))}>
           Reject #{layer.pr}…
         </button>
       )}
       {layer.state === 'open' && rev && (
-        <button disabled={busy} onClick={() => (close(), reviewOnGitHub(chosen.length ? chosen : [...openIds]))}>
+        <button role="menuitem" disabled={busy} onClick={() => (close(), reviewOnGitHub(chosen.length ? chosen : [...openIds]))}>
           Review on GitHub…
         </button>
       )}
-      <a href={layer.url} target="_blank" rel="noreferrer" onClick={close}>
+      <a role="menuitem" href={layer.url} target="_blank" rel="noreferrer" onClick={close}>
         Open on GitHub
       </a>
     </>
@@ -833,7 +833,7 @@ export function LayerView({
             {nav(prev, 'prev')}
             {nav(next, 'next')}
           </div>
-          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="Layer">
+          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="Layer" menu="Layer">
             {more}
           </Popover>
           <span className="head-sep" aria-hidden />
@@ -1352,7 +1352,7 @@ export function LayerView({
             <Icon name="sparkle" size={18} />
             {attached > 0 && <span className="badge">{attached}</span>}
           </button>
-          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More">
+          <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up title="More" menu="More">
             {more}
           </Popover>
           {nav(next, 'next', true)}

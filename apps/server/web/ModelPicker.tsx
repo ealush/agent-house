@@ -112,7 +112,7 @@ export function EffortPicker({ levels, value, onPick, disabled = false, footer }
 }
 
 /** A button that opens a popover; closes on outside click or Escape. */
-export function Popover({ label, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false }: { label: React.ReactNode; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean }) {
+export function Popover({ label, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu }: { label: React.ReactNode; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -151,11 +151,11 @@ export function Popover({ label, className, children, up = true, align = 'left',
   }, [open]);
   return (
     <div className="popover-wrap" ref={ref}>
-      <button ref={button} type="button" className={className} tabIndex={tabIndex} aria-expanded={open} title={command ? shortcutTitle(title ?? '', command) : title} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={className} tabIndex={tabIndex} aria-expanded={open} aria-haspopup={menu ? 'menu' : undefined} title={command ? shortcutTitle(title ?? '', command) : title} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(!open)}>
         {label}
       </button>
       {open && (
-        <div ref={body} data-rove className={`popover ${up ? 'up' : 'down'} ${align === 'right' ? 'right' : ''}`}>
+        <div ref={body} data-rove role={menu ? 'menu' : undefined} aria-label={menu} className={`popover ${up ? 'up' : 'down'} ${align === 'right' ? 'right' : ''}`}>
           {children(() => setOpen(false))}
         </div>
       )}

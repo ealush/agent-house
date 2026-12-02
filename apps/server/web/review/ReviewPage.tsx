@@ -523,7 +523,7 @@ function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 
             {o.live ? 'Open session' : 'Read the conversation'}
           </button>
         )}
-        <Popover label="Change" className="btn ghost small" align="left" up={false}>
+        <Popover label="Change" className="btn ghost small" align="left" up={false} menu={kind === 'owner' ? 'Change the owner' : 'Change where it came from'}>
           {(close) => (
             <div className="review-menu">
               {opts === null && <p className="hint pad">Looking…</p>}
@@ -531,6 +531,8 @@ function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 
               {opts?.map((s) => (
                 <button
                   key={s.uid}
+                  role="menuitemradio"
+                  aria-checked={o?.uid === s.uid}
                   onClick={async () => {
                     close();
                     try {
@@ -1016,10 +1018,10 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
 
   const stackItems = (close: () => void) => (
     <>
-      {stack.layers.some((l) => l.state === 'open') && <button onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
-      {draftsOf(stack).length > 0 && <button onClick={() => (close(), void readyDrafts(stack, setStack))}>{draftsOf(stack).length === 1 ? 'Ready for review…' : `Ready for review (all ${draftsOf(stack).length})…`}</button>}
-      <button onClick={() => (close(), go(stack.id, null, { pick: true }))}>Add pull requests…</button>
-      <button
+      {stack.layers.some((l) => l.state === 'open') && <button role="menuitem" onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
+      {draftsOf(stack).length > 0 && <button role="menuitem" onClick={() => (close(), void readyDrafts(stack, setStack))}>{draftsOf(stack).length === 1 ? 'Ready for review…' : `Ready for review (all ${draftsOf(stack).length})…`}</button>}
+      <button role="menuitem" onClick={() => (close(), go(stack.id, null, { pick: true }))}>Add pull requests…</button>
+      <button role="menuitem"
         onClick={async () => {
           close();
           const title = await askText({ title: 'Rename stack', label: 'Name', value: stack.title, confirm: 'Rename' });
@@ -1035,7 +1037,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         Rename…
       </button>
       {stack.link && (
-        <button
+        <button role="menuitem"
           disabled={!stack.link.ok}
           title={stack.link.why ?? undefined}
           onClick={async () => {
@@ -1061,7 +1063,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       )}
       {stack.methods.length > 1 &&
         stack.methods.map((m) => (
-          <button
+          <button role="menuitem"
             key={m}
             onClick={async () => {
               close();
@@ -1077,7 +1079,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
             {stack.mergeMethod === m && <Icon name="check" size={14} />}
           </button>
         ))}
-      <button
+      <button role="menuitem"
         className="danger"
         onClick={async () => {
           close();
@@ -1098,12 +1100,12 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
 
   const layerItems = (l: Layer) => (close: () => void) => (
     <>
-      <button onClick={() => (close(), copyReviewLink(stack.id, l.pr))}>Copy link to {l.role || `#${l.pr}`}</button>
-      {canShare && <button onClick={() => (close(), shareReviewLink(stack.id, `${stack.title} · ${l.role || `#${l.pr}`}`, l.pr))}>Share link to {l.role || `#${l.pr}`}…</button>}
-      {l.state === 'open' && <button onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
+      <button role="menuitem" onClick={() => (close(), copyReviewLink(stack.id, l.pr))}>Copy link to {l.role || `#${l.pr}`}</button>
+      {canShare && <button role="menuitem" onClick={() => (close(), shareReviewLink(stack.id, `${stack.title} · ${l.role || `#${l.pr}`}`, l.pr))}>Share link to {l.role || `#${l.pr}`}…</button>}
+      {l.state === 'open' && <button role="menuitem" onClick={() => (close(), setMergingAll(true))}>Merge the stack…</button>}
       {l.state === 'open' && (
         <>
-          <button
+          <button role="menuitem"
             onClick={async () => {
               close();
               const role = await askText({ title: `Label #${l.pr}`, body: 'A short name for the layer (H0, F2, docs).', label: 'Label', value: l.role, confirm: 'Save' });
@@ -1117,9 +1119,9 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           >
             Label this layer…
           </button>
-          <button onClick={() => (close(), move(l.pr, -1))}>Merge earlier</button>
-          <button onClick={() => (close(), move(l.pr, 1))}>Merge later</button>
-          <button
+          <button role="menuitem" onClick={() => (close(), move(l.pr, -1))}>Merge earlier</button>
+          <button role="menuitem" onClick={() => (close(), move(l.pr, 1))}>Merge later</button>
+          <button role="menuitem"
             onClick={async () => {
               close();
               try {
@@ -1135,7 +1137,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </>
       )}
       {l.state === 'skipped' && (
-        <button
+        <button role="menuitem"
           onClick={async () => {
             close();
             try {
@@ -1150,7 +1152,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {stack.layers.length > 1 && (
-        <button
+        <button role="menuitem"
           className="danger"
           onClick={async () => {
             close();
@@ -1319,14 +1321,14 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           <Icon name="sparkle" size={16} />
         </button>
       )}
-      <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="More for the stack">
+      <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="More for the stack" menu="More for the stack">
         {(close) => (
           <div className="review-menu">
-            <button disabled={syncing} onClick={() => (close(), sync())}>
+            <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>
               {syncing ? 'Refreshing…' : 'Refresh from GitHub'}
             </button>
-            <button onClick={() => (close(), copyReviewLink(stack.id))}>Copy link</button>
-            {canShare && <button onClick={() => (close(), shareReviewLink(stack.id, stack.title))}>Share link…</button>}
+            <button role="menuitem" onClick={() => (close(), copyReviewLink(stack.id))}>Copy link</button>
+            {canShare && <button role="menuitem" onClick={() => (close(), shareReviewLink(stack.id, stack.title))}>Share link…</button>}
             {stackItems(close)}
             {stack.state === 'open' && <OwnerItems stack={stack} close={close} onStack={setStack} />}
           </div>

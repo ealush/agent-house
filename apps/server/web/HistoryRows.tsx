@@ -5,9 +5,7 @@ import type { HistoryItem } from './api.ts';
 import { Icon } from './icons.tsx';
 import { age, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
-import { useDismiss } from './useDismiss.ts';
-import { ActionSheet } from './sheet.tsx';
-import { createPortal } from 'react-dom';
+import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { historyLine } from './sessionLine.tsx';
 
 /**
@@ -21,9 +19,6 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // A finger held on a row: Resume, Fork, Hide, as iOS lists open a menu (PressMenu.tsx).
   const press = usePressMenu();
-  const menuRow = useRef<HTMLSpanElement>(null);
-  // A phone's menu is an action sheet, which closes itself (scrim, Cancel, a drag down).
-  useDismiss(menuFor !== null && !narrow, menuRow, () => setMenuFor(null));
   return (
     <ul className="rows history-list">
       {press.menu}
@@ -83,37 +78,18 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
                 </span>
                 <span className="when">{age(h.at)}</span>
                 {touch ? (
-                  <span className="row-actions" ref={open ? menuRow : undefined}>
-                    <button className="icon-btn small" aria-label={`More for ${h.title}`} aria-expanded={open} onClick={() => setMenuFor(open ? null : key)}>
-                      <Icon name="more" size={16} />
-                    </button>
-                    {open &&
-                      (() => {
-                        const items = (
-                          <>
-                            <button onClick={() => { setMenuFor(null); onResume(h); }}>{h.interrupted ? 'Restore' : 'Resume'}</button>
-                            {canFork && <button onClick={() => { setMenuFor(null); onFork?.(h); }}>Fork…</button>}
-                            {canMove && <button onClick={() => { setMenuFor(null); onMove?.(h); }}>Move to another host…</button>}
-                            <button className="danger" onClick={() => { setMenuFor(null); onForget(h); }}>Hide</button>
-                          </>
-                        );
-                        // On a phone, the same action sheet as a session's menu.
-                        return narrow ? (
-                          createPortal(
-                            <ActionSheet onClose={() => setMenuFor(null)}>
-                              <div className="menu sheet" role="menu" aria-label={h.title} style={{ margin: 0 }}>
-                                {items}
-                              </div>
-                            </ActionSheet>,
-                            document.body,
-                          )
-                        ) : (
-                          <div className="menu row-menu" role="menu">
-                            {items}
-                          </div>
-                        );
-                      })()}
-                  </span>
+                  <HistoryMenu
+                    h={h}
+                    open={open}
+                    narrow={narrow}
+                    onOpenChange={(o) => setMenuFor(o ? key : null)}
+                    items={[
+                      { id: 'resume', label: h.interrupted ? 'Restore' : 'Resume', onAction: () => onResume(h) },
+                      ...(canFork ? [{ id: 'fork', label: 'Fork…', onAction: () => onFork?.(h) }] : []),
+                      ...(canMove ? [{ id: 'move', label: 'Move to another host…', onAction: () => onMove?.(h) }] : []),
+                      { id: 'hide', label: 'Hide', danger: true, onAction: () => onForget(h) },
+                    ]}
+                  />
                 ) : (
                 <span className="row-actions">
                   <button className="btn small resume" onClick={() => onResume(h)} title={h.interrupted ? 'Resume it in its conversation; if it was working, tell it where it stopped' : undefined}>
@@ -140,5 +116,18 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
         );
       })}
     </ul>
+  );
+}
+
+/** A row's ··· on a touch screen (AhMenu): a dropdown on an iPad, an action sheet on a phone. */
+function HistoryMenu({ h, open, narrow, onOpenChange, items }: { h: HistoryItem; open: boolean; narrow: boolean; onOpenChange: (open: boolean) => void; items: MenuAction[] }) {
+  const more = useRef<HTMLButtonElement>(null);
+  return (
+    <span className="row-actions">
+      <button ref={more} className="icon-btn small" aria-label={`More for ${h.title}`} aria-expanded={open} onClick={() => onOpenChange(!open)}>
+        <Icon name="more" size={16} />
+      </button>
+      <AhMenu label={h.title} trigger={more} open={open} onOpenChange={onOpenChange} sheet={narrow} items={items} className="row-menu" />
+    </span>
   );
 }

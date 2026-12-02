@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Icon } from './icons.tsx';
 
 // One menu for every ··· and row menu (A11Y-14): a real menu to a screen reader (menu,
 // menuitem, menuitemcheckbox), arrow keys and typeahead, Escape and focus back to where it
@@ -30,6 +31,8 @@ export type MenuAction = {
   end?: ReactNode;
   /** A screen reader's name when the label alone isn't it. */
   ariaLabel?: string;
+  /** A second line under the label (what a Space holds). */
+  detail?: string;
   /** The label's own class (an agent's name under its logo). */
   labelClassName?: string;
   danger?: boolean;
@@ -41,15 +44,29 @@ export type MenuAction = {
 
 export type MenuEntry =
   | MenuAction
-  | { separator: true }
+  | { separator: true; id?: string }
   /** Items under a heading (a screen reader hears the group's name). */
-  | { section: string; id: string; className?: string; style?: CSSProperties; items: MenuAction[] };
+  | {
+      /** Its heading ('' for none: a group only a screen reader hears, by `label`). */
+      section: string;
+      id: string;
+      label?: string;
+      className?: string;
+      style?: CSSProperties;
+      items: MenuAction[];
+      labelClassName?: string;
+      labelTitle?: string;
+      /** One of its items is the choice (menuitemradio): the one `checked`. */
+      radio?: boolean;
+    };
 
 export type AhMenuProps = {
   /** The menu's name (its button's, usually). */
   label: string;
   /** The button that opens it: the popover is placed against it, and focus goes back to it. */
   trigger: RefObject<HTMLElement | null>;
+  /** Where focus goes once it's shut when the button itself is hidden then (a row's ···). */
+  returnFocus?: RefObject<HTMLElement | null>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: MenuEntry[];
@@ -141,7 +158,8 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
   // The first item takes focus once the menu is placed (hidden until then, it can't).
   const placed = sheet || !!at;
   useEffect(() => {
-    if (placed) box.current?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])')?.focus({ preventScroll: true });
+    // On the current choice, as a native menu opens; else the first item.
+    if (placed) (box.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]') ?? box.current?.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])'))?.focus({ preventScroll: true });
   }, [placed]);
   useEffect(() => {
     const down = (e: PointerEvent) => {
@@ -166,11 +184,11 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
       close();
     }
   };
-  const item = (a: MenuAction) => (
+  const item = (a: MenuAction, radio?: boolean) => (
     <button
       key={a.id}
       type="button"
-      role={a.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      role={radio ? 'menuitemradio' : a.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-checked={a.checked}
       aria-label={a.ariaLabel}
       aria-disabled={a.disabled || undefined}
@@ -183,8 +201,12 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
       }}
     >
       {a.icon}
-      <span className={a.labelClassName ?? 'grow'}>{a.label}</span>
-      {a.checked && <span className="check" aria-hidden>✓</span>}
+      <span className={a.labelClassName ?? 'grow'}>{a.detail ? <><span>{a.label}</span><span className="menu-item-detail">{a.detail}</span></> : a.label}</span>
+      {a.checked && (
+        <span className="check" aria-hidden>
+          <Icon name="check" size={15} />
+        </span>
+      )}
       {a.end}
     </button>
   );
@@ -205,11 +227,13 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
         'separator' in e ? (
           <div key={`sep-${i}`} role="separator" className="menu-sep" />
         ) : 'section' in e ? (
-          <div key={e.id} role="group" aria-label={e.section} className={e.className} style={e.style}>
-            <span className="menu-section-label" aria-hidden>
-              {e.section}
-            </span>
-            {e.items.map(item)}
+          <div key={e.id} role="group" aria-label={e.label ?? e.section} className={e.className} style={e.style}>
+            {e.section && (
+              <span className={`menu-section-label ${e.labelClassName ?? ''}`} title={e.labelTitle} aria-hidden>
+                {e.section}
+              </span>
+            )}
+            {e.items.map((a) => item(a, e.radio))}
           </div>
         ) : (
           item(e)

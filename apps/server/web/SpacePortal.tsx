@@ -1,6 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
-import { createPortal } from 'react-dom';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -24,10 +23,9 @@ import { askConfirm } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { noteTitle, type Note } from './notes.ts';
-import { ActionSheet, SheetBar } from './sheet.tsx';
+import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { useDismiss } from './useDismiss.ts';
-import { focusFirst } from './rove.ts';
+import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import {
   buildSpaceChiefBrief,
   chiefsInSpace,
@@ -135,42 +133,29 @@ export function spaceAbilities({ space, spaceName, host, home, windows, allWindo
  */
 export function SpaceMenu({ spaceName, path, abilities, narrow, onTool, onSettings }: { spaceName: string; path: string | null; abilities: ReturnType<typeof spaceAbilities>; narrow: boolean; onTool: (tool: SpaceTool) => void; onSettings?: () => void }) {
   const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  useDismiss(open && !narrow, wrap, () => setOpen(false));
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => focusFirst(menu.current));
-  }, [open]);
+  const button = useRef<HTMLButtonElement>(null);
   const a = abilities;
-  const item = (label: string, icon: IconName, run: () => void) => (
-    <button key={label} role="menuitem" onClick={() => (setOpen(false), run())}>
-      <span className="grow">{label}</span>
-      <Icon name={icon} size={15} />
-    </button>
-  );
-  const body = (
-    <div ref={menu} data-rove role="menu" aria-label={`${spaceName} Space`} className={narrow ? 'menu sheet' : 'menu space-menu'} style={narrow ? { margin: 0 } : undefined}>
-      {path && (
-        <div className="menu-section space-menu-path" role="presentation" title="The Space's own folder: its preferences, memory and artifacts">
-          {path}
-        </div>
-      )}
-      {a.filesRoot && item('Files', 'files', () => onTool('files'))}
-      {a.supportsFleet && item('Tasks', 'queue', () => onTool('tasks'))}
-      {a.supportsSpaceContext && item('Knowledge', 'sparkle', () => onTool('memory'))}
-      {a.supportsSpaceContext && item('Context', 'view', () => onTool('context'))}
-      <hr />
-      {a.absPath && item('New note', 'note', () => onTool('note'))}
-      {a.supportsSupervision && item(a.chiefs.length ? 'Another Chief of Staff…' : 'Start Chief of Staff…', 'flag', () => onTool('chief'))}
-      {onSettings && item('Space settings…', 'gear', onSettings)}
-    </div>
-  );
+  const item = (label: string, icon: IconName, run: () => void): MenuAction => ({ id: label, label, onAction: run, end: <Icon name={icon} size={15} /> });
+  const tools = [
+    a.filesRoot && item('Files', 'files', () => onTool('files')),
+    a.supportsFleet && item('Tasks', 'queue', () => onTool('tasks')),
+    a.supportsSpaceContext && item('Knowledge', 'sparkle', () => onTool('memory')),
+    a.supportsSpaceContext && item('Context', 'view', () => onTool('context')),
+  ].filter((x): x is MenuAction => !!x);
+  const items: MenuEntry[] = [
+    // The Space's own folder heads its tools: its preferences, memory and artifacts.
+    ...(path ? [{ section: path, id: 'space-path', labelClassName: 'space-menu-path', labelTitle: "The Space's own folder: its preferences, memory and artifacts", items: tools }] : tools),
+    { separator: true },
+    ...(a.absPath ? [item('New note', 'note', () => onTool('note'))] : []),
+    ...(a.supportsSupervision ? [item(a.chiefs.length ? 'Another Chief of Staff…' : 'Start Chief of Staff…', 'flag', () => onTool('chief'))] : []),
+    ...(onSettings ? [item('Space settings…', 'gear', onSettings)] : []),
+  ];
   return (
-    <span className="menu-wrap space-menu-wrap" ref={wrap}>
-      <button type="button" className={narrow ? 'icon-btn round' : 'icon-btn'} aria-haspopup="menu" aria-expanded={open} aria-label={`${spaceName} Space`} title={`${spaceName}: files, tasks, knowledge, Chief of Staff, settings`} onClick={() => setOpen(!open)}>
+    <span className="menu-wrap space-menu-wrap">
+      <button ref={button} type="button" className={narrow ? 'icon-btn round' : 'icon-btn'} aria-haspopup="menu" aria-expanded={open} aria-label={`${spaceName} Space`} title={`${spaceName}: files, tasks, knowledge, Chief of Staff, settings`} onClick={() => setOpen(!open)}>
         <Icon name="stack" size={narrow ? 19 : 18} />
       </button>
-      {open && (narrow ? createPortal(<ActionSheet onClose={() => setOpen(false)}>{body}</ActionSheet>, document.body) : body)}
+      <AhMenu label={`${spaceName} Space`} trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} items={items} className="space-menu" />
     </span>
   );
 }
