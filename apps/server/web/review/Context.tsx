@@ -184,7 +184,7 @@ export function ContextCard({
               <Icon name="chat" size={14} /> {said ? `${g.comments} comment${g.comments === 1 ? '' : 's'}${g.threads.total ? ` · ${g.threads.open} of ${g.threads.total} threads open` : ''}${g.reviews.length ? ` · ${g.reviews.length} review${g.reviews.length === 1 ? '' : 's'}` : ''}` : 'No comments on GitHub'}
             </button>
           </p>
-        ) : failure && !ctx ? null : (
+        ) : failure ? null : (
           <p className="ctx-meta hint">{ctx ? 'GitHub had nothing to say about it.' : 'Reading it on GitHub…'}</p>
         )}
         {failure}
@@ -294,7 +294,7 @@ export function Conversation({ ctx, image, failure }: { ctx: LayerContext | null
   return (
     <>
       {failure}
-      {(ctx || !failure) && <ConversationBody ctx={ctx} image={image} />}
+      {(ctx?.github || !failure) && <ConversationBody ctx={ctx} image={image} />}
     </>
   );
 }

@@ -45,6 +45,8 @@ export type LayerContext = {
   } | null;
   events: ContextEvent[];
   /** Who the host's gh is signed in as: on their own PR a review can only comment. */
+  /** Why GitHub's side couldn't be read just now; github is then the last answer, or null. */
+  githubError?: string;
   viewer?: string | null;
 };
 export type LayerChecksDetail = { head: string; runs: LayerCheckRun[]; passedAbove: { pr: number; role: string } | null };

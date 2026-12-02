@@ -979,8 +979,9 @@ export function LayerView({
       live = false;
     };
   }, [ctxKey, stack.id]);
-  const ctxError = ctx?.key === ctxKey ? ctx.error : null;
-  const ctxFailed = (what: string) => ctxError && <ReadFailed what={what} error={ctxError} stale={!!context} busy={ctxLoading} onRetry={() => setCtxTry((n) => n + 1)} />;
+  // The host couldn't be asked, or GitHub didn't answer it (the host says so beside its own record).
+  const ctxError = ctx?.key === ctxKey ? (ctx.error ?? ctx.data?.githubError ?? null) : null;
+  const ctxFailed = (what: string) => ctxError && <ReadFailed what={what} error={ctxError} stale={!!context?.github} busy={ctxLoading} onRetry={() => setCtxTry((n) => n + 1)} />;
   const image = (src: string) => api.imageUrl(stack.id, src);
   const viewsRef = useRef<HTMLDivElement>(null);
   // From the comment count in the context card: the conversation, brought up to read.

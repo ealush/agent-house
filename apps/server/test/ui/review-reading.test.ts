@@ -112,6 +112,28 @@ test('desktop: findings, conversation and history that could not be read say so,
   await ctx.close();
 });
 
+test('desktop: when GitHub itself fails to answer, the layer says it couldn\'t read GitHub, not that GitHub had nothing to say', { skip, timeout: 120_000 }, async () => {
+  await fetched(1);
+  host.gh((st) => (st.contextDown = true));
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/1`);
+  const about = page.getByRole('region', { name: 'About this pull request' });
+  const failed = about.getByRole('alert').filter({ hasText: "Couldn't read it on GitHub" });
+  await failed.waitFor({ timeout: 20_000 });
+  assert.match(await failed.innerText(), /GitHub had trouble answering|502/);
+  assert.equal(await about.getByText('GitHub had nothing to say about it.').count(), 0, 'a failure is not "nothing to say"');
+  await page.getByRole('tab', { name: /Conversation/ }).click();
+  await page.getByRole('alert').filter({ hasText: "Couldn't read the conversation" }).waitFor();
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-github-down.png') });
+  // GitHub answers again: Try again reads it.
+  host.gh((st) => (st.contextDown = false));
+  await page.getByRole('tab', { name: /Changes/ }).click();
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await failed.waitFor({ state: 'detached', timeout: 20_000 });
+  await about.getByText('GitHub had nothing to say about it.').waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a stack that stops refreshing keeps what it read and says so', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
   await page.locator('.layer.phone').waitFor({ timeout: 20_000 });

@@ -124,6 +124,8 @@ export type LayerContext = {
   pr: number;
   url: string;
   github: Omit<PrContext, 'events'> | null;
+  /** Why GitHub's side couldn't be read just now (github is then the last answer, or null). Absent when it was. */
+  githubError?: string;
   events: ContextEvent[];
   /** Who this host's gh is signed in as: on their own PR, a review can only comment (reviewVerdict). */
   viewer: string | null;
@@ -1283,7 +1285,8 @@ export class ReviewService {
   /** Refresh one stack from GitHub and fetch its revisions. One at a time per stack. */
   sync(id: string, force = false): Promise<void> {
     // Refresh from GitHub reads each layer's context again too: comments and labels change without a push.
-    if (force) for (const k of this.contexts.keys()) if (k.startsWith(`${id}:`)) this.contexts.delete(k);
+    // (Marked stale, not dropped: when GitHub then fails to answer, the last answer is still there to show.)
+    if (force) for (const [k, v] of this.contexts) if (k.startsWith(`${id}:`)) v.at = 0;
     const running = this.syncs.get(id);
     if (running) return running;
     const task = this.doSync(id, force).finally(() => this.syncs.delete(id));
@@ -2468,13 +2471,28 @@ export class ReviewService {
    * its labels and reviews, and one history of what happened to it, on GitHub and in Review,
    * oldest first. GitHub's half is read fresh, at most once a minute per head.
    */
+  /** The newest context read for a layer at any head, for when GitHub can't answer now. */
+  private lastContext(id: string, pr: number): PrContext | null {
+    let best: { at: number; ctx: PrContext } | null = null;
+    for (const [k, v] of this.contexts) if (k.startsWith(`${id}:${pr}:`) && (!best || v.at > best.at)) best = v;
+    return best?.ctx ?? null;
+  }
+
   async context(id: string, pr: number): Promise<LayerContext> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     const key = `${id}:${pr}:${l.headSha}`;
     const hit = this.contexts.get(key);
-    const github = hit && now() - hit.at < 60 ? hit.ctx : await prContext(s.repoRoot, s.repo, pr);
-    if (github) {
+    let github: PrContext | null = null;
+    let githubError: string | undefined;
+    try {
+      github = hit && now() - hit.at < 60 ? hit.ctx : await prContext(s.repoRoot, s.repo, pr);
+    } catch (e) {
+      // GitHub didn't answer: Review's own record still comes, with the last answer if there was one.
+      githubError = e instanceof GhError ? e.message : 'GitHub had trouble answering';
+      github = hit?.ctx ?? this.lastContext(id, pr);
+    }
+    if (github && !githubError) {
       this.contexts.set(key, { at: now(), ctx: github });
       this.bodies.set(`${id}:${pr}`, github.body);
     }
@@ -2505,7 +2523,7 @@ export class ReviewService {
     for (const x of decided) if (x.at) review.push({ source: 'review', at: iso(x.at), kind: 'decision', who: 'You', bot: false, text: 'decided', body: x.text, url: null, state: null, ref: null });
     const events = [...(github?.events ?? []).map((e): ContextEvent => ({ ...e, source: 'github' })), ...review].sort((a, b) => a.at.localeCompare(b.at));
     const about = github ? (({ events: _events, ...rest }) => rest)(github) : null;
-    return { pr, url: l.url, github: about, events, viewer: await ghViewer(s.repoRoot) };
+    return { pr, url: l.url, github: about, ...(githubError ? { githubError } : {}), events, viewer: await ghViewer(s.repoRoot) };
   }
 
   /** A layer's pull request description, as GitHub has it now (the list keeps the last synced copy). */

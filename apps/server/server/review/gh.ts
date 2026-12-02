@@ -615,16 +615,12 @@ function toEvent(v: unknown): PrEvent | null {
 }
 
 /** A PR's context from GitHub in two reads: the PR with its timeline, then what its description names. null when gh can't say. */
+/** A PR's context on GitHub; null when GitHub has no such PR. GitHub failing to answer throws (GhError), so it isn't taken for "nothing to say". */
 export async function prContext(root: string, repo: string, n: number): Promise<PrContext | null> {
   const [owner, name] = repo.split('/');
   if (!owner || !name) return null;
-  let p: Record<string, unknown> | undefined;
-  try {
-    const v = await ghJson<{ data?: { repository?: { pullRequest?: Record<string, unknown> } } }>(root, ['api', 'graphql', '-f', `query=${CONTEXT}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `n=${n}`]);
-    p = v.data?.repository?.pullRequest;
-  } catch {
-    return null;
-  }
+  const v = await ghJson<{ data?: { repository?: { pullRequest?: Record<string, unknown> } } }>(root, ['api', 'graphql', '-f', `query=${CONTEXT}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `n=${n}`]);
+  const p = v.data?.repository?.pullRequest;
   if (!p) return null;
   const nodes = (k: string) => ((p[k] as { nodes?: unknown[] } | undefined)?.nodes ?? []).filter(Boolean);
   const total = (k: string) => Number((p[k] as { totalCount?: unknown } | undefined)?.totalCount ?? 0);
