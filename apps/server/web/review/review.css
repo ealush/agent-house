@@ -5068,3 +5068,36 @@ button.findings-label {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* ---------- a finding's place: a link to its line in the diff */
+
+.finding-meta .where-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.review-diff .dl.flash {
+  animation: dl-flash 1.6s var(--ease);
+}
+
+@keyframes dl-flash {
+  0%,
+  40% {
+    box-shadow: inset 3px 0 0 var(--accent);
+    background: var(--accent-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-diff .dl.flash {
+    animation: none;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
