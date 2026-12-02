@@ -11,7 +11,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1234,4 +1235,55 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
   await until(() => !alive(), 10_000, 'terminated by Ctrl+Enter');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+// Accessibility, checked by axe on what people use most, at a phone's and a desktop's size: a new
+// violation fails here (A11Y-16). One rule is left out on purpose: meta-viewport flags
+// maximum-scale=1, which keeps iOS from zooming into a field as it's focused; iOS Safari
+// still lets a person pinch to zoom whatever the page says.
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+test('axe: no accessibility violations on the inbox, a session and its menu, Settings, the switcher, the palette and New session, on a phone and a desktop', { skip, timeout: 120_000 }, async () => {
+  const uid = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === 'zz-idle').uid;
+  const found: string[] = [];
+  for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
+    // The page's CSP refuses inline scripts: axe is put in for the check only.
+    const ctx = await browser.newContext({ ...opts, bypassCSP: true });
+    const { page, errors } = await open(ctx);
+    const check = async (where: string, scope = 'document') => {
+      await page.waitForTimeout(400);
+      if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: AXE });
+      const v = await page.evaluate(async (sel) => {
+        const root = sel === 'document' ? document : document.querySelector(sel)!;
+        const r = await (window as unknown as { axe: { run: (n: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }> } }).axe.run(root, { rules: { 'meta-viewport': { enabled: false } }, resultTypes: ['violations'] });
+        return r.violations.map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);
+      }, scope);
+      found.push(...v.map((x) => `${device} ${where}: ${x}`));
+    };
+    await page.locator('.rows .row:visible, .side-row:visible').first().waitFor();
+    await check('inbox');
+    await page.goto(`${url}#${uid}`, { waitUntil: 'networkidle' });
+    await check('session');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menu', { name: 'More' }).waitFor();
+    await check('session menu');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu', { name: 'More' }).waitFor({ state: 'detached' });
+    if (device === 'desktop') {
+      for (const [where, chord] of [['switcher', 'Control+Shift+K'], ['palette', 'Control+Shift+P'], ['new session', 'Control+Shift+Enter']] as const) {
+        await page.keyboard.press(chord);
+        await page.locator('dialog[open], .ns-screen').first().waitFor();
+        await check(where);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      }
+    }
+    for (const hash of ['settings', 'notes', 'review', 'jobs', 'usage']) {
+      await page.goto(`${url}#${hash}`, { waitUntil: 'networkidle' });
+      await check(hash);
+    }
+    assert.deepEqual(errors.filter((e) => !/Content Security Policy/.test(e)), []);
+    await ctx.close();
+  }
+  assert.deepEqual(found, []);
 });

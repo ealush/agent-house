@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 // One type ramp, one radius scale, four weights: the stylesheets may not drift
 // back to 12.5px text or 9px corners. Fluid sizes (em, rem, clamp) are exempt.
@@ -52,4 +52,54 @@ test('muted and faint text read at 4.5:1 on the page and the sidebar', () => {
         assert.ok(r >= 4.5, `${sel} --${fg} on --${bg} is ${r.toFixed(2)}:1`);
       }
   }
+});
+
+// Motion goes through the tokens (tokens.css, motion.ts): a curve written out anywhere else is
+// how the iPhone sheet's ended up copied into 15 places.
+test('no easing curve is written out outside tokens.css and motion.ts', () => {
+  const root = new URL('../web/', import.meta.url);
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(css|tsx?)$/.test(f) && !['tokens.css', 'motion.ts'].includes(f));
+  const found = files.flatMap((f) =>
+    readFileSync(new URL(f, root), 'utf8')
+      .split('\n')
+      .flatMap((l, i) => (/cubic-bezier\(/.test(l) ? [`web/${f}:${i + 1}`] : [])),
+  );
+  assert.deepEqual(found, []);
+});
+
+// What still has to move onto the tokens, file by file (web parity stack 3, layer 9): these
+// counts may only fall. A raw duration in a transition or animation, a font size in px, an
+// icon at a size off the scale. Lower a number when you take some out; never raise one.
+const RATCHET: Record<string, { durations: number; fontPx: number }> = {
+  'web/styles.css': { durations: 41, fontPx: 275 },
+  'web/site-theme.css': { durations: 2, fontPx: 10 },
+  'web/gui/gui.css': { durations: 7, fontPx: 36 },
+  'web/review/review.css': { durations: 12, fontPx: 158 },
+};
+/** The icon sizes the app's scale has (tokens.css --icon-*). */
+const ICON_SCALE = new Set([12, 14, 16, 18, 20, 22, 24, 28]);
+const ICON_OFF_SCALE = 64;
+
+const counts = (file: string) => {
+  const lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n');
+  return {
+    durations: lines.filter((l) => /(?<![\w.#-])\d*\.?\d+m?s\b/.test(l) && !/^\s*\/?\*/.test(l)).length,
+    fontPx: lines.filter((l) => /font-size:\s*[0-9.]+px/.test(l) || /font:\s*(?:\d{3}\s+)?[0-9.]+px/.test(l)).length,
+  };
+};
+
+for (const [file, budget] of Object.entries(RATCHET)) {
+  test(`${file}: raw durations and px font sizes only ever fall`, () => {
+    const now = counts(file);
+    assert.ok(now.durations <= budget.durations, `${now.durations} raw durations, over ${budget.durations}: use --dur-* and --spring-* (tokens.css)`);
+    assert.ok(now.fontPx <= budget.fontPx, `${now.fontPx} px font sizes, over ${budget.fontPx}: use the text styles (tokens.css)`);
+  });
+}
+
+test('icons stay on the size scale (only fewer off it)', () => {
+  const root = new URL('../web/', import.meta.url);
+  const off = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.tsx'))
+    .flatMap((f) => [...readFileSync(new URL(f, root), 'utf8').matchAll(/<Icon[^>]*size=\{(\d+)\}/g)].filter((m) => !ICON_SCALE.has(Number(m[1]))).map((m) => `web/${f} ${m[0]}`));
+  assert.ok(off.length <= ICON_OFF_SCALE, `${off.length} icons off the scale, over ${ICON_OFF_SCALE}:\n${off.join('\n')}`);
 });

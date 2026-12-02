@@ -132,6 +132,13 @@
   /* 1, or 0 under Reduce Motion: multiply a distance by it to keep a fade and drop the move. */
   --motion-scale: 1;
 
+  /* icons: the scale an icon's size comes from (Icon size={…}; test/design.test.ts holds it) */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 18px;
+  --icon-xl: 20px;
+
   /* hit areas: what a pointer can land on, a finger's 44pt on touch (.hit grows a small
      control's target to it without taking the room) */
   --hit: 32px;
