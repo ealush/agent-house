@@ -31,7 +31,7 @@ export function usePressMenu(): { bind: (items: () => PressItem[]) => Partial<Re
     let el: HTMLElement | null = null;
     const press = contextMenu(() => {
       if (!el) return;
-      haptic();
+      haptic('rigid');
       setAt({ el, items: items() });
     });
     return {

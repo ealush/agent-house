@@ -57,7 +57,7 @@ function place(box: HTMLElement | null, front: HTMLElement | null, to: number, m
   box.classList.toggle('open', to < 0);
   const full = -to > box.offsetWidth * FULL;
   // Past the point where letting go runs the outermost action, and back: a tick each way, as Mail's.
-  if (full !== box.classList.contains('full') && !animate) haptic();
+  if (full !== box.classList.contains('full') && !animate) haptic('threshold');
   box.classList.toggle('full', full);
 }
 
