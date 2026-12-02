@@ -550,3 +550,57 @@ test('desktop: something loading shows nothing for a beat, then its shape, not a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** What a screen reader is told about a combobox: its role, its list, and the option current now. */
+const comboState = (page: Page) =>
+  page.evaluate(() => {
+    const input = document.activeElement as HTMLElement;
+    const list = document.getElementById(input.getAttribute('aria-controls') ?? '');
+    const current = document.getElementById(input.getAttribute('aria-activedescendant') ?? '');
+    return {
+      role: input.getAttribute('role'),
+      expanded: input.getAttribute('aria-expanded'),
+      list: list?.getAttribute('role') ?? null,
+      current: current?.getAttribute('role') === 'option' && current.getAttribute('aria-selected') === 'true' && list?.contains(current) ? current.textContent : null,
+    };
+  });
+
+test('desktop: the switcher and the command palette are comboboxes: the current option is read as the arrows move, Enter picks, Escape closes and focus comes back', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // From the inbox: a row has focus (no terminal there to take it on its own).
+  const { page, errors } = await open(ctx);
+  const row = page.locator('.rows .row', { hasText: 'alpha' }).first();
+  await row.focus();
+  // The switcher.
+  await page.keyboard.press('Control+Shift+K');
+  await page.locator('dialog.switcher[open] input').waitFor();
+  const first = await comboState(page);
+  assert.deepEqual({ role: first.role, expanded: first.expanded, list: first.list }, { role: 'combobox', expanded: 'true', list: 'listbox' });
+  assert.ok(first.current, 'an option is current');
+  await page.keyboard.press('ArrowDown');
+  const second = await comboState(page);
+  assert.ok(second.current && second.current !== first.current, `the current option moved: ${first.current} → ${second.current}`);
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.switcher').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.matches('.rows .row') && document.activeElement.textContent?.includes('alpha'), null, { timeout: 5000 });
+  // Enter picks: bravo, typed for.
+  await page.keyboard.press('Control+Shift+K');
+  await page.locator('dialog.switcher[open] input').fill('bravo');
+  await page.waitForFunction(() => /bravo/.test(document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '')?.textContent ?? ''));
+  await page.keyboard.press('Enter');
+  await page.locator('dialog.switcher').waitFor({ state: 'detached' });
+  await page.waitForFunction((uid) => location.hash.includes(uid), await uidOf('bravo'));
+  // The command palette.
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('dialog.palette-tree[open] input').waitFor();
+  await page.waitForFunction(() => !!document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? ''));
+  const p1 = await comboState(page);
+  assert.deepEqual({ role: p1.role, list: p1.list }, { role: 'combobox', list: 'listbox' });
+  await page.keyboard.press('ArrowDown');
+  const p2 = await comboState(page);
+  assert.ok(p2.current && p2.current !== p1.current, 'the palette\'s current option moved');
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.palette-tree').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

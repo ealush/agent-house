@@ -31,6 +31,7 @@ import {
 } from './shortcuts.ts';
 import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
+import { useCombobox } from './combobox.ts';
 import { AgentLogo } from './logos.tsx';
 import { Loading } from './states.tsx';
 
@@ -489,6 +490,8 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
     return el.selectionStart === el.selectionEnd && el.selectionStart === (pos === 'start' ? 0 : el.value.length);
   };
 
+  // A combobox to a screen reader: the current command is read as the arrows move (combobox.ts).
+  const cb = useCombobox(index, rows.length, { label: here?.label ?? 'Commands', scroll: false });
   return (
     <dialog
       ref={ref}
@@ -548,7 +551,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         placeholder={here && stack.length > 1 ? `Search ${here.label}…` : 'Search commands and categories…'}
         enterKeyHint="go"
         aria-label="Search"
-        aria-controls="palette-list"
+        {...cb.input}
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
@@ -558,18 +561,16 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         }}
       />
       {/* A new level slides in from the side it lives on: deeper from the right, back from the left. */}
-      <ul ref={listRef} id="palette-list" role="listbox" key={stack.map((n) => n.key).join('/')} className={drill ? `drill-${drill}` : ''}>
+      <ul ref={listRef} {...cb.list} key={stack.map((n) => n.key).join('/')} className={drill ? `drill-${drill}` : ''}>
         {rows.map((row, idx) => {
           const { node, trail } = row;
           const chord = node.command ? hintChord(node.command, mac, overrides) : null;
           return (
-            <li key={[...trail.map((t) => t.key), node.key].join('/')}>
+            <li key={[...trail.map((t) => t.key), node.key].join('/')} role="presentation">
               <button
                 type="button"
-                tabIndex={-1}
+                {...cb.option(idx)}
                 className={`cmd-row ${idx === index ? 'on' : ''} ${node.children ? 'group' : ''}`}
-                role="option"
-                aria-selected={idx === index}
                 title={node.detail}
                 onMouseMove={() => idx !== index && setI(idx)}
                 onClick={() => choose(row)}
