@@ -326,6 +326,15 @@ export function LayerView({
   // A finding's line to bring into view in the diff (its Show in the diff).
   const [jump, setJump] = useState<{ path: string; line: number | null; n: number } | null>(null);
   const findingsRef = useRef<HTMLElement>(null);
+  // The diff bar's height, for file headers to pin under it (--bar-h).
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  const [barH, setBarH] = useState(0);
+  useEffect(() => {
+    if (!bar || narrow) return;
+    const ro = new ResizeObserver(() => setBarH(Math.round(bar.getBoundingClientRect().height)));
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [bar, narrow]);
   // Expandable CI checks detail tray (auto-opens when checks fail; loads on demand).
   const [checksOpen, setChecksOpen] = useState(layer.checks.fail > 0);
   const [checksDetail, setChecksDetail] = useState<{ key: string; data: LayerChecksDetail } | { key: string; error: string } | null>(null);
@@ -1169,9 +1178,9 @@ export function LayerView({
   );
 
   const diffPane = (
-    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}`}>
+    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}`} style={barH ? ({ '--bar-h': `${barH}px` } as React.CSSProperties) : undefined}>
       {!narrow && findingsSection}
-      <div className="diff-bar">
+      <div className="diff-bar" ref={setBar}>
         <Seg<Mode>
           label="Diff"
           value={mode}

@@ -5235,3 +5235,30 @@ button.findings-label {
 .viewed-box input {
   accent-color: var(--done);
 }
+
+/* ---------- a file's header stays in view while you read its lines */
+
+/* clip, not hidden: hidden made each file its own scroll container, so its header could
+   never stick to the page's. The whole row sticks (Viewed and Discuss with the path),
+   under the diff bar on a desktop (--bar-h, measured) and under a phone's title bar. */
+.review-diff .diff-block {
+  overflow: clip;
+}
+
+.review-diff .diff-file-row {
+  position: sticky;
+  top: var(--bar-h, 0px);
+  z-index: 1;
+}
+
+.review-diff .diff-file {
+  position: static;
+}
+
+.layer.phone .review-diff .diff-file-row {
+  top: 26px;
+}
+
+.review-diff .diff-fold.more {
+  border-top: 1px solid var(--line);
+}

@@ -338,3 +338,45 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** Where a file's header sits against what it should stay under, scrolled to the middle of its lines. */
+async function pinned(page: import('playwright-core').Page, under: () => Promise<number>) {
+  const block = page.locator('.review-diff section[data-path="big.ts"]');
+  const row = block.locator('.diff-file-row');
+  if ((await row.locator('.diff-file').getAttribute('aria-expanded')) === 'false') await row.locator('.diff-file').click();
+  await block.locator('.dl[data-n="200"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(150);
+  const top = (await row.boundingBox())!.y;
+  return { top, under: await under() };
+}
+
+test('desktop: a long file shows its first 300 lines, then all on asking, and its header stays pinned under the diff bar', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  const block = page.locator('.review-diff section[data-path="big.ts"]');
+  await block.waitFor({ timeout: 20_000 });
+  await block.locator('.diff-file').click();
+  assert.equal(await block.locator('.dl').count(), 300, 'the first 300 lines');
+  const p = await pinned(page, async () => {
+    const b = (await page.locator('.layer-diff .diff-bar').boundingBox())!;
+    return b.y + b.height;
+  });
+  assert.ok(Math.abs(p.top - p.under) <= 2, `big.ts's header is pinned under the diff bar (header at ${p.top}, bar ends at ${p.under})`);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-pinned-header.png') });
+  await block.getByRole('button', { name: 'Show all 450 lines (150 more)' }).click();
+  assert.equal(await block.locator('.dl').count(), 450);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a long file’s header stays pinned under the title bar while you read it', { skip, timeout: 120_000 }, async () => {
+  await deepFinding();
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff' }).tap();
+  await page.locator('.review-diff section[data-path="big.ts"]').waitFor({ timeout: 20_000 });
+  const p = await pinned(page, async () => 0);
+  assert.ok(p.top >= 0 && p.top < 80, `big.ts's header is at the top of the screen (${Math.round(p.top)})`);
+  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'phone-pinned-header.png') }));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
