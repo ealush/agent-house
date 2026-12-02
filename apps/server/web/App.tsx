@@ -65,7 +65,7 @@ import { trackViewport } from './viewport.ts';
 import { glide, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord } from './status.ts';
-import { CommandPalette, Keycaps, Shortcuts, ShortcutsDialog, WhichKey, shortcutTitle, useCommand, usePaletteProvider } from './shortcuts.tsx';
+import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar } from './TabBar.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, settingsNodes, useSectionPart } from './settingsMenu.ts';
@@ -221,6 +221,8 @@ export function App({ onLock }: { onLock: () => void }) {
   const [switching, setSwitching] = useState(false);
   const [palette, setPalette] = useState(false);
   const [keymap, setKeymap] = useState(false);
+  // The palette and the shortcut table load on demand (warmed when idle), drawn as soon as they are here.
+  const commandViews = useCommandViews(palette || keymap);
   const [inboxSearch, setInboxSearch] = useState<InboxSearch>(() => ({ open: searchLink(), query: '' }));
   const [focusSearch, setFocusSearch] = useState(0);
   const [pastChatJump, setPastChatJump] = useState<{ host: string; uid: string; msgId: number } | null>(null);
@@ -1693,7 +1695,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
       </Suspense>
 
-      {keymap && <ShortcutsDialog onClose={() => setKeymap(false)} />}
+      {keymap && commandViews && <commandViews.ShortcutsDialog onClose={() => setKeymap(false)} />}
       {submap && (
         // Which-key, like Hyprland submaps in Omarchy: every key the mode answers, as keycaps.
         <div className="submap" role="status">
@@ -1733,8 +1735,8 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
 
-      {palette && (
-        <CommandPalette
+      {palette && commandViews && (
+        <commandViews.CommandPalette
           onClose={() => setPalette(false)}
           onRun={(node) => {
             setPalette(false);

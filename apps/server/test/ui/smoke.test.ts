@@ -175,6 +175,21 @@ test('desktop: Review opens from the keyboard and says what it needs', { skip, t
   await ctx.close();
 });
 
+test("desktop: the palette and the shortcut table say what each command does (their sentences load with them, after the page)", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('dialog.palette-tree[open] input').fill('toggle sidebar');
+  await page.locator('.palette-tree .cmd-detail', { hasText: 'Show or hide the sidebar.' }).waitFor();
+  await page.locator('dialog.palette-tree[open] input').fill('');
+  await page.keyboard.press('Escape');
+  await page.locator('.palette-tree').waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+/');
+  await page.locator('.keymap .hint', { hasText: 'Open the shortcut table.' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: the palette opens and closes from the keyboard', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);

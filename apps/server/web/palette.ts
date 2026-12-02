@@ -5,7 +5,7 @@
 // providers that mounted components register, so the tree only offers what can
 // run right now. Pure functions; the dialog is CommandPalette in shortcuts.tsx.
 import type { IconName } from './icons.tsx';
-import { COMMANDS, commandActive, fuzzy, type CommandId, type SearchTerms } from './shortcuts.ts';
+import { COMMANDS, commandActive, commandDetail, fuzzy, loadCommandDetails, type CommandId, type SearchTerms } from './shortcuts.ts';
 
 export type PaletteNode = {
   /** Unique within its parent; the path of keys identifies a node. */
@@ -146,13 +146,15 @@ const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 export async function resolveTree(spec: Spec = TREE, opts: { active?: (id: CommandId) => boolean; provide?: (id: ProviderId) => Promise<PaletteNode[]> } = {}): Promise<PaletteNode> {
   const active = opts.active ?? commandActive;
   const fill = opts.provide ?? provide;
+  // Rows carry their sentence; it loads with the palette's first opening, not with the page.
+  await loadCommandDetails();
   const walk = async (s: Spec): Promise<PaletteNode | null> => {
     const children: PaletteNode[] = [];
     for (const child of s.children) {
       if (typeof child === 'string') {
         const cmd = BY_ID.get(child);
         if (cmd && cmd.id !== 'command-palette' && active(cmd.id)) {
-          children.push({ key: cmd.id, label: cmd.label, detail: cmd.detail, command: cmd.id, ...(cmd.terms ? { terms: cmd.terms } : {}) });
+          children.push({ key: cmd.id, label: cmd.label, detail: commandDetail(cmd.id), command: cmd.id, ...(cmd.terms ? { terms: cmd.terms } : {}) });
         }
       } else if ('provider' in child) {
         children.push(...(await fill(child.provider)));
