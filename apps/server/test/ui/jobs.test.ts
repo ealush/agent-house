@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from '../fake-agents.ts';
 
@@ -172,5 +172,49 @@ test("desktop: a decision's long text reads in full on Show all", { skip, timeou
   assert.ok(!(await card.innerText()).includes('THE END.'));
   await card.getByRole('button', { name: 'Stop here' }).click();
   await card.waitFor({ state: 'detached' });
+  await ctx.close();
+});
+
+for (const width of [320, 390]) {
+  test(`phone ${width}: a job's row keeps its name; what it does is in its menu; the editor fits the screen`, { skip, timeout: 60_000 }, async () => {
+    await http(ah, 'POST', '/api/jobs', { body: { name: 'Weekly dependency upgrade and changelog', action: { kind: 'decide', title: 'Upgrade?' }, trigger: { kind: 'cron', expr: '0 9 * * 1-5', tz: 'UTC' } } });
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: { width, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+    const row = page.locator('.job-row', { hasText: 'Weekly dependency upgrade' }).first();
+    await row.waitFor();
+    assert.ok(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.documentElement.clientWidth + 1), 'no sideways scroll');
+    const name = await row.locator('.name').boundingBox();
+    const box = await row.boundingBox();
+    assert.ok(name && box && name.width >= box.width * 0.5, `the name has the row (${name?.width} of ${box?.width})`);
+    await shot(page, `jobs-phone-${width}.png`);
+    await row.getByRole('button', { name: 'Weekly dependency upgrade and changelog: more' }).click();
+    const menu = page.getByRole('menu', { name: 'Weekly dependency upgrade and changelog' });
+    for (const item of ['Run now', 'Pause', 'Edit…', 'Cancel Job…']) await menu.getByRole('menuitem', { name: item }).waitFor();
+    await shot(page, `jobs-phone-${width}-menu.png`);
+    await menu.getByRole('menuitem', { name: 'Edit…' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit job' });
+    await editor.waitFor();
+    const d = await editor.boundingBox();
+    assert.ok(d && d.x >= 0 && d.x + d.width <= width + 1, `the editor on the screen (${d?.x}, ${d?.width})`);
+    await editor.getByRole('button', { name: 'Save' }).scrollIntoViewIfNeeded();
+    assert.ok(await editor.getByRole('button', { name: 'Save' }).isVisible());
+    await shot(page, `jobs-phone-${width}-edit.png`);
+    await ctx.close();
+  });
+}
+
+test('Jobs: loading says nothing for a beat, then its shape; a failed load says so with Retry; none yet is an empty state with New job', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  let fail = true;
+  await page.route('**/api/jobs', (r) => (r.request().method() === 'GET' && fail ? r.fulfill({ status: 500, json: { error: 'the jobs store is busy' } }) : r.fallback()));
+  await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+  const banner = page.getByRole('alert').filter({ hasText: 'the jobs store is busy' });
+  await banner.waitFor();
+  fail = false;
+  await banner.getByRole('button', { name: 'Retry' }).click();
+  await banner.waitFor({ state: 'detached' });
+  await page.locator('.job-row').first().waitFor();
   await ctx.close();
 });

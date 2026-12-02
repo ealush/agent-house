@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostApi, Job, JobRun, JobTrigger, State } from './api.ts';
 import { age, look } from './agents.ts';
 import { askConfirm } from './ask.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
 import { errorText } from './errors.ts';
 import { JobEditor, editable } from './JobEditor.tsx';
+import { AhMenu } from './AhMenu.tsx';
+import { Icon } from './icons.tsx';
+import { EmptyState, Loading } from './states.tsx';
+import { Swipe, type SwipeAction } from './Swipe.tsx';
 
 const STATE_WORD: Record<string, string> = { scheduled: 'scheduled', waiting: 'needs you', paused: 'paused', done: 'done', failed: 'failed', cancelled: 'cancelled' };
 const RUN_WORD: Record<string, string> = { eligible: 'waiting its turn', running: 'running', succeeded: 'done', failed: 'failed', uncertain: 'uncertain', cancelled: 'cancelled', skipped: 'skipped', waiting: 'needs you' };
@@ -48,12 +52,17 @@ type Props = { state: State; client: HostApi; onOpenSession: (uid: string) => vo
 export function JobsView({ state, client, onOpenSession }: Props) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The list itself didn't load (not an action that failed): said with Retry. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [runs, setRuns] = useState<JobRun[]>([]);
   /** The job in the editor: 'new', one to edit, or none. */
   const [editing, setEditing] = useState<Job | 'new' | null>(null);
   const reload = useCallback(() => {
-    client.jobs().then((r) => setJobs(r.jobs), (e) => setError(errorText(e)));
+    client.jobs().then(
+      (r) => (setJobs(r.jobs), setLoadError(null)),
+      (e) => setLoadError(errorText(e)),
+    );
   }, [client]);
   // The stream carries the summary; the list follows it.
   useEffect(reload, [reload, JSON.stringify(state.jobs)]);
@@ -67,6 +76,18 @@ export function JobsView({ state, client, onOpenSession }: Props) {
     const ok = await askConfirm({ title: `Cancel “${j.name}”?`, body: "It won't run again, and runs waiting their turn are cancelled. A run already talking to an agent finishes.", confirm: 'Cancel Job', cancel: 'Keep It', danger: true });
     if (ok) act(j.id, 'cancel');
   };
+  /** What can be done to a job now, as its menu says it (a phone's ··· and the app's context menu). */
+  const verbs = (j: Job): Array<{ label: string; run: () => void; danger?: boolean }> => [
+    ...(j.state !== 'cancelled' ? [{ label: 'Run now', run: () => act(j.id, 'run') }] : []),
+    ...(j.state === 'paused' ? [{ label: 'Resume', run: () => act(j.id, 'resume') }] : ['scheduled', 'waiting'].includes(j.state) ? [{ label: 'Pause', run: () => act(j.id, 'pause') }] : []),
+    ...(editable(j) && j.state !== 'cancelled' ? [{ label: 'Edit…', run: () => setEditing(j) }] : []),
+    ...(!['cancelled', 'done'].includes(j.state) ? [{ label: 'Cancel Job…', danger: true, run: () => void cancel(j) }] : []),
+  ];
+  /** Swiped left, as the app's: Run Now, and Pause or Resume. */
+  const swipes = (j: Job): SwipeAction[] => [
+    ...(j.state !== 'cancelled' ? [{ label: 'Run now', icon: 'send' as const, tone: 'accent' as const, run: () => act(j.id, 'run') }] : []),
+    ...(j.state === 'paused' ? [{ label: 'Resume', icon: 'reload' as const, run: () => act(j.id, 'resume') }] : ['scheduled', 'waiting'].includes(j.state) ? [{ label: 'Pause', icon: 'stop' as const, run: () => act(j.id, 'pause') }] : []),
+  ];
   const waiting = state.jobs?.waiting ?? [];
   const uncertain = state.jobs?.uncertain ?? [];
 
@@ -116,11 +137,32 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           </ul>
         </>
       )}
-      {jobs && jobs.length === 0 && <p className="empty-state">No jobs yet. A job starts an agent or messages a session at a time, every morning, or after another job.</p>}
+      {loadError && (
+        <div className="form-error load-error" role="alert">
+          <span>Couldn't load the jobs: {loadError}</span>
+          <button className="btn small" onClick={reload}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!jobs && !loadError && <Loading lines={3} label="Loading jobs" />}
+      {jobs && jobs.length === 0 && (
+        <EmptyState
+          icon="flag"
+          title="No jobs"
+          detail="A job starts an agent or messages a session at a time, every morning, or after another job. It runs on the host, with no page open."
+          action={
+            <button className="btn primary" onClick={() => setEditing('new')}>
+              New job
+            </button>
+          }
+        />
+      )}
       {jobs && jobs.length > 0 && (
         <ul className="rows jobs-list">
           {jobs.map((j) => (
             <li key={j.id} className={open === j.id ? 'open' : undefined}>
+              <Swipe actions={swipes(j)}>
               <div className="row quiet job-row">
                 <button className="stack grow" onClick={() => setOpen(open === j.id ? null : j.id)} aria-expanded={open === j.id}>
                   <span className="name">{j.name}</span>
@@ -131,7 +173,8 @@ export function JobsView({ state, client, onOpenSession }: Props) {
                   </span>
                 </button>
                 <span className={`pill ${j.state === 'waiting' ? 'waiting' : j.state === 'failed' ? 'danger' : ''}`}>{STATE_WORD[j.state] ?? j.state}</span>
-                <span className="row-actions">
+                <JobMenu items={verbs(j)} name={j.name} />
+                <span className="row-actions job-acts">
                   {j.state !== 'cancelled' && (
                     <button className="btn small ghost" onClick={() => act(j.id, 'run')}>
                       Run now
@@ -158,6 +201,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
                   )}
                 </span>
               </div>
+              </Swipe>
               {open === j.id && (
                 <ul className="job-runs">
                   {runs.length === 0 && <li className="hint">It hasn't run yet.</li>}
@@ -184,5 +228,20 @@ export function JobsView({ state, client, onOpenSession }: Props) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** A phone's row: what can be done to the job, in a menu (an action sheet) under its ···. */
+function JobMenu({ items, name }: { items: Array<{ label: string; run: () => void; danger?: boolean }>; name: string }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  if (!items.length) return null;
+  return (
+    <span className="menu-wrap job-more">
+      <button ref={button} className="icon-btn small" aria-label={`${name}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="more" size={16} />
+      </button>
+      <AhMenu label={name} trigger={button} open={open} onOpenChange={setOpen} sheet items={items.map((it) => ({ id: it.label, label: it.label, onAction: it.run, danger: it.danger }))} />
+    </span>
   );
 }

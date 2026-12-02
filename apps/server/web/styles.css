@@ -10862,6 +10862,46 @@ label:has(> input[type='checkbox'][switch]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A phone: the name has the row; what a job does is in its ··· menu (and its swipe). */
+.job-more {
+  display: none;
+}
+.narrow .job-row .job-acts {
+  display: none;
+}
+.narrow .job-more {
+  display: inline-flex;
+}
+.narrow .row.job-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+}
+.narrow .job-row .stack {
+  grid-column: 1;
+}
+.narrow .job-row .stack .name,
+.narrow .job-row .stack .sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.narrow .job-row > .pill {
+  grid-column: 1;
+  justify-self: start;
+}
+.narrow .job-row .job-more {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .job-row .row-actions {
   display: flex;
   gap: 4px;
@@ -10939,6 +10979,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .stat-tile {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 12px 14px;
   border-radius: var(--radius);
@@ -10946,6 +10987,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .stat-label {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   color: var(--muted);
@@ -11031,9 +11073,62 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .usage-limits li {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   align-items: center;
   font-size: var(--type-14);
+}
+.usage-limits li > .grow {
+  min-width: min(100%, 12rem);
+}
+/* A phone: each row of a table a card (its name, then each number with its own), as the app's
+   rows stack; nothing wider than the screen. */
+@media (max-width: 480px) {
+  .usage-page .page-head {
+    flex-wrap: wrap;
+  }
+  .usage-page .page-head > .grow {
+    flex: 1 1 100%;
+  }
+  .stat-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .usage-table,
+  .usage-table tbody,
+  .usage-table tr,
+  .usage-table td {
+    display: block;
+  }
+  .usage-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .usage-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .usage-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+  }
+  .usage-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+  }
+  .usage-table .usage-key {
+    grid-column: 1 / -1;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
 }
 .usage-limits .meta {
   color: var(--muted);

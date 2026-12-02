@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
 
@@ -21,7 +21,7 @@ async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(150);
-  await page.screenshot({ path: join(SHOTS, name) });
+  await page.screenshot({ path: join(SHOTS, name), fullPage: true });
 }
 
 let ah: Awaited<ReturnType<typeof startBed>>;
@@ -77,3 +77,34 @@ test('desktop: Usage shows estimates as estimates, a chart with a readout and a 
     await ctx.close();
   }
 });
+
+/** Nothing on the page is wider than the screen: no sideways scroll, nothing cut at its edge. */
+async function fits(page: Page) {
+  return page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const over = [...document.querySelectorAll<HTMLElement>('.usage-page *')].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.right > vw + 1 && !el.closest('.usage-chart svg');
+    });
+    return { scroll: document.scrollingElement!.scrollWidth <= vw + 1, over: over.slice(0, 3).map((el) => `${el.tagName}.${el.className}`) };
+  });
+}
+
+for (const width of [320, 390]) {
+  test(`phone ${width}: Usage fits the screen: tiles, the chart, limits and By model stacked as cards`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: { width, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
+    await page.locator('.usage-table').first().waitFor();
+    await page.locator('.usage-limits li').first().waitFor();
+    assert.deepEqual(await fits(page), { scroll: true, over: [] });
+    // A model's numbers, each with its name, a card per model.
+    const card = page.locator('.usage-table tbody tr').first();
+    assert.deepEqual(
+      await card.locator('td').evaluateAll((tds) => tds.map((td) => getComputedStyle(td, '::before').content)),
+      ['none', '"In"', '"Out"', '"Cache reads"', '"Sessions"', '"Estimate"'],
+    );
+    await shot(page, `usage-phone-${width}.png`);
+    await ctx.close();
+  });
+}
