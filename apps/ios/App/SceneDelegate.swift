@@ -53,6 +53,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         window.onTouch = { [weak root] in root?.touched() }
         window.makeKeyAndVisible()
+        #if targetEnvironment(macCatalyst)
+        if session.stateRestorationActivity == nil {
+            // Once the window is on screen, size a fresh Mac window to desktop proportions instead
+            // of Mac Catalyst's 1024×768 iPad default.
+            Task { @MainActor [weak windowScene] in
+                guard let windowScene else { return }
+                let screen = windowScene.screen.bounds
+                let size = CGSize(width: min(1360, max(860, screen.width - 120)), height: min(880, max(560, screen.height - 120)))
+                let origin = CGPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
+                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { _ in }
+            }
+        }
+        #endif
         followTitle(windowScene)
 
         for context in options.urlContexts { handle(context.url) }

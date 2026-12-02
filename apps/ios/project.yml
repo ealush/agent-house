@@ -41,8 +41,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AH_BUNDLE_IDENTIFIER)
+        # The Mac app (Mac Catalyst) keeps the iPhone and iPad app's bundle ID, and draws in the
+        # Mac's own idiom ("Optimize Interface for Mac"): 6 only for the Mac, so an iPhone and
+        # iPad build (and its App Store upload) stays 1,2.
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        'TARGETED_DEVICE_FAMILY[sdk=macosx*]': '1,2,6'
+        MACOSX_DEPLOYMENT_TARGET: '26.0'
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/AgentHubNative.entitlements
+        # The Mac's own: the same Keychain group, and the microphone under the hardened runtime.
+        'CODE_SIGN_ENTITLEMENTS[sdk=macosx*]': Config/AgentHubNative-macOS.entitlements
         PRODUCT_NAME: AgentHubNative
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

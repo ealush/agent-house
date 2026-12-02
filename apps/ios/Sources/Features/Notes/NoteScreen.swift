@@ -261,7 +261,11 @@ private struct NoteHeader: View {
                     Image(systemName: "ellipsis").headerGlyph()
                 }
                 .menuStyle(.button)
+                #if targetEnvironment(macCatalyst)
+                .buttonStyle(.plain)
+                #else
                 .buttonStyle(.borderless)
+                #endif
                 .accessibilityLabel("Note menu")
             }
             Label(NoteScreen.place(summary, scene: scene), systemImage: NoteScreen.syncSymbol(summary.sync))

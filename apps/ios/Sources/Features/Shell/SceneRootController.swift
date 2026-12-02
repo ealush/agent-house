@@ -47,6 +47,11 @@ struct Themed<Content: View>: View {
             // ah's face for every Text that doesn't name its own: unset, a row's title, a
             // reply's prose and an answer's choices drew in SF Pro beside Rubik subtitles.
             .font(.ah(.body))
+            #if targetEnvironment(macCatalyst)
+            // Menus that want a disclosure chevron draw their own; hide the Mac idiom's
+            // automatic indicator so icon-only menus don't pick up a trailing chevron.
+            .menuIndicator(.hidden)
+            #endif
     }
 }
 
@@ -116,11 +121,15 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     }
 
     private static var hasHardwareKeyboard: Bool {
+        #if targetEnvironment(macCatalyst)
+        return true
+        #else
         #if DEBUG
         // UI tours on a simulator, which always has its Mac's keyboard: a phone in the hand has none.
         if ProcessInfo.processInfo.arguments.contains("-AHTouchOnly") { return false }
         #endif
         return GCKeyboard.coalesced != nil
+        #endif
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -725,7 +734,11 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         preferredSplitBehavior = .tile
         // The sidebar draws its own floating glass panel over ah's ground (ah's design system).
         primaryBackgroundStyle = .none
+        #if targetEnvironment(macCatalyst)
+        preferredPrimaryColumnWidth = 300
+        #else
         preferredPrimaryColumnWidthFraction = 0.28
+        #endif
         minimumPrimaryColumnWidth = Self.sidebarWidth.lowerBound
         maximumPrimaryColumnWidth = Self.sidebarWidth.upperBound
         setViewController(root.host(SidebarView(scene: root.scene)), for: .primary)

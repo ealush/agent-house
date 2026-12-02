@@ -857,7 +857,13 @@ struct CameraPicker: UIViewControllerRepresentable {
     let took: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+    static var isAvailable: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
+        return UIImagePickerController.isSourceTypeAvailable(.camera)
+        #endif
+    }
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -2487,6 +2493,10 @@ struct AttachMenu: View {
         }
         // In the order written, wherever the menu opens: the library first.
         .menuOrder(.fixed)
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
         .tint(.primary)
         .accessibilityLabel("Attach")
         .onChange(of: pickingPhotos) { _, items in

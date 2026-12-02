@@ -55,10 +55,12 @@ final class MessageReader {
 
     private init() {
         playerDelegate.ended = { [weak self] player, played in self?.ended(player, played: played) }
+        #if !targetEnvironment(macCatalyst)
         interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began else { return }
             MainActor.assumeIsolated { MessageReader.shared.stop() }
         }
+        #endif
     }
 
     /// Reads a message's passages (`Spoken`) from the start, or stops it if it's the one being
@@ -104,12 +106,14 @@ final class MessageReader {
     }
 
     private func begin(_ id: String, _ work: @escaping @MainActor () async -> Void) {
+        #if !targetEnvironment(macCatalyst)
         let session = AVAudioSession.sharedInstance()
         // Heard with the ringer switch off, as a message you asked to hear is; a podcast
         // pauses and music ducks under it.
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? session.setActive(true)
         holdsSession = true
+        #endif
         reading = id
         phase = .loading
         run = Task { [weak self] in
@@ -278,7 +282,9 @@ final class MessageReader {
     private func release() {
         guard holdsSession else { return }
         holdsSession = false
+        #if !targetEnvironment(macCatalyst)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     // MARK: Languages and speeds

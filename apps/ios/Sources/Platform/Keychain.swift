@@ -22,7 +22,15 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     }
 
     private func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        var q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        #if targetEnvironment(macCatalyst)
+        q[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return q
     }
 
     func data(for account: String) throws -> Data? {
