@@ -108,8 +108,41 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {}
-  keep(event, show(data));
+  keep(event, data.event === 'resolved' ? resolved(data) : show(data));
 });
+
+/** The home-screen icon's needs-you count, beside an alert, never ahead of it (a browser that keeps no badge may never settle the call). */
+function setBadge(value) {
+  const badge = Number(value);
+  if (Number.isFinite(badge) && 'setAppBadge' in self.navigator) void (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
+}
+
+/**
+ * A session that needed you no longer does (answered elsewhere, or ended; server/push.ts). Every
+ * push has to show a notification, so: one still in the tray is replaced in place, quietly, by
+ * what became of it; one already gone (swiped away) is shown and taken down at once, so nothing
+ * comes back; with a page of ah in front, the alert just goes (WebKit: shown and taken down).
+ */
+async function resolved(data) {
+  setBadge(data.badge);
+  const where = await whereShown(data.tag);
+  const standing = await self.registration.getNotifications({ tag: data.tag });
+  if (where && !WEBKIT) {
+    for (const n of standing) n.close();
+    return;
+  }
+  await self.registration.showNotification(data.title || 'ah', {
+    body: data.body || '',
+    tag: data.tag,
+    renotify: false,
+    silent: true,
+    icon: '/icon-512.png',
+    badge: '/icon-badge-96.png',
+    timestamp: Number(data.at) || Date.now(),
+    data: { url: data.url || '/', event: 'resolved', uid: data.tag || null, ask: null },
+  });
+  if (where || !standing.length) for (const n of await self.registration.getNotifications({ tag: data.tag })) n.close();
+}
 
 /**
  * One alert. A prompt Deny can answer (`ask`: its ask id) gets Deny, which answers here, and
@@ -117,10 +150,8 @@ self.addEventListener('push', (event) => {
  * Approve does (iOS asks for Face ID first), and a browser's notification can't ask for that.
  */
 async function show(data) {
-  // The home-screen icon carries the needs-you count, even with ah closed; beside the alert, never
-  // ahead of it (a browser that keeps no badge may never settle the call).
-  const badge = Number(data.badge);
-  if (Number.isFinite(badge) && 'setAppBadge' in self.navigator) void (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
+  // The home-screen icon carries the needs-you count, even with ah closed.
+  setBadge(data.badge);
   const answerable = !!(data.uid && data.ask);
   // A page in front says it already: no banner for the session it shows, a quiet one (kept in the
   // list) for another, which it nudges for (the app's AlertRules).

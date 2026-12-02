@@ -238,9 +238,11 @@ test('a browser alert says which event it is, and an answerable prompt carries i
   const q = { ...win('h', 'busy'), title: 'Pick a name' };
   push.observe([q]);
   push.observe([{ ...q, status: 'waiting', answerable: false, askId: 'ask-8' }]);
-  assert.equal(out[1].payload.event, 'waiting');
-  assert.equal(out[1].payload.ask, undefined);
-  assert.equal(out[1].payload.uid, undefined);
+  // (g left the list, so its alert was resolved in between: that's its own test, below.)
+  const alerts = out.filter((o) => o.payload.event !== 'resolved');
+  assert.equal(alerts[1].payload.event, 'waiting');
+  assert.equal(alerts[1].payload.ask, undefined);
+  assert.equal(alerts[1].payload.uid, undefined);
   push.unsubscribe(SUB(1).endpoint);
 });
 
@@ -287,7 +289,8 @@ test('a device that hides what alerts say gets only that a session needs you or 
   const w = { ...win('p', 'busy'), title: 'Rotate the keys', ask: { kind: 'command', text: 'Bash command\n  cat secrets.env\nDo you want to proceed?' } };
   push.observe([w]);
   push.observe([{ ...w, status: 'waiting' }]);
-  const of = (sub: { endpoint: string }) => out.filter((o) => o.endpoint === sub.endpoint).map((o) => o.payload);
+  // Alerts only (a needs-you that moves on is resolved: its own test, below).
+  const of = (sub: { endpoint: string }) => out.filter((o) => o.endpoint === sub.endpoint && o.payload.event !== 'resolved').map((o) => o.payload);
   assert.deepEqual(
     of(SUB(5)).map((p) => [p.title, p.body, p.tag, p.event]),
     [['A session needs you', '', 'p', 'waiting']],
@@ -310,4 +313,55 @@ test('a device that hides what alerts say gets only that a session needs you or 
   assert.equal(push.preview(SUB(7).endpoint), 'private');
   assert.equal(push.preview(SUB(6).endpoint), 'full');
   for (const n of [6, 7]) push.unsubscribe(SUB(n).endpoint);
+});
+
+test('a session no longer needing you is told to each browser that heard it did, and only those: answered, or ended', async (t) => {
+  clock(t);
+  const push = new Push();
+  const out = await carried(t, push);
+  push.subscribe(SUB(8), { waiting: true, done: false }, 'iPhone');
+  push.subscribe(SUB(9), { waiting: false, done: true }, 'Mac');
+  push.subscribe(SUB(10), { waiting: true, done: false }, 'iPad', 'private');
+  const a = { ...win('ra', 'busy'), title: 'Rename the tables' };
+  const b = { ...win('rb', 'busy'), title: 'Bump the deps' };
+  push.observe([a, b]);
+  push.observe([{ ...a, status: 'waiting' }, { ...b, status: 'waiting' }]);
+  assert.equal(out.length, 4, 'needs you, to the two browsers that take it');
+  out.length = 0;
+  push.observe([{ ...a, status: 'busy' }, { ...b, status: 'waiting' }]);
+  assert.deepEqual(
+    out.map((o) => [o.endpoint, o.payload.event, o.payload.tag, o.payload.title, o.payload.badge]),
+    [
+      [SUB(8).endpoint, 'resolved', 'ra', 'Rename the tables · answered elsewhere', '1'],
+      [SUB(10).endpoint, 'resolved', 'ra', 'A session no longer needs you', '1'],
+    ],
+  );
+  out.length = 0;
+  push.observe([{ ...a, status: 'busy' }]);
+  assert.deepEqual(
+    out.map((o) => [o.endpoint, o.payload.title, o.payload.badge]),
+    [
+      [SUB(8).endpoint, 'Bump the deps · ended', '0'],
+      [SUB(10).endpoint, 'A session no longer needs you', '0'],
+    ],
+  );
+  out.length = 0;
+  push.observe([{ ...a, status: 'idle' }]);
+  assert.deepEqual(out, [], 'told once');
+  for (const n of [8, 9, 10]) push.unsubscribe(SUB(n).endpoint);
+});
+
+test('an alert older than its lifetime (the push service’s 600 s) is history: nothing is sent when it resolves', async (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const out = await carried(t, push);
+  push.subscribe(SUB(11), { waiting: true, done: false }, 'iPhone');
+  const a = { ...win('old', 'busy'), title: 'Slow one' };
+  push.observe([a]);
+  push.observe([{ ...a, status: 'waiting' }]);
+  at(601);
+  out.length = 0;
+  push.observe([{ ...a, status: 'busy' }]);
+  assert.deepEqual(out, []);
+  push.unsubscribe(SUB(11).endpoint);
 });

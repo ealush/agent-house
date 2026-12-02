@@ -27,6 +27,8 @@ const KEYS_FILE = join(DIR, 'vapid.json');
 const SUBS_FILE = join(DIR, 'push.json');
 /** Don't re-notify the same session more often than this ("finished" waits longer: server/finishes.ts). */
 const COOLDOWN_S = 30;
+/** How long a push service keeps an alert for a device that's away (seconds); one older than that is history. */
+const TTL_S = 600;
 
 export class Push {
   /** Numbers each write's part file, unique across this process's hosts (save). */
@@ -37,6 +39,10 @@ export class Push {
   private lastSent = new Map<string, number>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
+  /** Browsers that were told a session needs you (its title, their endpoints): told again when it no longer does. */
+  private webAlerted = new Map<string, { title: string; at: number; endpoints: Set<string> }>();
+  /** Each alerting session's title, as its alert named it. */
+  private titles = new Map<string, string>();
   /** When each waiting session first entered `waiting` (epoch seconds), for fail-open escalation. */
   private waitingSince = new Map<string, number>();
   /** Waiting sessions whose direct user alert was muted for their supervisor: fail open if unhandled. */
@@ -131,7 +137,10 @@ export class Push {
       let escalated = false;
       if (prev !== w.status) {
         // It alerted "needs you" and has moved on: devices take that alert down.
-        if (prev === 'waiting' && this.alerted.delete(w.uid)) void this.apns?.resolved({ route: w.uid, host: hostName(), tag: w.uid, waiting: Number(waiting) });
+        if (prev === 'waiting' && this.alerted.delete(w.uid)) {
+          void this.apns?.resolved({ route: w.uid, host: hostName(), tag: w.uid, waiting: Number(waiting) });
+          this.resolveWeb(w.uid, 'answered elsewhere', waiting);
+        }
         if (w.status === 'waiting') event = 'waiting';
       } else if (w.status === 'waiting' && this.mutedWaiting.has(w.uid)) {
         // Fail-open check: a previously muted waiting session whose supervisor went away or
@@ -153,6 +162,7 @@ export class Push {
       // The session's title, as every screen names it ("Fix Safari login flash"), not its tmux window ("claude").
       const title = w.title || w.name;
       if (event === 'waiting') this.alerted.add(w.uid);
+      this.titles.set(w.uid, title);
       this.send(event, {
         // A turn that ended on the plan's usage limit didn't finish: say so, and when it resets.
         title: event === 'waiting' ? `${title} needs you` : w.limit ? `${title} hit its usage limit` : `${title} finished`,
@@ -173,7 +183,9 @@ export class Push {
       this.waitingSince.delete(uid);
       this.mutedWaiting.delete(uid);
       void this.apns?.resolved({ route: uid, host: hostName(), tag: uid, waiting: Number(waiting) });
+      this.resolveWeb(uid, 'ended', waiting);
     }
+    for (const uid of this.titles.keys()) if (!present.has(uid)) this.titles.delete(uid);
     for (const uid of [...this.waitingSince.keys()]) {
       if (!present.has(uid)) {
         this.waitingSince.delete(uid);
@@ -213,14 +225,42 @@ export class Push {
     const full = { ...payload, event, at: Date.now(), ...(answerable && prompt ? { uid: payload.tag, ask: prompt } : {}) };
     const web = JSON.stringify(full);
     const quiet = JSON.stringify({ ...full, title: PRIVATE_TITLE[event], body: '' });
+    // A session's needs-you alert, and who it went to: they're told when it's resolved.
+    const session = event === 'waiting' && this.alerted.has(payload.tag) ? payload.tag : null;
+    if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, at: Date.now() / 1000, endpoints: new Set() });
     for (const [endpoint, d] of this.devices) {
       if (!d.events[event]) continue;
-      webpush.sendNotification(d.subscription, d.preview === 'private' ? quiet : web, { TTL: 600, urgency: event === 'waiting' ? 'high' : 'normal' }).catch((err) => {
-        // Gone/expired subscriptions are dropped; anything else is logged and kept.
-        if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-      });
+      if (session) this.webAlerted.get(session)!.endpoints.add(endpoint);
+      this.deliver(endpoint, d, d.preview === 'private' ? quiet : web, event === 'waiting' ? 'high' : 'normal');
     }
+  }
+
+  /**
+   * A session told as needing you that no longer does (answered anywhere, or ended): each browser
+   * that was told in the last TTL_S hears it, and its alert is replaced in place, quietly (sw.js). The app's APNs
+   * push does this silently; a web push can't be silent (every one has to show a notification),
+   * so it replaces what's there instead of adding to it. The badge goes with it.
+   */
+  private resolveWeb(uid: string, why: 'answered elsewhere' | 'ended', badge: string) {
+    const told = this.webAlerted.get(uid);
+    this.webAlerted.delete(uid);
+    // Older than its alert's lifetime: history now (the page takes those down when it's opened, pushCare.ts).
+    if (!told || Date.now() / 1000 - told.at > TTL_S) return;
+    for (const endpoint of told.endpoints) {
+      const d = this.devices.get(endpoint);
+      if (!d) continue;
+      const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
+      const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
+      this.deliver(endpoint, d, payload, 'normal');
+    }
+  }
+
+  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal') {
+    webpush.sendNotification(d.subscription, payload, { TTL: TTL_S, urgency }).catch((err) => {
+      // Gone/expired subscriptions are dropped; anything else is logged and kept.
+      if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
+      else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+    });
   }
 
   private lastWaiting(): number {
