@@ -79,8 +79,9 @@ async function counting(hash: string) {
 test("a page whose chunk a deploy took away loads the new build once, and opens what was asked", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, loads, go } = await counting('');
   // The tab's build had a Settings chunk the host no longer has; the reloaded page has its own.
+  // On the context: the page's service worker (public/sw.js) asks the host for /assets/ itself.
   let gone = true;
-  await page.route('**/assets/Settings-*.js', (route) => (gone ? ((gone = false), route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
+  await ctx.route('**/assets/Settings-*.js', (route) => (gone ? ((gone = false), route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
   await go();
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.evaluate(() => (location.hash = '#settings'));
@@ -92,7 +93,7 @@ test("a page whose chunk a deploy took away loads the new build once, and opens 
 
 test('a chunk still missing after that reload says so, and never reloads again', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, loads, go } = await counting('');
-  await page.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 404, body: 'Not found' }));
+  await ctx.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 404, body: 'Not found' }));
   await go();
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.evaluate(() => (location.hash = '#settings'));

@@ -85,7 +85,7 @@ export const UpdateOffer = memo(function UpdateOffer() {
   return (
     <div role="status" className="update-live">
       {updated && !later && (
-        <div className="update-offer">
+        <div className="top-pill update-offer">
           <span className="words">
             ah was updated
             <small>{word === 'unsaved' ? "A draft hasn't reached the host yet" : word === 'saving' ? 'Saving your draft…' : "What you've typed is kept"}</small>

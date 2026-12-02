@@ -11,10 +11,20 @@ export function pushSupport(): 'ok' | 'insecure' | 'unsupported' {
 
 let registration: Promise<ServiceWorkerRegistration> | null = null;
 
+/**
+ * The service worker (public/sw.js), on every device that has them: it keeps the page so a
+ * launch without the host opens ah's own screen, and receives Web Push where that's on.
+ */
+export function installWorker() {
+  if (!window.isSecureContext || !('serviceWorker' in navigator)) return null;
+  registration ??= navigator.serviceWorker.register('/sw.js');
+  registration.catch(() => (registration = null));
+  return registration;
+}
+
 export function registerWorker() {
   if (pushSupport() !== 'ok') return null;
-  registration ??= navigator.serviceWorker.register('/sw.js');
-  return registration;
+  return installWorker();
 }
 
 /**

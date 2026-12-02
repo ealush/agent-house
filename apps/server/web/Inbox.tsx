@@ -1,4 +1,5 @@
-import { lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyRetry } from './hostReach.ts';
 import { createPortal } from 'react-dom';
 import { DecisionCard } from './DecisionCard.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
@@ -30,8 +31,8 @@ import { chiefsInSpace } from './spacePortal.ts';
 import { plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
 // Dialogs: loaded when one opens, not with the page.
-const NewSpaceDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
-const SpaceSettingsDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
+const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
+const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
 
 export type InboxGroup = 'status' | 'host' | 'project';
 

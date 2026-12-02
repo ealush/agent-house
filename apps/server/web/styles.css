@@ -563,15 +563,6 @@ kbd {
   gap: 2px;
 }
 
-.side-error {
-  margin: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 13%, transparent);
-  color: var(--danger);
-  font-size: 12px;
-}
-
 /* ---------- status dots & pills */
 
 /* A dot that changed status is drawn fresh with .pop, so the change shows as a
@@ -3267,10 +3258,10 @@ a.btn {
 .stale-banner .grow {
   flex: 1;
 }
-/* "ah was updated": a glass pill where the toast shows (web/update.tsx), there until Reload or
-   Later. Over every layout's header, as the toast is: a banner in the page went under the
-   phone's and the iPad's glass session bar. */
-.update-offer {
+/* A word that stays until it's done with, where the toast shows: "ah was updated" (update.tsx),
+   "Can't reach" (Reach.tsx). Over every layout's header, as the toast is: a banner in the page
+   went under the phone's and the iPad's glass session bar. */
+.top-pill {
   position: fixed;
   left: 50%;
   top: calc(10px + var(--safe-top));
@@ -3290,17 +3281,23 @@ a.btn {
   font-size: 13px;
   animation: toast-in var(--dur-2) var(--ease);
 }
-.update-offer .words {
+.top-pill .words {
   min-width: 0;
 }
-.update-offer .words small {
+.top-pill .words small {
   display: block;
   color: var(--muted);
   font-size: 12px;
 }
-.update-offer .btn {
+.top-pill .btn {
   flex: none;
   border-radius: 999px;
+}
+.top-pill.reach {
+  padding-right: 16px;
+}
+.top-pill.reach .dot {
+  flex: none;
 }
 
 /* ---------- lock & security */

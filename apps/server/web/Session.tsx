@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazyRetry } from './hostReach.ts';
 import { useTabFlow } from './tabFlow.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { createPortal } from 'react-dom';
@@ -24,9 +25,9 @@ import { BranchPicker, BranchSheet, ChangesPanel, PrLink } from './Git.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
-const SideChat = lazy(() => import('./SideChat.tsx').then((m) => ({ default: m.SideChat })));
-const ChatHistory = lazy(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatHistory })));
-const StackPanel = lazy(() => import('./review/SessionStack.tsx'));
+const SideChat = lazyRetry(() => import('./SideChat.tsx').then((m) => ({ default: m.SideChat })));
+const ChatHistory = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatHistory })));
+const StackPanel = lazyRetry(() => import('./review/SessionStack.tsx'));
 // A session's panels and dialogs load when first opened, not with the first screen: they were
 // ~15% of the main chunk. They're fetched in the background a few seconds after start.
 const load = {
@@ -38,16 +39,16 @@ const load = {
   sendTo: () => import('./SendToDialog.tsx'),
   snapshots: () => import('./Snapshots.tsx'),
 };
-const FilesPanel = lazy(() => load.files().then((m) => ({ default: m.FilesPanel })));
-const QueuePanel = lazy(() => load.queue().then((m) => ({ default: m.QueuePanel })));
-const PreviewPanel = lazy(() => load.preview().then((m) => ({ default: m.PreviewPanel })));
-const ForkDialog = lazy(() => load.fork().then((m) => ({ default: m.ForkDialog })));
-const ForksDialog = lazy(() => load.fork().then((m) => ({ default: m.ForksDialog })));
-const ContinueDialog = lazy(() => load.continueIn().then((m) => ({ default: m.ContinueDialog })));
-const SendToDialog = lazy(() => load.sendTo().then((m) => ({ default: m.SendToDialog })));
-const SnapshotsPanel = lazy(() => load.snapshots().then((m) => ({ default: m.SnapshotsPanel })));
-const MoveToSpaceDialog = lazy(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
-const AttachedTerminalPanel = lazy(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
+const FilesPanel = lazyRetry(() => load.files().then((m) => ({ default: m.FilesPanel })));
+const QueuePanel = lazyRetry(() => load.queue().then((m) => ({ default: m.QueuePanel })));
+const PreviewPanel = lazyRetry(() => load.preview().then((m) => ({ default: m.PreviewPanel })));
+const ForkDialog = lazyRetry(() => load.fork().then((m) => ({ default: m.ForkDialog })));
+const ForksDialog = lazyRetry(() => load.fork().then((m) => ({ default: m.ForksDialog })));
+const ContinueDialog = lazyRetry(() => load.continueIn().then((m) => ({ default: m.ContinueDialog })));
+const SendToDialog = lazyRetry(() => load.sendTo().then((m) => ({ default: m.SendToDialog })));
+const SnapshotsPanel = lazyRetry(() => load.snapshots().then((m) => ({ default: m.SnapshotsPanel })));
+const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
+const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
 if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 5000);
 import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
 import { commandLabel as L } from './shortcuts.ts';

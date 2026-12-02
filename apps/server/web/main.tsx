@@ -14,6 +14,7 @@ import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installSwitch } from './switch.ts';
+import { hostAnswers } from './hostReach.ts';
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
 installClientLog();
@@ -31,16 +32,25 @@ installSwitch();
 window.addEventListener('keydown', confirmKey);
 // A deploy replaced the build this tab loaded, and a chunk it now asks for is gone: load the
 // new build, once. A chunk still missing right after that reload is a real fault, and shows.
+// With the host out of reach the chunk isn't gone, the host is: no reload (it would land on
+// "Can't reach" and lose the page); the import fails where it was asked, and the page stays.
 window.addEventListener('vite:preloadError', (e) => {
   const key = 'ah.chunkReload';
   try {
     if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 30_000) return;
-    sessionStorage.setItem(key, String(Date.now()));
   } catch {
     return;
   }
   e.preventDefault();
-  location.reload();
+  void hostAnswers().then((up) => {
+    if (!up) return;
+    try {
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      return;
+    }
+    location.reload();
+  });
 });
 // Fonts ship with the app: nothing loads from third parties.
 import '@fontsource-variable/jetbrains-mono';
@@ -50,6 +60,9 @@ import './styles.css';
 import './site-theme.css';
 import { whenIdle } from './idle.ts';
 import { loadMarkdown } from './Markdown.tsx';
+import { installWorker } from './notify.ts';
+import { Unreachable } from './Unreachable.tsx';
+import { isNetworkError } from './errors.ts';
 
 /** A crash shows what happened and a way out, never a blank screen. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -80,12 +93,21 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
  */
 function Gate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
+  /** The host can't be reached (nor asked whether this device is signed in): ah's own screen. */
+  const [away, setAway] = useState(false);
   const check = () =>
     authApi
       .status()
-      .then(setStatus)
-      // An older server without auth routes: nothing to gate.
-      .catch(() => setStatus({ enabled: false, enrolled: true, authenticated: true, password: false }));
+      .then((s) => (setAway(false), setStatus(s)))
+      .catch((e) => {
+        // Out of reach, or too slow to say (Tailscale down): never taken for "no sign-in here".
+        if (isNetworkError(e) || (e as Error)?.name === 'TimeoutError') {
+          setAway(true);
+          return;
+        }
+        // An older server without auth routes: nothing to gate.
+        setStatus({ enabled: false, enrolled: true, authenticated: true, password: false });
+      });
 
   useEffect(() => {
     check();
@@ -94,7 +116,7 @@ function Gate() {
     return () => window.removeEventListener('ah:unauthorized', check);
   }, []);
 
-  if (!status) return null;
+  if (!status) return away ? <Unreachable onRetry={check} /> : null;
   if (status.enabled && !status.authenticated) return <Lock status={status} onUnlocked={check} />;
   return <App onLock={check} />;
 }
@@ -106,6 +128,8 @@ openStateEarly();
 // The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
 // so opening one doesn't wait.
 whenIdle(() => void loadMarkdown().catch(() => {}));
+// The page kept for a launch without the host (public/sw.js), once the first screen is up.
+whenIdle(() => void installWorker()?.catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>

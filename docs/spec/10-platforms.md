@@ -133,6 +133,16 @@ shows "ah was updated" with Reload; every draft reaches the host before the
 reload, and comes back in its box after it. Put down, the page reloads by
 itself, but never with a dialog open or a draft the host hasn't got.
 
+**Without the host.** The service worker keeps the page and the build's files
+(`/assets/`), never anything from `/api`: a launch with the host out of reach
+(Tailscale down, the machine asleep) opens ah's own "Can't reach <host>" screen,
+which keeps asking and opens ah where it was once the host answers. Nothing the
+host said is kept on the device for this (the conversation cache stays sealed
+with a key the host hands out per sign-in), so that screen shows none of it. An
+open page that loses the host keeps what it shows, says "Can't reach <host>" (or
+"This device is offline") until it's back, and a part of the page asked for
+meanwhile loads once the host answers, without a reload.
+
 ## PLT-6 · Omarchy — shipped
 
 Appearance → Omarchy (SET-2); Run in Space (SES-4) mirrors Omarchy's launcher;

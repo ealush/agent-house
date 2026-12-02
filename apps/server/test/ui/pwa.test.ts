@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, connect, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,11 @@ let scratch: string;
 let dist: string;
 let uid: string;
 let page0: string;
+/** Between the browser and the host, as Tailscale is: cut, every connection drops and none connects. */
+let link: Server;
+let linkPort: number;
+let linkUp = true;
+const linked = new Set<Socket>();
 
 before(async () => {
   if (skip) return;
@@ -46,11 +52,24 @@ before(async () => {
   assert.equal(created.status, 201, created.body);
   uid = created.json().uid;
   await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid && w.harnessId && ['idle', 'attention'].includes(w.status)), 20_000, 'the stand-in agent');
+  link = createServer((near) => {
+    if (!linkUp) return near.destroy();
+    const far = connect(ah.port, '127.0.0.1');
+    for (const s of [near, far]) {
+      linked.add(s);
+      s.on('error', () => {});
+      s.on('close', () => (linked.delete(s), near.destroy(), far.destroy()));
+    }
+    near.pipe(far).pipe(near);
+  });
+  await new Promise<void>((r) => link.listen(0, '127.0.0.1', r));
+  linkPort = (link.address() as { port: number }).port;
   browser = await chromium.launch({ executablePath: CHROME });
 });
 
 after(async () => {
   await browser?.close();
+  link?.close();
   if (ah) await cleanup(ah);
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
@@ -73,7 +92,7 @@ async function open(options: BrowserContextOptions = { viewport: { width: 1280, 
   let loads = 0;
   page.on('load', () => loads++);
   await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
-  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'load' });
+  await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
   const input = page.getByRole('form', { name: 'Message composer' }).getByRole('textbox', { name: 'Message', exact: true });
   await input.waitFor();
   // The update offer loads just after the page (off the critical path): watching from then on.
@@ -188,4 +207,94 @@ test('a page whose build the host still serves offers nothing', { skip, timeout:
   assert.equal(loads(), 1);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+/** The page with its service worker in charge and the app's first files kept, as after a first visit. */
+async function installed(options: BrowserContextOptions = { viewport: { width: 1280, height: 900 } }) {
+  const o = await open(options);
+  await o.page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  // What the worker kept on install: the page, and the files it loads first.
+  await until(() => o.page.evaluate(async () => (await caches.keys()).length > 0 && !!(await caches.match('/'))), 10_000, 'the page kept');
+  return o;
+}
+
+/** The host out of reach (Tailscale down, the machine asleep) and back: every connection cut, none made. */
+function reachable(up: boolean) {
+  linkUp = up;
+  if (!up) for (const s of linked) s.destroy();
+}
+
+test('a launch with the host out of reach opens ah’s own screen, and ah itself once the host answers', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await installed(devices['iPhone 15 Pro']);
+  try {
+    reachable(false);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: /Can.t reach/ }).waitFor({ timeout: 15_000 });
+    assert.ok(await page.getByRole('button', { name: 'Try again' }).isVisible());
+    // Nothing the host would have said is on screen: nothing of it was kept.
+    assert.equal(await page.getByText('PWA test').count(), 0);
+    reachable(true);
+    // Back on its own, where it was.
+    await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(errors.filter((e) => !/Failed to fetch|ERR_INTERNET_DISCONNECTED|network/i.test(e)), []);
+  } finally {
+    reachable(true);
+    await ctx.close();
+  }
+});
+
+test('an open page that loses the host says so over what it last showed, and stops saying it once back', { skip, timeout: 90_000 }, async () => {
+  for (const options of [{ viewport: { width: 1280, height: 900 } }, devices['iPhone 15 Pro']]) {
+    const { ctx, page, loads } = await open(options);
+    try {
+      await page.getByText('Ready.').first().waitFor();
+      reachable(false);
+      const said = page.getByRole('status').getByText(/Can.t reach|offline/);
+      await page.getByRole('status').getByText("Can't reach").waitFor({ timeout: 15_000 });
+      // What it last showed stays: the conversation is still there.
+      assert.ok(await page.getByText('Ready.').first().isVisible());
+      // A page's code it hasn't loaded yet can't come either: that's no deploy, and no reload
+      // (it would land on "Can't reach", the conversation gone).
+      await page.evaluate(() => (location.hash = '#settings'));
+      await page.waitForTimeout(3000);
+      assert.equal(loads(), 1, 'no reload while the host is away');
+      assert.ok(await page.getByRole('status').getByText("Can't reach").isVisible());
+      reachable(true);
+      await until(async () => (await said.count()) === 0, 20_000, 'the banner gone once back');
+      // And what was asked for comes, without a reload.
+      await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor({ timeout: 15_000 });
+      assert.equal(loads(), 1);
+      await page.evaluate(() => (location.hash = '#' + location.hash.slice(1).replace('settings', '')));
+      // The device itself offline says that instead.
+      await ctx.setOffline(true);
+      await page.getByRole('status').getByText('This device is offline').waitFor({ timeout: 10_000 });
+      await ctx.setOffline(false);
+      await until(async () => (await said.count()) === 0, 20_000, 'the banner gone once online');
+    } finally {
+      reachable(true);
+      await ctx.setOffline(false);
+      await ctx.close();
+    }
+  }
+});
+
+test('the service worker keeps the page and its files, never what /api says', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    // A conversation, the state, a draft: the page has asked for plenty under /api by now.
+    await page.getByText('Ready.').first().waitFor();
+    const kept = await page.evaluate(async () => {
+      const urls: string[] = [];
+      for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(new URL(r.url).pathname);
+      return urls;
+    });
+    assert.ok(kept.includes('/'), 'the page');
+    assert.ok(kept.some((u) => /^\/assets\/index-.+\.js$/.test(u)), 'its entry script');
+    assert.deepEqual(kept.filter((u) => !(u === '/' || u.startsWith('/assets/'))), [], 'nothing else, /api least of all');
+  } finally {
+    await ctx.close();
+  }
 });

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazyRetry } from './hostReach.ts';
 import { createPortal } from 'react-dom';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
@@ -76,16 +77,17 @@ import { Finishes } from '../server/finishes.ts';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
-const Settings = lazy(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
-const ReviewPage = lazy(() => import('./review/ReviewPage.tsx'));
-const JobsView = lazy(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
-const UsageView = lazy(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
-const NotesView = lazy(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
-const ForkDialog = lazy(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
-const MoveDialog = lazy(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
-// Not needed at first paint: it loads right after, off the critical path.
-const UpdateOffer = lazy(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
-const ChatSearchDialog = lazy(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
+const Settings = lazyRetry(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
+const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
+const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
+const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
+const NotesView = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
+const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
+const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
+// Not needed at first paint: they load right after, off the critical path.
+const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
+const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
+const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
 
 function scratchKey(): string | null {
   try {
@@ -1726,6 +1728,7 @@ export function App({ onLock }: { onLock: () => void }) {
       <CreatingReview />
       <Suspense fallback={null}>
         <UpdateOffer />
+        <Reach error={error} host={state?.hostname ?? null} />
       </Suspense>
       {toast && (
         <div key={toast} ref={onTop} popover="manual" className={`toast ${toastOut ? 'out' : ''}`} aria-hidden>
