@@ -205,13 +205,13 @@ html {
 
 .page-head h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--type-24);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .narrow .page-head h1 {
-  font-size: 28px;
+  font-size: var(--type-28);
 }
 
 .page-head p {
@@ -311,7 +311,7 @@ html {
 .brand-name {
   flex: 1;
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 .host-pill {
@@ -322,7 +322,7 @@ html {
   border-radius: 999px;
   background: var(--raised);
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -356,7 +356,7 @@ html {
 }
 
 kbd {
-  font: 11px var(--mono);
+  font: var(--type-11) var(--mono);
   font-variant-ligatures: none;
   padding: 1px 6px;
   border-radius: 6px;
@@ -383,7 +383,7 @@ kbd {
   background: color-mix(in srgb, var(--text) 7%, var(--raised));
   color: var(--text);
   font-family: var(--ui);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 600;
   line-height: 20px;
   text-align: center;
@@ -422,7 +422,7 @@ kbd {
 }
 
 .count {
-  font: 12px var(--mono);
+  font: var(--type-12) var(--mono);
   font-variant-ligatures: none;
   color: var(--faint);
 }
@@ -436,7 +436,7 @@ kbd {
   border-radius: 999px;
   background: var(--accent-strong);
   color: var(--accent-ink);
-  font-size: 12px;
+  font-size: var(--type-12);
   font-weight: 600;
 }
 
@@ -456,7 +456,7 @@ kbd {
   align-items: center;
   gap: 8px;
   padding: 14px 10px 4px;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -723,7 +723,7 @@ kbd {
 .empty-state-title {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
 }
 
@@ -738,7 +738,7 @@ kbd {
   gap: 6px;
   padding: 3px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--type-12);
   white-space: nowrap;
   background: var(--raised);
   border: 1px solid var(--line);
@@ -747,7 +747,7 @@ kbd {
 
 .pill.mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 a.pill {
@@ -792,7 +792,7 @@ button.pill {
   width: 24px;
   height: 24px;
   border-radius: 8px;
-  font: 700 12px var(--mono);
+  font: 700 var(--type-12) var(--mono);
   font-variant-ligatures: none;
   color: var(--agent);
   background: color-mix(in srgb, var(--agent) 16%, transparent);
@@ -802,7 +802,7 @@ button.pill {
   width: 30px;
   height: 30px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .chip.pane-drag {
@@ -841,7 +841,7 @@ button.pill {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--faint);
 }
 
@@ -852,7 +852,7 @@ button.pill {
   align-items: center;
   gap: 8px;
   margin: 26px 0 10px;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 500;
   color: var(--muted);
 }
@@ -916,7 +916,7 @@ button.pill {
   background: none;
   padding: 0;
   text-align: left;
-  font-size: 16px;
+  font-size: var(--type-16);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -925,11 +925,11 @@ button.pill {
 
 .card-age {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .card-kind {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--accent);
 }
 
@@ -959,7 +959,7 @@ button.pill {
 }
 
 .ask-box.code {
-  font: 13px/1.5 var(--mono);
+  font: var(--type-13)/1.5 var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -973,7 +973,7 @@ button.pill {
 .card-foot .meta {
   flex: 1;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   min-width: 0;
   overflow: hidden;
@@ -985,7 +985,7 @@ button.pill {
   flex: 1;
   justify-content: center;
   padding: 11px;
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 .narrow .card-foot .meta {
@@ -1068,7 +1068,7 @@ button.pill {
 }
 
 .row .detail {
-  font: 13px var(--mono);
+  font: var(--type-13) var(--mono);
   font-variant-ligatures: none;
   color: var(--muted);
   overflow: hidden;
@@ -1078,7 +1078,7 @@ button.pill {
 
 .row .meta {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   white-space: nowrap;
   display: flex;
@@ -1115,7 +1115,7 @@ button.pill {
 }
 
 .row .when {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   text-align: right;
 }
@@ -1127,7 +1127,7 @@ button.pill {
 }
 
 .row .stack .sub {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1166,7 +1166,7 @@ button.pill {
 
 .empty-state .empty-title {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--type-17);
   font-weight: 600;
   color: var(--text);
 }
@@ -1214,13 +1214,13 @@ button.pill {
 
 .empty-recent-row .when {
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
 .empty-recent-row .resume-word {
   flex: none;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--accent);
   opacity: 0;
   transition: opacity var(--dur-1);
@@ -1263,7 +1263,7 @@ button.pill {
 }
 
 .session-title .eyebrow {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1278,7 +1278,7 @@ button.pill {
   padding: 2px 8px;
   margin-left: -9px;
   text-align: left;
-  font-size: 16px;
+  font-size: var(--type-16);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1293,13 +1293,13 @@ button.pill {
 }
 
 .narrow .session-title .name {
-  font-size: 17px;
+  font-size: var(--type-17);
 }
 
 .narrow .session-title .eyebrow .pill {
   margin-right: 6px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: var(--type-11);
   line-height: 16px;
   vertical-align: 1px;
 }
@@ -1313,7 +1313,7 @@ button.pill {
 }
 
 .devices {
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1411,7 +1411,7 @@ button.pill {
   border-radius: 8px;
   background: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .view-toggle button.on {
@@ -1441,7 +1441,7 @@ button.pill {
   gap: 8px;
   padding: 6px 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
   border-bottom: 1px solid var(--line);
 }
 .attached-terminal-bar .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1497,7 +1497,7 @@ button.pill {
   border-radius: 999px;
   background: none;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .seg-tabs button.on {
@@ -1631,19 +1631,19 @@ button.pill {
   background: none;
   padding: 7px 0;
   max-height: 160px;
-  font-size: 15px;
+  font-size: var(--type-15);
   line-height: 1.4;
 }
 
 .composer-bar.cmd textarea {
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .composer-bar .prompt-sign {
   align-self: center;
   color: var(--done);
-  font: 14px var(--mono);
+  font: var(--type-14) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -1691,7 +1691,7 @@ button.pill {
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 17px;
+  font-size: var(--type-17);
 }
 
 :where(:root:not([data-touch])) .icon-btn:hover {
@@ -1709,7 +1709,7 @@ button.pill {
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-0);
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--type-20);
 }
 
 /* The one prominent action: solid, its rim still catching the light. */
@@ -1724,7 +1724,7 @@ button.pill {
 .icon-btn.small {
   width: 32px;
   height: 32px;
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 /* An agent without a brand mark: its initial, set in the chip it sits in. */
@@ -1767,7 +1767,7 @@ button.pill {
   border-radius: 999px;
   background: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 500;
   letter-spacing: 0.01em;
   position: relative;
@@ -1791,7 +1791,7 @@ button.pill {
   left: calc(100% - 6px);
   min-width: 18px;
   height: 18px;
-  font-size: 11px;
+  font-size: var(--type-11);
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -1853,7 +1853,7 @@ button.pill {
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--raised);
-  font: 500 13px var(--mono);
+  font: 500 var(--type-13) var(--mono);
   font-variant-ligatures: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1932,7 +1932,7 @@ button.pill {
 .btn.small {
   min-height: 32px;
   padding: 4px 10px;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 @media (pointer: coarse) {
@@ -1968,7 +1968,7 @@ a.btn {
   background: none;
   padding: 5px 14px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -2020,7 +2020,7 @@ a.btn {
 
 .hint {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 400;
 }
 
@@ -5346,7 +5346,7 @@ ul.queue-items {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
@@ -5359,7 +5359,7 @@ ul.queue-items {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--danger);
 }
 
@@ -5369,7 +5369,7 @@ ul.queue-items {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -5379,7 +5379,7 @@ ul.queue-items {
   border-radius: 8px;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-13);
   cursor: pointer;
 }
 
@@ -5450,7 +5450,7 @@ ul.queue-items {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--text);
 }
 
@@ -5623,7 +5623,7 @@ ul.queue-items {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5650,7 +5650,7 @@ ul.queue-items {
 .file-preview-body pre {
   margin: 0;
   padding: 12px;
-  font: 12px/1.45 var(--mono);
+  font: var(--type-12)/1.45 var(--mono);
   font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -5700,7 +5700,7 @@ ul.queue-items {
 }
 
 .file-preview-doc.gui .md {
-  font-size: 15px;
+  font-size: var(--type-15);
 }
 
 .file-preview-doc.gui .md :is(h1, .md-h1) {
@@ -5737,20 +5737,20 @@ ul.queue-items {
   min-height: 32px;
   padding: 5px 0;
   max-height: 200px;
-  font-size: 15px;
+  font-size: var(--type-15);
   line-height: 1.45;
 }
 
 .composer.cmd textarea {
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: var(--type-14);
   font-variant-ligatures: none;
 }
 
 .composer .prompt-sign {
   padding-top: 5px;
   color: var(--done);
-  font: 14px var(--mono);
+  font: var(--type-14) var(--mono);
   font-variant-ligatures: none;
 }
 
@@ -5828,7 +5828,7 @@ ul.queue-items {
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   white-space: nowrap;
   max-width: 220px;
   overflow: hidden;
@@ -6003,14 +6003,14 @@ ul.queue-items {
 
 .composer.mobile .composer-input {
   padding: 0 6px;
-  font-size: 17px;
+  font-size: var(--type-17);
 }
 
 .composer.mobile textarea {
   min-height: 36px;
   max-height: min(28dvh, 192px);
   padding: 4px 0 8px;
-  font-size: 17px;
+  font-size: var(--type-17);
   line-height: 24px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -6084,7 +6084,7 @@ ul.queue-items {
   border-radius: 999px;
   background: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 500;
 }
 
@@ -6111,7 +6111,7 @@ ul.queue-items {
   min-width: 44px;
   padding: 0 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .composer.mobile .send-btn:has(span) {
@@ -6221,7 +6221,7 @@ ul.queue-items {
 .composer-options-head h2 {
   flex: 1;
   margin: 0;
-  font-size: 17px;
+  font-size: var(--type-17);
 }
 
 .composer-options .picker-title {
@@ -6259,7 +6259,7 @@ ul.queue-items {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .composer-option-row {
@@ -6292,7 +6292,7 @@ ul.queue-items {
 .composer-option-row > span > span {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   overflow-wrap: anywhere;
 }
 
@@ -7000,7 +7000,7 @@ ul.queue-items {
 }
 
 .ask-header {
-  font: 500 11px var(--ui);
+  font: 500 var(--type-11) var(--ui);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--accent);
@@ -7083,7 +7083,7 @@ ul.queue-items {
 
 .ask-desc {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 400;
   line-height: 1.4;
 }
@@ -7103,7 +7103,7 @@ ul.queue-items {
   border-radius: var(--radius-sm);
   background: var(--sunken);
   border: 1px solid var(--line);
-  font: 13px/1.55 var(--mono);
+  font: var(--type-13)/1.55 var(--mono);
   font-variant-ligatures: none;
   color: var(--text);
   white-space: pre-wrap;
@@ -7117,7 +7117,7 @@ ul.queue-items {
 }
 .ask-asked {
   margin: 2px 0 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
   line-height: 1.4;
   color: var(--text);
@@ -7126,7 +7126,7 @@ ul.queue-items {
 .ask-raw summary {
   width: fit-content;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 :where(:root:not([data-touch])) .ask-raw summary:hover {
@@ -7229,7 +7229,7 @@ ul.queue-items {
 }
 .gate-text p {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-15);
   line-height: 1.45;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -7249,7 +7249,7 @@ ul.queue-items {
   border: 1px solid var(--line);
 }
 .gate-code code {
-  font: 600 20px var(--mono);
+  font: 600 var(--type-20) var(--mono);
   letter-spacing: 0.08em;
   color: var(--text);
   user-select: all;
@@ -7270,7 +7270,7 @@ ul.queue-items {
   background: var(--sunken);
   font-family: var(--mono);
   /* 16px keeps iOS from zooming the page when the field takes focus. */
-  font-size: 16px;
+  font-size: var(--type-16);
 }
 .gate-note {
   margin: 0;
@@ -7339,14 +7339,14 @@ ul.queue-items {
 
 .suggest-label {
   flex: none;
-  font-size: 14px;
+  font-size: var(--type-14);
   color: var(--text);
 }
 
 .suggest-detail {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-12);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7356,7 +7356,7 @@ ul.queue-items {
 .suggest li.suggest-hint {
   cursor: default;
   padding: 4px 10px 2px;
-  font-size: 11px;
+  font-size: var(--type-11);
   color: var(--faint);
 }
 
@@ -7373,7 +7373,7 @@ ul.queue-items {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .hook-status li {
@@ -7389,14 +7389,14 @@ ul.queue-items {
 
 .screen-rules h3 {
   margin: 0 0 4px;
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 600;
 }
 
 .screen-miss summary,
 .update-why summary {
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
 }
 
@@ -7407,7 +7407,7 @@ ul.queue-items {
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--sunken);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 /* An update's reason and ah's log wrap: long lines from Prisma or journalctl. */
