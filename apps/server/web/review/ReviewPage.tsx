@@ -855,6 +855,12 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const [syncing, setSyncing] = useState(false);
   // On a phone the reviewer is a sheet on the overview and a tab on a layer; on a desktop it's a panel beside both.
   const [asking, setAsking] = useState(false);
+  // The button that brought the reviewer's sheet up: focus goes back to it.
+  const opener = useRef<HTMLElement | null>(null);
+  const ask = (on: boolean, from?: HTMLElement | null) => {
+    if (on) opener.current = from ?? (document.activeElement as HTMLElement | null);
+    setAsking(on);
+  };
   const [panel, setPanel] = stored<'open' | 'closed'>('ah.review.panel', 'open');
   // Under 900px there's no room beside the page: the reviewer floats over it when asked for, and folds back.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -1160,7 +1166,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const discuss = (a: Attachment, note = '') => {
     setAttached((xs) => (xs.some((x) => x.key === a.key) ? xs : [...xs, a].slice(-8)));
     showPanel(true);
-    if (narrow) setAsking(true);
+    if (narrow) ask(true);
     setFocus((f) => ({ n: f.n + 1, text: note }));
   };
   const pinDecision = async (seed: string) => {
@@ -1301,7 +1307,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {narrow && (
-        <button className={`btn ask ${asking ? 'on' : ''}`} onClick={() => setAsking((v) => !v)} aria-pressed={asking} aria-label="Ask the reviewer" title="Ask the reviewer about the whole stack">
+        <button className={`btn ask ${asking ? 'on' : ''}`} onClick={(e) => ask(!asking, e.currentTarget)} aria-pressed={asking} aria-label="Ask the reviewer" title="Ask the reviewer about the whole stack">
           <Icon name="sparkle" size={16} />
         </button>
       )}
@@ -1339,7 +1345,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       onFindings={loadFindings}
       onNavigate={(next) => go(stack.id, next, { replace: true })}
       onOpenSession={onOpenSession}
-      onReviewer={() => setAsking(true)}
+      onReviewer={(from) => ask(true, from)}
       attached={attached.length}
       onDiscuss={discuss}
     />
@@ -1349,7 +1355,11 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     return layer ? (
       <div className="review-stack layer-mode page phone" data-title={`${layer.role || `#${layer.pr}`} · ${stack.title}`}>
         <div className="review-grid">{layerView}</div>
-        {asking && <ReviewerSheet onClose={() => setAsking(false)}>{reviewer}</ReviewerSheet>}
+        {asking && (
+          <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
+            {reviewer}
+          </ReviewerSheet>
+        )}
         {handoff}
         {mergeAll}
         {askMerge}
@@ -1359,7 +1369,11 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         {head}
         {stale}
         <Cockpit stack={stack} alerts={alerts} narrow onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onPick={() => go(stack.id, null, { pick: true })} onMerge={() => setMergingAll(true)} />
-        {asking && <ReviewerSheet onClose={() => setAsking(false)}>{reviewer}</ReviewerSheet>}
+        {asking && (
+          <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
+            {reviewer}
+          </ReviewerSheet>
+        )}
         {handoff}
         {mergeAll}
         {askMerge}
