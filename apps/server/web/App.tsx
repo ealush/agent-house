@@ -61,11 +61,13 @@ import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts
 import { Drag, project, settle } from './gesture.ts';
 import { blockingMoves } from './touchMoves.ts';
 import { SLIDERS } from './slide.ts';
+import { refreshers } from './pull.ts';
+import { haptic } from './haptic.ts';
 import { useSideSwipe } from './useSideSwipe.ts';
 import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
 import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
-import { calm, glide, SPRINGS, transition, type Heading } from './motion.ts';
+import { calm, DUR, glide, SPRINGS, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
@@ -1117,8 +1119,10 @@ export function App({ onLock }: { onLock: () => void }) {
     if (!main) return;
     ownBacks.set(main, () => (sessionBack.current ? { back: sessionBack.current, under: { ref: underRef, show: setPeek } } : null));
     // Only a touch screen swipes: loaded once the page is up.
-    if (matchMedia('(pointer: coarse), (any-pointer: coarse)').matches || navigator.maxTouchPoints > 0)
+    if (matchMedia('(pointer: coarse), (any-pointer: coarse)').matches || navigator.maxTouchPoints > 0) {
       void import('./backSwipe.ts').then((m) => m.installBackSwipe({ flushSync, motion: { calm, SPRINGS }, gesture: { Drag, project, settle }, edges: { EDGE, landSwipe, ownBacks, setBackClaim }, blockingMoves, sliders: SLIDERS })).catch(() => {});
+      void import('./pullGesture.ts').then((m) => m.installPullRefresh({ refreshers, haptic, leave: DUR.move })).catch(() => {});
+    }
     return () => void ownBacks.delete(main);
   }, []);
   const ended = current ? null : endedFor(selected);

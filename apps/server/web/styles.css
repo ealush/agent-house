@@ -10511,6 +10511,11 @@ select:not([multiple]) {
     background: var(--line);
   }
 
+  /* A pull to refresh started on a row (pullGesture.ts): it lets go of its pressed look, as a table cell does once a drag starts. */
+  [data-pulling] :is(.row, .note-row, .stack-card):active {
+    background: none;
+  }
+
   .row.tap {
     cursor: pointer;
   }
@@ -13555,4 +13560,37 @@ button.note-went {
   white-space: pre-line;
   pointer-events: none;
   animation: fade-in var(--dur-fade) var(--ease);
+}
+
+/* Pull to refresh (pullGesture.ts): a spinner that comes down from the top of a phone's list with
+   the finger, turning as it comes, and turns on its own while the list is asked again. */
+.pull-refresh {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.16);
+  transform: translate3d(-50%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pull-refresh .spinner {
+  width: 20px;
+  height: 20px;
+  animation: none;
+}
+
+.pull-refresh.turning .spinner {
+  animation: spin var(--dur-spin) linear infinite;
+}
+
+.pull-refresh.leaving {
+  opacity: 0 !important;
+  transition: opacity var(--dur-2) var(--ease);
 }
