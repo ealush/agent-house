@@ -19,11 +19,13 @@ import { GitHubReviewDialog, type Verdict } from './GitHubReview.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import { FileInventory, FilesMenu, ViewedProgress, useViewed } from './Files.tsx';
 import { parsePatch } from '../patch.ts';
+import { ArchitectureSection } from './Architecture.tsx';
+import type { Evidence } from './architecture.ts';
 
 type Mode = 'this' | 'since' | 'cumulative';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
 /** Under a layer's context on a desktop: what it changes, what was said on it, what happened to it. */
-type View = 'changes' | 'talk' | 'history';
+type View = 'changes' | 'talk' | 'history' | 'architecture';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const when = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -324,7 +326,7 @@ export function LayerView({
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffTry, setDiffTry] = useState(0);
   // A finding's line to bring into view in the diff (its Show in the diff).
-  const [jump, setJump] = useState<{ path: string; line: number | null; n: number } | null>(null);
+  const [jump, setJump] = useState<{ path: string; line: number | null; removed?: boolean; n: number } | null>(null);
   const findingsRef = useRef<HTMLElement>(null);
   // The diff bar's height, for file headers to pin under it (--bar-h).
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
@@ -644,6 +646,13 @@ export function LayerView({
     if (narrow) setTab('diff');
     else setView('changes');
     setJump({ path: f.path, line: f.lineStart, n: Date.now() });
+  };
+  /** Open the diff at a line an Architecture claim stands on: in This PR, the diff it was read from. */
+  const showEvidence = (e: Evidence) => {
+    if (narrow) setTab('diff');
+    else setView('changes');
+    if (mode !== 'this') setMode('this');
+    setJump({ path: e.path, line: e.number, removed: e.side === 'removed', n: Date.now() });
   };
   /** Open the diff at a file's header (from What changed or the Files menu). */
   const openFile = (path: string) => {
@@ -1117,6 +1126,17 @@ export function LayerView({
     </section>
   );
 
+  const architecture = (
+    <ArchitectureSection
+      files={diffMode === 'this' && diff ? files : null}
+      head={diffMode === 'this' ? (diff?.to ?? null) : null}
+      current={rev?.headSha ?? layer.headSha}
+      readingWhole={diffMode === 'this'}
+      onReadWhole={() => (diffMode === 'this' ? setDiffTry((n) => n + 1) : setMode('this'))}
+      onShow={showEvidence}
+    />
+  );
+
   const findingsPane = (
     <FindingsList
       api={api}
@@ -1304,6 +1324,7 @@ export function LayerView({
               {about}
               <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>
               {findingsPane}
+              {architecture}
               <Gates layer={layer} />
             </>
           )}
@@ -1359,12 +1380,14 @@ export function LayerView({
               ['changes', <>Changes{rev ? <span className="count"> {rev.files}</span> : null}</>],
               ['talk', <>Conversation{said ? <span className="count"> {said}</span> : null}</>],
               ['history', <>History{context ? <span className="count"> {context.events.length}</span> : null}</>],
+              ['architecture', 'Architecture'],
             ]}
           />
         </div>
         {view === 'changes' && diffPane}
         {view === 'talk' && <Conversation ctx={context} failure={ctxFailed("Couldn't read the conversation on GitHub.")} image={image} />}
         {view === 'history' && <History ctx={context} failure={ctxFailed("Couldn't read its history.")} stack={stack} onNavigate={onNavigate} />}
+        {view === 'architecture' && architecture}
         </div>
         {layer.state === 'open' && <Gates layer={layer} />}
       </div>

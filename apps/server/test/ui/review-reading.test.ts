@@ -422,3 +422,93 @@ test('phone: with no model to ask, the reviewer sheet gives focus to where you a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// The app's orbit-api #102 (test/reviewArchitecture.test.ts has the same): a new route, a new export it uses, a dropped import.
+const ORBIT = `diff --git a/src/routes/users.ts b/src/routes/users.ts
+--- a/src/routes/users.ts
++++ b/src/routes/users.ts
+@@ -1,6 +1,9 @@
+ import { db } from '../db';
+-import { cache } from '../cache';
++import { ttlCache } from '../ttl';
+ export async function listUsers() {
+   return db.query('select * from users');
+ }
++export function forgetUsers(ids: string[]) {
++  for (const id of ids) ttlCache.delete(id);
++}
+-export function oldHelper() {}
+diff --git a/src/routes/teams.ts b/src/routes/teams.ts
+new file mode 100644
+--- /dev/null
++++ b/src/routes/teams.ts
+@@ -0,0 +1,7 @@
++import { forgetUsers } from './users';
++import express from 'express';
++export const teams = express.Router();
++teams.post('/teams/:id/leave', async (req, res) => {
++  forgetUsers([req.params.id]);
++  await fetch('https://audit.example.com/leave');
++});
+`;
+
+/** #2's This PR diff answered with ORBIT, at #2's real head. */
+async function orbit(page: import('playwright-core').Page) {
+  const head = (await stack()).layers.find((l) => l.pr === 2) as unknown as { current: { headSha: string } };
+  await page.route('**/layers/2/diff?mode=this', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
+  return head.current.headSha;
+}
+
+test('desktop: Architecture reads the layer’s diff: parts, dependencies before and after, claims with their lines', { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  const head = await orbit(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  // A re-review opens on Since review: Architecture reads This PR, on asking.
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: /Architecture/ }).click();
+  const arch = page.getByRole('region', { name: 'Architecture' });
+  await arch.waitFor({ timeout: 20_000 });
+  const fromWhole = arch.getByRole('button', { name: "Read it from this layer's whole change" });
+  if (await fromWhole.count()) await fromWhole.click();
+  await arch.getByText(`at ${head.slice(0, 7)}`).waitFor({ timeout: 20_000 });
+  assert.match(await arch.locator('.arch-parts').innerText(), /src\/routes/);
+  const diagram = arch.getByRole('figure', { name: /Dependencies/ });
+  assert.match(await diagram.innerText(), /teams\.ts/);
+  // Before the layer: no teams.ts, and users.ts still used cache.
+  await arch.getByRole('radiogroup', { name: 'Show the dependencies' }).getByRole('radio', { name: 'Before' }).click();
+  assert.doesNotMatch(await diagram.locator('.arch-node').allInnerTexts().then((t) => t.join(' ')), /teams\.ts/);
+  assert.match(await diagram.locator('figcaption').innerText(), /users\.ts no longer uses cache[\s\S]*users\.ts uses db/);
+  await arch.getByRole('radiogroup', { name: 'Show the dependencies' }).getByRole('radio', { name: 'After' }).click();
+  assert.match(await diagram.locator('figcaption').innerText(), /teams\.ts now uses users\.ts/);
+  const route = arch.locator('.arch-claim', { hasText: 'Route POST /teams/:id/leave' });
+  assert.match(await route.innerText(), /In the diff/);
+  assert.match(await arch.locator('.arch-claim', { hasText: 'Reaches the network' }).innerText(), /Likely/);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop-architecture.png') });
+  // A claim's line opens in the diff.
+  await route.getByRole('button', { name: /^Go to teams\.ts:4/ }).click();
+  const line = page.locator('.review-diff section[data-path="src/routes/teams.ts"] .dl[data-n="4"]');
+  await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the route line has focus');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: Architecture sits in the overview, and a removed line opens in the diff too', { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
+  await orbit(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: /Overview/ }).tap();
+  const arch = page.getByRole('region', { name: 'Architecture' });
+  await arch.waitFor({ timeout: 20_000 });
+  const fromWhole = arch.getByRole('button', { name: "Read it from this layer's whole change" });
+  if (await fromWhole.count()) await fromWhole.tap();
+  await arch.locator('.arch-claim', { hasText: 'Route POST' }).waitFor({ timeout: 20_000 });
+  if (shots) await page.waitForTimeout(300).then(async () => (await arch.scrollIntoViewIfNeeded(), page.screenshot({ path: join(shots, 'phone-architecture.png') })));
+  // users.ts drops oldHelper: that removed line (6 on the old side), in the diff.
+  await arch.locator('.arch-claim', { hasText: 'oldHelper is gone from users.ts' }).getByRole('button', { name: /^Go to users\.ts:6, removed/ }).tap();
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  const line = page.locator('.review-diff section[data-path="src/routes/users.ts"] .dl.del[data-o="6"]');
+  await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the line has focus');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

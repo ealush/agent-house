@@ -5283,3 +5283,267 @@ button.findings-label {
 .review-diff .diff-fold.more {
   border-top: 1px solid var(--line);
 }
+
+/* ---------- Architecture: what a layer touches, its dependencies before and after, claims with their lines */
+
+.architecture {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.architecture h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arch-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.arch-parts li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sunken);
+  font-size: 12px;
+}
+
+.arch-deps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-deps-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-deps-head .grow {
+  flex: 1;
+}
+
+.arch-diagram {
+  margin: 0;
+  overflow: auto;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sunken) 60%, transparent);
+}
+
+.arch-canvas {
+  position: relative;
+}
+
+.arch-scaled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.arch-scaled svg {
+  position: absolute;
+  inset: 0;
+}
+
+.arch-edge path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.arch-edge.added path {
+  stroke: var(--done);
+}
+
+.arch-edge.added polygon {
+  fill: var(--done);
+}
+
+.arch-edge.removed path {
+  stroke: var(--danger);
+  stroke-dasharray: 5 4;
+}
+
+.arch-edge.removed polygon {
+  fill: var(--danger);
+}
+
+.arch-edge.kept path {
+  stroke: var(--faint);
+}
+
+.arch-edge.kept polygon {
+  fill: var(--faint);
+}
+
+.arch-edge.dim {
+  opacity: 0.25;
+}
+
+.arch-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  text-align: left;
+}
+
+.arch-node.changed {
+  border-color: var(--line-2);
+}
+
+.arch-node:not(.changed) {
+  background: var(--surface);
+}
+
+.arch-node.on {
+  border: 2px solid var(--accent);
+}
+
+.arch-node.dim {
+  opacity: 0.4;
+}
+
+.arch-node-name {
+  overflow: hidden;
+  font: 12px var(--mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.arch-node.changed .arch-node-name {
+  font-weight: 600;
+}
+
+.arch-node-sub {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.arch-legend {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.arch-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border-top: 2px solid var(--faint);
+}
+
+.arch-legend .added::before {
+  border-top-color: var(--done);
+}
+
+.arch-legend .removed::before {
+  border-top: 2px dashed var(--danger);
+}
+
+.arch-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.arch-claim {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sunken) 50%, transparent);
+}
+
+.arch-claim-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.arch-claim-head .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.arch-certainty {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.arch-certainty.inDiff {
+  color: var(--done);
+  background: color-mix(in srgb, var(--done) 14%, transparent);
+}
+
+.arch-certainty.likely {
+  color: var(--run);
+  background: color-mix(in srgb, var(--run) 14%, transparent);
+}
+
+.arch-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-line {
+  display: inline-flex;
+  gap: 4px;
+  min-height: 28px;
+  align-items: center;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.arch-line .sign.added {
+  color: var(--done);
+}
+
+.arch-line .sign.removed {
+  color: var(--danger);
+}
+
+.arch-line .sign.context {
+  color: var(--faint);
+}
+
+:where(:root:not([data-touch])) .arch-line:hover,
+:where(:root:not([data-touch])) .arch-node:hover {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
