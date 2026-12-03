@@ -304,6 +304,29 @@ func invalidBaselineOrPatchCannotRemainActionable(_ payload: String) throws {
     #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "#renamed")
 }
 
+@MainActor
+@Test func historyCacheSurvivesUnchangedTicksAndUpdatesWhenHistoryChanges() throws {
+    func state(status: String, historyCount: Int) throws -> HubStateDTO {
+        let history = (1...historyCount).map { i in
+            #"{"ref":"claude:h\#(i)","kind":"ended","harness":"claude","title":"Past \#(i)","project":"ah","cwd":"/p/ah","at":\#(1000 + i * 10),"pinned":false}"#
+        }.joined(separator: ",")
+        let json = #"{"api":28,"hostname":"desk","windows":[{"id":"%1","uid":"u1","name":"fix","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"\#(status)"}],"history":[\#(history)]}"#
+        return try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
+    }
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
+    let s1 = try state(status: "idle", historyCount: 2)
+    hub.useCache(HubStore.StateCache(load: { s1 }, store: { _ in }))
+    #expect(hub.history.map(\.dto.ref) == ["claude:h2", "claude:h1"])
+    // Same history with updated live window keeps the sorted history intact.
+    let s2 = try state(status: "busy", historyCount: 2)
+    hub.useCache(HubStore.StateCache(load: { s2 }, store: { _ in }))
+    #expect(hub.history.map(\.dto.ref) == ["claude:h2", "claude:h1"])
+    // New history entry invalidates and re-sorts immediately.
+    let s3 = try state(status: "busy", historyCount: 3)
+    hub.useCache(HubStore.StateCache(load: { s3 }, store: { _ in }))
+    #expect(hub.history.map(\.dto.ref) == ["claude:h3", "claude:h2", "claude:h1"])
+}
+
 private final class Told: @unchecked Sendable {
     var count = 0
 }

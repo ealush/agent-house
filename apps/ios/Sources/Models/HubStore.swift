@@ -9,13 +9,32 @@ import Observation
 @Observable
 final class HubStore {
     let api: APIClient
-    private(set) var hub = StateUpdate(state: nil, phase: .connecting) { didSet { derived = Derived(); refreshSlots() } }
-    private(set) var peers: [String: StateUpdate] = [:] { didSet { derived = Derived(); refreshSlots() } }
+    private(set) var hub = StateUpdate(state: nil, phase: .connecting) {
+        didSet {
+            let oldState = oldValue.state ?? cachedState
+            let newState = hub.state ?? cachedState
+            let historyChanged = oldState?.history != newState?.history
+                || oldState?.hostname != newState?.hostname
+                || oldState?.hosts != newState?.hosts
+                || Self.placesSpaces(oldState) != Self.placesSpaces(newState)
+            invalidateDerived(historyChanged: historyChanged)
+        }
+    }
+    private(set) var peers: [String: StateUpdate] = [:] {
+        didSet {
+            let historyChanged = oldValue.keys != peers.keys || peers.contains { name, update in
+                oldValue[name]?.state?.history != update.state?.history
+                    || Self.placesSpaces(oldValue[name]?.state) != Self.placesSpaces(update.state)
+            }
+            invalidateDerived(historyChanged: historyChanged)
+        }
+    }
     /// Optimistically hidden rows (just terminated): gone until the host stops listing them.
     private(set) var hidden: Set<String> = [] {
         didSet {
             derived.rows = nil
             derived.index = nil
+            derived.inboxMenu = nil
             refreshSlots()
         }
     }
@@ -25,7 +44,7 @@ final class HubStore {
     @ObservationIgnored private(set) var lastUpdated: Date?
     /// The hub's session list as it was last time, sealed for this sign-in: shown until the
     /// host answers, so a cold launch isn't blank. Never used to decide what still exists.
-    private(set) var cachedState: HubStateDTO? { didSet { derived = Derived(); refreshSlots() } }
+    private(set) var cachedState: HubStateDTO? { didSet { invalidateDerived(historyChanged: true) } }
     var onSignedOut: (@MainActor () -> Void)?
     /// Each host's Spaces (`spaces` 1): the Inbox's menu, Space settings, Settings → Spaces.
     let spaces = SpacesStore()
@@ -48,8 +67,18 @@ final class HubStore {
         var rows: [SessionRow]?
         var index: [String: SessionRow]?
         var history: [HistoryRow]?
+        var inboxMenu: (lists: [String: SpacesListDTO], menu: InboxMenu)?
     }
     @ObservationIgnored private var derived = Derived()
+
+    private func invalidateDerived(historyChanged: Bool) {
+        derived.all = nil
+        derived.rows = nil
+        derived.index = nil
+        if historyChanged { derived.history = nil }
+        derived.inboxMenu = nil
+        refreshSlots()
+    }
 
     /// One session's row and its agent, observed on their own. Read through the store, a
     /// session's screen drew again whenever anything changed on any host (every tick of the
@@ -292,7 +321,15 @@ final class HubStore {
     var multiHost: Bool { hosts.count > 1 }
     /// What the Inbox's menu offers (docs/spec/17-spaces.md SPC-6): a `spaces` 3 host's Spaces
     /// and "Not in a Space"; an older host's Spaces and projects worked in, and its plain ones.
-    var inboxMenu: InboxMenu { InboxProject.menu(rows, history, lists: spaces.lists, placing: placingHosts) }
+    var inboxMenu: InboxMenu {
+        let lists = spaces.lists
+        // Register observation on live state even on a cache hit.
+        let rows = rows, history = history
+        if let kept = derived.inboxMenu, kept.lists == lists { return kept.menu }
+        let menu = InboxProject.menu(rows, history, lists: lists, placing: placingHosts)
+        derived.inboxMenu = (lists, menu)
+        return menu
+    }
     var inboxChoices: [InboxProject] { inboxMenu.choices }
 
     /// A host's state says it works out the Space each session is in (`spaces` 3).
