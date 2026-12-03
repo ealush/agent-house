@@ -107,6 +107,7 @@ enum MenuCommands {
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in"]),
             .section(["jump-latest", "browse-messages", "copy-last"]),
             .submenu("Terminal", "terminal", ["toggle-keys", "scrollback", "copy-attach"]),
+            .section(["reveal-in-finder", "open-in-terminal"]),
             .section(["session-usage", "conversation-lineage"]),
             .section(["session-menu", "terminate"]),
             .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),
