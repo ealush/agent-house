@@ -51,6 +51,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         LocalAlerts.watch(app)
         Sending.install(app)
         SessionActivities.install(app)
+        #if targetEnvironment(macCatalyst)
+        app.openFolder = { MacFolders.open($0, in: $1) }
+        #endif
         app.didShowSessions = { [weak app] keys in
             guard let app else { return }
             Task { await AlertJanitor.sweep(app, seen: keys) }

@@ -1417,6 +1417,7 @@ final class SceneModel {
         case "continue-in": return s.map { $0.hasGUI && !$0.isShell } ?? false
         case "conversation-lineage": return s.map { !$0.isShell && portable($0) } ?? false
         case "session-usage": return s.map { usage($0) } ?? false
+        case "reveal-in-finder", "open-in-terminal": return localFolder != nil
         case "toggle-keys": return s?.surface == .terminal || s?.panel == .terminal
         case "terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset": return s?.surface == .terminal || s?.panel == .terminal || workspace.scratchVisible
         default: return false
@@ -1593,6 +1594,8 @@ final class SceneModel {
         case "conversation-lineage": if let key { sheet = .lineage(key) }
         case "session-usage": if let key { sheet = .sessionUsage(key) }
         case "pin": Task { await s?.togglePin() }
+        case "reveal-in-finder": if let folder = localFolder { app.openFolder?(folder, .finder) }
+        case "open-in-terminal": if let folder = localFolder { app.openFolder?(folder, .terminal) }
         case "panel-diff": togglePanel(.diff)
         case "panel-files": togglePanel(.files)
         case "panel-chat": togglePanel(.chat)

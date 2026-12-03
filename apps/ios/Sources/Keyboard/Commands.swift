@@ -323,7 +323,17 @@ enum CommandCatalog {
         Command("note-delete", .session, "Delete note…", "Delete the note on every device it syncs to.", terms: ["remove", "trash"]),
     ]
 
-    static let all: [Command] = web + native
+    /// The Mac's own: a session's folder, when its host is this Mac.
+    #if targetEnvironment(macCatalyst)
+    static let mac: [Command] = [
+        Command("reveal-in-finder", .session, "Show in Finder", "Show the session's folder in Finder. Sessions on this Mac.", terms: ["folder", "files", "reveal", "open"]),
+        Command("open-in-terminal", .session, "Open in Terminal", "Open Terminal in the session's folder. Sessions on this Mac.", terms: ["folder", "shell", "cd"]),
+    ]
+    #else
+    static let mac: [Command] = []
+    #endif
+
+    static let all: [Command] = web + native + mac
 
     static let byID: [CommandID: Command] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
@@ -365,6 +375,7 @@ enum CommandCatalog {
         "new-note": "square.and.pencil", "note-preview": "eye", "note-send": "paperplane", "note-insert": "text.insert",
         "note-new-session": "plus.square", "note-new-session-file": "doc.badge.plus", "note-save-file": "square.and.arrow.down",
         "note-project": "folder", "note-duplicate": "plus.square.on.square", "note-delete": "trash",
+        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal",
     ]
     static func label(_ id: CommandID) -> String { byID[id]?.label ?? id.rawValue }
 

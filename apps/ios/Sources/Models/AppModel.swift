@@ -272,6 +272,11 @@ final class AppModel {
     /// Notification Center: you've seen them).
     @ObservationIgnored var didShowSessions: ((Set<String>) -> Void)?
 
+    /// Where a folder on this device opens (the Mac: `MacFolders`).
+    enum FolderApp: Sendable { case finder, terminal }
+    /// Opens a folder on this device's own disk; nil where the platform has no such thing.
+    @ObservationIgnored var openFolder: ((String, FolderApp) -> Void)?
+
     /// What this device is called without a name of its own: the system's.
     let systemName: String
 
