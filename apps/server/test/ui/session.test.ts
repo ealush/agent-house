@@ -716,3 +716,16 @@ test('phone: a finger swiping a reply’s paragraph to the right quotes that par
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: a finger swiping down on the box puts the keyboard away', { skip, timeout: 60_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(phone, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.tap();
+  assert.ok(await box.evaluate((el) => el === document.activeElement));
+  const b = (await box.boundingBox())!;
+  await touchPath(page, [0, 6, 12, 18, 24, 30].map((d) => ({ x: b.x + 40, y: b.y + 10 + d })), 16);
+  await until(() => box.evaluate((el) => el !== document.activeElement), 3000, 'the box let go of the keyboard');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

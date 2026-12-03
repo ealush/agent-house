@@ -773,6 +773,20 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!el) return;
     return installSwipeQuote(el, (kind, body) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind, body } })));
   }, []);
+  // A finger dragging the conversation down into the box puts the keyboard away (the app's interactive
+  // dismiss, its keyboardDismissPadding the box's height).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const move = (e: TouchEvent) => {
+      if (!document.documentElement.dataset.keyboard) return;
+      const box = document.querySelector('.composer textarea');
+      const top = box?.closest('form')?.getBoundingClientRect().top;
+      if (box === document.activeElement && top !== undefined && e.touches[0].clientY > top) (box as HTMLElement).blur();
+    };
+    el.addEventListener('touchmove', move, { passive: true });
+    return () => el.removeEventListener('touchmove', move);
+  }, []);
   // What counts as your own scrolling: a wheel, keys, a finger (and the momentum after it), the scroll bar.
   useEffect(() => {
     const el = scroller.current;
