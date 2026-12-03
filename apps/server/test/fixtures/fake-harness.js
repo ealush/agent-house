@@ -10,7 +10,8 @@
 //   RATELIMIT <seconds>  prints the harness's usage-limit notice (resetting that far ahead)
 //   CRASH [ms]           exits mid-turn (an unexpected process exit), after ms of working
 //   AUTHFAIL             answers with the harness's "sign in again" error
-//   SLOW <ms>            works that long before answering
+//   SLOW <ms> [LOUD]     works that long before answering; LOUD prints as it goes (a turn ah
+//                        reads as working however long, not one gone quiet)
 //   SPAWN <n> <ms> [BG] [NEST]  spawns n subagents in the harness's own format (Claude Code:
 //                        subagents/agent-<id>.jsonl + .meta.json; Codex: a rollout per
 //                        thread) that work for ms each; BG starts them in the background
@@ -223,9 +224,11 @@ function submit(text) {
   const crash = first.match(/^CRASH(?: (\d+))?/);
   const kids = first.match(/^SPAWN (\d+) (\d+)((?: BG| NEST)*)/);
   const bgtask = first.match(/^BGTASK (\d+)/);
+  const loud = slow && / LOUD\b/.test(first) ? setInterval(() => process.stdout.write('.'), 1000) : null;
   const spawning = kids ? spawn(Number(kids[1]), Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
   setTimeout(async () => {
     await spawning;
+    if (loud) clearInterval(loud);
     if (crash) process.exit(3);
     if (limit) limitNotice(Number(limit[1]));
     else if (first.startsWith('AUTHFAIL')) {
