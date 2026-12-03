@@ -122,14 +122,19 @@ test('an agent added by hand that ah saw running, once it exits, gets nothing ty
 });
 
 // Codex's review of the stack: Send Now checked the agent before stopping it, then typed. An
-// agent whose interrupt quits it (`yes` here, stopped with Ctrl-C) left its shell, and the
-// urgent message ran there as a command.
+// agent whose interrupt quits it (stopped with Ctrl-C) left its shell, and the urgent message
+// ran there as a command. The stand-in works as ah can tell without hooks or a moving screen:
+// a tool (a shell) runs under it until the agent goes. It was `yes`, whose screen never
+// changes (the same line over and over): it stopped reading as working about five seconds
+// after its window opened, and a message sent then went straight in, or Send Now typed into
+// it without stopping it.
 test("Send Now on an agent its Stop quits: nothing typed into the shell, the message stays queued", async () => {
-  const ah = await startBed({ presets: [{ id: 'custom-yes', name: 'Yes', command: 'yes working', match: '^yes$', interruptKeys: ['C-c'] }] });
+  const command = `${process.execPath} -e 'require("node:child_process").spawn("sh", ["-c", "read x; :"], { stdio: ["pipe", "ignore", "ignore"] })'`;
+  const ah = await startBed({ presets: [{ id: 'custom-tool', name: 'Tool', command, match: '^node$', interruptKeys: ['C-c'] }] });
   try {
-    const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-yes', cwd: ah.project } });
+    const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-tool', cwd: ah.project } });
     const { uid, id } = created.json();
-    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-yes' && w.status === 'busy'), 15000, 'working');
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-tool' && w.status === 'busy'), 15000, 'working');
     const queued = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'echo TYPED-INTO-THE-SHELL' } });
     assert.equal(queued.json().outcome, 'queued', queued.body);
     const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.json().queueId}/send-now`);
