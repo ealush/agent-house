@@ -718,6 +718,7 @@ struct SubmapHUD: View {
 final class OverlayTargets {
     private var frames: [String: CGRect] = [:]
 
+    var isEmpty: Bool { frames.isEmpty }
     func contains(_ point: CGPoint) -> Bool { frames.values.contains { $0.contains(point) } }
     func set(_ id: String, _ frame: CGRect?) { frames[id] = frame }
 }
