@@ -9,6 +9,8 @@ export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
   sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean }>;
   tokens: Array<{ id: string; name: string; createdAt: number; lastUsedAt: number }>;
+  /** The app's devices (iPhone, iPad, Mac): each a key enrolled with a setup code. Older hosts send none. */
+  devices?: Array<{ id: string; label: string; createdAt: number; lastUsedAt: number; current: boolean }>;
   password: boolean;
   /** false when the host's config turns sign-in off. */
   enabled: boolean;
@@ -94,6 +96,8 @@ export const authApi = {
   revoke: (id: string) => call('DELETE', `/api/auth/sessions/${encodeURIComponent(id)}`),
   signOutEverywhere: () => call('POST', '/api/auth/signout-all'),
   removePasskey: (id: string) => call('DELETE', `/api/auth/passkeys/${encodeURIComponent(id)}`),
+  /** An app device's key deleted, and every sign-in it made ended. */
+  removeDevice: (id: string) => call('DELETE', `/api/auth/devices/${encodeURIComponent(id)}`),
   removeToken: (id: string) => call('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),
 };
 
