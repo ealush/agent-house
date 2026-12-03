@@ -2,6 +2,7 @@ import { forwardRef, Suspense, useCallback, useContext, useEffect, useImperative
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
+import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
@@ -48,6 +49,12 @@ function fitting(parts: string[], width: number): string {
   }
   return out;
 }
+
+/** The app's blocked-send shake: 7 px, three times, dying away. */
+const SHAKE = Array.from({ length: 19 }, (_, i) => {
+  const f = i / 18;
+  return { transform: `translateX(${(Math.sin(f * Math.PI * 6) * 7 * (1 - f)).toFixed(2)}px)` };
+});
 
 /** The browser grows a text box to its text (CSS field-sizing). */
 const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
@@ -364,6 +371,24 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     return () => observer.disconnect();
   }, []);
 
+  /**
+   * Send pressed with nothing to send (FBK-03, the app's blocked send): it shakes and goes red for a
+   * moment, and says why. Under Reduce Motion it only goes red.
+   */
+  const sendBtn = useRef<HTMLButtonElement>(null);
+  function refused() {
+    haptic('failure');
+    const el = sendBtn.current;
+    if (el) {
+      el.classList.remove('refused');
+      void el.offsetWidth;
+      el.classList.add('refused');
+      setTimeout(() => el.classList.remove('refused'), 450);
+      if (!calm()) el.animate(SHAKE, { duration: 380, easing: 'ease-in-out' });
+    }
+    showToast({ text: busy ? 'Waiting for the upload to finish' : 'Nothing to send yet', tone: 'error' });
+  }
+
   /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
   function submit(now = false) {
     const typed = text;
@@ -603,7 +628,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         </Pressable>
       ) : (
         // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
-        <Pressable type="submit" className="send-btn" disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel} onMouseDown={(e) => e.preventDefault()}>
+        // Pressable as ever when there's nothing to send: pressed then, it says why (refused).
+        <Pressable ref={sendBtn} type="submit" className="send-btn" aria-disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel} onMouseDown={(e) => e.preventDefault()}>
           {/* "Queue" only with something to queue: an empty box (just sent, the agent not yet working)
               keeps the round button, so the mic beside it doesn't move under the thumb. */}
           {compact && queues && !empty ? (
@@ -641,7 +667,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        if (empty || busy) refused();
+        else submit();
       }}
     >
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
