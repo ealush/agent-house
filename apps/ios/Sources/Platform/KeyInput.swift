@@ -106,14 +106,22 @@ enum MenuCommands {
         }
     }
 
-    static func menus(bindings: KeyBindings) -> [UIMenu] {
-        layout.map { group, title, parts in
-            // The palette and Settings have their own items in the app menu.
-            let commands = CommandCatalog.all.filter { $0.group == group && $0.id != "command-palette" && $0.id != "go-settings" }
+    /// `taken`: the key equivalents the system's own menu items hold (`systemChords`), which
+    /// no item here may repeat (`KeyBindings.menuChord`). `leaving`: commands a system item
+    /// already is.
+    static func menus(bindings: KeyBindings, taken: Set<Chord> = [], leaving: Set<CommandID> = []) -> [UIMenu] {
+        // The palette and Settings have their own items in the app menu.
+        let shown = CommandCatalog.all.filter { $0.id != "command-palette" && $0.id != "go-settings" && !leaving.contains($0.id) }
+        // Menu order first: where two commands could take the same key, the one higher up does.
+        var seen: Set<CommandID> = []
+        let order = (Self.placed.flatMap(\.1) + shown.map(\.id)).filter { seen.insert($0).inserted }
+        let keys = bindings.menuChords(order, taken: taken)
+        return layout.map { group, title, parts in
+            let commands = shown.filter { $0.group == group }
             let byID = Dictionary(uniqueKeysWithValues: commands.map { ($0.id, $0) })
             var placed: Set<CommandID> = []
             func items(_ ids: [CommandID]) -> [UIMenuElement] {
-                ids.compactMap { id in byID[id].map { placed.insert(id); return element(for: $0, bindings: bindings) } }
+                ids.compactMap { id in byID[id].map { placed.insert(id); return element(for: $0, chord: keys[id]) } }
             }
             var children: [UIMenuElement] = parts.compactMap { part in
                 switch part {
@@ -125,25 +133,32 @@ enum MenuCommands {
                     return elements.isEmpty ? nil : UIMenu(title: name, image: UIImage(systemName: symbol), children: elements)
                 }
             }
-            let rest = commands.filter { !placed.contains($0.id) }.map { element(for: $0, bindings: bindings) }
+            let rest = commands.filter { !placed.contains($0.id) }.map { element(for: $0, chord: keys[$0.id]) }
             if !rest.isEmpty { children.append(UIMenu(title: "", options: .displayInline, children: rest)) }
             return UIMenu(title: title, identifier: UIMenu.Identifier("dev.ealush.ah.native.\(title.lowercased())"), options: [], children: children)
         }
     }
 
-    private static func element(for command: Command, bindings: KeyBindings) -> UIMenuElement {
+    /// `chord`: the key equivalent `KeyBindings.menuChords` chose. A two-key chord can't be
+    /// one; `chordStarts` catches its first key.
+    private static func element(for command: Command, chord: Chord?) -> UIMenuElement {
         let image = UIImage(systemName: CommandCatalog.icon(command.id))
-        // A two-key chord can't be a menu key equivalent; the menu shows it in the title's
-        // discoverability text and `chordStarts` catches its first key.
-        let singles = bindings.chords(command.id).filter { !$0.isSequence }
-        // The ⌘ chord where there is one, as the menu bar and the ⌘-hold overlay expect.
-        let chord = singles.first { $0.meta } ?? singles.first
-        if let chord, command.field == nil {
+        if let chord {
             let element = UIKeyCommand(title: command.title, image: image, action: action, input: chord.keyCommandInput, modifierFlags: chord.modifierFlags, propertyList: command.id.rawValue, alternates: [], discoverabilityTitle: command.detail, attributes: [], state: .off)
             element.wantsPriorityOverSystemBehavior = command.scopes.contains(.field)
             return element
         }
         return UICommand(title: command.title, image: image, action: action, propertyList: command.id.rawValue, alternates: [], discoverabilityTitle: command.detail, attributes: [], state: .off)
+    }
+
+    /// The key equivalents the menus `builder` holds so far (the system's own, and any of the
+    /// app's already in), as chords.
+    static func systemChords(_ builder: any UIMenuBuilder) -> Set<Chord> {
+        func walk(_ element: UIMenuElement) -> [Chord] {
+            if let menu = element as? UIMenu { return menu.children.flatMap(walk) }
+            return (element as? UIKeyCommand).flatMap(Chord.init(keyCommand:)).map { [$0] } ?? []
+        }
+        return Set(builder.menu(for: .root).map(walk) ?? [])
     }
 
     /// Hidden key commands for the first key of every two-key chord, so a chord starts
