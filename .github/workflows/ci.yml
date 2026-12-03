@@ -78,12 +78,20 @@ jobs:
       # against a disposable host, fixtures, versions).
       - run: pnpm test
 
-  # The real page in Playwright's matching browser, against a throwaway ah.
+  # The real page in Playwright's matching browser, against a throwaway ah. Three shards in
+  # parallel, each file in exactly one, balanced by what each file took here
+  # (scripts/ui-shards.mjs, apps/server/test/ui/durations.json): the whole suite took 18 of
+  # one job's 20 minutes. ci-ok fails if any shard does.
   server-ui:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: server-ui (${{ matrix.shard }}/3)
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -97,7 +105,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/server exec playwright-core install --with-deps chromium
       - run: pnpm build
-      - run: pnpm test:ui
+      # Every file in exactly one shard (and which, in the log); then this shard's files.
+      - run: node scripts/ui-shards.mjs --check 3
+      - run: pnpm --dir apps/server exec node --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 3)
         env:
           AH_UI_DIST: dist
           AH_COMPOSER_SHOTS: ${{ runner.temp }}/ui-shots/composer
@@ -107,7 +117,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-shots
+          name: ui-shots-${{ matrix.shard }}
           path: ${{ runner.temp }}/ui-shots
           if-no-files-found: ignore
 
