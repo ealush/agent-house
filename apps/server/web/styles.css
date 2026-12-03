@@ -1766,9 +1766,14 @@ button.pill {
   }
 }
 
-/* Pressed with nothing to send (Composer.tsx refused): red for a moment. */
+/* Pressed with nothing to send (Composer.tsx refused): red for a moment; the box's edge while
+   Send is folded away. */
 .send-btn.refused {
   box-shadow: 0 0 0 1.5px var(--danger);
+}
+
+.composer.refused::before {
+  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
 }
 
 :where(:root:not([data-touch])) .send-btn:not(.stop):hover:not(:disabled, [aria-disabled='true']) {
@@ -5271,39 +5276,283 @@ ul.queue-items {
   height: 74%;
 }
 
-/* ---------- composer: text above, toolbar below (one card) */
+/* ---------- composer: the app's ComposerBox, one slim field of glass on every width: + in its
+   leading corner, the microphone and Send in its trailing one, the words between them; what's
+   attached and the chips above the words. 52px with a line in it, its corner 22px. */
 
 .composer {
   position: relative;
+  z-index: 0;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-height: 52px;
   margin: 10px 14px 14px;
-  padding: 10px 10px 8px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--line-2);
-  background: var(--raised);
-  transition: border-color var(--dur-1);
+  padding: 4px;
+  border-radius: 22px;
+  border: 0;
+  background: none;
+  box-shadow: var(--elev-1);
 }
 
-/* The desktop composer is focused from the start: a hint of the accent, not
-   a grey outline that reads as a second, heavier border at rest. */
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-2));
+/* The glass is a plate behind the form, so suggestions and + filter the conversation above it
+   rather than being trapped in the form's backdrop. */
+.composer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-depth);
+  pointer-events: none;
+  transition: box-shadow var(--dur-1);
 }
 
-.composer.listening {
-  border-color: var(--danger);
+/* Focused: a hint of the accent along the edge, not a second, heavier border. */
+.composer:focus-within::before {
+  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.composer.listening::before {
+  box-shadow: var(--glass-depth), inset 0 0 0 1.5px var(--danger);
+}
+
+/* The corners and the words between them. */
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  min-width: 0;
+}
+
+.composer-row > .composer-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-row .icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+/* + is a glyph in the corner, as Send is in the other: no plate of its own; open, it turns to ×. */
+.composer-add {
+  background: none;
+}
+
+.composer-add[aria-expanded='true'] {
+  padding: 6px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background-clip: content-box;
+}
+
+.composer-add svg {
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.composer-add[aria-expanded='true'] svg {
+  transform: rotate(45deg);
+}
+
+/* Its menu rises above the box (the box it positions in), not over the words. */
+.composer-row .popover-wrap {
+  position: static;
+}
+
+.composer-row .popover-wrap:has(> .composer-add) > .popover.up {
+  bottom: calc(100% + 8px);
+  left: 0;
+}
+
+.composer-add-menu kbd {
+  margin-inline-start: auto;
+  color: var(--faint);
+  font: inherit;
+  font-size: var(--type-12);
+}
+
+/* The grabber: a fine line just inside the box's top edge, centred, as a sheet's; a 72 x 32 target
+   across the edge. It brings the settings out over the conversation. */
+.composer-grabber {
+  position: absolute;
+  z-index: 2;
+  top: -16px;
+  left: 50%;
+  display: flex;
+  justify-content: center;
+  width: 72px;
+  height: 32px;
+  padding: 21px 0 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  translate: -50% 0;
+  cursor: pointer;
+}
+
+.composer-grabber > span {
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--muted);
+  transition: width var(--dur-1) var(--ease), background-color var(--dur-1);
+}
+
+:where(:root:not([data-touch])) .composer-grabber:hover > span,
+.composer-grabber:focus-visible > span,
+.composer-grabber[aria-expanded='true'] > span {
+  width: 28px;
+  background: var(--text-2);
+}
+
+/* With a grabber over the box's top edge, a queue's last row keeps clear of it. */
+.queue-tray:has(+ .composer > .composer-grabber) {
+  padding-bottom: 34px;
+}
+
+.queue-tray.folded:has(+ .composer > .composer-grabber) {
+  padding-bottom: 30px;
+}
+
+/* The settings (and Commits), the app's ComposerFloat: folded until the grabber or a swipe up
+   brings them out, then floating over the conversation above the box, which doesn't move. Kept
+   in the page while folded, so the palette's Model and Effort open their pickers in them: shown
+   while one is open. */
+.composer-tray {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2);
+}
+
+.composer-tray[data-open],
+.composer-tray:has([aria-expanded='true']) {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-tray {
+    transform: none;
+    transition: opacity var(--dur-fade), visibility 0s linear var(--dur-fade);
+  }
+}
+
+.composer-tray .composer-settings {
+  display: contents;
+}
+
+.composer-tray .popover-wrap {
+  position: static;
+}
+
+.composer-tray .popover {
+  width: min(420px, 100%);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Each chip glass of its own, over the conversation's text. */
+.composer-tray .tool-chip,
+.composer-tray .composer-model {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-depth), var(--elev-1);
+  color: var(--text-2);
+}
+
+:root[data-touch] .composer-tray .tool-chip,
+:root[data-touch] .composer-tray .composer-model {
+  height: 44px;
+  min-height: 44px;
+}
+
+.composer-tray .tool-chip.danger,
+.composer-tray .composer-model.danger {
+  color: var(--danger);
+}
+
+/* Send, Queue, Run and Stop: the app's 32px of accent in a 44px target. Folded away while there's
+   nothing to send, Send comes up with the first letter. */
+.composer .send-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  min-width: 44px;
+  padding: 6px;
+  border-radius: 999px;
+  background-clip: content-box;
+  font-size: var(--type-15);
+}
+
+.composer .send-btn > span:not(.stop-square) {
+  padding: 0 13px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer .send-btn {
+    animation: send-in var(--dur-2) var(--ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer .send-btn {
+    animation: send-fade var(--dur-fade) ease-out;
+  }
+}
+
+@keyframes send-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes send-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.composer .send-btn[aria-disabled='true'] {
+  background: var(--accent-strong, var(--accent));
+  background-clip: content-box;
+  color: var(--accent-ink);
+  opacity: 0.45;
 }
 
 /* Docked to the layout-viewport edge. iOS home-screen leaves a strip below
    that viewport; padding it into the bar only makes the bar taller. */
 .narrow .composer {
-  margin: 0;
-  border-width: 1px 0 0;
-  border-radius: 16px 16px 0 0;
-  padding: 10px 10px calc(4px + var(--safe-pad)) 14px;
+  margin: 0 8px calc(6px + var(--safe-pad));
 }
 
 /* The composer lines up with the conversation it writes into: the feed's
@@ -5315,13 +5564,11 @@ ul.queue-items {
 .session-main > .composer {
   width: var(--col);
   margin: 10px auto 14px;
-  box-shadow: var(--elev-0);
 }
 
 .narrow .session-main > .composer {
   width: auto;
-  margin: 0;
-  box-shadow: none;
+  margin: 0 8px calc(6px + var(--safe-pad));
 }
 
 /* Queued follow-ups, tucked under the top of the composer (like Codex). */
@@ -6194,11 +6441,11 @@ ul.queue-items {
   border: 0;
   outline: none;
   background: none;
-  min-height: 32px;
-  padding: 5px 0;
+  min-height: 44px;
+  padding: 11px 2px;
   max-height: 200px;
   font-size: var(--type-15);
-  line-height: 1.45;
+  line-height: 22px;
 }
 
 .composer.cmd textarea {
@@ -6208,19 +6455,10 @@ ul.queue-items {
 }
 
 .composer .prompt-sign {
-  padding-top: 5px;
+  padding: 12px 4px 0 6px;
   color: var(--done);
   font: var(--type-14) var(--mono);
   font-variant-ligatures: none;
-}
-
-.composer-tools {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-  min-width: 0;
 }
 
 .composer-settings {
@@ -6234,7 +6472,7 @@ ul.queue-items {
 .composer-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   min-width: 0;
 }
 
@@ -6242,35 +6480,8 @@ ul.queue-items {
   flex-shrink: 0;
 }
 
-.composer-tools .popover-wrap {
-  position: static;
-  max-width: 100%;
-}
-
-.composer-tools .popover {
-  width: min(420px, 100%);
+.composer-tray .picker {
   min-width: 0;
-  max-width: 100%;
-}
-
-.composer-tools .picker {
-  min-width: 0;
-}
-
-/* Chips wrap instead of scrolling under the send button (a sideways scroll hid
-   the scrollbar and left "Permissions" as "Per"). The chips and the actions
-   share a line when they fit; otherwise the actions take the next one, right
-   under the thumb, and the chips get the full width instead of stacking one
-   per line beside them. */
-.narrow .composer-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.narrow .composer-actions {
-  margin-left: auto;
 }
 
 .narrow .composer-settings > * {
@@ -6392,36 +6603,8 @@ ul.queue-items {
   z-index: 0;
   width: min(804px, 100%);
   margin: 0;
-  padding: 10px 8px 8px;
-  border: 1px solid transparent;
-  border-radius: 16px;
-  background: none;
-  box-shadow: var(--elev-1);
   --muted: var(--glass-secondary);
   --faint: var(--glass-secondary);
-}
-
-/* The plate is separate from the form so suggestions and Add can filter the
-   conversation above it, rather than being trapped in the form's backdrop. */
-.mobile-composer-dock > .composer.mobile::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth);
-  pointer-events: none;
-}
-
-.mobile-composer-dock > .composer.mobile:focus-within {
-  border-color: transparent;
-}
-
-.mobile-composer-dock > .composer.mobile:focus-within::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .mobile-composer-dock > .queue-tray {
@@ -6449,27 +6632,16 @@ ul.queue-items {
 .session-main > .composer.mobile {
   width: min(804px, calc(100% - 20px));
   margin: 8px auto max(8px, var(--safe-bottom));
-  padding: 10px 8px 8px;
-  gap: 4px;
-  border: 1px solid var(--line-2);
-  border-radius: 16px;
-  background: var(--raised);
-  box-shadow: var(--elev-0);
-}
-
-.composer.mobile:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-2));
 }
 
 .composer.mobile .composer-input {
-  padding: 0 6px;
   font-size: var(--type-17);
 }
 
 .composer.mobile textarea {
-  min-height: 36px;
+  min-height: 44px;
   max-height: min(28dvh, 192px);
-  padding: 4px 0 8px;
+  padding: 10px 0;
   font-size: var(--type-17);
   line-height: 24px;
   overflow-y: auto;
@@ -6480,56 +6652,6 @@ ul.queue-items {
 .composer.mobile textarea::placeholder {
   color: var(--muted);
   opacity: 1;
-}
-
-.composer.mobile .composer-tools {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 2px;
-}
-
-.composer.mobile .composer-actions {
-  margin-inline-start: auto;
-  gap: 4px;
-}
-
-.composer.mobile .icon-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  color: var(--muted);
-}
-
-.composer.mobile .composer-add {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-}
-
-/* Open, + turns to ×, and its menu rises above the composer (the box it positions in, here),
-   not over the words in it. */
-.composer.mobile .composer-tools {
-  position: static;
-}
-
-.composer.mobile .composer-tools .popover-wrap:has(> .composer-add) > .popover.up {
-  bottom: calc(100% + 8px);
-  left: 0;
-}
-
-.composer.mobile .composer-add[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-.composer.mobile .composer-add svg {
-  transition: transform var(--dur-1) var(--ease);
-}
-
-.composer.mobile .composer-add[aria-expanded='true'] svg {
-  transform: rotate(45deg);
-}
-
-.composer.mobile .composer-attach {
-  display: none;
 }
 
 .composer-model {
@@ -6562,21 +6684,6 @@ ul.queue-items {
   color: var(--danger);
 }
 
-.composer.mobile .send-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 44px;
-  min-width: 44px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: var(--type-13);
-}
-
-.composer.mobile .send-btn:has(span) {
-  padding-inline: 14px;
-}
 
 .composer.mobile .composer-files {
   padding: 2px 6px 8px;
@@ -6772,14 +6879,18 @@ ul.queue-items {
 }
 
 .send-btn.stop {
-  background: var(--text);
+  background: var(--accent-strong, var(--accent));
+}
+
+.composer .send-btn.stop {
+  background-clip: content-box;
 }
 
 .stop-square {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 2px;
-  background: var(--bg);
+  background: var(--accent-ink);
 }
 
 /* ---------- popover + model picker */

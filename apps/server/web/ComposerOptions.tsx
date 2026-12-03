@@ -6,6 +6,16 @@ import { Sheet } from './sheet.tsx';
 import { useCommand } from './shortcuts.tsx';
 import type { Launch } from './useLaunch.ts';
 
+/** Whether a session has settings to show (the box's grabber brings them out): a model, an effort or a choice of permissions. */
+export function hasSettings({ preset, models, levels }: Pick<Launch, 'preset' | 'models' | 'levels'>): boolean {
+  return !!preset && (!!(models.length || preset.modelArgs || preset.settingsCommands?.model) || !!(levels.length || preset.settingsCommands?.effort) || (preset.modes?.length ?? 0) > 1);
+}
+
+/** What the box's placeholder says a message goes out with (the app's): the model, and the effort, once chosen. */
+export function inForce({ modelLabel, effort }: Pick<Launch, 'modelLabel' | 'effort'>): string[] {
+  return [modelLabel, effort ? (effort.toLowerCase() === 'xhigh' ? 'Extra high' : effort.charAt(0).toUpperCase() + effort.slice(1)) : null].filter((v): v is string => !!v);
+}
+
 /** The same session settings, composed for a pointer or a finger. */
 export const ComposerOptions = memo(function ComposerOptions({ launch, compact, active }: { launch: Launch; compact: boolean; active: boolean }) {
   const { preset, models, model, modelLabel, effort, mode, levels, choose, chooseMode, openSettings } = launch;
@@ -67,28 +77,22 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, compact, 
     </div>
   );
 
+  // The app's chips (ComposerFloat): each setting with its symbol and what's in force.
   if (!compact) return (
     <div className="composer-settings">
-      {hasModel && <Popover className="tool-chip" title="Model version" label={<ChipLabel name="Model" value={modelLabel ?? 'Default'} />} command="pick-model" active={active}>{modelsView}</Popover>}
-      {hasEffort && <Popover className="tool-chip" title="Reasoning effort" label={<ChipLabel name="Effort" value={effortLabel} />} command="pick-effort" active={active}>{effortsView}</Popover>}
-      {hasModes && <Popover className={`tool-chip ${mode?.dangerous ? 'danger' : ''}`} title="Permission level" label={<ChipLabel name="Permissions" value={`${mode?.dangerous ? '⚠ ' : ''}${modeLabel}`} />}>{modesView}</Popover>}
+      {hasModel && <Popover className="tool-chip" title="Model version" label={<ChipLabel icon="model" name="Model" value={modelLabel ?? 'Default'} />} command="pick-model" active={active}>{modelsView}</Popover>}
+      {hasEffort && <Popover className="tool-chip" title="Reasoning effort" label={<ChipLabel icon="effort" name="Effort" value={effortLabel} />} command="pick-effort" active={active}>{effortsView}</Popover>}
+      {hasModes && <Popover className={`tool-chip ${mode?.dangerous ? 'danger' : ''}`} title="Permission level" label={<ChipLabel icon="shield" name="Permissions" value={`${mode?.dangerous ? '⚠ ' : ''}${modeLabel}`} />}>{modesView}</Popover>}
     </div>
   );
 
   const title = section === 'model' ? 'Model' : section === 'effort' ? 'Reasoning effort' : section === 'permissions' ? 'Permissions' : 'Session settings';
   return (
     <>
-      <button type="button" className={`composer-model ${mode?.dangerous ? 'danger' : ''}`}
-        aria-label={`Session settings: ${modelLabel ?? preset.name}, ${effortLabel.toLowerCase()} effort, ${modeLabel.toLowerCase()} permissions`}
-        aria-haspopup="dialog" aria-expanded={section !== null} onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setAnchor({ '--anchor-left': `${Math.round(Math.max(12, Math.min(r.left, innerWidth - 372)))}px`, '--anchor-bottom': `${Math.round(innerHeight - r.top + 8)}px` } as React.CSSProperties);
-          setSection('settings');
-        }}>
-        {mode?.dangerous && <Icon name="shield" size={16} />}
-        <span>{hasModel ? modelLabel ?? preset.name : 'Settings'}</span>
-        <Icon name="chevron-down" size={14} />
-      </button>
+      {/* A finger's: the same chips, each opening its page of the settings sheet (Back to the list). */}
+      {hasModel && <TouchChip icon="model" name="Model" value={modelLabel ?? 'Default'} open={(at) => { setAnchor(at); setSection('model'); }} expanded={section === 'model'} />}
+      {hasEffort && <TouchChip icon="effort" name="Effort" value={effortLabel} open={(at) => { setAnchor(at); setSection('effort'); }} expanded={section === 'effort'} />}
+      {hasModes && <TouchChip icon="shield" name="Permissions" value={modeLabel} danger={mode?.dangerous} open={(at) => { setAnchor(at); setSection('permissions'); }} expanded={section === 'permissions'} />}
       {section && createPortal(
         <Sheet label="Session settings" title={title} className="composer-options" style={anchor} onClose={close}
           onBack={section !== 'settings' ? () => setSection('settings') : undefined} backLabel="Session settings">
@@ -116,6 +120,19 @@ function Setting({ icon, label, value, onClick }: { icon: string; label: string;
   return <button type="button" className="composer-option-row" onClick={onClick}><Icon name={icon} size={20} /><span><strong>{label}</strong><span>{value}</span></span><Icon name="chevron-right" size={16} /></button>;
 }
 
-function ChipLabel({ name, value }: { name: string; value: string }) {
-  return <><span className="chip-key">{name}</span> {value}</>;
+function ChipLabel({ icon, name, value }: { icon: string; name: string; value: string }) {
+  return <><Icon name={icon} size={15} /><span className="chip-key">{name}</span> {value}</>;
+}
+
+/** A setting's chip for a finger: its value, and its sheet's page opened over the chip on an iPad. */
+function TouchChip({ icon, name, value, danger, expanded, open }: { icon: string; name: string; value: string; danger?: boolean; expanded: boolean; open: (anchor: React.CSSProperties) => void }) {
+  return (
+    <button type="button" className={`tool-chip ${danger ? 'danger' : ''}`} aria-label={`${name}: ${value}`} aria-haspopup="dialog" aria-expanded={expanded} onClick={(e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      open({ '--anchor-left': `${Math.round(Math.max(12, Math.min(r.left, innerWidth - 372)))}px`, '--anchor-bottom': `${Math.round(innerHeight - r.top + 8)}px` } as React.CSSProperties);
+    }}>
+      <Icon name={danger ? 'shield' : icon} size={15} />
+      <span>{danger ? `⚠ ${value}` : value}</span>
+    </button>
+  );
 }

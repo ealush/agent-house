@@ -56,6 +56,8 @@ test('YOLO picked while the agent works: stop and relaunch in it, and the agent 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'domcontentloaded' });
+  // The settings wait behind the box's grabber (the app's ComposerFloat).
+  await page.getByRole('button', { name: 'Show session settings', exact: true }).click();
   await page.getByTitle('Permission level').click();
   await page.getByRole('button', { name: /YOLO/ }).click();
   // No mode cycle to try first: the relaunch's confirm, which says what happens to the turn under way.

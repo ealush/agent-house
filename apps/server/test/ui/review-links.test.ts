@@ -87,8 +87,11 @@ test('desktop: what the session committed: a Commits chip by its box opens them,
   execFileSync('git', ['-C', cwd, 'add', 'notes.md']);
   execFileSync('git', ['-C', cwd, '-c', 'user.name=Fixer', '-c', 'user.email=fixer@example.com', 'commit', '-q', '-m', 'Write the notes']);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!);
+  // With the session's settings, behind the box's grabber (the app's ComposerFloat).
   const chip = page.locator('.composer .commits-chip');
-  await chip.waitFor({ timeout: 20_000 });
+  await chip.waitFor({ state: 'attached', timeout: 20_000 });
+  await page.getByRole('button', { name: 'Show session settings', exact: true }).click();
+  await chip.waitFor();
   assert.equal(await chip.innerText(), 'Commits 1');
   await chip.click();
   const commits = page.getByRole('region', { name: 'Commits' });
