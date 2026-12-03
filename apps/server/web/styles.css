@@ -2288,7 +2288,8 @@ a.btn {
 }
 
 .presets legend,
-.field > span:not(.path-field) {
+.field > span:not(.path-field),
+.field > label {
   font-size: var(--type-12);
   color: var(--muted);
   margin-bottom: 6px;
@@ -10880,11 +10881,53 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-13);
   color: var(--muted);
 }
-.job-form {
+/* New and Edit Job (web/JobEditor.tsx): what it does, when, how it runs, a section each. It
+   scrolls inside (taller than a laptop's screen), its answer always in reach at its foot. */
+.dialog.job-editor {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.job-editor form {
   display: grid;
-  gap: 12px;
-  max-width: 640px;
-  margin: 0 0 24px;
+  gap: 16px;
+}
+.job-editor .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -20px -20px;
+  padding: 12px 20px max(12px, var(--safe-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.job-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.job-section legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+.job-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.job-count small {
+  font-size: var(--type-12);
+}
+.job-editor .actions .job-missing {
+  margin-right: auto;
+}
+.decision-more {
+  justify-self: start;
+  font-size: var(--type-13);
 }
 
 /* Usage (UsageView): stat tiles, one chart, plain tables. */

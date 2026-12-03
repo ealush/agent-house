@@ -9,6 +9,9 @@ import { errorText } from './errors.ts';
  */
 export function DecisionCard({ d, client, onDone }: { d: JobsState['waiting'][number]; client: HostApi; onDone?: () => void }) {
   const [busy, setBusy] = useState(false);
+  // A long one is cut at first, and read in full on Show all (as the app's card).
+  const [all, setAll] = useState(false);
+  const long = d.body.length > 600;
   const [error, setError] = useState<string | null>(null);
   const answer = async (approve: boolean) => {
     setBusy(true);
@@ -31,7 +34,12 @@ export function DecisionCard({ d, client, onDone }: { d: JobsState['waiting'][nu
         </span>
         <span className="card-title">{d.title}</span>
       </div>
-      {d.body && <p className="decision-body">{d.body.length > 600 ? `${d.body.slice(0, 600)}…` : d.body}</p>}
+      {d.body && <p className="decision-body">{long && !all ? `${d.body.slice(0, 600)}…` : d.body}</p>}
+      {long && (
+        <button className="linkish decision-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show less' : 'Show all'}
+        </button>
+      )}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card-foot">
         <button className="btn primary" disabled={busy} onClick={() => void answer(true)}>
