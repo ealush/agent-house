@@ -316,6 +316,10 @@ struct AhPanel: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // A Mac window's content is edge to edge: no card inset from the window, no shadow.
+        content.background(theme.surface.ignoresSafeArea())
+        #else
         if sizeClass == .compact {
             content
         } else {
@@ -326,6 +330,7 @@ struct AhPanel: ViewModifier {
                 .shadow(color: theme.shadow, radius: 20, y: 10)
                 .padding(8)
         }
+        #endif
     }
 }
 
