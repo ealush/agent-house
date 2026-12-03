@@ -547,10 +547,19 @@ export class QueueManager {
   /**
    * Into a running turn: only where its prompt box shows and is empty. Text there is yours
    * (half typed in the terminal) and isn't ah's to send; no box is a dialog in front of it,
-   * which typed text would answer. The one before it unseen yet, it waits for that.
+   * which typed text would answer. The one before it not in the conversation yet, it waits for that.
    */
   private async midTurn(w: WindowView, hold: (reason: QueueHold) => void): Promise<void> {
-    if (this.rt.justSent(w.uid) || this.unconfirmed.has(w.uid)) return;
+    if (this.rt.justSent(w.uid)) return;
+    // The message that started this turn is still watched (deliveries are settled once a turn
+    // ends): in its conversation by now, it's done, read once rather than at the turn's end.
+    const pending = this.unconfirmed.get(w.uid);
+    if (pending) {
+      if (!(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
+      this.unconfirmed.delete(w.uid);
+      this.stuck.delete(pending.item.id);
+      devlog.event('queue', { action: 'confirmed', uid: w.uid, item: pending.item.id, afterMs: Date.now() - pending.at, midTurn: true });
+    }
     // Only what can be watched for in its conversation, and nothing that switches its model:
     // a slash command or a switch is the next turn's.
     const first = this.items(w.uid)[0];

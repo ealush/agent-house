@@ -156,6 +156,42 @@ sc("named: a sender's id is typed once, retried after delivery and while queued"
   }
 });
 
+// The host waits 45 s (run.mjs's `queue.maxWait`) before a queued message goes into a running turn.
+sc('mid-turn: a message that waited past maxWait goes into the running turn at its next tool call, once', '', ['claude'], async (agent) => {
+  // Its tools run unasked (they only ping itself): a permission prompt would hold the queue instead.
+  const s = await start(agent, { mode: 'dangerous' });
+  try {
+    await ready(s.uid);
+    const done = `DONE${tag()}`, mid = `MID${tag()}`;
+    await send(s.uid, `Use your Bash tool four times, one call after another (four separate tool calls, never in one command, never in the background), each running exactly: ping -c 25 127.0.0.1\nAfter the fourth has finished, reply with the word ${done}.`);
+    await until(async () => (await view(s.uid))?.status === 'busy', 60_000, 'busy');
+    const q = await send(s.uid, `Also reply with the word ${mid} at the end of your answer.`);
+    check(q.json?.outcome === 'queued', `queued: ${q.text}`);
+    // Said on the host's next pass: held for the turn.
+    await until(async () => (await view(s.uid))?.queueHeld?.reason === 'working', 15_000, 'held for the turn');
+    // Out of the queue while the turn still runs: typed into it, not held until it ends.
+    const t0 = Date.now();
+    await until(async () => {
+      const [w, items] = [await view(s.uid), (await api('GET', `/api/sessions/${s.uid}/queue?unsent=1`)).json ?? []];
+      log({ scenario: 'mid-turn', status: w?.status, detail: w?.detail, held: w?.queueHeld, queue: items.map((i) => (i.unsent ? 'unsent' : 'queued')) });
+      return items.length === 0;
+    }, 150_000, 'out of the queue');
+    const waited = Math.round((Date.now() - t0) / 1000);
+    check((await view(s.uid))?.status === 'busy' && !(await said(s.uid, done)), `the turn still ran when it went in (after ${waited}s): ${(await feed(s.uid)).slice(-4).map((e) => JSON.stringify(e.parts).slice(0, 150)).join(' | ').slice(0, 600)}`);
+    // Claude Code takes it at its next tool call; its conversation (the feed) shows it, once.
+    await until(async () => (await userCount(s.uid, mid)) === 1, 90_000, `${mid} in the conversation`);
+    await until(() => said(s.uid, mid), 240_000, `answered with ${mid}`);
+    await until(async () => idle(await view(s.uid)), 120_000, 'idle');
+    await sleep(15_000);
+    check((await userCount(s.uid, mid)) === 1, 'typed once');
+    const w = await view(s.uid);
+    check((w.unsent ?? 0) === 0 && (w.queued ?? 0) === 0 && !w.queueHeld, `settled: ${JSON.stringify({ unsent: w.unsent, queued: w.queued, held: w.queueHeld })}`);
+    return `in mid-turn ${waited}s after it was queued`;
+  } finally {
+    await close(s.uid);
+  }
+});
+
 sc('steer: Send Now during a long turn stops it and goes in once; a second Send Now is clean', '9968c67c 68ca21dd 063a190c', ['claude', 'codex', 'gemini', 'grok', 'muse', 'pi'], async (agent) => {
   const s = await start(agent);
   try {

@@ -599,7 +599,7 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string }) {
+async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean }) {
   const typed: string[] = [];
   const turns: string[] = [];
   const env = { box: opts.box === undefined ? '' : opts.box };
@@ -609,6 +609,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
     inputBox: async () => env.box,
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
+    ...(opts.landed ? { landed: async (_uid: string, _mark: unknown, text: string) => opts.landed!(text) } : {}),
   });
   q.clear('u1');
   const at = Math.floor(Date.now() / 1000) - opts.age;
@@ -631,6 +632,20 @@ test('a message that waited past maxWait goes into the running turn, for an agen
   await q.deliverDue([busy()]);
   assert.deepEqual(typed, ['look at the failing check']);
   assert.equal(q.watched('u1')?.id, 'a');
+});
+
+test('mid-turn behind the message that started the turn: once that one is in the conversation, the next goes in', async () => {
+  const seen = new Set<string>();
+  const { q, busy, typed } = await midTurnSetup({ age: 700, landed: (text) => seen.has(text) });
+  await q.deliverDue([busy()]);
+  assert.deepEqual(typed, ['look at the failing check']);
+  // Still watched (a session's deliveries are settled when its turn ends) and not in yet: waits.
+  await q.deliverDue([busy()]);
+  assert.deepEqual(typed, ['look at the failing check']);
+  seen.add('look at the failing check');
+  await q.deliverDue([busy()]);
+  assert.deepEqual(typed, ['look at the failing check', 'and then the docs']);
+  assert.equal(q.watched('u1')?.id, 'b');
 });
 
 test('mid-turn: never before maxWait, never with maxWait 0, never for an agent that can’t take it', async () => {
