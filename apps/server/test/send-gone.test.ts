@@ -28,6 +28,10 @@ test("a message to a session whose agent has exited waits for an agent, and isn'
     assert.doesNotMatch(screen, /rm -rf would have run here|command not found/, screen);
     const queue = (await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json();
     assert.equal(queue.length, 1);
+    // And it says why, from when it was queued (`queueHeld`).
+    const held = (await windows(ah)).find((w) => w.uid === s.uid)?.queueHeld;
+    assert.equal(held?.reason, 'agent-gone', JSON.stringify(held));
+    assert.equal(held.since, queue[0].at);
     // Send Now doesn't type it there either: it stays first in the queue.
     const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queue[0].id}/send-now`);
     assert.equal(now.status, 409, now.body);
@@ -39,6 +43,7 @@ test("a message to a session whose agent has exited waits for an agent, and isn'
     ah.tmux('send-keys', '-t', s.id, `${ah.bin}/codex resume ${s.harnessId}`, 'Enter');
     await until(async () => (await transcriptOf(ah, s.uid))?.includes('Got: rm -rf would have run here'), 20000, 'delivered to the agent');
     assert.equal((await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json().length, 0);
+    assert.equal((await windows(ah)).find((w) => w.uid === s.uid)?.queueHeld, null, 'nothing held once it went in');
   } finally {
     await cleanup(ah);
   }
