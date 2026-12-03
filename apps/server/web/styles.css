@@ -5502,6 +5502,180 @@ ul.queue-items {
   padding-bottom: 6px;
 }
 
+/* Chips over the words (SnippetChips.tsx, the app's SnippetChips): quotes as cards with an accent
+   bar and their first lines, newest showing when they outgrow 160 px; a reused prompt or a long paste
+   as a pill with its size and first words. Either opens to be changed; ✕ takes it out. */
+.composer-snippets {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 6px;
+}
+
+/* Scrollers (no minimum height of their own): never squeezed by the box's column. */
+.snippet-quotes,
+.snippet-pills {
+  flex: none;
+}
+
+.snippet-quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.snippet-pills {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.snippet {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+.snippet.pill {
+  /* Not a status .pill: none of its height, padding, nowrap or small type. */
+  height: auto;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  white-space: normal;
+  font-size: inherit;
+  color: inherit;
+  max-width: 280px;
+  border: 0.75px solid var(--line-2);
+  background: var(--sunken);
+}
+
+.snippet-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.snippet.quote .snippet-open::before {
+  content: '';
+  align-self: stretch;
+  flex: none;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.snippet-quoted {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+  font-size: var(--type-13);
+  line-height: 1.4;
+}
+
+.snippet-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.snippet-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.snippet-head {
+  font-size: var(--type-11);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.snippet-preview {
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+}
+
+.snippet-remove {
+  position: relative;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .snippet-remove:hover,
+:where(:root:not([data-touch])) .snippet-open:hover {
+  color: var(--text);
+}
+
+/* A finger's target reaches 44 px. */
+:where([data-touch]) .snippet-remove::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.snippet-editor {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.snippet-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.snippet-editor-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--type-15);
+}
+
+.snippet-editor textarea {
+  width: 100%;
+  min-height: 240px;
+  resize: vertical;
+  font: inherit;
+  font-size: var(--type-14);
+}
+
 /* Attached files wait above the text: an image as its thumbnail, anything else
    as its name. Dimmed until the upload lands on the host. */
 .composer-files {

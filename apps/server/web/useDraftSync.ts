@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, CLIENT_ID, deviceName, type HostApi } from './api.ts';
+import type { DraftPart } from './snippets.ts';
 
 /** Per session: the text the host has, as far as we know (saved there, or loaded from it). */
 const synced = new Map<string, string>();
 
 const SAVE_AFTER_MS = 700;
 
-type Save = { client: HostApi; target: string; text: string };
+type Save = { client: HostApi; target: string; text: string; parts?: DraftPart[] };
 
 /**
  * Per session: the newest text to save that the host hasn't confirmed yet. Until it has, the
@@ -28,7 +29,7 @@ function save(next: Save) {
     try {
       for (let s = unsaved.get(next.target); s; s = unsaved.get(next.target)) {
         try {
-          await s.client.saveDraft(s.target, s.text);
+          await s.client.saveDraft(s.target, s.text, s.parts);
         } catch (e) {
           // The host refused it (gone, too long): trying again won't change that. The box keeps it.
           if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) {
@@ -79,11 +80,14 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  * you are typing here always wins. Returns the device a draft came from (for
  * a quiet "from iPhone" note) and `saveNow` for moments that can't wait.
  */
-export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string) => void) {
+export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[]) => void, parts?: DraftPart[]) {
   const [from, setFrom] = useState<string | null>(null);
-  const pending = useRef<{ client: HostApi; target: string; text: string } | null>(null);
+  const pending = useRef<Save | null>(null);
   const textRef = useRef(text);
   textRef.current = text;
+  // A box's chips go with its text (they're in it too, first), for a host that keeps them.
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
 
   const flush = () => {
     const p = pending.current;
@@ -111,7 +115,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           const there = !d ? '' : d.client === CLIENT_ID ? null : d.text;
           if (there === null || there === here) return;
           synced.set(target, there);
-          setText(there);
+          setText(there, d?.parts);
           setFrom(d && d.device !== deviceName() ? d.device : null);
         })
         .catch(() => {});
@@ -137,7 +141,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     // Typed back to what the host has, over a save it never took: that one must not land later.
     if (text === (synced.get(target) ?? '') && !pending.current && !unsaved.has(target)) return;
     if (text !== (synced.get(target) ?? '')) setFrom(null);
-    pending.current = { client, target, text };
+    pending.current = { client, target, text, parts: partsRef.current };
     const t = setTimeout(flush, SAVE_AFTER_MS);
     return () => clearTimeout(t);
   }, [client, target, text]);
