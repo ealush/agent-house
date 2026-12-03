@@ -34,7 +34,7 @@ const BUDGET = {
   componentsPerKey: 3,
   /** An @ or / to its list on screen (a list from the host: a round trip to it). */
   suggest: 100,
-  /** A chip added from elsewhere (a message's menu) to its frame. */
+  /** A chip added from elsewhere (a message's menu) to its frame, the median of CHIPS: one alone is at the mercy of whatever else a shared runner does in its moment (CI's are mostly 25–35 ms, now and then past 50). */
   chip: 50,
   /** 5,000 pasted characters to their frame (a chip). */
   paste: 50,
@@ -47,6 +47,8 @@ const BUDGET = {
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
 const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: 66, longTask: 100 };
+/** Chips timed, each its own quote (the same one twice is one chip). */
+const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
 const NOT_PER_KEY = ['GuiSurface', 'BlockViewImpl', 'Session', 'App', 'Workspace', 'MessageRail', 'Sidebar', 'ItemView', 'Markdown'];
 
@@ -197,9 +199,9 @@ const disarm = (page: Page) => page.evaluate(() => {
 type Action = 'at' | 'slash' | 'chip' | 'paste';
 
 /** From an action in the page to the frame that shows its result, ms. (The page's CSP allows no eval: each is named here.) */
-async function timed(page: Page, action: Action, session: string): Promise<number> {
+async function timed(page: Page, action: Action, session: string, n = 0): Promise<number> {
   return page.evaluate(
-    ([action, session]) =>
+    ([action, session, n]) =>
       new Promise<number>((resolve, reject) => {
         const w = window as unknown as Speed;
         const el = document.querySelector<HTMLTextAreaElement>('textarea[aria-label=Message]')!;
@@ -209,16 +211,17 @@ async function timed(page: Page, action: Action, session: string): Promise<numbe
           el.setSelectionRange(text.length, text.length);
           el.dispatchEvent(new Event('input', { bubbles: true }));
         };
+        const quotes = document.querySelectorAll('.snippet.quote').length;
         const ready = {
           at: () => !!document.querySelector('[role=listbox] [role=option]'),
           slash: () => !!document.querySelector('[role=listbox] [role=option]'),
-          chip: () => !!document.querySelector('.snippet.quote'),
+          chip: () => document.querySelectorAll('.snippet.quote').length > quotes,
           paste: () => !!document.querySelector('.snippet.pill'),
         }[action];
         const t0 = performance.now();
         if (action === 'at') type('Read @src/');
         else if (action === 'slash') type('/');
-        else if (action === 'chip') window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: session, kind: 'quote', body: 'Step 3 is done.' } }));
+        else if (action === 'chip') window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: session, kind: 'quote', body: `Step ${n + 3} is done.` } }));
         else {
           const d = new DataTransfer();
           d.setData('text/plain', `${'x'.repeat(4990)}\nthe end`);
@@ -231,7 +234,7 @@ async function timed(page: Page, action: Action, session: string): Promise<numbe
         };
         poll();
       }),
-    [action, session] as const,
+    [action, session, n] as const,
   );
 }
 
@@ -272,7 +275,12 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   const slash = await timed(page, 'slash', uid).catch(() => NaN);
   await page.keyboard.press('Escape');
   await box.fill('');
-  const chip = await timed(page, 'chip', uid).catch(() => NaN);
+  const chips: number[] = [];
+  for (let i = 0; i < CHIPS; i++) {
+    chips.push(await timed(page, 'chip', uid, i).catch(() => NaN));
+    await page.waitForTimeout(100);
+  }
+  const chip = chips.some(Number.isNaN) ? NaN : pct(chips, 50);
   const pasted = await timed(page, 'paste', uid).catch(() => NaN);
   // A file picked.
   const t0 = await page.evaluate(() => performance.now());
@@ -301,6 +309,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     at: r1(at),
     slash: r1(slash),
     chip: r1(chip),
+    chips: chips.map(r1),
     paste: r1(pasted),
     attach: r1(attach),
   };
@@ -318,7 +327,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   assert.ok(Math.max(0, ...typing.longTasks, ...growing.longTasks) <= budget.longTask, `${label}: a long task while typing: ${[...typing.longTasks, ...growing.longTasks]}`);
   assert.ok(numbers.growP50 <= budget.grow, `${label}: a new line to its frame, median ${numbers.growP50} ms > ${budget.grow}`);
   assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest}`);
-  assert.ok(numbers.chip <= budget.chip, `${label}: a chip took ${numbers.chip} ms > ${budget.chip}`);
+  assert.ok(numbers.chip <= budget.chip, `${label}: a chip took ${numbers.chip} ms > ${budget.chip} (the median of ${numbers.chips.join(', ')})`);
   assert.ok(numbers.paste <= budget.paste, `${label}: 5,000 pasted characters took ${numbers.paste} ms > ${budget.paste}`);
   assert.ok(numbers.attach <= budget.attach, `${label}: a file's tile took ${numbers.attach} ms > ${budget.attach}`);
 }
