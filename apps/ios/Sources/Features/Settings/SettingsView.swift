@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State var section: SettingsSection?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.settingsWindow) private var windowed
 
     var body: some View {
         NavigationSplitView {
@@ -26,7 +27,7 @@ struct SettingsView: View {
             }
             .settingsListGround(sizeClass == .compact)
             .navigationTitle("Settings")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) } }
+            .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) } } }
         } detail: {
             NavigationStack {
                 if let section, let account = scene.account {

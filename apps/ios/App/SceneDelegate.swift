@@ -9,7 +9,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
     private(set) var model: SceneModel?
-    private var root: SceneRootController?
+    private(set) var root: SceneRootController?
+    /// The window that showed sessions in front last: still the one a command means while
+    /// the Mac's Settings window is in front of it.
+    private static weak var lastActive: SceneDelegate?
+
+    /// The window to act in: the one in front, else the last one that was, else any. Only
+    /// windows that show sessions: the Mac's Settings window is a scene of its own.
+    static var front: SceneDelegate? {
+        let windows = UIApplication.shared.connectedScenes.filter { $0.delegate is SceneDelegate }
+        let active = windows.first { $0.activationState == .foregroundActive }?.delegate as? SceneDelegate
+        return active ?? lastActive.flatMap { last in windows.contains { $0.delegate === last } ? last : nil } ?? windows.first?.delegate as? SceneDelegate
+    }
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene, let delegate = UIApplication.shared.delegate as? AppDelegate else { return }
@@ -42,6 +53,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if UIApplication.shared.supportsMultipleScenes {
             model.openWindow = { link, origin in Self.newWindow(link, origin: origin) }
         }
+        #if targetEnvironment(macCatalyst)
+        model.openSettings = { [weak model] section in SettingsWindow.open(section: section, origin: model?.account?.origin) }
+        #endif
         self.model = model
         let root = SceneRootController(scene: model)
         self.root = root
@@ -130,6 +144,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// alerts for the sessions on screen are read, and "needs you" alerts answered meanwhile
     /// (on another device) go.
     func sceneDidBecomeActive(_ scene: UIScene) {
+        Self.lastActive = self
         ClientLog.shared.event("app", ["phase": .string("active")])
         guard let model else { return }
         var shown = Set(model.workspace.visibleKeys)
@@ -220,15 +235,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// Words that couldn't be sent from a notification, waiting in the session's composer.
     static func draft(_ text: String, into key: String) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let target = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let session = (target?.delegate as? SceneDelegate)?.model?.session(key), session.composer.text.isEmpty else { return }
+        guard let session = front?.model?.session(key), session.composer.text.isEmpty else { return }
         session.composer.text = text
     }
 
     /// The share sheet for a link, over whatever this window shows (a popover from its top
     /// edge on an iPad).
-    private static func share(_ url: URL, from window: UIWindow?) {
+    static func share(_ url: URL, from window: UIWindow?) {
         guard var top = window?.rootViewController else { return }
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
@@ -254,9 +267,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// From the app delegate (a notification tap): the foreground window, else the most recent.
     static func open(_ link: DeepLink, origin: String?) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let target = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        if let delegate = target?.delegate as? SceneDelegate {
+        if let delegate = front {
             delegate.open(link, origin: origin)
         } else {
             // No window yet: ask for one; it opens the link once connected.
