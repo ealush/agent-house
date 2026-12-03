@@ -137,3 +137,29 @@ test('an update that took, or a watchdog gone before it said', { skip, timeout: 
   assert.match(await card.locator('.warn').innerText(), /The update to 16c5e1f8 was interrupted before it said whether the new server started\./);
   assert.equal(await card.getByRole('button', { name: 'Check for updates' }).isDisabled(), false);
 });
+
+test("a page newer than the server running it (rebuilt, not restarted) says so with Restart; an up-to-date one says nothing", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.rows, .empty-state, .inbox').first().waitFor();
+  assert.equal(await page.locator('.stale-banner').count(), 0, 'the same build as the server: nothing to say');
+  await ctx.close();
+
+  // The server still running an older build: it announces fewer features than the page knows.
+  const older = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await older.route('**/api/events**', (r) => r.abort());
+  await older.route('**/api/state', async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    delete body.features.messageFrom;
+    await r.fulfill({ response: res, json: body });
+  });
+  const stale = await older.newPage();
+  await stale.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+  const banner = stale.locator('.stale-banner');
+  await banner.waitFor({ timeout: 20_000 });
+  assert.match(await banner.innerText(), /newer than the running ah server/);
+  await banner.getByRole('button', { name: 'Restart' }).waitFor();
+  await older.close();
+});

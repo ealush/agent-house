@@ -7,4 +7,8 @@ declare module 'react' {
     switch?: '';
   }
 }
+declare global {
+  /** The features of the server this page was built with (vite.config.ts). */
+  const __AH_FEATURES__: Record<string, number>;
+}
 export {};

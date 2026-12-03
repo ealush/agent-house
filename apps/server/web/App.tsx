@@ -52,6 +52,7 @@ import { Switcher } from './Switcher.tsx';
 import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
+import { hostBehind } from './hostBehind.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -1487,7 +1488,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
       <main className="main" ref={mainRef}>
-        {state && (state.api ?? 0) < API_VERSION && (
+        {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features).length > 0) && (
           <div className="stale-banner">
             <span className="grow">This page is newer than the running ah server. Restart the server to finish updating; sessions keep running.</span>
             <button className="btn small" onClick={() => void restartServer()}>

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { FEATURES } from './server/features.ts';
 
 /**
  * The page's one blocking script (the theme, set before the first paint) as a hashed asset:
@@ -65,6 +66,9 @@ const api = `http://127.0.0.1:${process.env.AH_PORT ?? 7681}`;
 
 export default defineConfig({
   root: 'web',
+  // What the server built beside this page announces (server/features.ts): a running server that
+  // announces less is older than the page it serves (rebuilt, not restarted). web/hostBehind.ts.
+  define: { __AH_FEATURES__: JSON.stringify(FEATURES) },
   plugins: [react(), themeBoot(), fontPreload(), buildId()],
   build: {
     outDir: '../dist',
