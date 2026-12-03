@@ -5284,6 +5284,72 @@ ul.queue-items {
   background: var(--surface);
 }
 
+/* The tray's head (the app's): what's next and how many, folding the rows away, and Send Now. */
+.queue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.queue-fold {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.queue-title {
+  flex: none;
+  font-size: var(--type-12);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.queue-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+}
+
+.queue-now {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-tray.folded {
+  padding-bottom: 14px;
+}
+
+.queue-more {
+  display: flex;
+  justify-content: center;
+}
+
 .session-main > .queue-tray {
   width: calc(var(--col) - 24px);
   margin: 10px auto -14px;

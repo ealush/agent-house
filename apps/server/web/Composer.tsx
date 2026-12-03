@@ -11,7 +11,7 @@ import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
-import { QueueTray, type QueueTrayHandle } from './QueueTray.tsx';
+import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken } from './uploads.ts';
@@ -31,6 +31,8 @@ import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind
 
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
+/** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
+const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
 
 /** A draft this long (characters, or lines) offers the larger editor, as the app's does. */
 const OUTGROWN_CHARS = 600;
@@ -622,6 +624,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   return (
     <>
     {w && (
+      <Suspense fallback={null}>
       <QueueTray
         ref={tray}
         client={client}
@@ -631,6 +634,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         onChange={onTrayChange}
         onEdit={onTrayEdit}
       />
+      </Suspense>
     )}
     <form
       className={`composer ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${listening ? 'listening' : ''}`}

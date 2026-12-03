@@ -571,3 +571,31 @@ test('desktop: a tile opens its file; ✕ takes it out and says so; the chosen s
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: the queue tray says what is up next, shows two of five until asked, folds, and sends the next one now', { skip, timeout: 120_000 }, async () => {
+  const uid = await session('Queue');
+  await say(uid, 'SLOW long job');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  for (let i = 1; i <= 5; i++) await say(uid, `Queued thing ${i}`);
+  const { ctx, page, errors } = await open(desktop, uid);
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.locator('.queue-title', { hasText: 'Up next · 5' }).waitFor({ timeout: 15_000 });
+  assert.equal(await tray.locator('.queue-row').count(), 2, 'two of five');
+  await tray.getByRole('button', { name: '3 more' }).click();
+  assert.equal(await tray.locator('.queue-row').count(), 5);
+  // Folded: the head alone, saying what goes next; kept across a reload.
+  await tray.locator('.queue-fold').click();
+  assert.equal(await tray.locator('.queue-row').count(), 0);
+  assert.match(await tray.locator('.queue-line').innerText(), /Queued thing 1/);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await tray.locator('.queue-title', { hasText: 'Up next' }).waitFor({ timeout: 15_000 });
+  assert.equal(await tray.locator('.queue-fold').getAttribute('aria-expanded'), 'false');
+  // Send Now: the next one, at once.
+  const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 10_000 });
+  await tray.getByRole('button', { name: /Send Now/ }).click();
+  await now;
+  await tray.locator('.queue-title', { hasText: 'Up next · 4' }).waitFor({ timeout: 20_000 });
+  await tray.locator('.queue-fold').click();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

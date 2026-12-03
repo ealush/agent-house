@@ -143,8 +143,8 @@ test('desktop: a worker’s event queued while the Chief works keeps its place a
   await page.goto(`http://localhost:${ah.port}/#${chief.uid}`, { waitUntil: 'domcontentloaded' });
   const theirs = page.locator('.queue-row.theirs');
   await theirs.waitFor({ timeout: 20_000 });
-  await until(async () => (await page.locator('.queue-tray > li').count()) === 3, 10_000, 'three rows');
-  const rows = await page.locator('.queue-tray > li').evaluateAll((els) => els.map((el) => el.className.trim()));
+  await until(async () => (await page.locator('.queue-tray > li.queue-row').count()) === 3, 10_000, 'three rows');
+  const rows = await page.locator('.queue-tray > li.queue-row').evaluateAll((els) => els.map((el) => el.className.trim()));
   assert.deepEqual(rows, ['queue-row theirs', 'queue-row', 'queue-row'], 'in the order they came, the worker’s drawn as its');
   // Yours move past it; it has no grip of its own.
   assert.equal(await theirs.locator('.queue-grip').count(), 0);
