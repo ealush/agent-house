@@ -856,8 +856,13 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
             nav.setNavigationBarHidden(showsSessions, animated: false)
         }
         // A session's header has its own sidebar button; the split's went into the first bar
-        // it found below it, a side panel's, beside the panel's close. Pages keep it.
+        // it found below it, a side panel's, beside the panel's close. Pages keep it on iPad;
+        // on Mac the native unified NSToolbar carries the sidebar toggle.
+        #if targetEnvironment(macCatalyst)
+        let button: UISplitViewController.DisplayModeButtonVisibility = .never
+        #else
         let button: UISplitViewController.DisplayModeButtonVisibility = showsSessions ? .never : .automatic
+        #endif
         if displayModeButtonVisibility != button { displayModeButtonVisibility = button }
     }
 
