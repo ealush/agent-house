@@ -38,7 +38,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogSteps, movedOnly, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import { StateStream } from './stateStream.ts';
@@ -2011,14 +2011,16 @@ export class Core {
   async answerDialogQuestion(uid: string, question: string, answer: Answer, actorUid?: string | null) {
     this.assertControl(actorUid, uid, 'questions');
     const w = await this.askingWindow(uid);
+    const agy = this.preset(w.agent!).questions === 'agy';
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
         steps: () => steps,
         ready: (screen: string) => {
-          const dialog = parseQuestionDialog(screen.split('\n').map((l) => l.trimEnd()));
+          const lines = screen.split('\n').map((l) => l.trimEnd());
+          const dialog = agy ? parseAgyQuestion(lines) : parseQuestionDialog(lines);
           if (!dialog || dialog.question !== question) return false;
-          steps = this.stepsOr400(() => dialogSteps(dialog, answer));
+          steps = this.stepsOr400(() => (agy ? agyDialogSteps : dialogSteps)(dialog, answer));
           return true;
         },
         stale: 'the question on screen has changed; answer it again',
@@ -2034,14 +2036,17 @@ export class Core {
   async chatAboutQuestions(uid: string, question?: string, actorUid?: string | null) {
     this.assertControl(actorUid, uid, 'questions');
     const w = await this.askingWindow(uid);
+    const agy = this.preset(w.agent!).questions === 'agy';
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
         steps: () => steps,
         ready: (screen: string) => {
-          const dialog = parseQuestionDialog(screen.split('\n').map((l) => l.trimEnd()));
+          const lines = screen.split('\n').map((l) => l.trimEnd());
+          const dialog = agy ? parseAgyQuestion(lines) : parseQuestionDialog(lines);
           if (!dialog || (question !== undefined && dialog.question !== question)) return false;
-          steps = chatSteps(dialog, dialog.cursor);
+          // agy has no chat row: Esc skips the question, and its turn goes on.
+          steps = agy ? [{ keys: ['Escape'] }] : chatSteps(dialog, dialog.cursor);
           return true;
         },
         stale: 'the question on screen has changed; try again',
@@ -2054,7 +2059,7 @@ export class Core {
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting' || w.ask?.kind !== 'choice') throw new CoreError(409, 'it is no longer asking', 'not_waiting');
-    if (this.preset(w.agent).questions !== 'claude') throw new CoreError(400, `answer ${w.agent} in its terminal`);
+    if (!this.preset(w.agent).questions) throw new CoreError(400, `answer ${w.agent} in its terminal`);
     return w;
   }
 

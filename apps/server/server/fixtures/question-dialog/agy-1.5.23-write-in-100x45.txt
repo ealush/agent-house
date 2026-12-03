@@ -1,0 +1,19 @@
+
+? Which pets?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which pets?
+
+  1. [x] Cat
+  2. [ ] Dog
+> 3. Write-in...
+
+  Your answer:
+
+
+
+
+  enter Submit · esc Back
+esc to cancel                                                             auto · Gemini 4 Neon · low

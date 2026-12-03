@@ -163,7 +163,7 @@ edit, a question) marks the call it is about.
 
 A waiting agent's ask, answered without the terminal (`AskPanel.tsx`):
 Claude's question dialog as a form (whole set from hooks, else one question at
-a time from the screen), a numbered picker as buttons, or Approve / Deny.
+a time from the screen), agy's the same way from the screen, a numbered picker as buttons, or Approve / Deny.
 Digits pick, arrows move, Space toggles, ⌃↵ submits. Edit approvals render
 with the GUI's own diff.
 

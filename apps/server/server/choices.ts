@@ -538,6 +538,68 @@ export function dialogSteps(q: ScreenQuestion, a: Answer): Step[] {
   return steps;
 }
 
+// agy's question dialog (its ask tool): "Question 1/2: Which fruits?" over numbered rows, each
+// with "[ ]" or "[x]" when it takes several, then "N. Write-in..." and a "↑/↓ Navigate · …"
+// footer. A narrow window (a phone) wraps the question and the rows back to the first column
+// and cuts the footer short ("↑/↓ Navigate · space Toggle").
+const AGY_HEADER = /^Question (\d+)\/(\d+): (.*)$/;
+const AGY_ROW = /^(>|\s)\s(\d{1,2})\.\s(?:\[([ x])\]\s)?(.*?)\s*$/;
+
+/**
+ * agy's question on screen, read as Claude's is (ScreenQuestion), so it's answered the same
+ * way. Null once its Write-in row is open for typing (its footer is "enter Submit · esc Back").
+ */
+export function parseAgyQuestion(lines: string[]): ScreenQuestion | null {
+  const footer = lines.findLastIndex((l) => /^\s*↑\/↓ Navigate\b/.test(l));
+  const head = lines.findLastIndex((l, i) => i < footer && AGY_HEADER.test(l));
+  if (head < 0) return null;
+  const [, at, of, asked] = lines[head].match(AGY_HEADER)!;
+  const body = lines.slice(head + 1, footer);
+  const first = body.findIndex((l) => AGY_ROW.test(l));
+  if (first < 0) return null;
+  const question = [asked, ...body.slice(0, first)].map((l) => l.trim()).filter(Boolean).join(' ');
+  const rows: Array<{ label: string; checked?: boolean; cursor: boolean }> = [];
+  for (const line of body.slice(first)) {
+    const m = line.match(AGY_ROW);
+    if (m && Number(m[2]) === rows.length + 1) rows.push({ label: m[4], cursor: m[1] === '>', ...(m[3] !== undefined ? { checked: m[3] === 'x' } : {}) });
+    else if (line.trim()) rows[rows.length - 1].label += ` ${line.trim()}`;
+  }
+  // The free-text row is the last; it's typed into, never picked.
+  if (/^Write-in\.\.\.$/.test(rows.at(-1)?.label ?? '')) rows.pop();
+  const cursor = rows.findIndex((r) => r.cursor) + 1;
+  if (!question || !rows.length) return null;
+  return {
+    question,
+    multiSelect: rows.some((r) => r.checked !== undefined),
+    options: rows.map(({ label, checked }) => ({ label, ...(checked !== undefined ? { checked } : {}) })),
+    // On Write-in when 0: it comes after the options, as "Type something" does.
+    cursor: cursor || rows.length + 1,
+    total: Number(of),
+    answered: Number(at) - 1,
+  };
+}
+
+/**
+ * Keys for agy's question on screen. A digit puts the cursor on its row and picks it: a single
+ * choice is then answered (the dialog moves on), a multiple one toggles. Enter answers a
+ * multiple choice with what's ticked; Write-in's digit opens a line for text, and Enter answers
+ * with it (and anything ticked).
+ */
+export function agyDialogSteps(q: ScreenQuestion, a: Answer): Step[] {
+  checkAnswers([{ question: q.question, multiSelect: q.multiSelect, options: q.options }], [a]);
+  const text = a.text?.trim() ?? '';
+  if (!q.multiSelect && !text) return [{ keys: [String(a.picked[0] + 1)] }];
+  const steps: Step[] = [];
+  if (q.multiSelect) {
+    q.options.forEach((o, i) => {
+      if (!!o.checked !== a.picked.includes(i)) steps.push({ keys: [String(i + 1)] });
+    });
+  }
+  if (text) steps.push({ keys: [String(q.options.length + 1)] }, { text });
+  steps.push({ keys: ['Enter'] });
+  return steps;
+}
+
 /**
  * After an option's key went in: the agent took it as a move, not a choice, when the same
  * picker is still on screen with its cursor on that row (Codex 0.162's trust prompt: a digit

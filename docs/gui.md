@@ -49,7 +49,8 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
 - **Answering without the terminal.** A waiting agent's numbered picker (a
   permission prompt's "Yes / Yes, and don't ask again / No") is read off the
   screen and drawn as buttons; Claude Code's question dialog (AskUserQuestion) is
-  drawn as a form from the questions its hook records, or from the transcript.
+  drawn as a form from the questions its hook records, or from the transcript;
+  agy's question ("Question 1/2: …", boxes on a multiple choice) as one from the screen.
   Digits pick, arrows move, Space toggles, Enter submits. The server types the
   keys (`server/choices.ts`) only after re-checking that the same picker is still
   on screen and untouched, so a stale click never lands in a live agent.

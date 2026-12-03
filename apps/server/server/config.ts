@@ -139,7 +139,7 @@ export type Preset = {
    */
   feed?: string;
   /** How the agent's multiple-choice question dialog takes keys (server/choices.ts). */
-  questions?: 'claude';
+  questions?: 'claude' | 'agy';
   /**
    * Declarative Space context injection flags (verified against each CLI's `--help`):
    * - `addDirArgs`: adds the Space context directory (preferences, memory/, artifacts/) to the workspace when different from `cwd`
@@ -452,6 +452,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     ],
     // "Requesting permission for: / echo done > out.txt / Run this command? / > 1. Yes, run command … 4. No, cancel".
     waitingPatterns: ['^\\s*Requesting permission for:', '^\\s*Run this command\\?'],
+    // Its question dialog ("Question 1/1: …", "1. [ ] Red", "↑/↓ Navigate · space Toggle · enter Submit").
+    questions: 'agy',
     // Its footer starts "esc to cancel" through a turn, at any width; back at its prompt it's
     // "? for shortcuts", or the model and "1 task(s) · /tasks" alone on a narrow screen.
     turnFooter: '^esc to cancel\\b',
