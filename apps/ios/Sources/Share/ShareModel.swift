@@ -137,11 +137,15 @@ final class ShareModel {
     @ObservationIgnored private var credential: ReadOnlyCredential?
 
     init(accounts: [SharedAccount], items: [SharedItem], transport: any HTTPTransport, device: DeviceDescriptor) {
+        // First, before the other stored properties: only then is this the property's
+        // initialization, not a change. Set last, it went through the setter and its didSet
+        // started a second load beside the one whoever made this model starts (two of every
+        // state read, the late one still writing as the sheet was used).
+        account = accounts.first { !$0.expired }
         self.accounts = accounts
         self.items = items
         self.transport = transport
         self.device = device
-        account = accounts.first { !$0.expired }
     }
 
     var files: [StagedFile] { items.compactMap { if case .file(let file) = $0 { return file } else { return nil } } }
