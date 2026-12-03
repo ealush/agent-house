@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, computeStatus, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
@@ -18,6 +18,16 @@ test('activity heuristics', () => {
   assert.equal(status({ activity: 950, seen: 900 }), 'attention', 'output since last look');
   assert.equal(status({ activity: 950, seen: 0 }), 'idle', 'never viewed: no unread signal');
   assert.equal(status({ activity: 950, seen: 900, viewers: 1 }), 'idle', 'someone is looking');
+});
+
+test('activity is whole seconds: output just before the second turned is not quiet yet', () => {
+  // Printed at 999.95, tmux says 999: at 1000.02 it was 70 ms ago, not a second.
+  assert.equal(outputQuiet(1000.02, 999, 1), false);
+  assert.equal(status({ now: 1000.02, activity: 999, idleAfter: 1 }), 'busy');
+  assert.equal(status({ now: 1003.5, activity: 999, idleAfter: 4 }), 'busy', 'at most 3.5 s ago');
+  // A full idleAfter after the end of its second, it was quiet that long whenever in it it came.
+  assert.equal(outputQuiet(1001, 999, 1), true);
+  assert.equal(status({ now: 1004, activity: 999, seen: 999, idleAfter: 4 }), 'idle');
 });
 
 test('hooks win over heuristics', () => {
