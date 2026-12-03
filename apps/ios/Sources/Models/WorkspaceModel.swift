@@ -17,6 +17,9 @@ final class WorkspaceModel {
     var zoom = false
     var submap: Submap?
     var scratchVisible = false
+    /// The side panel's width beside a session (points), dragged by its edge or nudged from the
+    /// keyboard; kept with the window.
+    var panelWidth = SidePanel.standard
     var scratchKey: String?
     var sidebarVisible = true
     /// A divider or pane is being dragged: hover never moves focus meanwhile.
@@ -91,6 +94,7 @@ final class WorkspaceModel {
         zoom = snapshot.maximized && layout != nil
         sidebarVisible = snapshot.sidebarVisible
         scratchVisible = snapshot.scratchpadVisible
+        panelWidth = SidePanel.clamped(snapshot.panelWidth ?? SidePanel.standard)
     }
 
     /// What the window shows, for the journal: its one slot.
@@ -420,4 +424,13 @@ final class WorkspaceModel {
             (["N"], "new session"), (["Esc"], "done"),
         ],
     ]
+}
+
+/// The side panel beside a session (Files, Diff, Terminal…): how wide it may be.
+enum SidePanel {
+    static let standard: Double = 380
+    static let narrowest: Double = 280
+    static let widest: Double = 640
+
+    static func clamped(_ width: Double) -> Double { min(widest, max(narrowest, width)) }
 }
