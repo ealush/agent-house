@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spring, SPRINGS } from '../web/motion.ts';
+import { spring, SPRINGS, transition } from '../web/motion.ts';
 import { crossing, detent, Drag, project } from '../web/gesture.ts';
 
 const values = (easing: string) => easing.slice('linear('.length, -1).split(',').map(Number);
@@ -78,4 +78,43 @@ test('a line crossed is heard once each way', () => {
   const cross = crossing((past) => heard.push(past));
   for (const past of [false, true, true, true, false, false, true]) cross(past);
   assert.deepEqual(heard, [true, false, true]);
+});
+
+// smoke.test's iPad window test (server-ui) caught "pageerror: Transition was aborted because of
+// timeout in DOM update": on a busy machine Chromium gives up on a navigation's view transition
+// and rejects its `ready`, which nothing handled. The update still lands; only the animation goes.
+test('a view transition the browser gives up on still navigates, and leaves no unhandled rejection', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  const g = globalThis as { document?: unknown };
+  const saved = g.document;
+  const root = { dataset: {} as Record<string, string> };
+  let started = 0;
+  g.document = {
+    hidden: false,
+    documentElement: root,
+    startViewTransition: (update: () => void) => {
+      started++;
+      update();
+      const abort = new DOMException('Transition was aborted because of timeout in DOM update. DOM update timed out', 'TimeoutError');
+      return { ready: Promise.reject(abort), finished: Promise.resolve(), updateCallbackDone: Promise.resolve() };
+    },
+  };
+  try {
+    let moved = 0;
+    transition(() => moved++, 'push');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(moved, 1, 'the navigation happened');
+    assert.deepEqual(unhandled, [], 'no unhandled rejection (a pageerror in the browser)');
+    assert.deepEqual(root.dataset, {}, 'its markers are cleared');
+    // And it's over: the next navigation gets its own transition.
+    transition(() => moved++);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(started, 2);
+    assert.equal(moved, 2);
+  } finally {
+    g.document = saved;
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
