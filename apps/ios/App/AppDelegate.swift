@@ -1,3 +1,4 @@
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -113,6 +114,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         guard builder.system == .main, let app else { return }
         builder.remove(menu: .format)
         builder.remove(menu: .toolbar)
+        #if targetEnvironment(macCatalyst)
+        // The Mac's own items that answer nothing here: File's Duplicate, Move, Rename… and
+        // Export As… (a document app's) and Edit ▸ Find (no text to find in; ⌘F is Search).
+        builder.remove(menu: .document)
+        builder.remove(menu: .find)
+        #endif
         builder.insertChild(MenuCommands.palette(bindings: app.keyBindings), atStartOfMenu: .application)
         if builder.menu(for: .newScene) != nil {
             builder.replace(menu: .newScene, with: MenuCommands.newWindow())
@@ -124,10 +131,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             builder.insertChild(MenuCommands.settings(), atStartOfMenu: .application)
         }
         builder.insertChild(MenuCommands.chordStarts(bindings: app.keyBindings), atEndOfMenu: .application)
-        var previous = UIMenu.Identifier.view
-        for menu in MenuCommands.menus(bindings: app.keyBindings) {
-            builder.insertSibling(menu, afterMenu: previous)
-            previous = menu.identifier
+        // Each after View, last first, so a menu UIKit refuses can't take the ones after it along.
+        // The system's View ▸ Show Sidebar (⌃⌘S) is Toggle Sidebar where it's there: the split
+        // view tells the window when it shows or hides its sidebar.
+        let leaving: Set<CommandID> = builder.menu(for: .sidebar) != nil ? ["toggle-sidebar"] : []
+        for menu in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving).reversed() {
+            builder.insertSibling(menu, afterMenu: .view)
+            if builder.menu(for: menu.identifier) == nil {
+                Logger(subsystem: "dev.ealush.ah.native", category: "keyboard").error("the menu bar refused the \(menu.title, privacy: .public) menu")
+            }
         }
     }
 
