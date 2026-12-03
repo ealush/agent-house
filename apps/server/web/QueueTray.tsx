@@ -128,9 +128,47 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   };
 
   const pendingRows = mine.filter((o) => o.confirmedAt === undefined || !items.some((i) => i.text === o.text));
+  // The app's tray: a line that says what's next and folds the rows away (kept for every session),
+  // Send Now for the next one, and past three only the first two until you ask for the rest.
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem('ah.queueFolded') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const fold = (to: boolean) => {
+    setFolded(to);
+    try {
+      localStorage.setItem('ah.queueFolded', to ? '1' : '0');
+    } catch {}
+  };
+  const [all, setAll] = useState(false);
   if (!listed.length && !pendingRows.length) return null;
+  const count = items.length + pendingRows.length;
+  const next = items.find((q) => !sending.current.has(q.id));
+  const trimmed = !all && items.length > 3;
+  const shown = trimmed ? items.slice(0, 2) : items;
+  const title = count ? `Up next · ${count}` : unsent.length ? 'Not sent' : '';
+  const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : 'Sent one by one when this turn ends';
   return (
-    <ul className="queue-tray" aria-label="Queued messages">
+    <ul className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+      {title && (
+        // The tray's head, not one of its messages: its buttons are what a screen reader meets.
+        <li className="queue-head" role="none">
+          <button type="button" className="queue-fold" aria-expanded={!folded} onClick={() => fold(!folded)}>
+            <span className="queue-title">{title}</span>
+            {line && <span className="queue-line">{line}</span>}
+            <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />
+          </button>
+          {next && (
+            <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
+              <Icon name="send" size={12} /> Send Now
+            </button>
+          )}
+        </li>
+      )}
+      {!folded && <>
       {unsent.map((q) => (
         <li key={q.id} className="queue-row unsent">
           <span className="queue-grip-slot" />
@@ -166,7 +204,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
         </li>
       ))}
-      {items.map((q, i) => q.from ? (
+      {shown.map((q, i) => q.from ? (
         // Another session's, or the host's: who it's from and its line. Steer or remove it; it
         // isn't yours to edit or move, though yours move past it.
         <li key={q.id} className={`queue-row theirs ${drag ? 'shifting' : ''}`} style={drag ? { transform: `translateY(${offset(i)}px)` } : undefined}>
@@ -263,6 +301,22 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
         </li>
       ))}
+      {trimmed ? (
+        <li className="queue-more" role="none">
+          <button type="button" className="btn ghost small" onClick={() => setAll(true)}>
+            {items.length - 2} more
+          </button>
+        </li>
+      ) : (
+        all &&
+        items.length > 3 && (
+          <li className="queue-more" role="none">
+            <button type="button" className="btn ghost small" onClick={() => setAll(false)}>
+              Show less
+            </button>
+          </li>
+        )
+      )}
       {pendingRows.map((o) => (
         <li key={o.id} className="queue-row pending">
           <span className="queue-grip-slot" />
@@ -270,6 +324,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
         </li>
       ))}
+      </>}
     </ul>
   );
 }));
