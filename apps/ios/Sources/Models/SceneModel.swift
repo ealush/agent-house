@@ -1384,6 +1384,13 @@ final class SceneModel {
 
     /// Whether a command can run right now in this window (the palette lists only these).
     func isAvailable(_ id: CommandID) -> Bool {
+        // The app's text size is this device's, with or without a host.
+        switch id.rawValue {
+        case "text-bigger": return app.preferences.appTextSize < DevicePreferences.appTextSizes.upperBound
+        case "text-smaller": return app.preferences.appTextSize > DevicePreferences.appTextSizes.lowerBound
+        case "text-reset": return app.preferences.appTextSize != 0
+        default: break
+        }
         // A link names its own host: it can open before this window has one.
         guard hub != nil else { return ["go-settings", "show-shortcuts", "command-palette", "open-link"].contains(id.rawValue) }
         let ws = workspace
@@ -1525,6 +1532,9 @@ final class SceneModel {
         case "find": findInConversation()
         case "find-next": stepFind(1)
         case "find-prev": stepFind(-1)
+        case "text-bigger", "text-smaller", "text-reset":
+            let step = id.rawValue == "text-reset" ? 0 : app.preferences.appTextSize + (id.rawValue == "text-bigger" ? 1 : -1)
+            app.preferences.appTextSize = min(DevicePreferences.appTextSizes.upperBound, max(DevicePreferences.appTextSizes.lowerBound, step))
         case "go-back": goBack()
         case "go-forward": goForward()
         case "go-settings": sheet = .settings(nil)

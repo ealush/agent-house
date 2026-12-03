@@ -139,6 +139,11 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     /// Which key sends from a message box with a keyboard attached: Return (the other makes a
     /// new line), or ⌘Return, as Codex and T3 Code let you choose.
     var sendKey: SendKey = .return
+    /// The whole app's text, in steps from the standard size (⌘+ ⌘− ⌘0 on the Mac).
+    var appTextSize = 0
+
+    /// The steps the app's text takes: two smaller than the standard size, four bigger.
+    static let appTextSizes = -2...4
     /// Palette rows run recently (`PaletteAction.recentKey`), newest first.
     var recentPalette: [String] = []
     /// New session's last choices for each agent, by preset id.
@@ -212,7 +217,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -232,6 +237,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         recentAgents = (try? c.decode([String].self, forKey: .recentAgents)) ?? []
         focusFollowsPointer = (try? c.decode(Bool.self, forKey: .focusFollowsPointer)) ?? true
         sendKey = (try? c.decode(SendKey.self, forKey: .sendKey)) ?? .return
+        appTextSize = min(Self.appTextSizes.upperBound, max(Self.appTextSizes.lowerBound, (try? c.decode(Int.self, forKey: .appTextSize)) ?? 0))
         recentPalette = (try? c.decode([String].self, forKey: .recentPalette)) ?? []
         launchMemory = (try? c.decode([String: LaunchMemory].self, forKey: .launchMemory)) ?? [:]
         lastPlace = try? c.decodeIfPresent(Place.self, forKey: .lastPlace)

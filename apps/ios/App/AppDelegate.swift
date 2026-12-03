@@ -48,6 +48,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         push.installCategories()
         Task { await push.registerIfAuthorized() }
         observeBadge()
+        #if targetEnvironment(macCatalyst)
+        observeTextSize()
+        #endif
         LocalAlerts.watch(app)
         Sending.install(app)
         SessionActivities.install(app)
@@ -333,6 +336,19 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     }
 
     /// The icon badge follows sessions waiting on you across hosts, live.
+    #if targetEnvironment(macCatalyst)
+    /// The whole app's text size follows the preference (⌘+ ⌘− ⌘0), in every window.
+    private func observeTextSize() {
+        guard let app else { return }
+        withObservationTracking {
+            let step = app.preferences.appTextSize
+            if AppTextScale.shared.step != step { AppTextScale.shared.step = step }
+        } onChange: {
+            Task { @MainActor [weak self] in self?.observeTextSize() }
+        }
+    }
+    #endif
+
     private func observeBadge() {
         guard let app else { return }
         withObservationTracking {
