@@ -175,12 +175,12 @@ let palette: BuiltinPalette | null = (() => {
 })();
 
 /** Wear one of the built-in palettes on this device, mapped as a host's Omarchy theme is (as the app does). */
-export function setPalette(p: BuiltinPalette): void {
+export function setPalette(p: BuiltinPalette, paint?: (apply: () => void) => void): void {
   palette = p;
   try {
     localStorage.setItem(PALETTE_KEY, JSON.stringify(p));
   } catch {}
-  setThemeMode('palette');
+  setThemeMode('palette', paint);
 }
 
 export function getPalette(): BuiltinPalette | null {
@@ -219,12 +219,12 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
   for (const fn of listeners) fn(resolved, mode);
 }
 
-/** Persist a mode and apply it immediately. */
-export function setThemeMode(mode: ThemeMode): void {
+/** Persist a mode at once and apply it: now, or through `paint` (Appearance's cross-fade). */
+export function setThemeMode(mode: ThemeMode, paint: (apply: () => void) => void = (apply) => apply()): void {
   try {
     localStorage.setItem(THEME_KEY, mode);
   } catch {}
-  applyTheme(resolveTheme(mode, systemIsDark()), mode);
+  paint(() => applyTheme(resolveTheme(mode, systemIsDark()), mode));
 }
 
 export function subscribeTheme(fn: Listener): () => void {

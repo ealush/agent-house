@@ -1,6 +1,9 @@
-// Settings → Security in the real page (web/Security.tsx) against a host with sign-in on: the
-// app's enrolled devices are listed and can be removed from a browser, asking first (a lost
-// iPhone's key ends from a laptop). AH_UI_SHOTS=<dir> saves screenshots.
+// Settings → Security, System and Appearance in the real page (web/Security.tsx, System.tsx,
+// Appearance.tsx) against a host with sign-in on: the app's enrolled devices are listed and can
+// be removed from a browser, asking first (a lost iPhone's key ends from a laptop); API tokens
+// are made (their secret shown once) and revoked; signing a device out asks; a setup code copies,
+// says how long it lasts and goes when it expires; a failed rebuild shows its build's output; a
+// theme change animates. AH_UI_SHOTS=<dir> saves screenshots.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -29,13 +32,14 @@ before(async () => {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
-  const saved = process.env.AH_DIST;
+  const saved = { dist: process.env.AH_DIST, rebuild: process.env.AH_REBUILD_CMD };
   process.env.AH_DIST = dist;
+  // Rebuild and restart, stubbed: a build that breaks, saying why on stderr.
+  process.env.AH_REBUILD_CMD = 'echo "src/App.tsx(12,3): error TS2304: Cannot find name \'oops\'." >&2; exit 2';
   try {
     ah = await startAh();
   } finally {
-    if (saved === undefined) delete process.env.AH_DIST;
-    else process.env.AH_DIST = saved;
+    for (const [k, v] of [['AH_DIST', saved.dist], ['AH_REBUILD_CMD', saved.rebuild]] as const) (v === undefined ? delete process.env[k] : (process.env[k] = v));
   }
   browser = await chromium.launch({ executablePath: CHROME });
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -125,3 +129,100 @@ test('phone: Security lists the enrolled devices', { skip, timeout: 60_000 }, as
   await shot(page, 'security-3-phone.png');
   await ctx.close();
 });
+
+test('desktop: an API token is made with its name and its secret shown once; Revoke and Sign out ask first', { skip, timeout: 90_000 }, async () => {
+  const other = await signIn(ah, 'Old phone · Safari');
+  const ctx = await signedIn({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
+
+  const tokens = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'API tokens' }) });
+  await tokens.getByRole('button', { name: 'New token…' }).click();
+  const ask = page.getByRole('dialog').filter({ hasText: 'New API token' });
+  await ask.getByRole('textbox').fill('backup script');
+  await ask.getByRole('button', { name: 'Make token' }).click();
+  const made = tokens.locator('.new-token');
+  await made.getByText('“backup script” is ready').waitFor();
+  const secret = (await made.locator('code').innerText()).trim();
+  assert.match(secret, /^[\w-]{20,}$/);
+  await made.getByRole('button', { name: 'Copy' }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), secret);
+  await shot(page, 'security-4-token.png');
+  await made.getByRole('button', { name: 'Done' }).click();
+  await made.waitFor({ state: 'detached' });
+  assert.equal(await page.getByText(secret).count(), 0, 'shown once');
+  const row = tokens.locator('.sec-row', { hasText: 'backup script' });
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  const revoke = page.getByRole('dialog').filter({ hasText: 'Revoke “backup script”?' });
+  await revoke.getByText('Anything still using it is refused from now on.').waitFor();
+  await revoke.getByRole('button', { name: 'Revoke' }).click();
+  await row.waitFor({ state: 'detached' });
+
+  // Sign out another device: asked first.
+  const signedInRow = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Signed-in devices' }) }).locator('.sec-row', { hasText: 'Old phone · Safari' });
+  await signedInRow.getByRole('button', { name: 'Sign out' }).click();
+  const out = page.getByRole('dialog').filter({ hasText: 'Sign out Old phone · Safari?' });
+  await out.getByText('That sign-in ends now').waitFor();
+  await out.getByRole('button', { name: 'Sign Out' }).click();
+  await signedInRow.waitFor({ state: 'detached' });
+  assert.equal((await http(ah, 'GET', '/api/state', { cookie: other })).status, 401);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a setup code copies, says how long it lasts, gives way to a new one, and goes when it expires', { skip, timeout: 60_000 }, async () => {
+  const ctx = await signedIn({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await ctx.newPage();
+  await page.clock.install();
+  await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
+  const card = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Add a device' }) });
+  await card.getByRole('button', { name: 'Create setup code' }).click();
+  const code = (await card.locator('.big-code').innerText()).trim();
+  await card.getByText(/Valid for 10 minutes, once/).waitFor();
+  await card.getByRole('button', { name: 'Copy the code' }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
+  await card.getByRole('button', { name: 'New code' }).click();
+  await until(async () => (await card.locator('.big-code').innerText()).trim() !== code, 5000, 'a new code');
+  await shot(page, 'security-5-code.png');
+  await page.clock.fastForward('10:30');
+  await card.getByRole('button', { name: 'Create setup code' }).waitFor();
+  assert.equal(await card.locator('.big-code').count(), 0, 'an expired code is gone');
+  await ctx.close();
+});
+
+test('desktop: a rebuild that fails shows its build output, not just a word', { skip, timeout: 60_000 }, async () => {
+  const ctx = await signedIn({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/system`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Rebuild and restart' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Rebuild and restart' }).click();
+  const log = page.locator('.build-log');
+  await log.waitFor();
+  assert.match(await log.innerText(), /error TS2304: Cannot find name 'oops'/);
+  await page.getByText("The build failed; the server wasn't restarted.").waitFor();
+  await shot(page, 'system-1-build-failed.png');
+  await ctx.close();
+});
+
+for (const reduce of [false, true]) {
+  test(`desktop: switching the theme ${reduce ? 'with reduced motion is instant' : 'animates (a view transition)'}`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await signedIn({ viewport: { width: 1440, height: 900 }, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+    await ctx.addInitScript(() => {
+      const w = window as unknown as { transitions: number };
+      w.transitions = 0;
+      const real = Document.prototype.startViewTransition;
+      if (real) Document.prototype.startViewTransition = function (this: Document, arg: never) {
+        w.transitions++;
+        return real.call(this, arg);
+      } as typeof real;
+    });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
+    await page.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark', exact: true }).click();
+    await until(() => page.evaluate(() => document.documentElement.dataset.theme === 'dark'), 3000, 'dark');
+    assert.equal(await page.evaluate(() => (window as unknown as { transitions: number }).transitions), reduce ? 0 : 1);
+    await ctx.close();
+  });
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { askConfirm } from './ask.tsx';
+import { askConfirm, askText } from './ask.tsx';
 import { authApi, explain, passkeysAvailable, type Overview } from './auth.ts';
 import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
@@ -16,8 +16,8 @@ const EVENT_TEXT: Record<string, string> = {
   'auth.code_issued': 'Setup code issued',
   'auth.password_set': 'Master password set',
   'auth.password_removed': 'Master password removed',
-  'auth.token_created': 'Host token created',
-  'auth.token_removed': 'Host token revoked',
+  'auth.token_created': 'API token created',
+  'auth.token_removed': 'API token revoked',
   'session.create': 'Started a session',
   'session.resume': 'Resumed a session',
   'session.kill': 'Terminated a session',
@@ -60,7 +60,25 @@ const eventText = (e: string) => EVENT_TEXT[e] ?? (e.charAt(0).toUpperCase() + e
 /** Who can get in, from where, and what happened lately. */
 export function Security({ onLocked }: { onLocked: () => void }) {
   const [o, setO] = useState<Overview | null>(null);
-  const [code, setCode] = useState<{ code: string; until: number } | null>(null);
+  const [code, setCode] = useState<{ code: string; until: number; minutes: number } | null>(null);
+  /** A token just made: its secret, this once. */
+  const [made, setMade] = useState<{ name: string; secret: string } | null>(null);
+  // An expired code goes from the screen when it expires (it can't be used any more).
+  useEffect(() => {
+    if (!code) return;
+    const t = setTimeout(() => setCode(null), Math.max(0, code.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [code]);
+  const issueCode = () =>
+    act(async () => {
+      const c = await authApi.newCode();
+      setCode({ code: c.code, until: Date.now() + c.ttlMinutes * 60_000, minutes: c.ttlMinutes });
+    });
+  const newToken = async () => {
+    const name = (await askText({ title: 'New API token', body: 'For a script or another tool that calls this host’s API. Its secret is shown once, when it’s made.', label: 'Name', placeholder: 'backup script', confirm: 'Make token' }))?.trim();
+    if (!name) return;
+    await act(async () => setMade({ name, secret: (await authApi.newToken(name)).token }));
+  };
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -148,18 +166,25 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       <>
       <section className="sec-card">
         <h2>Add a device</h2>
-        {code && code.until > Date.now() ? (
+        {code ? (
           <>
-            <div className="big-code">{code.code}</div>
-            <p className="hint">On the new device, open ah{address ? ' at the address below' : ''} and enter this code within 10 minutes. It works once.</p>
+            <div className="code-row">
+              <div className="big-code">{code.code}</div>
+              <button className="btn" aria-label="Copy the code" onClick={() => void copyText(code.code).then((ok) => setNotice(ok ? 'Copied the setup code.' : "Couldn't copy the code."))}>
+                Copy
+              </button>
+              <button className="btn ghost" onClick={() => void issueCode()}>
+                New code
+              </button>
+            </div>
+            <p className="hint">
+              Valid for {code.minutes} minutes, once. On the new device, open ah{address ? ' at the address below' : ''} and enter it.
+            </p>
           </>
         ) : (
           <>
             <p className="hint">Creates a one-time setup code for another phone, tablet or computer. Passkeys synced through iCloud or Google work without one.</p>
-            <button className="btn primary" onClick={() => act(async () => {
-              const c = await authApi.newCode();
-              setCode({ code: c.code, until: Date.now() + c.ttlMinutes * 60_000 });
-            })}>
+            <button className="btn primary" onClick={() => void issueCode()}>
               Create setup code
             </button>
           </>
@@ -281,7 +306,14 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               </span>
             </span>
             {!s.current && (
-              <button className="btn ghost small danger" onClick={() => act(() => authApi.revoke(s.id), `Signed out ${s.label}.`)}>
+              <button
+                className="btn ghost small danger"
+                onClick={() =>
+                  void askConfirm({ title: `Sign out ${s.label}?`, body: 'That sign-in ends now; it needs to sign in again to reach this host.', confirm: 'Sign Out', danger: true }).then(
+                    (ok) => ok && void act(() => authApi.revoke(s.id), `Signed out ${s.label}.`),
+                  )
+                }
+              >
                 Sign out
               </button>
             )}
@@ -310,9 +342,27 @@ export function Security({ onLocked }: { onLocked: () => void }) {
       )}
       </section>
 
-      {!!o?.tokens.length && (
+      {o && (
         <section className="sec-card">
-          <h2>Hosts that can reach this one</h2>
+          <h2>API tokens</h2>
+          <p className="hint">For scripts, tools and other hosts that call this host’s API. A token is shown once, when it’s made.</p>
+          {made && (
+            <div className="new-token" role="status">
+              <p>
+                <strong>“{made.name}” is ready</strong>
+              </p>
+              <code className="token-secret">{made.secret}</code>
+              <p className="hint">Copy it now: it isn’t shown again, and this page doesn’t keep it.</p>
+              <div className="actions">
+                <button className="btn" onClick={() => void copyText(made.secret).then((ok) => setNotice(ok ? 'Copied the token.' : "Couldn't copy the token."))}>
+                  Copy
+                </button>
+                <button className="btn primary" onClick={() => setMade(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
           <ul className="rows">
             {o.tokens.map((t) => (
               <li key={t.id} className="sec-row">
@@ -322,12 +372,25 @@ export function Security({ onLocked }: { onLocked: () => void }) {
                     issued {age(sec(t.createdAt))} · {t.lastUsedAt ? `used ${age(sec(t.lastUsedAt))}` : 'never used'}
                   </span>
                 </span>
-                <button className="btn ghost small danger" onClick={() => act(() => authApi.removeToken(t.id))}>
+                <button
+                  className="btn ghost small danger"
+                  onClick={() =>
+                    void askConfirm({ title: `Revoke “${t.name}”?`, body: 'Anything still using it is refused from now on. A token can’t be shown again, so a new one has to be made.', confirm: 'Revoke', danger: true }).then(
+                      (ok) => ok && void act(() => authApi.removeToken(t.id), `Revoked “${t.name}”.`),
+                    )
+                  }
+                >
                   Revoke
                 </button>
               </li>
             ))}
+            {!o.tokens.length && <li className="sec-row hint">No tokens yet.</li>}
           </ul>
+          <p>
+            <button className="btn small" onClick={() => void newToken()}>
+              New token…
+            </button>
+          </p>
         </section>
       )}
 

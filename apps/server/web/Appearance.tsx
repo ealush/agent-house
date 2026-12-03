@@ -1,3 +1,4 @@
+import { calm } from './motion.ts';
 import { getOmarchyPalette, getPalette, setPalette, setThemeMode, type BuiltinPalette } from './theme.ts';
 import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
 import { useTheme } from './useTheme.ts';
@@ -17,6 +18,17 @@ const PICTURES: { id: PictureLook; label: string }[] = [
 ];
 
 /** Settings → Appearance: theme mode picker. Device-local, like layout. */
+/**
+ * A theme or palette change paints by cross-fading the page into it (a view transition), as the
+ * app's animates; at once where the reader asked for less motion, or the browser can't. The choice
+ * itself is kept at once (theme.ts), whichever.
+ */
+function crossFade(apply: () => void) {
+  if (calm() || typeof document.startViewTransition !== 'function') return apply();
+  // Stepping on (arrow keys) skips the fade before: its `ready` rejects, and that's fine.
+  document.startViewTransition(apply).ready.catch(() => {});
+}
+
 export function AppearancePanel() {
   const { mode } = useTheme();
   return (
@@ -31,7 +43,7 @@ export function AppearancePanel() {
               aria-checked={mode === o.id}
               className={mode === o.id ? 'on' : ''}
               title={o.hint}
-              onClick={() => setThemeMode(o.id)}
+              onClick={() => setThemeMode(o.id, crossFade)}
             >
               {o.label}
             </button>
@@ -71,7 +83,7 @@ function Palettes({ on }: { on?: string }) {
             aria-checked={on === p.id}
             className={on === p.id ? 'palette on' : 'palette'}
             style={{ '--p-bg': p.colors.background, '--p-fg': p.colors.foreground, '--p-accent': p.colors.accent } as React.CSSProperties}
-            onClick={() => setPalette(p)}
+            onClick={() => setPalette(p, crossFade)}
           >
             <span className="palette-swatch" aria-hidden>
               <i style={{ background: p.colors.accent }} />
