@@ -1902,3 +1902,39 @@
     transition: background var(--dur-1), color var(--dur-1);
   }
 }
+
+/* A fresh conversation's ways to start (Blank): each writes itself into the box. */
+.gui .gui-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 420px);
+  margin: 10px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.gui .gui-starter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-14);
+  text-align: start;
+  cursor: pointer;
+}
+
+.gui .gui-starter .icon {
+  color: var(--accent);
+}
+
+:where(:root:not([data-touch])) .gui .gui-starter:hover {
+  border-color: var(--accent-line);
+}

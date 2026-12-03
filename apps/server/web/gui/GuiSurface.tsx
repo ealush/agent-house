@@ -23,6 +23,7 @@ import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { haptic } from '../haptic.ts';
+import { AfterABeat } from '../states.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
@@ -282,8 +283,15 @@ function Working({ detail }: { detail: string | null }) {
   );
 }
 
-/** A new session: who's listening, and the project's recent sessions to pick back up instead. */
-function Blank({ agent, project, recent, onResume }: { agent: string | null; project: string; recent: HistoryItem[]; onResume: (h: HistoryItem) => void }) {
+/** Ways to begin a fresh conversation (the app's three): each writes itself into the box, to change or send. */
+const STARTERS: Array<{ icon: string; text: string }> = [
+  { icon: 'sparkle', text: 'Explain how this project fits together' },
+  { icon: 'check', text: 'Run the tests and fix what fails' },
+  { icon: 'search', text: 'Find TODOs worth doing next' },
+];
+
+/** A new session: who's listening, ways to begin, and the project's recent sessions to pick back up instead. */
+function Blank({ agent, project, recent, onResume, onStart }: { agent: string | null; project: string; recent: HistoryItem[]; onResume: (h: HistoryItem) => void; onStart?: (text: string) => void }) {
   return (
     <div className="gui-blank">
       <span className="chip xl" style={{ '--agent': look(agent).color } as React.CSSProperties}>
@@ -291,6 +299,18 @@ function Blank({ agent, project, recent, onResume }: { agent: string | null; pro
       </span>
       <p className="gui-blank-title">New conversation{project ? ` in ${project}` : ''}</p>
       <p className="hint">{recent.length ? 'Type below to start, or pick up where you left off.' : 'Type below to start.'}</p>
+      {onStart && (
+        <ul className="gui-starters" aria-label="Ways to start">
+          {STARTERS.map((s) => (
+            <li key={s.text}>
+              <button className="gui-starter" onClick={() => onStart(s.text)}>
+                <Icon name={s.icon} size={15} />
+                <span>{s.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {recent.length > 0 && (
         <ul className="empty-recent" data-rove="button.empty-recent-row" aria-label="Pick up where you left off">
           {recent.map((h) => (
@@ -897,7 +917,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             )}
 
             {blank ? (
-              <Blank agent={w.agent} project={w.project} recent={onResume ? recent : []} onResume={(h) => onResume?.(h)} />
+              <Blank
+                agent={w.agent}
+                project={w.project}
+                recent={onResume ? recent : []}
+                onResume={(h) => onResume?.(h)}
+                onStart={w.agent ? (text) => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text } })) : undefined}
+              />
             ) : state.status === 'unavailable' ? (
               <div className="gui-empty">
                 <p>{UNAVAILABLE[state.reason ?? ''] ?? 'Nothing to show yet.'}</p>
@@ -963,7 +989,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             </button>
           )
         )}
-        {state.status === 'connecting' && blocks.length > 0 && <div className="gui-conn">Reconnecting…</div>}
+        {/* Only a drop that lasts says so: a blip back within the beat says nothing (the app's afterABeat, 800 ms). */}
+        {state.status === 'connecting' && blocks.length > 0 && (
+          <AfterABeat ms={800}>
+            <div className="gui-conn" role="status">
+              Reconnecting…
+            </div>
+          </AfterABeat>
+        )}
       </div>
       {preview && <FilePreview fs={client.fs} path={preview} media={streams} onClose={() => setPreview(null)} />}
       {menu && (

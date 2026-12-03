@@ -47,6 +47,8 @@ before(async () => {
           id: 'claude', name: 'Session test', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude',
           waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'], interruptKeys: ['Escape'],
         },
+        // A conversation that hasn't begun: nothing behind it yet.
+        { id: 'fresh', name: 'Fresh', command: `FAKE_TURNS=0 exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
         // The same, for New session, which offers only what's on the host to launch (an "exec …" command isn't).
         { id: 'starter', name: 'Starter', command: `${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
       ],
@@ -69,11 +71,11 @@ const state = async () => (await http(ah, 'GET', '/api/state')).json();
 const windowOf = async (uid: string) => (await state()).windows.find((w: { uid: string }) => w.uid === uid);
 
 /** A new session with the stand-in's long conversation behind it, ready. */
-async function session(label: string): Promise<string> {
+async function session(label: string, preset = 'claude'): Promise<string> {
   // A folder each: the stand-in's transcripts are found by folder, and each session must read its own.
   const cwd = `${ah.dir}/files/${label.replace(/\W/g, '-')}`;
   mkdirSync(cwd, { recursive: true });
-  const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd, label } });
+  const created = await http(ah, 'POST', '/api/windows', { body: { preset, cwd, label } });
   assert.equal(created.status, 201, created.body);
   const uid = created.json().uid;
   await until(async () => ['idle', 'attention'].includes((await windowOf(uid))?.status) && (await windowOf(uid))?.harnessId, 20_000, `${label} ready`);
@@ -769,4 +771,71 @@ test('screenshots: New session as it is', { skip: skip || (!shots && 'set AH_SES
     await page.screenshot({ path: join(shots!, `new-${w}.png`) });
     await ctx.close();
   }
+});
+
+test('desktop: a fresh conversation offers three ways to start, each into the box, never sent', { skip, timeout: 90_000 }, async () => {
+  // Nothing written yet, so no harness id: ready once it's idle.
+  const cwd = `${ah.dir}/files/Fresh-start`;
+  mkdirSync(cwd, { recursive: true });
+  const uid = (await http(ah, 'POST', '/api/windows', { body: { preset: 'fresh', cwd, label: 'Fresh start' } })).json().uid;
+  await until(async () => ['idle', 'attention'].includes((await windowOf(uid))?.status), 20_000, 'fresh session idle');
+  for (const previous of browser.contexts()) await previous.close();
+  const ctx = await browser.newContext(desktop);
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const starters = page.getByRole('list', { name: 'Ways to start' });
+  await starters.waitFor({ timeout: 20_000 });
+  assert.deepEqual(await starters.getByRole('button').allInnerTexts(), ['Explain how this project fits together', 'Run the tests and fix what fails', 'Find TODOs worth doing next']);
+  let sends = 0;
+  page.on('request', (r) => r.method() === 'POST' && /\/send$/.test(r.url()) && sends++);
+  await starters.getByRole('button', { name: 'Run the tests and fix what fails' }).click();
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await until(async () => (await box.inputValue()) === 'Run the tests and fix what fails', 5000, 'in the box');
+  await until(() => box.evaluate((el) => el === document.activeElement), 3000, 'the box takes the keyboard');
+  assert.equal(sends, 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a blip in the connection says nothing; a drop that lasts says it's reconnecting", { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  for (const previous of browser.contexts()) await previous.close();
+  const ctx = await browser.newContext(desktop);
+  // The conversation's stream, to drop it by hand.
+  await ctx.addInitScript(() => {
+    const Real = window.EventSource;
+    const all: EventSource[] = [];
+    (window as unknown as { __streams: EventSource[] }).__streams = all;
+    window.EventSource = class extends Real {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (String(url).includes('/feed')) all.push(this);
+      }
+    } as typeof EventSource;
+    localStorage.setItem('ah.view', 'gui');
+  });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(1000);
+  const drop = (back: number | null) =>
+    page.evaluate((back) => {
+      const es = (window as unknown as { __streams: EventSource[] }).__streams.at(-1)!;
+      es.onerror?.(new Event('error'));
+      if (back !== null) setTimeout(() => es.dispatchEvent(new MessageEvent('append', { data: JSON.stringify({ type: 'append', entries: [] }) })), back);
+    }, back);
+  const seen: string[] = [];
+  await page.exposeFunction('__said', (t: string) => seen.push(t));
+  await page.evaluate(() => new MutationObserver(() => document.querySelector('.gui-conn') && (window as unknown as { __said: (t: string) => void }).__said('shown')).observe(document.body, { subtree: true, childList: true }));
+  // Back in 300 ms: nothing said.
+  await drop(300);
+  await page.waitForTimeout(1500);
+  assert.deepEqual(seen, [], 'a blip shows nothing');
+  // Gone for good: said after a beat.
+  await drop(null);
+  await page.locator('.gui-conn', { hasText: 'Reconnecting…' }).waitFor({ timeout: 5000 });
+  await ctx.close();
 });
