@@ -2,7 +2,7 @@
 // transcript of FAKE_TURNS turns behind it, then each line typed in answered, as the real one.
 //
 //   ASK        a Bash call waiting on Claude's permission prompt, drawn on screen; any key answers it
-//   SLOW …     a turn that runs a while (the screen moving), then its reply
+//   SLOW …     a turn that runs 20 s (the screen moving), then its reply; Escape stops it
 //   anything   a reply that says what it got
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,7 +40,19 @@ console.log('READY');
 let text = '';
 let asking = null;
 let tool = 0;
+let slow = null;
 process.stdin.on('data', (chunk) => {
+  // Escape stops a slow turn, as the real one's does.
+  if (chunk.toString() === '\x1b') {
+    if (slow) {
+      clearInterval(slow.ticking);
+      clearTimeout(slow.done);
+      slow = null;
+      console.log('\nINTERRUPTED');
+    }
+    text = '';
+    return;
+  }
   if (asking) {
     // Any key answers the prompt, which goes away as the real one's does.
     const call = asking;
@@ -67,11 +79,13 @@ process.stdin.on('data', (chunk) => {
     }
     if (prompt.startsWith('SLOW')) {
       const ticking = setInterval(() => process.stdout.write('.'), 200);
-      setTimeout(() => {
+      const done = setTimeout(() => {
         clearInterval(ticking);
+        slow = null;
         write('assistant', [{ type: 'text', text: `Done: ${prompt}` }]);
         console.log('\nDONE');
-      }, 8000);
+      }, 20000);
+      slow = { ticking, done };
       continue;
     }
     write('assistant', [{ type: 'text', text: `Got it: ${prompt}` }]);

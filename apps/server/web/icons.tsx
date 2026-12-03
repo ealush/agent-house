@@ -44,6 +44,8 @@ const PATHS: Record<string, string> = {
   reply: 'M9 14 4 9l5-5M4 9h8.5a6 6 0 0 1 6 6v4',
   ban: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M7 7l10 10',
   view: 'M4 4h16v16H4zM4 12h16M7.5 7.2l2.4 1.6-2.4 1.6M8 15.5h8',
+  // Two corners out: a larger editor.
+  expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',
   'split-right': 'M4 5h16v14H4zM12 5v14',
   'split-below': 'M4 5h16v14H4zM4 12h16',
   'split-flip': 'M4 5h16v14H4zM12 5v14M4 12h16',
