@@ -69,16 +69,29 @@ private actor ContextHost: HTTPTransport {
     let fails: Bool
     /// What it answers instead of a fresh read, when set.
     let answer: String?
-    init(fails: Bool = false, answer: String? = nil) {
+    /// The first read waits for `answerFirst()`: a late answer that cancelling doesn't hurry,
+    /// held for exactly as long as the test needs, never for a guessed time (a 100 ms sleep
+    /// here let a loaded machine answer before the test could cancel).
+    let holdsFirst: Bool
+    private var held: CheckedContinuation<Void, Never>?
+    private var released = false
+    init(fails: Bool = false, answer: String? = nil, holdsFirst: Bool = false) {
         self.fails = fails
         self.answer = answer
+        self.holdsFirst = holdsFirst
+    }
+    /// Lets the held first read answer.
+    func answerFirst() {
+        released = true
+        held?.resume()
+        held = nil
     }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         calls += 1
         let call = calls
         #expect(request.url?.path == "/api/review/stacks/stack/layers/1351/context")
         // A late, non-cooperative answer exercises the store's request guard and cancellation.
-        if call == 1 { try? await Task.sleep(for: .milliseconds(100)) }
+        if call == 1, holdsFirst, !released { await withCheckedContinuation { held = $0 } }
         let body = fails ? #"{"error":"gh unavailable"}"# : answer ?? "{\"pr\":1351,\"github\":{\"body\":\"read \(call)\"}}"
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: fails ? 503 : 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -92,13 +105,15 @@ private actor ContextHost: HTTPTransport {
 }
 
 @MainActor @Test func contextDoesNotCallOlderHostsAndKeepsTheLatestRead() async {
-    let host = ContextHost()
+    let host = ContextHost(holdsFirst: true)
     let store = contextStore(host)
     await store.load(stack: "stack", pr: 1351, head: "h", supported: false)
     #expect(await host.calls == 0)
     let first = Task { await store.load(stack: "stack", pr: 1351, head: "h", supported: true) }
     while await host.calls == 0 { await Task.yield() }
     await store.load(stack: "stack", pr: 1351, head: "new", supported: true)
+    // The older read answers last: it mustn't replace the newer one.
+    await host.answerFirst()
     await first.value
     #expect(store.entry(stack: "stack", pr: 1351)?.value?.github?.body == "read 2")
     #expect(store.entry(stack: "stack", pr: 1351)?.loading == false)
@@ -111,11 +126,13 @@ private actor ContextHost: HTTPTransport {
     await failed.load(stack: "stack", pr: 1351, head: "h", supported: true)
     #expect(failed.entry(stack: "stack", pr: 1351)?.error != nil)
     #expect(failed.entry(stack: "stack", pr: 1351)?.loading == false)
-    let host = ContextHost()
+    let host = ContextHost(holdsFirst: true)
     let store = contextStore(host)
     let task = Task { await store.load(stack: "stack", pr: 1351, head: "h", supported: true) }
     while await host.calls == 0 { await Task.yield() }
     task.cancel()
+    // Its answer comes after the cancel: it isn't kept.
+    await host.answerFirst()
     await task.value
     #expect(store.entry(stack: "stack", pr: 1351)?.value == nil)
     #expect(store.entry(stack: "stack", pr: 1351)?.error == nil)
@@ -123,12 +140,14 @@ private actor ContextHost: HTTPTransport {
 }
 
 @MainActor @Test func aNewContextReaderCanReplaceACancelledReaderStillUnwinding() async {
-    let host = ContextHost()
+    let host = ContextHost(holdsFirst: true)
     let store = contextStore(host)
     let first = Task { await store.load(stack: "stack", pr: 1351, head: "h", supported: true) }
     while await host.calls == 0 { await Task.yield() }
     first.cancel()
     await store.load(stack: "stack", pr: 1351, head: "h", supported: true)
+    // The cancelled reader unwinds only now, after the new one has answered.
+    await host.answerFirst()
     await first.value
     #expect(store.entry(stack: "stack", pr: 1351)?.value?.github?.body == "read 2")
     #expect(store.entry(stack: "stack", pr: 1351)?.loading == false)
