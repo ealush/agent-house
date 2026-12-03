@@ -17,12 +17,18 @@ struct InterruptionsIntegrationTests {
     }
 
     /// The fixture agent (a conversation of its own) cut off mid-turn: a "SLOW" message starts an
-    /// 8 s turn, its conversation is ah's, and its window is closed while it works.
+    /// 8 s turn, its conversation is ah's, and its window is closed while it works, once the
+    /// message is typed in (not while it's still queued).
     private static func cutOff(_ api: APIClient, _ label: String) async throws -> String {
         let agent = try await LiveHost.launch(api, preset: "claude", label: label)
         let uid = agent.uid
         _ = try await poll("\(label) idle", api) { $0.windows.first { $0.uid == uid && $0.status != .busy } }
-        _ = try await api.send(uid, text: "SLOW a long turn")
+        let sent = try await api.send(uid, text: "SLOW a long turn")
+        // A new agent's first message can wait in its queue until its screen is up (`starting`):
+        // its window cut off before then ends an idle session, not a turn.
+        if sent.outcome == .queued, let id = sent.queueId {
+            _ = try await until("\(label)'s message typed", timeout: 20) { try await api.queue(uid).contains { $0.id == id } ? nil : true }
+        }
         _ = try await poll("\(label)'s conversation", api) { $0.windows.first { $0.uid == uid && $0.harnessId != nil } }
         _ = try await poll("\(label) working", api, timeout: 6) { $0.windows.first { $0.uid == uid && $0.status == .busy } }
         try LiveHost.tmux("kill-window", "-t", agent.id)
