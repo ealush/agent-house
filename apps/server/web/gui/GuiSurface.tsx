@@ -26,6 +26,7 @@ import { haptic } from '../haptic.ts';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
+import { installSwipeQuote } from './swipeQuote.ts';
 import { MESSAGES, room } from './room.ts';
 import './gui.css';
 import { every } from '../poll.ts';
@@ -764,6 +765,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     for (const child of Array.from(el.children)) follow.observe(child, { box: 'border-box' });
     return () => follow.disconnect();
   }, [empty]);
+  // A finger swiping a message right quotes it (a reply's block) or reuses it (yours): a chip in the box (SES-05).
+  const uidRef = useRef(w.uid);
+  uidRef.current = w.uid;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    return installSwipeQuote(el, (kind, body) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind, body } })));
+  }, []);
   // What counts as your own scrolling: a wheel, keys, a finger (and the momentum after it), the scroll bar.
   useEffect(() => {
     const el = scroller.current;

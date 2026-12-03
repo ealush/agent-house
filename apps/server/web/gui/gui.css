@@ -1864,3 +1864,41 @@
   transform: translateX(-50%);
   cursor: pointer;
 }
+
+/* A message swiped to the right (swipeQuote.ts): the block or bubble follows the finger, and a
+   badge behind it fills in the accent once letting go would quote it or reuse it. A sideways drag
+   is the page's (scrolling and zooming stay the browser's). */
+.gui .gui-feed > .msg {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+
+.gui .swiping {
+  position: relative;
+  z-index: 1;
+  will-change: transform;
+}
+
+.gui .swipe-badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gui .swipe-badge.armed {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gui .swipe-badge {
+    transition: background var(--dur-1), color var(--dur-1);
+  }
+}

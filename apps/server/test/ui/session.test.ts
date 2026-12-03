@@ -684,3 +684,35 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: a finger swiping a reply’s paragraph to the right quotes that paragraph; your message swiped is reused; short or from the edge, nothing', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Swipes');
+  const { ctx, page, errors } = await open(phone, uid);
+  const swipe = async (el: import('playwright-core').Locator, dx: number, fromX?: number) => {
+    const b = (await el.boundingBox())!;
+    const x = fromX ?? b.x + 40;
+    const y = b.y + Math.min(b.height / 2, 12);
+    await touchPath(page, Array.from({ length: 9 }, (_, i) => ({ x: x + (dx * i) / 8, y })), 16);
+    await page.waitForTimeout(400);
+  };
+  const reply = page.locator('.gui-feed > .msg.agent').last();
+  const para = reply.locator('.md p').last();
+  await para.scrollIntoViewIfNeeded();
+  // Short: back it goes.
+  await swipe(para, 30);
+  assert.equal(await page.locator('.snippet').count(), 0, 'a short swipe does nothing');
+  // From the screen's edge: that's Back's.
+  await swipe(para, 90, 8);
+  assert.equal(await page.locator('.snippet').count(), 0, 'an edge swipe is Back’s');
+  await swipe(para, 90);
+  const card = page.locator('.snippet.quote');
+  await card.waitFor({ timeout: 3000 });
+  assert.match(await card.innerText(), /^Lorem ipsum dolor sit amet/, 'that paragraph alone');
+  assert.equal(await para.evaluate((el) => el.style.transform), '', 'it slides back');
+  const mine = page.locator('.gui-feed > .msg.user .bubble').last();
+  await mine.scrollIntoViewIfNeeded();
+  await swipe(mine, 90);
+  await page.locator('.snippet.pill[data-kind="reuse"]', { hasText: 'Please do step 30.' }).waitFor({ timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
