@@ -192,7 +192,13 @@ recording may take four minutes to arrive.
   verbatim with what came before it as context and tried twice, then joined and refined once.
   A batch the host can't hear after two tries isn't lost: a toast offers Try Again (the web
   can't hear a recording itself). Without one, the browser's own speech recognition writes it
-  down (`web/dictation.ts`); a browser with none (Firefox) gets the mic only through the host.
+  down (`web/dictation.ts`), its words not yet final shown muted above the box; a browser with
+  none (Firefox) gets the mic only through the host. Words as You Speak (Settings → Voice, this
+  device's, on by default) puts each batch in at the caret as it's heard and the tidied words in
+  its place at the end, unless you edited it (`web/liveWords.ts`, the app's rules); off, it all
+  goes in at the caret once you're done. While it listens the session box's foot is the app's
+  row: ✕ (nothing stays), the waves, ✓ with its halo (`web/voiceWaves.tsx`, canvases fed the
+  loudness directly, loaded at the first dictation).
 
 
 ## VOX-5 Read aloud

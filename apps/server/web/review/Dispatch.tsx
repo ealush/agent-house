@@ -15,7 +15,7 @@ import type { HostApi } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { clipboardFiles } from '../clipboard.ts';
 import { AttachmentTiles, uploadAttachments, type Attachment } from '../attachments.tsx';
-import { appendSaid, useDictation } from '../dictation.ts';
+import { useDictation } from '../dictation.ts';
 
 /**
  * Whether what you send also goes on the PR: off until you turn it on, then remembered on this
@@ -86,7 +86,7 @@ export function DispatchDialog({
   const [post, setPost] = useState(postDefault);
   // A merge or a restack isn't a review of the code: nothing for the PR.
   const reviewing = !kind;
-  const dictation = useDictation((said) => setText((t) => appendSaid(t, said)));
+  const dictation = useDictation({ text, caret: () => text.length, set: (t) => setText(t) });
   const fileInput = useRef<HTMLInputElement>(null);
   const attach = (list: FileList | File[] | null) => {
     if (!client || !list?.length) return;

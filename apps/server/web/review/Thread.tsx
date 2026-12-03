@@ -7,7 +7,6 @@ import { Markdown } from '../Markdown.tsx';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { FindingRow } from './Findings.tsx';
 import { ComposerMic, pasteFiles, useComposerMic } from '../composerCore.tsx';
-import { appendSaid } from '../dictation.ts';
 import { SnippetChips } from '../SnippetChips.tsx';
 import { addSnippet, combine, type Snippet } from '../snippets.ts';
 
@@ -105,7 +104,7 @@ export function Thread({
   const [draft, setDraft] = useState('');
   // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
   const [snippets, setSnippets] = useState<Snippet[]>([]);
-  const mic = useComposerMic('reviewer', (said) => setDraft((d) => appendSaid(d, said)));
+  const mic = useComposerMic('reviewer', { text: draft, caret: () => areaRef.current?.selectionStart ?? draft.length, set: (t, at) => (setDraft(t), requestAnimationFrame(() => areaRef.current?.setSelectionRange(at, at))) });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);

@@ -3874,6 +3874,10 @@ a.btn {
   max-width: 320px;
 }
 
+.voice-toggle {
+  margin: 0;
+}
+
 .voice-row {
   display: flex;
   align-items: center;
@@ -6990,6 +6994,84 @@ ul.queue-items {
 .icon-btn.live {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+/* The box's foot while it listens, as the app's dictation row: ✕, the waves, ✓ with its halo. The
+   corners' own controls step aside for it. */
+.composer.listening:has(.dictation-foot) .composer-add,
+.composer.listening:has(.dictation-foot) .composer-actions {
+  display: none;
+}
+
+.dictation-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+
+.dictation-foot .icon-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.dictation-waves {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  color: var(--accent);
+}
+
+.dictation-done {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.dictation-done .disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.dictation-done:focus-visible .disc {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.dictation-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 70px;
+  height: 70px;
+  transform: translate(-50%, -50%);
+  color: var(--accent);
+  pointer-events: none;
+}
+
+/* What the browser hears but hasn't settled on: muted, above the box's line. */
+.dictation-heard {
+  margin: 0 10px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* The host writing down what was said: the mic waits, breathing, until the words are in. */

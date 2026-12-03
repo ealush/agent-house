@@ -21,7 +21,6 @@ import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
-import { appendSaid } from './dictation.ts';
 import { useFileDrop } from './useFileDrop.ts';
 
 type Props = {
@@ -389,7 +388,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       promptArea.current?.setSelectionRange(at, at);
     });
   });
-  const mic = useComposerMic(isShell ? 'shell' : 'new-session', (said) => setPrompt((p) => appendSaid(p, said)), { client, voice: state.features?.voice ?? 0 });
+  const mic = useComposerMic(
+    isShell ? 'shell' : 'new-session',
+    { text: prompt, caret: () => promptArea.current?.selectionStart ?? prompt.length, set: (t, at) => (setPrompt(t), requestAnimationFrame(() => promptArea.current?.setSelectionRange(at, at))) },
+    { client, voice: state.features?.voice ?? 0 },
+  );
   /** Files just attached: each its token, put in the prompt where the caret is. */
   function placeFiles(added: Attachment[]) {
     const taken = new Set(filesNow.current.flatMap((f) => (f.token ? [f.token] : [])));

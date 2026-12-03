@@ -9,7 +9,7 @@ import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from '.
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
-import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
+import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { addOutgoing, flights, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import type { QueueTrayHandle } from './QueueTray.tsx';
@@ -24,7 +24,6 @@ import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 import { FilePreview } from './FilePreview.tsx';
-import { appendSaid } from './dictation.ts';
 import { toast as showToast } from './toast.tsx';
 import { isMac } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
@@ -645,7 +644,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }));
 
   /** Voice input, heard by the host's speech subscription or the browser; text lands in the box for review. */
-  const mic = useComposerMic(isShell ? 'shell' : 'session', (said) => setText((t) => appendSaid(t, said)), { client, voice: (w && features(w.host)?.voice) ?? 0 });
+  const mic = useComposerMic(
+    isShell ? 'shell' : 'session',
+    { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))) },
+    { client, voice: (w && features(w.host)?.voice) ?? 0 },
+  );
   const { listening } = mic;
 
   // ---------- model / effort / mode chip
@@ -819,6 +822,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       )}
       {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}
       <AttachmentTiles files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
+      <DictationHeard heard={mic.heard} />
       {/* The app's ComposerBox: + in the leading corner, the microphone and Send in the trailing
           one, the words between them; on the line in a box of one, on the last line in a taller one. */}
       <div className="composer-row">
@@ -893,6 +897,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           {sendButton}
         </div>
       </div>
+      {listening && <DictationFoot mic={mic} />}
     </form>
     {preview && <FilePreview fs={client.fs} path={preview} onClose={() => setPreview(null)} />}
     {editorOpen && (
