@@ -357,11 +357,13 @@ final class SceneModel {
         case chooser(LayoutNode.Path)
         /// Scroll a transcript to this turn (a search hit), loading older pages as needed.
         case turn(String, Int)
+        /// A conversation's find field (⌘F on the Mac).
+        case find(String)
 
         /// The session this target is in, if any.
         var sessionKey: String? {
             switch self {
-            case .composer(let k), .terminal(let k), .attachedTerminal(let k), .ask(let k), .messages(let k), .latest(let k), .rename(let k), .turn(let k, _): return k
+            case .composer(let k), .terminal(let k), .attachedTerminal(let k), .ask(let k), .messages(let k), .latest(let k), .rename(let k), .turn(let k, _), .find(let k): return k
             case .sidebar, .page, .chooser, .search: return nil
             }
         }
@@ -1407,6 +1409,8 @@ final class SceneModel {
              "go-search", "go-settings", "worktrees", "show-shortcuts", "reload-page", "focus-sidebar", "scratchpad":
             return true
         case "reopen-closed": return canReopenClosed
+        case "find": return true
+        case "find-next", "find-prev": return !(s?.find?.matches.isEmpty ?? true)
         case "go-back": return history.canGoBack
         case "go-forward": return history.canGoForward
         case "go-jobs": return hub?.jobs != nil
@@ -1518,6 +1522,9 @@ final class SceneModel {
         case "go-review": show(.review(ReviewRoute()))
         case "go-search": openSearch()
         case "reopen-closed": reopenClosed()
+        case "find": findInConversation()
+        case "find-next": stepFind(1)
+        case "find-prev": stepFind(-1)
         case "go-back": goBack()
         case "go-forward": goForward()
         case "go-settings": sheet = .settings(nil)
@@ -1845,6 +1852,23 @@ final class SceneModel {
     func shareLink(to place: Place) {
         guard let url = link(to: place) else { return }
         share(url)
+    }
+
+    /// ⌘F on the Mac: find in the conversation in front, when there is one; everywhere (Search)
+    /// otherwise, as ⇧⌘F always is.
+    func findInConversation() {
+        guard let s = focusedSession, s.hasGUI, s.surface == .gui else {
+            openSearch()
+            return
+        }
+        if s.find == nil { s.find = ConversationFind() }
+        requestFocus(.find(s.key))
+    }
+
+    /// ⌘G / ⇧⌘G: the next or previous match brought into sight and marked.
+    func stepFind(_ by: Int) {
+        guard let s = focusedSession, let seq = s.find?.step(by) else { return }
+        s.pendingMessage = seq
     }
 
     /// The sessions of panes closed in this window, latest last, for Reopen (⇧⌘T).

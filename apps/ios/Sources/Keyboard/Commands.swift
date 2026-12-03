@@ -225,7 +225,8 @@ enum CommandCatalog {
             Command("toggle-sidebar", .navigate, "Toggle sidebar", "Show or hide the sidebar.", chords: [c("s", meta: true, ctrl: true), c("e", ctrl: true, shift: true)]),
             Command("go-inbox", .navigate, "Inbox", "Leave the session or split and show the inbox.", chords: [c("1", ctrl: true, shift: true)]),
             Command("go-review", .navigate, "Review", "Open Review: your pull request stacks, one layer at a time.", chords: [c("4", ctrl: true, shift: true)]),
-            Command("go-search", .navigate, "Search", "The Inbox's search: every session, running or past, and what was said in every conversation and side chat, on every host.", chords: [c("f", meta: true), c("f", meta: true, shift: true), c("5", ctrl: true, shift: true)], terms: ["find", "full text", "transcripts", "history", "past"]),
+            // On the Mac ⌘F finds in the conversation in front (`mac`'s Find); Search is ⇧⌘F.
+            Command("go-search", .navigate, "Search", "The Inbox's search: every session, running or past, and what was said in every conversation and side chat, on every host.", chords: (onMac ? [] : [c("f", meta: true)]) + [c("f", meta: true, shift: true), c("5", ctrl: true, shift: true)], terms: ["find", "full text", "transcripts", "history", "past"]),
             Command("go-jobs", .navigate, "Jobs", "Scheduled agent work, and the decisions it waits on.", chords: [c("6", ctrl: true, shift: true)], terms: ["schedule", "cron", "workflow"]),
             Command("go-usage", .navigate, "Usage", "Tokens, limits and estimated cost, per model and conversation.", chords: [c("7", ctrl: true, shift: true)], terms: ["tokens", "cost", "quota"]),
             Command("worktrees", .navigate, "Worktrees", "Managed worktrees: dirty, ahead, orphaned, and their size; clean up.", terms: ["branches", "checkouts", "clean"]),
@@ -336,6 +337,9 @@ enum CommandCatalog {
     static let mac: [Command] = [
         Command("go-back", .navigate, "Back", "Where this window was before: the session or page you came from.", chords: [c("[", meta: true)], terms: ["previous", "history"]),
         Command("go-forward", .navigate, "Forward", "Where Back came from.", chords: [c("]", meta: true)], terms: ["next", "history"]),
+        Command("find", .session, "Find in Conversation", "Find words in the conversation in front; with none in front, Search everywhere.", chords: [c("f", meta: true)], terms: ["search", "words"]),
+        Command("find-next", .session, "Find Next", "The next message with the words found.", chords: [c("g", meta: true)]),
+        Command("find-prev", .session, "Find Previous", "The message before with the words found.", chords: [c("g", meta: true, shift: true)]),
         Command("reopen-closed", .workspace, "Reopen Closed Pane", "The pane ⌘W closed last, or the session a closed window showed.", chords: [c("t", meta: true, shift: true)], terms: ["undo", "close", "restore", "window"]),
         Command("reveal-in-finder", .session, "Show in Finder", "Show the session's folder in Finder. Sessions on this Mac.", terms: ["folder", "files", "reveal", "open"]),
         Command("open-in-terminal", .session, "Open in Terminal", "Open Terminal in the session's folder. Sessions on this Mac.", terms: ["folder", "shell", "cd"]),
@@ -386,7 +390,7 @@ enum CommandCatalog {
         "new-note": "square.and.pencil", "note-preview": "eye", "note-send": "paperplane", "note-insert": "text.insert",
         "note-new-session": "plus.square", "note-new-session-file": "doc.badge.plus", "note-save-file": "square.and.arrow.down",
         "note-project": "folder", "note-duplicate": "plus.square.on.square", "note-delete": "trash",
-        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "reopen-closed": "arrow.uturn.backward.square", "go-forward": "chevron.forward",
+        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "reopen-closed": "arrow.uturn.backward.square", "find": "text.magnifyingglass", "find-next": "chevron.down", "find-prev": "chevron.up", "go-forward": "chevron.forward",
     ]
     static func label(_ id: CommandID) -> String { byID[id]?.label ?? id.rawValue }
 

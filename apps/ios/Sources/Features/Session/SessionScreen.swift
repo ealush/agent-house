@@ -44,6 +44,9 @@ struct SessionScreen: View {
                     SessionHeader(session: session, scene: scene, compact: compactHeader, pane: pane, paneFocused: paneFocused)
                 }
                 ChiefSubSessionsBar(session: session, scene: scene)
+                if session.find != nil, session.surface == .gui {
+                    FindBar(session: session, scene: scene)
+                }
                 // Live first: History is read off the whole hub, and asking it of a live session
                 // drew the screen again on every tick of every host.
                 if !session.isLive, let history = session.history {
