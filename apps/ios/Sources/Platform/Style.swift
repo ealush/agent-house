@@ -32,6 +32,26 @@ private final class HexColors: @unchecked Sendable {
     private let lock = NSLock()
     private var colors: [String: UIColor] = [:]
     private var pairs: [String: UIColor] = [:]
+    private var deepened: [String: String] = [:]
+
+    static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
+    static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
+    static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
+
+    static let dynamicShadow = UIColor { $0.userInterfaceStyle == .dark ? shadowDark : shadowLight }
+    static let shadowDark = UIColor.black.withAlphaComponent(0.42)
+    static let shadowLight = UIColor(red: 0.14, green: 0.16, blue: 0.21, alpha: 0.16)
+
+    /// `ThemePalette.underWhite`, worked out once per hex color: every list row's swipe fills ask
+    /// for it on every pass, and each call darkened the color step by step through strings.
+    func underWhite(_ hex: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let kept = deepened[hex] { return kept }
+        let deep = ThemePalette.underWhite(hex)
+        deepened[hex] = deep
+        return deep
+    }
 
     func dynamic(dark: String, light: String) -> UIColor {
         let key = dark + "|" + light
@@ -126,10 +146,11 @@ struct Theme: Equatable, Sendable {
     /// A swipe action's fill: the palette's color, deep enough for the system's white label
     /// (`ThemePalette.underWhite`).
     func swipe(_ key: KeyPath<ThemePalette, String>) -> Color {
+        let deep = HexColors.shared.underWhite
         if followsSystem {
-            return Color(uiColor: .dynamic(dark: ThemePalette.underWhite(ThemePalette.dark[keyPath: key]), light: ThemePalette.underWhite(ThemePalette.light[keyPath: key])))
+            return Color(uiColor: .dynamic(dark: deep(ThemePalette.dark[keyPath: key]), light: deep(ThemePalette.light[keyPath: key])))
         }
-        return Color(uiColor: .cached(hex: ThemePalette.underWhite(palette[keyPath: key])))
+        return Color(uiColor: .cached(hex: deep(palette[keyPath: key])))
     }
 
     func status(_ word: StatusWord) -> Color {
@@ -156,14 +177,12 @@ struct Theme: Equatable, Sendable {
     var card: Color { pair(\.card) }
     var tile: Color { pair(\.tile) }
     /// Data in charts: blue, never the signal pink.
-    var chart: Color { appearance(dark: UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1), light: UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)) }
+    var chart: Color {
+        Color(uiColor: followsSystem ? HexColors.dynamicChart : (palette.isDark ? HexColors.chartDark : HexColors.chartLight))
+    }
     /// ah's elevation shadow: deep on the dark ground, soft and blue-grey on the light one.
-    var shadow: Color { appearance(dark: UIColor.black.withAlphaComponent(0.42), light: UIColor(red: 0.14, green: 0.16, blue: 0.21, alpha: 0.16)) }
-
-    /// A color for the appearance in force: the theme's own when it sets one, else the system's.
-    private func appearance(dark: UIColor, light: UIColor) -> Color {
-        if !followsSystem { return Color(uiColor: palette.isDark ? dark : light) }
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    var shadow: Color {
+        Color(uiColor: followsSystem ? HexColors.dynamicShadow : (palette.isDark ? HexColors.shadowDark : HexColors.shadowLight))
     }
     func tint(_ word: StatusWord) -> Color {
         switch word {
@@ -265,9 +284,10 @@ enum AhType {
         UIBarButtonItem.appearance().setTitleTextAttributes([.font: uiFont(.body, weight: .medium)], for: .normal)
     }
 
-    /// The same face for UIKit text (the composer, bar titles), scaled by Dynamic Type.
-    static func uiFont(_ style: Font.TextStyle, weight: UIFont.Weight? = nil, mono: Bool = false) -> UIFont {
-        let size = size(style)
+    /// The same face for UIKit text (the composer, bar titles, prose runs), scaled by Dynamic Type
+    /// and cached per face and content size category: prose builds hundreds of inline runs per
+    /// message, and creating a `UIFontDescriptor` + `UIFontMetrics` per run dominated `ProseText`.
+    static func uiFont(_ style: Font.TextStyle, weight: UIFont.Weight? = nil, mono: Bool = false, italic: Bool = false, inlineMono: Bool = false) -> UIFont {
         let w: UIFont.Weight = weight ?? {
             switch Self.weight(style) {
             case .bold: return .bold
@@ -276,11 +296,51 @@ enum AhType {
             default: return .regular
             }
         }()
-        let descriptor = UIFontDescriptor(fontAttributes: [.family: mono ? Self.mono : Self.ui])
-            .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: w]])
-        let base = UIFont(descriptor: descriptor, size: size)
-        let font = base.familyName == (mono ? Self.mono : Self.ui) ? base : (mono ? UIFont.monospacedSystemFont(ofSize: size, weight: w) : UIFont.systemFont(ofSize: size, weight: w))
-        return UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: font)
+        let uiTextStyle = uiStyle(style)
+        let category = UITraitCollection.current.preferredContentSizeCategory.rawValue
+        let key = FontCache.Key(style: uiTextStyle.rawValue, weight: w.rawValue, mono: mono, italic: italic, inlineMono: inlineMono, category: category)
+        return FontCache.shared.font(for: key) {
+            let baseSize = size(style)
+            let descriptor = UIFontDescriptor(fontAttributes: [.family: mono ? Self.mono : Self.ui])
+                .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: w]])
+            let base = UIFont(descriptor: descriptor, size: baseSize)
+            let resolved = base.familyName == (mono ? Self.mono : Self.ui) ? base : (mono ? UIFont.monospacedSystemFont(ofSize: baseSize, weight: w) : UIFont.systemFont(ofSize: baseSize, weight: w))
+            var scaled = UIFontMetrics(forTextStyle: uiTextStyle).scaledFont(for: resolved)
+            if inlineMono { scaled = scaled.withSize(scaled.pointSize * (baseSize - 1) / baseSize) }
+            if italic, let italicDesc = scaled.fontDescriptor.withSymbolicTraits(scaled.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+                scaled = UIFont(descriptor: italicDesc, size: scaled.pointSize)
+            }
+            return scaled
+        }
+    }
+}
+
+private final class FontCache: @unchecked Sendable {
+    struct Key: Hashable {
+        let style: String
+        let weight: CGFloat
+        let mono: Bool
+        let italic: Bool
+        let inlineMono: Bool
+        let category: String
+    }
+
+    static let shared = FontCache()
+    private let lock = NSLock()
+    private var fonts: [Key: UIFont] = [:]
+
+    func font(for key: Key, make: () -> UIFont) -> UIFont {
+        lock.lock()
+        if let kept = fonts[key] {
+            lock.unlock()
+            return kept
+        }
+        lock.unlock()
+        let created = make()
+        lock.lock()
+        fonts[key] = created
+        lock.unlock()
+        return created
     }
 }
 

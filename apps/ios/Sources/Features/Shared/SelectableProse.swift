@@ -92,15 +92,19 @@ struct SelectableProse: UIViewRepresentable {
         guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
         context.coordinator.shown = (blocks, look, sources)
         view.attributedText = ProseText(theme: theme, compact: compact).text(blocks, sources: sources)
+        context.coordinator.fits = [:]
         view.invalidateIntrinsicContentSize()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite else {
-            return uiView.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
-        }
-        let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(fit.height))
+        // SwiftUI asks a row's text several times per layout (stacks probe multiple widths), and
+        // each answer was a full TextKit 2 layout of the text: cache by width until the text changes.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .greatestFiniteMagnitude
+        if let fit = context.coordinator.fits[width] { return fit }
+        let measured = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        let fit = width == .greatestFiniteMagnitude ? measured : CGSize(width: width, height: ceil(measured.height))
+        context.coordinator.fits[width] = fit
+        return fit
     }
 
     struct Look: Equatable {
@@ -116,6 +120,8 @@ struct SelectableProse: UIViewRepresentable {
         var openURL: OpenURLAction?
         var messageTapped: (@MainActor @Sendable () -> Void)?
         var shown: (blocks: [MarkdownBlock], look: Look, sources: [MarkdownSource]?)?
+        /// The shown words' measured size at each proposed width, cleared when the text changes.
+        var fits: [CGFloat: CGSize] = [:]
 
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let messageTapped, let view = tap.view as? ProseTextView, let text = view.attributedText else { return }
@@ -202,10 +208,16 @@ final class ProseTextView: UITextView {
 
     private func layoutChips() {
         let text = attributedText ?? NSAttributedString()
-        if let done = chipsFor, done.width == bounds.width, done.text.isEqual(to: text) { return }
+        if let done = chipsFor, done.width == bounds.width, done.text === text || done.text.isEqual(to: text) { return }
         chips.forEach { $0.removeFromSuperview() }
         chips = []
         guard bounds.width > 0 else { return }
+        // Most prose has no @file or #session chips: skip forcing a full-document TextKit 2 layout.
+        var hasChips = false
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            if let url = value as? URL, MentionChip.isChip(url.absoluteString) { hasChips = true; stop.pointee = true }
+        }
+        guard hasChips else { chipsFor = (text, bounds.width); return }
         // TextKit 2 lays text out as it's shown: a reopened conversation's words may not be yet,
         // and their rects then are nothing.
         if let layout = textLayoutManager { layout.ensureLayout(for: layout.documentRange) }
@@ -494,12 +506,6 @@ struct ProseText {
     }
 
     private func font(_ style: Font.TextStyle, weight: UIFont.Weight?, _ face: Face) -> UIFont {
-        var font = AhType.uiFont(style, weight: face.bold ? .bold : weight, mono: face.mono)
-        // Font.ahMono: a point under the text around it.
-        if face.mono { font = font.withSize(font.pointSize * (AhType.size(style) - 1) / AhType.size(style)) }
-        if face.italic, let italic = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) {
-            font = UIFont(descriptor: italic, size: font.pointSize)
-        }
-        return font
+        AhType.uiFont(style, weight: face.bold ? .bold : weight, mono: face.mono, italic: face.italic, inlineMono: face.mono)
     }
 }
