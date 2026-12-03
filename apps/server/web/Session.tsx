@@ -706,6 +706,15 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   useCommand('panel-snapshots', () => togglePanel('snapshots'), active && turns);
   useCommand('panel-preview', () => togglePanel('preview'), active);
   useCommand('panel-stack', () => togglePanel('stack'), active && stackTab);
+  // The box's Commits chip opens the panel they're listed in.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; panel: Panel }>).detail;
+      if (d.uid === w.uid && d.panel === 'stack' && stackTab) openPanel('stack');
+    };
+    window.addEventListener('ah:open-panel', open);
+    return () => window.removeEventListener('ah:open-panel', open);
+  });
   useCommand('copy-last', () => surface.current?.copyLast?.(), active && view === 'gui');
   useCommand('jump-latest', () => surface.current?.jumpLatest?.(), active && view === 'gui');
   useCommand('browse-messages', () => void surface.current?.browse?.(), active && view === 'gui');

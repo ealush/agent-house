@@ -4,8 +4,10 @@
 import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { until } from '../helpers.ts';
+import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -74,6 +76,29 @@ test("Copy link copies a stack's link from Review's list, and a layer's from its
   await page.locator('button[title="Layer"]').first().click();
   await page.getByRole('menuitem', { name: 'Copy link to #2' }).click();
   await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === link(2), 5_000, "the layer's link");
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: what the session committed: a Commits chip by its box opens them, by branch, with what each changed', { skip, timeout: 120_000 }, async () => {
+  // The agent commits in its own checkout (its isolated branch), after it started.
+  const cwd = (await http(host.ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === host.agentUid).cwd as string;
+  writeFileSync(join(cwd, 'notes.md'), 'notes\n');
+  execFileSync('git', ['-C', cwd, 'add', 'notes.md']);
+  execFileSync('git', ['-C', cwd, '-c', 'user.name=Fixer', '-c', 'user.email=fixer@example.com', 'commit', '-q', '-m', 'Write the notes']);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!);
+  const chip = page.locator('.composer .commits-chip');
+  await chip.waitFor({ timeout: 20_000 });
+  assert.equal(await chip.innerText(), 'Commits 1');
+  await chip.click();
+  const commits = page.getByRole('region', { name: 'Commits' });
+  await commits.waitFor({ timeout: 15_000 });
+  await commits.getByText('Committed since this session started, on its branches and not yet on main.').waitFor();
+  await commits.getByText(/· No pull request yet$/).waitFor();
+  const row = commits.getByRole('button', { name: /Write the notes/ });
+  assert.match(await row.innerText(), /\+1 −0/);
+  assert.ok(await row.isDisabled(), 'no pull request: no review to open yet');
+  await commits.getByRole('button', { name: /^Copy commit hash/ }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

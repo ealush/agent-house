@@ -208,6 +208,9 @@ export function reviewApi(base = '') {
     candidates: (root: string) => r<Candidates>('GET', `/candidates?root=${enc(root)}`),
     stacks: () => r<StackSummary[]>('GET', '/stacks'),
     sessionStack: (uid: string) => r<SessionStack>('GET', `/sessions/${enc(uid)}/stack`),
+    /** What the session committed, newest first, each on its branch (the app's Commits). */
+    sessionCommits: (uid: string) =>
+      r<{ since: number; stack: SessionStack; commits: { sha: string; short: string; subject: string; at: number; files: number; additions: number; deletions: number; branch: string }[] }>('GET', `/sessions/${enc(uid)}/commits`),
     openForSession: (uid: string) => r<{ stack: Stack; pr: number | null; created: boolean }>('POST', `/sessions/${enc(uid)}/open`),
     /** Open a pull request for one branch this session committed on, or every such branch, and the review of it. */
     openPulls: (uid: string, branch?: string) => r<{ stack: Stack; pr: number | null; created: boolean }>('POST', `/sessions/${enc(uid)}/pulls`, branch ? { branch } : {}),
