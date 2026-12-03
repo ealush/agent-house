@@ -61,10 +61,78 @@ enum MenuCommands {
     enum Part {
         case section([CommandID])
         case submenu(String, String, [CommandID])
+        /// ⌘1–⌘9, the sidebar's first nine sessions (the Mac's Go menu).
+        case numberedSessions
     }
 
-    static let layout: [(CommandGroup, String, [Part])] = [
-        (.navigate, "Go", [
+    /// Where a menu's commands go: a menu of the app's own (after View), or the top of one of
+    /// the system's (the Mac's File, View and Help).
+    enum Home: Equatable {
+        case own(CommandGroup, String)
+        case system(UIMenu.Identifier)
+
+        var identifier: UIMenu.Identifier {
+            switch self {
+            case .own(_, let title): return UIMenu.Identifier("dev.ealush.ah.native.\(title.lowercased())")
+            case .system(let id): return UIMenu.Identifier("dev.ealush.ah.native.in.\(id.rawValue)")
+            }
+        }
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// The Mac's menu bar, where a Mac user looks for things: making things in File, what the
+    /// window shows in View, moving around in Go (with ⌘1–⌘9), the shortcut table in Help.
+    static let layout: [(Home, [Part])] = [
+        (.system(.file), [
+            .section(["new-session", "new-note", "new-project"]),
+            .section(["open-in-new-window", "open-link"]),
+        ]),
+        // The system's View ▸ Show Sidebar is Toggle Sidebar here (AppDelegate.buildMenu).
+        (.system(.view), [
+            .section(["toggle-view", "toggle-steps"]),
+            .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "panel-terminal"]),
+            .section(["terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset"]),
+        ]),
+        (.own(.navigate, "Go"), [
+            .section(["switcher", "go-to-session"]),
+            .section(["cycle-prev", "cycle-next"]),
+            .numberedSessions,
+            .section(["go-inbox", "go-review", "go-search", "go-jobs", "go-usage", "worktrees"]),
+            .section(["focus-sidebar", "focus-main"]),
+            .section(["copy-link", "share-link", "reload-page"]),
+        ]),
+        (.own(.session, "Session"), [
+            .section(["reply", "approve", "deny", "interrupt"]),
+            .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
+            .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in"]),
+            .section(["jump-latest", "browse-messages", "copy-last"]),
+            .submenu("Terminal", "terminal", ["toggle-keys", "scrollback", "copy-attach"]),
+            .section(["session-usage", "conversation-lineage"]),
+            .section(["session-menu", "terminate"]),
+            .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),
+        ]),
+        (.own(.workspace, "Workspace"), [
+            .section(["split-right", "split-below", "split-left", "split-above", "toggle-split", "exit-split"]),
+            .section(["open-in-pane", "replace-pane", "maximize-pane", "close-pane", "scratchpad"]),
+            .submenu("Focus Pane", "arrow.up.and.down.and.arrow.left.and.right", ["focus-pane-left", "focus-pane-right", "focus-pane-up", "focus-pane-down", "focus-pane-next", "focus-pane-prev"]),
+            .submenu("Move Pane", "arrow.left.circle", ["move-pane-left", "move-pane-right", "move-pane-up", "move-pane-down"]),
+            .submenu("Swap Pane", "arrow.left.arrow.right", ["swap-pane-left", "swap-pane-right", "swap-pane-up", "swap-pane-down"]),
+            .submenu("Resize", "arrow.left.and.right", ["resize-left", "resize-right", "resize-up", "resize-down", "balance-panes", "resize-mode"]),
+            .section(["pane-mode"]),
+            .section(["focus-follows-pointer"]),
+        ]),
+        (.system(.help), [
+            .section(["show-shortcuts"]),
+        ]),
+    ]
+
+    /// File's own New Window (`newWindow()`) is this command on the Mac.
+    static let leftOut: Set<CommandID> = ["new-window"]
+    #else
+    static let leftOut: Set<CommandID> = []
+
+    static let layout: [(Home, [Part])] = [
+        (.own(.navigate, "Go"), [
             .section(["switcher", "go-to-session", "cycle-prev", "cycle-next"]),
             .section(["go-inbox", "go-review", "go-search", "go-jobs", "go-usage", "worktrees"]),
             .section(["new-session", "new-project", "new-note"]),
@@ -72,7 +140,7 @@ enum MenuCommands {
             .section(["copy-link", "share-link", "open-link", "reload-page"]),
             .section(["show-shortcuts"]),
         ]),
-        (.session, "Session", [
+        (.own(.session, "Session"), [
             .section(["reply", "approve", "deny", "interrupt"]),
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
             .section(["rename", "pin", "switch-branch", "fork", "send-to"]),
@@ -82,7 +150,7 @@ enum MenuCommands {
             .section(["session-menu", "terminate"]),
             .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),
         ]),
-        (.workspace, "Workspace", [
+        (.own(.workspace, "Workspace"), [
             .section(["split-right", "split-below", "split-left", "split-above", "toggle-split", "exit-split"]),
             .section(["open-in-pane", "replace-pane", "maximize-pane", "close-pane", "scratchpad"]),
             .submenu("Focus Pane", "arrow.up.and.down.and.arrow.left.and.right", ["focus-pane-left", "focus-pane-right", "focus-pane-up", "focus-pane-down", "focus-pane-next", "focus-pane-prev"]),
@@ -94,13 +162,15 @@ enum MenuCommands {
             .section(["focus-follows-pointer"]),
         ]),
     ]
+    #endif
 
     /// Every command the layout names, per menu, in order.
-    static var placed: [(CommandGroup, [CommandID])] {
-        layout.map { group, _, parts in
-            (group, parts.flatMap { part -> [CommandID] in
+    static var placed: [(Home, [CommandID])] {
+        layout.map { home, parts in
+            (home, parts.flatMap { part -> [CommandID] in
                 switch part {
                 case .section(let ids), .submenu(_, _, let ids): return ids
+                case .numberedSessions: return []
                 }
             })
         }
@@ -109,19 +179,18 @@ enum MenuCommands {
     /// `taken`: the key equivalents the system's own menu items hold (`systemChords`), which
     /// no item here may repeat (`KeyBindings.menuChord`). `leaving`: commands a system item
     /// already is.
-    static func menus(bindings: KeyBindings, taken: Set<Chord> = [], leaving: Set<CommandID> = []) -> [UIMenu] {
+    static func menus(bindings: KeyBindings, taken: Set<Chord> = [], leaving: Set<CommandID> = []) -> [(Home, UIMenu)] {
         // The palette and Settings have their own items in the app menu.
-        let shown = CommandCatalog.all.filter { $0.id != "command-palette" && $0.id != "go-settings" && !leaving.contains($0.id) }
+        let shown = CommandCatalog.all.filter { $0.id != "command-palette" && $0.id != "go-settings" && !leftOut.contains($0.id) && !leaving.contains($0.id) }
         // Menu order first: where two commands could take the same key, the one higher up does.
         var seen: Set<CommandID> = []
         let order = (Self.placed.flatMap(\.1) + shown.map(\.id)).filter { seen.insert($0).inserted }
-        let keys = bindings.menuChords(order, taken: taken)
-        return layout.map { group, title, parts in
-            let commands = shown.filter { $0.group == group }
-            let byID = Dictionary(uniqueKeysWithValues: commands.map { ($0.id, $0) })
-            var placed: Set<CommandID> = []
+        let keys = bindings.menuChords(order, taken: taken.union(numberedChords))
+        let byID = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) })
+        let named = Set(Self.placed.flatMap(\.1))
+        return layout.map { home, parts in
             func items(_ ids: [CommandID]) -> [UIMenuElement] {
-                ids.compactMap { id in byID[id].map { placed.insert(id); return element(for: $0, chord: keys[id]) } }
+                ids.compactMap { id in byID[id].map { element(for: $0, chord: keys[id]) } }
             }
             var children: [UIMenuElement] = parts.compactMap { part in
                 switch part {
@@ -131,11 +200,36 @@ enum MenuCommands {
                 case .submenu(let name, let symbol, let ids):
                     let elements = items(ids)
                     return elements.isEmpty ? nil : UIMenu(title: name, image: UIImage(systemName: symbol), children: elements)
+                case .numberedSessions:
+                    return UIMenu(title: "", options: .displayInline, children: numberedSessions())
                 }
             }
-            let rest = commands.filter { !placed.contains($0.id) }.map { element(for: $0, chord: keys[$0.id]) }
-            if !rest.isEmpty { children.append(UIMenu(title: "", options: .displayInline, children: rest)) }
-            return UIMenu(title: title, identifier: UIMenu.Identifier("dev.ealush.ah.native.\(title.lowercased())"), options: [], children: children)
+            switch home {
+            case .own(let group, let title):
+                // A command the layout doesn't name, in its group's own menu.
+                let rest = shown.filter { $0.group == group && !named.contains($0.id) }.map { element(for: $0, chord: keys[$0.id]) }
+                if !rest.isEmpty { children.append(UIMenu(title: "", options: .displayInline, children: rest)) }
+                return (home, UIMenu(title: title, identifier: home.identifier, options: [], children: children))
+            case .system:
+                return (home, UIMenu(title: "", identifier: home.identifier, options: .displayInline, children: children))
+            }
+        }
+    }
+
+    /// ⌘1 to ⌘9, the key equivalents `numberedSessions` holds.
+    #if targetEnvironment(macCatalyst)
+    static let numberedChords: Set<Chord> = Set((1...9).map { Chord("\($0)", meta: true) })
+    #else
+    static let numberedChords: Set<Chord> = []
+    #endif
+
+    static let numberedAction = #selector(SceneRootController.openNumberedSession(_:))
+
+    /// ⌘1–⌘9: the sidebar's first nine sessions, each item titled with its session's name as
+    /// the menu opens (`SceneRootController.validate`), dimmed past the last one.
+    static func numberedSessions() -> [UIMenuElement] {
+        (1...9).map { number in
+            UIKeyCommand(title: "Session \(number)", image: nil, action: numberedAction, input: "\(number)", modifierFlags: .command, propertyList: "\(number)", alternates: [], discoverabilityTitle: "Open the sidebar's session \(number)", attributes: [], state: .off)
         }
     }
 
@@ -188,6 +282,15 @@ enum MenuCommands {
         let element = UIKeyCommand(title: "Settings…", image: UIImage(systemName: "gearshape"), action: action, input: ",", modifierFlags: .command, propertyList: "go-settings", alternates: [], discoverabilityTitle: "Open settings", attributes: [], state: .off)
         element.wantsPriorityOverSystemBehavior = true
         return UIMenu(title: "", identifier: UIMenu.Identifier("dev.ealush.ah.native.settings"), options: .displayInline, children: [element])
+    }
+
+    /// The app's guide: the README, from installing a host to every client.
+    static let helpURL = URL(string: "https://github.com/ealush/agent-house#readme")!
+
+    /// Help's own item (⌘?, as every Mac app's), opening the guide.
+    static func help() -> UIMenu {
+        let element = UIKeyCommand(title: "Agent House Help", image: UIImage(systemName: "questionmark.circle"), action: #selector(AppDelegate.openHelp(_:)), input: "?", modifierFlags: .command, propertyList: nil, alternates: [], discoverabilityTitle: "Open the Agent House guide", attributes: [], state: .off)
+        return UIMenu(title: "", identifier: UIMenu.Identifier("dev.ealush.ah.native.help"), options: .displayInline, children: [element])
     }
 
     /// The palette's own chord, at the top of the app menu.

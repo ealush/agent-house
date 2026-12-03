@@ -119,6 +119,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         // Export As… (a document app's) and Edit ▸ Find (no text to find in; ⌘F is Search).
         builder.remove(menu: .document)
         builder.remove(menu: .find)
+        // Help: the app's guide on GitHub (there's no help book) and the shortcut table.
+        builder.replaceChildren(ofMenu: .help) { _ in [MenuCommands.help()] }
         #endif
         builder.insertChild(MenuCommands.palette(bindings: app.keyBindings), atStartOfMenu: .application)
         if builder.menu(for: .newScene) != nil {
@@ -131,12 +133,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             builder.insertChild(MenuCommands.settings(), atStartOfMenu: .application)
         }
         builder.insertChild(MenuCommands.chordStarts(bindings: app.keyBindings), atEndOfMenu: .application)
-        // Each after View, last first, so a menu UIKit refuses can't take the ones after it along.
         // The system's View ▸ Show Sidebar (⌃⌘S) is Toggle Sidebar where it's there: the split
         // view tells the window when it shows or hides its sidebar.
         let leaving: Set<CommandID> = builder.menu(for: .sidebar) != nil ? ["toggle-sidebar"] : []
-        for menu in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving).reversed() {
-            builder.insertSibling(menu, afterMenu: .view)
+        // The app's own menus each after View, last first, so a menu UIKit refuses can't take
+        // the ones after it along; the Mac's File, View and Help get theirs at the top.
+        for (home, menu) in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving).reversed() {
+            switch home {
+            case .own: builder.insertSibling(menu, afterMenu: .view)
+            case .system(.help): builder.insertChild(menu, atEndOfMenu: .help)
+            case .system(let parent): builder.insertChild(menu, atStartOfMenu: parent)
+            }
             if builder.menu(for: menu.identifier) == nil {
                 Logger(subsystem: "dev.ealush.ah.native", category: "keyboard").error("the menu bar refused the \(menu.title, privacy: .public) menu")
             }
@@ -145,6 +152,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     @objc func newWindow(_ sender: Any?) {
         UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { _ in }
+    }
+
+    @objc func openHelp(_ sender: Any?) {
+        UIApplication.shared.open(MenuCommands.helpURL)
     }
 
     // MARK: APNs

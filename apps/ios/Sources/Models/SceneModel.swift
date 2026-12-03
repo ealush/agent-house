@@ -167,7 +167,8 @@ final class SceneModel {
     @ObservationIgnored private(set) var currentFocus: FocusTarget?
     /// Per session, where the keyboard was last: its composer or its terminal.
     @ObservationIgnored private var focusMemory: [String: FocusTarget] = [:]
-    @ObservationIgnored private var modalShown = false
+    /// A sheet, the palette or the switcher is up (`modalWillPresent`).
+    @ObservationIgnored private(set) var modalShown = false
     @ObservationIgnored private var focusBeforeModal: FocusTarget?
     @ObservationIgnored private var nonceAtModal = 0
     @ObservationIgnored private var deferredFocus: FocusTarget?

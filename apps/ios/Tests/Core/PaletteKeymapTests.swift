@@ -202,9 +202,15 @@ private let ctrlK = Chord("k", ctrl: true)
 
 #if canImport(UIKit) && !SWIFT_PACKAGE
 @Test func theMenuBarNamesRealCommandsOnce() {
-    for (group, ids) in MenuCommands.placed {
-        #expect(Set(ids).count == ids.count, "a command twice in \(group)")
-        for id in ids { #expect(CommandCatalog.command(id)?.group == group, "\(id) isn't a \(group) command") }
+    let named = MenuCommands.placed.flatMap(\.1)
+    #expect(Set(named).count == named.count, "a command in two places")
+    for (home, ids) in MenuCommands.placed {
+        for id in ids {
+            #expect(CommandCatalog.command(id) != nil, "\(id) isn't a command")
+            // The app's own menus hold their group's commands; the system's (the Mac's File,
+            // View and Help) take whichever belong there.
+            if case .own(let group, _) = home { #expect(CommandCatalog.command(id)?.group == group, "\(id) isn't a \(group) command") }
+        }
     }
 }
 #endif
