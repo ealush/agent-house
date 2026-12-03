@@ -408,7 +408,7 @@ export class Core {
     this.queues = new QueueManager(this.registry, {
       withInput: (uid, fn) => this.withInput(uid, fn),
       justSent: (uid) => this.justSent(uid),
-      markSent: (uid) => void this.sentAt.set(uid, Date.now()),
+      markSent: (uid) => this.markSent(uid),
       captureTurnStart: (uid, text) => this.snapshots.turnStart(uid, text),
       paste: (windowId, text, enter, w, id) => (w ? this.typeInto(w, text, enter, id) : t.pasteText(windowId, text, enter)),
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
@@ -1379,7 +1379,7 @@ export class Core {
         const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now() };
         const mark = w.agent && !answering ? await this.queues.markFor(w, sent) : null;
         if (w.agent) {
-          this.sentAt.set(w.uid, Date.now());
+          this.markSent(w.uid);
           // Snapshot before the prompt lands, so the turn starts from a known state (F39).
           if (enter) await this.snapshots.turnStart(target.uid, words);
         }
@@ -1501,6 +1501,15 @@ export class Core {
 
   private justSent(uid: string): boolean {
     return Date.now() - (this.sentAt.get(uid) ?? 0) < 5000;
+  }
+
+  /**
+   * A message is going in: its submit grace starts, and its window closing from now on cuts
+   * off a turn (the registry's last status), not only after the next pass reads it working.
+   */
+  private markSent(uid: string): void {
+    this.sentAt.set(uid, Date.now());
+    this.registry.held(uid);
   }
 
   /** Serialize paste + Enter as one operation per session, across every caller. */
@@ -2632,7 +2641,7 @@ export class Core {
         await t.sendKeys(live.id, ...this.interruptKeys(live));
       }
       if (live.agent) {
-        this.sentAt.set(uid, Date.now());
+        this.markSent(uid);
         // The interrupted turn is over; this delivery starts a new one (F39).
         this.snapshots.turnOver(uid);
         if (next.enter) await this.snapshots.turnStart(uid, text);
