@@ -47,6 +47,9 @@ private final class VoiceHost: HTTPTransport, @unchecked Sendable {
             return answer(next.0, next.1)
         case "/api/voice/refine": return answer(refined.status, refined.body)
         case "/api/voice/models": return answer(200, ["models": ["whisper-large-v3-turbo"]])
+        // Taken, as the host answers a send: anything else failed the box's send, which put the
+        // words back in the box once its answer came.
+        case "/api/sessions/u1/send": return answer(200, ["outcome": "delivered", "windowId": "@1", "resumed": false, "queued": 0])
         default: return answer(200, ["draft": NSNull()])
         }
     }
@@ -783,6 +786,8 @@ private func query(_ q: String?) -> [String: String] {
     let body = host.last("/api/sessions/u1/send")?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     #expect(body?["text"] as? String == "Fix the build.", "what was said, as written down")
     #expect(!model.sendsWhenWritten)
+    await composer.settle()
+    #expect(composer.text.isEmpty, "the host took it: nothing comes back to the box")
 }
 
 @MainActor
