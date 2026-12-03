@@ -11714,42 +11714,23 @@ button.note-went {
   align-items: start;
   gap: 16px;
 }
-@media (max-width: 820px) {
-  .space-notes-pane {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.narrow .space-notes-pane,
+.space-notes-pane:not(.has-note) {
+  grid-template-columns: minmax(0, 1fr);
 }
 .space-notes-list {
   display: grid;
   gap: 8px;
 }
-.space-note-editor {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-.space-note-head {
+/* A Space's note row (web/SpaceNotes.tsx): the Notes page's row, then what the Space adds to it. */
+.space-note-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 2px;
 }
-.space-note-head .note-title {
-  flex: 1 1 180px;
+.space-note-row > .note-row {
+  flex: 1;
   min-width: 0;
-}
-.space-note-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.space-note-delete {
-  margin-left: auto;
 }
 .space-note-textarea {
   width: 100%;
@@ -11770,9 +11751,6 @@ button.note-went {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg);
-}
-.space-note-foot {
-  font-size: var(--type-12);
 }
 .space-files-pane .fs {
   border: 1px solid var(--line);

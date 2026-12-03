@@ -1301,6 +1301,7 @@ export function App({ onLock }: { onLock: () => void }) {
           hostStateFor={(h) => hostState(h)}
           onSettings={() => go({ page: 'settings', selected: null })}
           onNotes={() => go({ page: 'notes', selected: null })}
+          onOpenNote={openNote}
           onReview={openReview}
           handoff={narrow ? handoff : null}
           onResume={(h) => resume(h.host, h.ref)}
