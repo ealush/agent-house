@@ -160,7 +160,9 @@ test('a shell that ran an agent is still a shell: typed into once the agent quit
     await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'codex'), 15000, 'codex running in the shell');
     await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'CRASH' } });
     await until(async () => (await windows(ah)).some((w) => w.uid === uid && !w.agent && w.status !== 'busy'), 15000, 'codex gone');
-    await new Promise((r) => setTimeout(r, 2000));
+    // At once, inside the window's first seconds: a just-launched agent's message waits there for
+    // the agent to come up, and this one was held as that when codex's hooks had renamed the
+    // record (it went by the record's harness, not by what ah launched).
     const sent = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'echo SHELL-STILL-WORKS' } });
     assert.equal(sent.json().outcome, 'delivered', sent.body);
     await until(() => /^SHELL-STILL-WORKS$/m.test(ah.tmux('capture-pane', '-p', '-J', '-t', id)), 10000, 'run in the shell');
