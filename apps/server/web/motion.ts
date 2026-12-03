@@ -16,7 +16,7 @@ export type Heading = 'down' | 'up' | 'push' | 'pop' | 'next' | 'prev';
  */
 let running = false;
 export function transition(fn: () => void, heading?: Heading | null) {
-  const d = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+  const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   if (!d.startViewTransition || running || document.hidden || calm()) return fn();
   running = true;
   const root = document.documentElement;
@@ -29,7 +29,11 @@ export function transition(fn: () => void, heading?: Heading | null) {
     delete root.dataset.vtRun;
   };
   try {
-    d.startViewTransition(() => flushSync(fn)).finished.finally(done);
+    const t = d.startViewTransition(() => flushSync(fn));
+    // One the browser gives up on (its DOM update ran past the browser's limit, as on a busy
+    // machine) still lands the update, without the animation: `ready` rejects, and that's fine.
+    t.ready.catch(() => {});
+    t.finished.then(done, done);
   } catch {
     done();
     fn();
