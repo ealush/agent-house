@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
 import { canDictate, useDictation } from './dictation.ts';
@@ -121,15 +121,19 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
 /** Dictation into a box: what's said goes in at the end. Shown where the browser can listen and the role takes a mic. */
 export function useComposerMic(role: ComposerRole, onSaid: (said: string) => void) {
   const { listening, toggle } = useDictation(onSaid);
-  return { shown: canDictate && ROLES[role].mic, listening, toggle };
+  // One object while listening doesn't change: the mic doesn't draw again with each key.
+  const latest = useRef(toggle);
+  latest.current = toggle;
+  const shown = canDictate && ROLES[role].mic;
+  return useMemo(() => ({ shown, listening, toggle: () => latest.current() }), [shown, listening]);
 }
 
 /** The mic button, the same in every box. */
-export function ComposerMic({ mic, className = 'icon-btn' }: { mic: ReturnType<typeof useComposerMic>; className?: string }) {
+export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-btn' }: { mic: ReturnType<typeof useComposerMic>; className?: string }) {
   if (!mic.shown) return null;
   return (
     <button type="button" className={`${className} ${mic.listening ? 'live' : ''}`} title={mic.listening ? 'Stop dictation' : 'Dictate'} aria-label={mic.listening ? 'Stop dictation' : 'Dictate'} aria-pressed={mic.listening} onClick={mic.toggle}>
       <Icon name="mic" />
     </button>
   );
-}
+});

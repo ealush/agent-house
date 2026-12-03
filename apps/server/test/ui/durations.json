@@ -6,6 +6,7 @@
   "app-links.test.ts": 5,
   "bundle.test.ts": 2,
   "composer.test.ts": 99,
+  "composer-speed.test.ts": 49,
   "continue.test.ts": 14,
   "developer.test.ts": 12,
   "draft-files.test.ts": 12,

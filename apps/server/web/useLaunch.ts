@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useMemo, useRef } from 'react';
 import type { HostApi, SendResult, Win } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { effectiveModel, effortsFor, HostFeaturesContext, usePreset } from './ModelPicker.tsx';
@@ -27,7 +27,7 @@ type Opts = {
 
 export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched }: Opts) {
   const preset = usePreset(w?.host ?? '', agent);
-  const models = preset?.models ?? [];
+  const models = preset?.models ?? NO_MODELS;
   // What the agent reports it runs beats what it was launched with: a /model in its
   // terminal, or a session ah didn't start, would otherwise show the default.
   const live = runningModel(models, w?.model);
@@ -147,8 +147,26 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
     return relaunchWith({ mode: id }, undefined, confirmed);
   }
 
-  return { preset, models, model, modelLabel, effort, mode, levels, working, openSettings, pickLive, relaunchWith, choose, chooseMode };
+  // The same object while what it says is the same, its actions always the newest: the box's
+  // settings (ComposerOptions) don't draw again on each key typed beside them.
+  const latest = useRef({ openSettings, pickLive, relaunchWith, choose, chooseMode });
+  latest.current = { openSettings, pickLive, relaunchWith, choose, chooseMode };
+  const actions = useMemo(
+    () => ({
+      openSettings: (...a: Parameters<typeof openSettings>) => latest.current.openSettings(...a),
+      pickLive: (...a: Parameters<typeof pickLive>) => latest.current.pickLive(...a),
+      relaunchWith: (...a: Parameters<typeof relaunchWith>) => latest.current.relaunchWith(...a),
+      choose: (...a: Parameters<typeof choose>) => latest.current.choose(...a),
+      chooseMode: (...a: Parameters<typeof chooseMode>) => latest.current.chooseMode(...a),
+    }),
+    [],
+  );
+  const levelsKey = levels.join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => ({ preset, models, model, modelLabel, effort, mode, levels, working, ...actions }), [preset, models, model, modelLabel, effort, mode, levelsKey, working, actions]);
 }
+
+const NO_MODELS: never[] = [];
 
 export type Launch = ReturnType<typeof useLaunch>;
 

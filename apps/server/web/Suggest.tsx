@@ -48,9 +48,14 @@ function rankCommands(list: SlashCommand[], q: string): Item[] {
  * sessions rank immediately from live state.
  * `dir`: files under that folder instead of the session's (a note, which has no session).
  */
+/** Files the host listed for a query lately (per folder or session): shown at once when asked again. */
+const fileAnswers = new Map<string, { at: number; items: Item[] }>();
+const FILE_ANSWER_MS = 30_000;
+
 export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | null, dir?: string, sessions?: Win[], currentSpace?: string, reviews?: { state: ReviewState | null; origin: string }): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   const seq = useRef(0);
+  const lastAsked = useRef(0);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const reviewsRef = useRef(reviews);
@@ -74,11 +79,30 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
       void commandCache.get(key)!.then((list) => mine === seq.current && setItems(rankCommands(list, trigger.query)));
       return;
     }
-    const t = setTimeout(() => {
-      (dir === undefined ? client.files(uid, trigger.query) : client.fs.complete(dir, trigger.query))
-        .then((files) => mine === seq.current && setItems(files.map((f) => ({ value: `@${f} `, label: f.slice(f.lastIndexOf('/') + 1), detail: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '' }))))
-        .catch(() => mine === seq.current && setItems([]));
-    }, 90);
+    // Files: an answer from the last half minute shows at once; else the list shown so far narrows
+    // to what still matches while the host is asked. The first key of a burst asks at once, the
+    // keys after it once typing pauses (90 ms).
+    const key = `${dir ?? uid}\0${trigger.query}`;
+    const kept = fileAnswers.get(key);
+    if (kept && Date.now() - kept.at < FILE_ANSWER_MS) return setItems(kept.items);
+    const q = trigger.query.toLowerCase();
+    setItems((shown) => shown.filter((it) => it.value.toLowerCase().includes(q)));
+    const now = Date.now();
+    const soon = now - lastAsked.current > 150;
+    lastAsked.current = now;
+    const t = setTimeout(
+      () => {
+        (dir === undefined ? client.files(uid, trigger.query) : client.fs.complete(dir, trigger.query))
+          .then((files) => {
+            const items = files.map((f) => ({ value: `@${f} `, label: f.slice(f.lastIndexOf('/') + 1), detail: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '' }));
+            fileAnswers.set(key, { at: Date.now(), items });
+            if (fileAnswers.size > 100) fileAnswers.delete(fileAnswers.keys().next().value!);
+            if (mine === seq.current) setItems(items);
+          })
+          .catch(() => mine === seq.current && setItems([]));
+      },
+      soon ? 0 : 90,
+    );
     return () => clearTimeout(t);
   }, [client, uid, dir, trigger?.kind, trigger?.query, sessionTriggerTick, reviewTriggerTick, currentSpace]);
   return items;
