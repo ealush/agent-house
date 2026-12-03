@@ -92,15 +92,7 @@ function remembered(preset: string): Remembered {
   }
 }
 
-/** Where the last session on `host` was started from this device: the default when nothing nearer is open. */
-export function lastCwd(host: string): string {
-  try {
-    const saved = localStorage.getItem(`ah.lastCwd.${host}`);
-    return saved ? canonicalProjectPath(saved) : '~';
-  } catch {
-    return '~';
-  }
-}
+export { lastCwd } from './lastCwd.ts';
 
 /** The project of the most recently active session, if any has one. */
 export function newestProject(windows: Array<{ activity: number; projectPath?: string | null }>): string | null {

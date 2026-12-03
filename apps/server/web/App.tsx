@@ -46,7 +46,7 @@ import { EndedSession } from './Ended.tsx';
 import { HandoffOffer } from './Handoff.tsx';
 import { Workspace, focusPaneNow } from './Workspace.tsx';
 import { closeLeaf, isPick, pickKey, leaves, moveLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
-import { lastCwd, NewDialog } from './NewDialog.tsx';
+import { lastCwd } from './lastCwd.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { Switcher } from './Switcher.tsx';
 import { WorktreesDialog } from './Git.tsx';
@@ -81,6 +81,8 @@ import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
 const Settings = lazyRetry(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
+// New session: fetched once the page is idle (main.tsx), or when it opens; not in the page's first load.
+const NewDialog = lazyRetry(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
 const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
 const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
