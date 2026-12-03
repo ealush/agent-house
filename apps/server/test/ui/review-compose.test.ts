@@ -1,7 +1,6 @@
 // The message to the agent is a composer: files go with it, dictation where the browser has
 // it, and what you send can go on the PR as a review. Real page → disposable host → a
 // stand-in GitHub and a stand-in agent that keeps what it's typed (test/ui/reviewHost.ts).
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

@@ -107,7 +107,7 @@ jobs:
       - run: pnpm build
       # Every file in exactly one shard (and which, in the log); then this shard's files.
       - run: node scripts/ui-shards.mjs --check 3
-      - run: pnpm --dir apps/server exec node --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 3)
+      - run: pnpm --dir apps/server exec node --import ./test/scratch.ts --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 3)
         env:
           AH_UI_DIST: dist
           AH_COMPOSER_SHOTS: ${{ runner.temp }}/ui-shots/composer

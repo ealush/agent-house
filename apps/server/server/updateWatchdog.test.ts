@@ -1,4 +1,3 @@
-import '../test/scratch.ts';
 // The update's watchdog against a stand-in ah: a small server the restart and start commands
 // launch from a disposable checkout, which answers /api/hello unless that checkout's commit
 // is "broken". The watchdog runs as the server runs it: a copy of its text, in its own process.

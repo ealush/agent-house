@@ -1,7 +1,6 @@
 // A link to a pull request opens its review here, as a chip in what the agent said and in the
 // box: real page → disposable host → a stand-in GitHub (me/proj, #1 ← #2 ← #3 in review) and a
 // stand-in agent whose answer links #2 (test/ui/reviewHost.ts).
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

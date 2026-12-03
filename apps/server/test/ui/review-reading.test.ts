@@ -1,7 +1,6 @@
 // Reading a layer in Review: where it opens, what a failed read says, how you find your way
 // through its files. Real page → disposable host → a stand-in GitHub (test/ui/reviewHost.ts).
 // No production state.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

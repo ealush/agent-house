@@ -2,7 +2,6 @@
 // Tailscale, on every launch and focus) asks "still this?" and gets a bodiless 304 instead of the
 // file again. Hashed assets are cached for good; the icons and agents' logos for a day; the page
 // itself is checked each time, so an update shows at once.
-import './scratch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';

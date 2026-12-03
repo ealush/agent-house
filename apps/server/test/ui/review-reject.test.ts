@@ -1,7 +1,6 @@
 // A stack's drafts go ready for review at once, and rejecting a layer says what you want
 // for it: changed, out of the stack (its PR stays open), or closed on GitHub. Real page →
 // disposable host → a stand-in GitHub (test/ui/reviewHost.ts). No production state.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

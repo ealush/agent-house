@@ -1,6 +1,7 @@
 // Black-box harness: runs the real server as a child process with throwaway state,
 // its own config, and its own tmux server (TMUX_TMPDIR), so tests can never touch
 // the developer's real sessions, and every test sees exactly what a client would.
+import { atTeardown } from './scratch.ts';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,74 @@ export type Ah = {
  * (on 2026-11-14 a second cleanup of a restarted bed killed every live session).
  */
 const socket = (dir: string) => join(dir, 'tmux', `tmux-${process.getuid!()}`, 'default');
+
+// Every host still running. One a test never cleaned up (it failed first, or Ctrl-C ended
+// the run) is stopped when the process ends, by the same steps as cleanup().
+const live = new Set<Ah>();
+atTeardown(() => {
+  for (const ah of live) {
+    const started = startedBy(ah);
+    try {
+      ah.proc.kill('SIGKILL');
+    } catch {}
+    end(started);
+    // Gone before its tmux server and its dir are, or its last tmux calls reach the
+    // developer's server (see cleanup).
+    const until = Date.now() + 2000;
+    while (ah.proc.pid && alive(ah.proc.pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    killTmux(ah);
+    rmSync(ah.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+// A killed child stays a zombie until the event loop reaps it, which a synchronous wait
+// never lets happen: dead is gone or Z.
+const alive = (pid: number) => {
+  try {
+    const state = existsSync('/proc') ? readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '')[0] : execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim()[0];
+    return !!state && state !== 'Z';
+  } catch {
+    return false;
+  }
+};
+// What a daemon started that's still running (a `gh` or `git` call, a mise shim behind one)
+// outlives it otherwise, and writes its folder back after it's gone. Read while the daemon
+// still runs: once it's gone they belong to someone else.
+const startedBy = (ah: Ah): number[] => {
+  if (ah.proc.exitCode !== null || ah.proc.signalCode !== null || !ah.proc.pid) return [];
+  let table: string;
+  try {
+    table = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' });
+  } catch {
+    return [];
+  }
+  const children = new Map<number, number[]>();
+  for (const line of table.trim().split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+  }
+  const all: number[] = [];
+  const walk = (pid: number) => {
+    for (const child of children.get(pid) ?? []) {
+      all.push(child);
+      walk(child);
+    }
+  };
+  walk(ah.proc.pid);
+  return all;
+};
+const end = (pids: number[]) => {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+};
+const killTmux = (ah: Ah) => {
+  if (!existsSync(socket(ah.dir))) return;
+  try {
+    execFileSync('tmux', ['-S', socket(ah.dir), 'kill-server'], { env: ah.env, stdio: 'ignore', timeout: 5000 });
+  } catch {}
+};
 
 /** Starts ah with isolated state. `config` is written to its config.json. */
 export async function startAh(config: Record<string, unknown> = {}, dir = mkdtempSync(join(tmpdir(), 'ah-it-')), o: { tmux?: boolean } = {}): Promise<Ah> {
@@ -80,7 +149,10 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   proc.stdout!.on('data', (d) => (out += d));
   proc.stderr!.on('data', (d) => (out += d));
   const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`ah didn't start:\n${out}`)), 15_000);
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL');
+      reject(new Error(`ah didn't start:\n${out}`));
+    }, 15_000);
     const check = () => {
       const m = out.match(/ah listening on http:\/\/127\.0\.0\.1:(\d+)/);
       if (m) {
@@ -112,6 +184,7 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
         proc.kill(signal);
       }),
   };
+  live.add(ah);
   return ah;
 }
 
@@ -119,16 +192,17 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
 export async function cleanup(ah: Ah) {
   // Every daemon on this dir first: one still running after its dir is removed sends
   // its own tmux calls to the developer's server.
-  for (let x: Ah | undefined = ah; x; x = x.next) await x.stop();
-  if (existsSync(socket(ah.dir))) {
-    try {
-      execFileSync('tmux', ['-S', socket(ah.dir), 'kill-server'], { env: ah.env, stdio: 'ignore' });
-    } catch {}
+  for (let x: Ah | undefined = ah; x; x = x.next) {
+    const started = startedBy(x);
+    await x.stop();
+    end(started);
   }
+  killTmux(ah);
   // Each run leaves ~200 MB of caches behind otherwise, and /tmp is a tmpfs. An agent
   // the dead server just hung up on can still be writing its last line: retried, as
   // a race with it surfaces as ENOTEMPTY.
   rmSync(ah.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  for (let x: Ah | undefined = ah; x; x = x.next) live.delete(x);
 }
 
 export type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string; json: () => any };

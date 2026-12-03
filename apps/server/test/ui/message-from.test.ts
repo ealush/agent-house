@@ -1,7 +1,6 @@
 // Real page → disposable host → two stand-in agents: what a worker says to its Chief, and the
 // host's event about it, are drawn as the worker's (its mark, its name as a chip that opens it),
 // on the left, never as your bubble; the event starts folded to one line (server/envelope.ts).
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
