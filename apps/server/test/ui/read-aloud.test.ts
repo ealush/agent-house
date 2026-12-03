@@ -115,7 +115,10 @@ test('desktop: read to its end the pill goes by itself; nobody reading says wher
   await pill.waitFor({ state: 'detached', timeout: 2000 });
 
   await host.use({ reading: { subscriptionId: host.groq, model: ORPHEUS, voice: 'hannah', narration: 'warm' }, speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' } });
-  await page.getByRole('button', { name: 'Dictate' }).click();
+  // Read again, so the host hears it (the fake microphone): the browser's own recognizer ends at once on CI.
+  await page.reload();
+  await page.getByRole('button', { name: 'Dictate', exact: true }).waitFor({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Dictate', exact: true }).click();
   await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
   await (await openReply(page)).getByRole('menuitem', { name: 'Read Aloud' }).click();
   await page.locator('.toast').filter({ hasText: 'Can’t read aloud while you’re dictating' }).waitFor({ timeout: 5000 });
