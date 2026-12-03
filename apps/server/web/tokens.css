@@ -134,6 +134,7 @@
   --dur-pulse: 1.4s; /* the working dot's ring (the app's PulseRing) */
   --dur-breathe: 1.6s; /* a placeholder's shimmer, a slow pulse */
   --dur-flash: 2.4s; /* a place you jumped to, flashing once */
+  --dur-lap: 2.6s; /* the light's lap round a box while the agent works (the app's ThinkingBorder) */
   --dur-mark: 1.19s; /* a message a rail jump took you to, lit in two beats (the app's JumpHighlight, light) */
   --dur-mark-deep: 1.39s; /* the same for a search result or a link to the message */
   --dur-undo: 6s; /* time to reach an Undo */

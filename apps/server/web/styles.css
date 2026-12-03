@@ -1718,6 +1718,54 @@ button.pill {
   cursor: default;
 }
 
+/* The agent at work: a light runs round the box's edge, a lap every 2.6 s, the app's ThinkingBorder.
+   Under Reduce Motion the edge breathes in the accent instead. */
+@property --lap {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.composer.thinking::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(from var(--lap), transparent 0 72%, color-mix(in srgb, var(--accent) 70%, transparent) 92%, var(--brand) 100%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer.thinking::after {
+    animation: thinking-lap var(--dur-lap) linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer.thinking::after {
+    background: var(--accent);
+    animation: thinking-breathe var(--dur-lap) ease-in-out infinite;
+  }
+}
+
+@keyframes thinking-lap {
+  to {
+    --lap: 1turn;
+  }
+}
+
+@keyframes thinking-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
 /* Pressed with nothing to send (Composer.tsx refused): red for a moment. */
 .send-btn.refused {
   box-shadow: 0 0 0 1.5px var(--danger);

@@ -150,15 +150,21 @@ function menuPress(open: () => void) {
   };
 }
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void };
+/** "12s", "3m 4s": how long a turn took, the app's way. */
+const took = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};
+
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.onMenu === b.onMenu && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
@@ -203,6 +209,15 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
           <MsgCopy text={blockText(block)} bare />
           {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
         </div>
+        {/* Under the last of a turn that ended: how long it took and when (the app's TurnFooter). */}
+        {tookMs !== undefined && endedAt !== undefined && (
+          <div className="turn-footer" aria-label={`The agent took ${took(tookMs)}, finished at ${time(endedAt)}`}>
+            <Icon name="check" size={12} />
+            <span>Done in {took(tookMs)}</span>
+            <span className="grow" />
+            <span aria-hidden>{time(endedAt)}</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -261,6 +276,14 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   );
 }
 
+/** What kind of work the line says (the app's ActivityKind, from the words when there's no tool): a command, files, or anything. */
+function activity(detail: string | null): 'command' | 'files' | 'generic' {
+  const d = (detail ?? '').toLowerCase();
+  if (/bash|shell|running|exec|command|test|build/.test(d) || d.trim().startsWith('$')) return 'command';
+  if (/edit|write|read|grep|glob|search|find|diff|patch|file/.test(d)) return 'files';
+  return 'generic';
+}
+
 /** "Working · 1:12 · Editing src/x.ts": how long this turn has run, and what it's doing when hooks say. */
 function Working({ detail }: { detail: string | null }) {
   const since = useRef(Date.now());
@@ -274,7 +297,11 @@ function Working({ detail }: { detail: string | null }) {
   return (
     // Not a live region: its clock would be read out every second (GuiSurface's status says it once).
     <div className="working">
-      <span className="tool-dot running" />
+      <span className={`activity ${activity(detail)}`} aria-hidden>
+        <i />
+        <i />
+        <i />
+      </span>
       <span className="working-label">Working · {elapsed}</span>
       {/* A heredoc or a chained script is many lines; its first says what it is. */}
       {detail && <span className="working-detail mono" title={detail}>{detail.split('\n')[0].trim()}</span>}
@@ -452,6 +479,23 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     }
     return out;
   }, [blocks, snaps]);
+  // Each turn that ended: its last block, how long since your message, and when it finished.
+  const turnEnds = useMemo(() => {
+    const at = new Map(state.entries.map((e) => [e.seq, e.at]));
+    const out = new Map<Block, { tookMs: number; endedAt: number }>();
+    let asked = 0;
+    blocks.forEach((b, i) => {
+      if (b.kind === 'user' || b.kind === 'from') asked = b.at;
+      if (b.kind !== 'agent' || !asked) return;
+      const next = blocks[i + 1];
+      const ended = next ? next.kind === 'user' || next.kind === 'from' : w.status !== 'busy' && w.status !== 'waiting';
+      if (!ended) return;
+      const last = b.items.at(-1);
+      const endedAt = (last && at.get(parseInt(last.key, 10))) || b.at;
+      if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
+    });
+    return out;
+  }, [blocks, state.entries, w.status]);
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
@@ -936,7 +980,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             )}
 
             {shown.map((b) => (
-              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} />
+              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} />
             ))}
 
             {outgoing.map((o) => (
