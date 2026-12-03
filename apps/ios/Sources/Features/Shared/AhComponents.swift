@@ -299,6 +299,10 @@ struct AhForm<Content: View>: View {
 
     var body: some View {
         Form { Group { content }.ahRow() }.ahFormGround()
+            #if targetEnvironment(macCatalyst)
+            // A Mac form's rows: 32 pt at least, not a finger's 44.
+            .environment(\.defaultMinListRowHeight, 32)
+            #endif
     }
 }
 

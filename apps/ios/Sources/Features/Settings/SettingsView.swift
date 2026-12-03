@@ -26,6 +26,7 @@ struct SettingsView: View {
                 .ahRow(sizeClass == .compact)
             }
             .settingsListGround(sizeClass == .compact)
+            .macSettingsSidebar(windowed)
             .navigationTitle("Settings")
             .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) } } }
         } detail: {
@@ -48,6 +49,17 @@ private extension View {
     @ViewBuilder func settingsListGround(_ on: Bool) -> some View {
         if on { ahFormGround() } else { self }
     }
+
+    /// The sections on a Mac: a Mac's sidebar rows (28 pt, as System Settings' are), and in the
+    /// Settings window no button to fold the sidebar away, which a settings window never does.
+    @ViewBuilder func macSettingsSidebar(_ windowed: Bool) -> some View {
+        #if targetEnvironment(macCatalyst)
+        let dense = environment(\.defaultMinListRowHeight, 28)
+        if windowed { dense.toolbar(removing: .sidebarToggle) } else { dense }
+        #else
+        self
+        #endif
+    }
 }
 
 /// A section in Settings' list, as iOS Settings draws one: its symbol white on a colored
@@ -61,6 +73,21 @@ private struct SettingsRowLabel: View {
     @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 30
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // A Mac's Settings sidebar: a small tile and the name on one line, as System Settings
+        // has them; what's in the section is its tooltip.
+        HStack(spacing: 8) {
+            Image(systemName: section.tileSymbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(section.tile.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .accessibilityHidden(true)
+            // The text's own color: unset, the selected row drew its name in the brand's coral.
+            Text(title).lineLimit(1).foregroundStyle(theme.text)
+        }
+        .help(section.summary)
+        #else
         HStack(spacing: 12) {
             Image(systemName: section.tileSymbol)
                 .font(.system(size: tile / 2, weight: .semibold))
@@ -75,6 +102,7 @@ private struct SettingsRowLabel: View {
             }
         }
         .padding(.vertical, 2)
+        #endif
     }
 }
 
@@ -147,11 +175,29 @@ private struct SettingsDetail: View {
             }
         }
         .navigationTitle(section == .security ? "Hosts and Security" : section.title)
+        #if targetEnvironment(macCatalyst)
+        // A Mac window's title is its bar's, 13 pt: not a phone's large title over the form.
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         // A link straight to this section (the overflow menu), here or in the web app.
         .toolbar {
+            #if targetEnvironment(macCatalyst)
+            // A Mac toolbar's More: a plain glyph, not the phone's round glass overflow button.
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    LinkButtons(place: Place(.settings(section == .security ? nil : section.rawValue)), scene: scene)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .help("More")
+            }
+            .sharedBackgroundVisibility(.hidden)
+            #else
             ToolbarItemGroup(placement: .secondaryAction) {
                 LinkButtons(place: Place(.settings(section == .security ? nil : section.rawValue)), scene: scene)
             }
+            #endif
         }
         .id("\(account.origin)|\(section.rawValue)")
     }
