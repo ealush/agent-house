@@ -619,3 +619,68 @@ test('desktop: Send with nothing to send shakes, goes red and says why; Reduce M
     await ctx.close();
   }
 });
+
+test("desktop: a reply's menu quotes it into the box; yours sends again, edits and sends again, and copies a link to it", { skip, timeout: 120_000 }, async () => {
+  const uid = await session('Menus');
+  for (const theme of ['light'] as const) {
+    const { ctx, page, errors } = await open(desktop, uid, theme);
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const reply = page.locator('.gui-feed > .msg.agent').last();
+    await reply.hover();
+    await reply.getByRole('button', { name: 'More for this message' }).click();
+    const menu = page.getByRole('menu', { name: 'The agent’s message' });
+    await menu.waitFor();
+    assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Reply', 'Copy Link']);
+    await menu.getByRole('menuitem', { name: 'Quote in Reply' }).click();
+    await page.locator('.snippet.quote', { hasText: 'Step 30 is done.' }).waitFor();
+    assert.ok(await page.getByRole('textbox', { name: 'Message', exact: true }).evaluate((el) => el === document.activeElement), 'the box takes the keyboard');
+    await page.locator('.snippet.quote').getByRole('button', { name: /^Remove/ }).click();
+    // Yours: right-click opens it too.
+    const mine = page.locator('.gui-feed > .msg.user').last();
+    const seq = await mine.getAttribute('data-seq');
+    await mine.locator('.bubble').click({ button: 'right' });
+    const yours = page.getByRole('menu', { name: 'Your message' });
+    await yours.waitFor();
+    await yours.getByRole('menuitem', { name: 'Copy Link' }).click();
+    await page.locator('.toast', { hasText: 'Copied a link to the message' }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${ah.port}/#${uid}?m=${seq}`);
+    await mine.locator('.bubble').click({ button: 'right' });
+    await yours.getByRole('menuitem', { name: 'Edit & Send Again' }).click();
+    await page.locator('.snippet.pill[data-kind="reuse"]', { hasText: 'Please do step 30.' }).waitFor();
+    await page.locator('.snippet.pill').getByRole('button', { name: /^Remove/ }).click();
+    await mine.locator('.bubble').click({ button: 'right' });
+    const sent = nextSend(page);
+    await yours.getByRole('menuitem', { name: 'Send Again', exact: true }).click();
+    assert.equal((await sent).text, 'Please do step 30.');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('phone: a tap on a reply opens its menu; words selected in it are quoted by the pill under them', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Taps');
+  const { ctx, page, errors } = await open(phone, uid);
+  const reply = page.locator('.gui-feed > .msg.agent').last();
+  await reply.locator('p').first().tap();
+  const menu = page.getByRole('menu', { name: 'The agent’s message' });
+  await menu.waitFor();
+  await menu.getByRole('menuitem', { name: 'Copy', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  // Select "moved the sort" in the reply.
+  await reply.locator('p').first().evaluate((p) => {
+    const text = p.firstChild!;
+    const at = text.textContent!.indexOf('moved the sort');
+    const range = document.createRange();
+    range.setStart(text, at);
+    range.setEnd(text, at + 'moved the sort'.length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const pill = page.getByRole('button', { name: 'Quote', exact: true });
+  await pill.waitFor();
+  await pill.tap();
+  await page.locator('.snippet.quote', { hasText: 'moved the sort' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
