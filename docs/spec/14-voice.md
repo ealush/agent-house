@@ -207,7 +207,10 @@ recording may take four minutes to arrive.
   in); slid up 52 px it locks hands-free, left 76 px it cancels, with the app's two hints over it
   (`web/micHold.ts`, loaded at the press, drawn without React); a tap still toggles. The app's preview
   of what you're saying now (its device's partials) isn't on the web's host route: the browser's own
-  hearing isn't run beside it.
+  hearing isn't run beside it. Review's two boxes dictate the same way (D10): the reviewer's
+  question (its Ask steps aside while it listens and waits while the words are written, as the app's;
+  ✓ in it empty asks what's said) and the message to an agent (`web/review/Dispatch.tsx`, on the
+  shared mic now, its Send waiting while it listens).
 
 
 ## VOX-5 Read aloud

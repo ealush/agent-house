@@ -6,7 +6,7 @@ import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { FindingRow } from './Findings.tsx';
-import { ComposerMic, pasteFiles, useComposerMic } from '../composerCore.tsx';
+import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useComposerMic } from '../composerCore.tsx';
 import { SnippetChips } from '../SnippetChips.tsx';
 import { addSnippet, combine, type Snippet } from '../snippets.ts';
 
@@ -104,7 +104,19 @@ export function Thread({
   const [draft, setDraft] = useState('');
   // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
   const [snippets, setSnippets] = useState<Snippet[]>([]);
-  const mic = useComposerMic('reviewer', { text: draft, caret: () => areaRef.current?.selectionStart ?? draft.length, set: (t, at) => (setDraft(t), requestAnimationFrame(() => areaRef.current?.setSelectionRange(at, at))) });
+  // Heard by the review host's speech subscription when it has one (D10, the app's reviewer box): the
+  // session box's dictation whole, its ✓ in an empty box asking what's said once it's written.
+  const mic = useComposerMic(
+    'reviewer',
+    {
+      text: draft,
+      caret: () => areaRef.current?.selectionStart ?? draft.length,
+      set: (t, at) => (setDraft(t), requestAnimationFrame(() => areaRef.current?.setSelectionRange(at, at))),
+      empty: () => !draft.trim() && !snippets.length,
+      send: () => void ask(draft, snippets),
+    },
+    { client },
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
@@ -336,7 +348,9 @@ export function Thread({
         className="sidechat-compose"
         onSubmit={(e) => {
           e.preventDefault();
-          void ask(draft, snippets);
+          // Still writing down what was said: it's asked once it's in (pressed again, it won't).
+          if (mic.writing) mic.arm();
+          else void ask(draft, snippets);
         }}
       >
         {subs && subs.length > 0 && (
@@ -392,15 +406,22 @@ export function Thread({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void ask(draft, snippets);
+                if (mic.writing) mic.arm();
+                else void ask(draft, snippets);
               }
             }}
           />
-          <ComposerMic mic={mic} />
-          <button type="submit" className="send-btn" disabled={(!draft.trim() && !snippets.length) || noSub || busy} aria-label={busy ? 'Sending' : 'Ask'} title={busy ? 'Reviewer is reading…' : 'Ask'}>
-            <Icon name="up" />
-          </button>
+          {/* As the app's reviewer box: while it listens the foot below has ✕ and ✓, and Ask steps aside;
+              while what was said is written down, Ask waits (Return asks it once it's in). */}
+          {!mic.listening && <ComposerMic mic={mic} />}
+          {!mic.listening && (
+            <button type="submit" className="send-btn" disabled={(!draft.trim() && !snippets.length) || noSub || busy || mic.writing} aria-label={busy ? 'Sending' : 'Ask'} title={busy ? 'Reviewer is reading…' : 'Ask'}>
+              <Icon name="up" />
+            </button>
+          )}
         </div>
+        <DictationHeard heard={mic.heard} />
+        {mic.listening && <DictationFoot mic={mic} />}
       </form>
     </div>
   );
