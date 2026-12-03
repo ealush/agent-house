@@ -100,6 +100,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     // MARK: Scenes
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        #if targetEnvironment(macCatalyst)
+        // The Mac's Settings window, asked for or put back at launch, is a scene of its own.
+        if options.userActivities.contains(where: SettingsWindow.isSettings) || SettingsWindow.isSettings(connectingSceneSession.stateRestorationActivity)
+            || connectingSceneSession.configuration.delegateClass == SettingsSceneDelegate.self {
+            let configuration = UISceneConfiguration(name: SettingsWindow.configurationName, sessionRole: connectingSceneSession.role)
+            configuration.delegateClass = SettingsSceneDelegate.self
+            return configuration
+        }
+        #endif
         let configuration = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self
         return configuration

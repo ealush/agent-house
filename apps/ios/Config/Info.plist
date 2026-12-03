@@ -103,6 +103,14 @@
                     <key>UISceneDelegateClassName</key>
                     <string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
                 </dict>
+                <!-- The Mac's Settings window (SettingsSceneDelegate), by name: a Settings window
+                     put back at launch is found here, or it came back as a window of sessions. -->
+                <dict>
+                    <key>UISceneConfigurationName</key>
+                    <string>Settings</string>
+                    <key>UISceneDelegateClassName</key>
+                    <string>$(PRODUCT_MODULE_NAME).SettingsSceneDelegate</string>
+                </dict>
             </array>
         </dict>
     </dict>

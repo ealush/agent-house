@@ -187,6 +187,11 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
                 scene.closeAllSessions()
             }
         }
+        // The Mac's Settings is a window of its own, in front of this one, not a sheet over it.
+        if case .settings(let section) = scene.sheet, let openSettings = scene.openSettings {
+            scene.sheet = nil
+            openSettings(section)
+        }
         // Sheets belong to the app; setup and sign-in are whole screens of their own.
         if case .main = next { syncModal(allowed: true) } else { syncModal(allowed: false) }
         holdKeys()

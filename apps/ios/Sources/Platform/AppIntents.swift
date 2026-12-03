@@ -67,9 +67,7 @@ enum IntentHost {
     static func scene() async -> SceneModel? {
         let deadline = Date().addingTimeInterval(3)
         repeat {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            let target = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-            if let model = (target?.delegate as? SceneDelegate)?.model { return model }
+            if let model = SceneDelegate.front?.model { return model }
             try? await Task.sleep(for: .milliseconds(100))
         } while Date() < deadline
         return nil

@@ -134,6 +134,9 @@ final class SceneModel {
     /// Opens another window (at a link, signed in to an origin); nil where there's only one
     /// window (iPhone).
     var openWindow: ((DeepLink?, String?) -> Void)?
+    /// Opens Settings (at a section) in a window of its own, the Mac's: there, the window
+    /// hands `sheet = .settings` to this instead of covering itself. Nil elsewhere.
+    @ObservationIgnored var openSettings: ((String?) -> Void)?
     /// Where the keyboard is now, set by the focused responder (a composer, a terminal). The
     /// menu's key commands match through it, so they never take a key that responder owns.
     @ObservationIgnored var keyScope: KeyScope = .app
