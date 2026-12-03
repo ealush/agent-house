@@ -320,9 +320,13 @@ private struct SessionHeader: View {
     /// The detail column has no navigation bar while it shows sessions, so the leading
     /// header (the single session, or the top-left pane) offers the sidebar back.
     private var showsSidebarButton: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
         guard !scene.narrow, !scene.workspace.sidebarVisible else { return false }
         guard let pane else { return true }
         return pane.allSatisfy { $0 == .first }
+        #endif
     }
 
     var body: some View {

@@ -109,12 +109,14 @@ struct SidebarView: View {
             MoreMenu(scene: scene, settings: true, square: 32)
                 .labelStyle(.iconOnly)
                 .tint(.primary)
+            #if !targetEnvironment(macCatalyst)
             Button { scene.perform("toggle-sidebar") } label: {
                 Image(systemName: "sidebar.left").frame(width: 32, height: 32).contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.muted)
                 .accessibilityLabel("Hide Sidebar")
+            #endif
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)

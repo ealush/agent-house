@@ -198,9 +198,13 @@ private struct NoteHeader: View {
     @State private var name = ""
 
     private var showsSidebarButton: Bool {
+        #if targetEnvironment(macCatalyst)
+        return false
+        #else
         guard !scene.narrow, !scene.workspace.sidebarVisible else { return false }
         guard let pane else { return true }
         return pane.allSatisfy { $0 == .first }
+        #endif
     }
 
     var body: some View {

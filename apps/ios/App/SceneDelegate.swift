@@ -10,6 +10,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private(set) var model: SceneModel?
     private(set) var root: SceneRootController?
+    #if targetEnvironment(macCatalyst)
+    private var macToolbar: MacWindowToolbar?
+    #endif
     /// The window that showed sessions in front last: still the one a command means while
     /// the Mac's Settings window is in front of it.
     private static weak var lastActive: SceneDelegate?
@@ -70,6 +73,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.onTouch = { [weak root] in root?.touched() }
         window.makeKeyAndVisible()
         #if targetEnvironment(macCatalyst)
+        macToolbar = MacWindowToolbar(windowScene: windowScene, scene: model)
         if session.stateRestorationActivity == nil {
             // Once the window is on screen, size a fresh Mac window to desktop proportions instead
             // of Mac Catalyst's 1024×768 iPad default.
