@@ -34,6 +34,7 @@ import './gui.css';
 import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';
+import { readingId, toggleReading } from '../readAloud.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
 import { homeRepo, openPullReview, useReviewRepoList, useReviewRepos } from '../pullLinks.ts';
@@ -645,6 +646,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const [preview, setPreview] = useState<string | null>(null);
   const previewFrom = useRef<HTMLElement | null>(null);
   const streams = (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
+  // Read Aloud, where the host reads (its `voice` 2): the agent's messages, by its reading subscription.
+  const readsAloud = (useContext(HostFeaturesContext)(w.host)?.voice ?? 0) >= 2;
   // The context below changes only when what the transcript draws with it changes. It was new on
   // every state patch (the sessions list, App's callbacks), and every message's markdown drew again.
   // A chip's session, by what it shows: a patch that changed some other field keeps the lookup.
@@ -940,6 +943,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const items: MenuEntry[] = [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
     if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
+    if (text && b.kind === 'agent' && readsAloud) {
+      const id = `${w.uid}:${b.key}`;
+      const on = readingId() === id;
+      items.push({ id: 'read', label: on ? 'Stop Reading' : 'Read Aloud', icon: <Icon name={on ? 'stop' : 'speaker'} size={15} />, onAction: () => toggleReading({ id, markdown: text, client, title: w.title }) });
+    }
     if (text && mine) {
       items.push({ id: 'edit', label: 'Edit & Send Again', icon: <Icon name="edit" size={15} />, onAction: () => chip('reuse', text) });
       items.push({ id: 'again', label: 'Send Again', icon: <Icon name="recall" size={15} />, onAction: () => window.dispatchEvent(new CustomEvent('ah:send-again', { detail: { uid: w.uid, text } })) });

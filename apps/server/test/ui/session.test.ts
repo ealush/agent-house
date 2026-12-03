@@ -637,7 +637,7 @@ test("desktop: a reply's menu quotes it into the box; yours sends again, edits a
     await reply.getByRole('button', { name: 'More for this message' }).click();
     const menu = page.getByRole('menu', { name: 'The agent’s message' });
     await menu.waitFor();
-    assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Reply', 'Copy Link']);
+    assert.deepEqual((await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Reply', 'Read Aloud', 'Copy Link']);
     await menu.getByRole('menuitem', { name: 'Quote in Reply' }).click();
     await page.locator('.snippet.quote', { hasText: 'Step 30 is done.' }).waitFor();
     assert.ok(await page.getByRole('textbox', { name: 'Message', exact: true }).evaluate((el) => el === document.activeElement), 'the box takes the keyboard');

@@ -266,6 +266,7 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
                 ) : (
                   <TypedVoice voice={reading.voice} disabled={busy} onChange={(v) => void readAs(reading, { voice: v })} />
                 )}
+                <ReadingSpeed />
                 {level.narrates && narrations.length > 0 && (
                   <Choice label="Narration" value={reading.narration ?? NONE} disabled={busy} onChange={(n) => void readAs(reading, { narration: n || null })}>
                     {!reading.narration && <option value={NONE}>None</option>}
@@ -282,7 +283,7 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
           )}
           <p className="hint">
             {reading
-              ? `In the app, tap or long-press an agent’s message, then Read Aloud. The words go through your host to ${reading.name}, a few sentences at a time, each asked for as the one before it plays; its key stays on the host.${reading.languages.length ? ` It reads ${reading.languages.map((l) => languageName(l)).join(', ')} only; the rest is left out.` : ''}${narrations.length ? ' Narration is how the voice reads: warm, friendly, calm or professional.' : ''}`
+              ? `Open an agent’s message menu (its ⋯, or a long press), then Read Aloud. The words go through your host to ${reading.name}, a few sentences at a time, each asked for as the one before it plays; its key stays on the host.${reading.languages.length ? ` It reads ${reading.languages.map((l) => languageName(l)).join(', ')} only; the rest is left out.` : ''}${narrations.length ? ' Narration is how the voice reads: warm, friendly, calm or professional.' : ''}`
               : 'Pick a Groq or OpenAI subscription to read agents’ messages aloud. Add one under Hears You.'}
           </p>
         </section>
@@ -441,5 +442,42 @@ function WordsAsYouSpeak() {
       />
       <span>Words as You Speak</span>
     </label>
+  );
+}
+
+// readAloud.ts reads it (SPEED_KEY); not imported, so Settings keeps clear of the reader.
+const SPEED_KEY = 'ah.readAloudSpeed';
+const SPEEDS = [
+  ['slower', 'Slower'],
+  ['normal', 'Normal'],
+  ['faster', 'Faster'],
+  ['fastest', 'Fastest'],
+] as const;
+/** How fast messages are read on this device (its playback rate, pitch kept). */
+function ReadingSpeed() {
+  const [speed, setSpeed] = useState(() => {
+    try {
+      return localStorage.getItem(SPEED_KEY) ?? 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
+  return (
+    <Choice
+      label="Speed"
+      value={speed}
+      onChange={(v) => {
+        setSpeed(v);
+        try {
+          localStorage.setItem(SPEED_KEY, v);
+        } catch {}
+      }}
+    >
+      {SPEEDS.map(([id, label]) => (
+        <option key={id} value={id}>
+          {label}
+        </option>
+      ))}
+    </Choice>
   );
 }
