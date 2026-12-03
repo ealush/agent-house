@@ -155,7 +155,7 @@ private struct SettingsDetail: View {
             case .voice: VoiceSection(model: VoiceSettingsModel(api: account.api), scene: scene)
             case .environment: EnvironmentSection(model: EnvironmentSettings(api: account.api))
             case .spaces: SpacesSection(model: SpacesSettings(api: account.api))
-            case .search: SearchSection(model: SearchSettings(api: account.api))
+            case .search: SearchSection(app: scene.app, model: SearchSettings(api: account.api))
             case .system: SystemSection(model: SystemSettings(api: account.api), developer: DeveloperSettings(
                 api: account.api,
                 hostSupports: scene.hub?.state(host: nil)?.supports("logging") ?? false,
@@ -1664,11 +1664,21 @@ private struct EnvEditor: View {
 // MARK: Search
 
 private struct SearchSection: View {
+    @Bindable var app: AppModel
     @State var model: SearchSettings
     @State private var confirmOff = false
 
     var body: some View {
         AhForm {
+            #if targetEnvironment(macCatalyst)
+            Section {
+                Toggle("Index session titles in Spotlight", isOn: $app.preferences.macSpotlightIndexing)
+            } header: {
+                Text("Spotlight on this Mac")
+            } footer: {
+                Text("Only session titles and folder names are shared with Spotlight so you can jump to a session with ⌘Space. Message contents are never indexed. Turning this off removes all items immediately.")
+            }
+            #endif
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
             if let status = model.status {
                 // Off deletes the index, so it asks first (as the web does); on is at once.

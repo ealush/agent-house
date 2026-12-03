@@ -1,3 +1,6 @@
+#if targetEnvironment(macCatalyst)
+import CoreSpotlight
+#endif
 import UIKit
 
 /// One window: its `SceneModel` (navigation, panes, presentation, keyboard), restored from
@@ -92,6 +95,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let activity = options.userActivities.first(where: { $0.activityType == Handoff.activityType }), let handoff = Handoff(userInfo: activity.userInfo ?? [:]) {
             model.continueHandoff(handoff)
         }
+        #if targetEnvironment(macCatalyst)
+        for activity in options.userActivities where handleSpotlight(activity) { break }
+        #endif
         if let link = (options.userActivities.first?.userInfo?["link"] as? String).flatMap(URL.init(string:)) { handle(link) }
         // A tap that opened the app (an action never opens a window); the app delegate hears
         // the same response and leaves it to this window.
@@ -200,11 +206,27 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         return activity
     }
 
-    /// Handoff from another of your devices into this window.
+    /// Handoff from another of your devices into this window, or a macOS Spotlight result.
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        #if targetEnvironment(macCatalyst)
+        if handleSpotlight(userActivity) { return }
+        #endif
         guard userActivity.activityType == Handoff.activityType, let handoff = Handoff(userInfo: userActivity.userInfo ?? [:]) else { return }
         model?.continueHandoff(handoff)
     }
+
+    #if targetEnvironment(macCatalyst)
+    @discardableResult
+    private func handleSpotlight(_ activity: NSUserActivity) -> Bool {
+        guard activity.activityType == CSSearchableItemActionType,
+              let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let parsed = MacSessionSummary.decodeIdentifier(identifier) else {
+            return false
+        }
+        open(DeepLink.session(host: parsed.peerHost, uid: parsed.uid), origin: parsed.origin)
+        return true
+    }
+    #endif
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         for context in URLContexts { handle(context.url) }
