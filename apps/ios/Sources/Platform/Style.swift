@@ -367,61 +367,245 @@ extension EnvironmentValues {
     }
 }
 
-/// Compact 30fps semantic activity indicator (bouncing dots for generic/thinking, equalizer bars for
-/// shell commands, sweeping bars for file/search work). Static balanced geometry under Reduce Motion.
+/// Compact semantic activity indicator (bouncing dots for generic/thinking, equalizer bars for
+/// shell commands, sweeping bars for file/search work). Driven by Core Animation off the main
+/// thread so working rows in Inbox and Sidebar don't wake a 30 fps SwiftUI display link; draws
+/// static balanced geometry under Reduce Motion.
 struct ActivityGlyph: View {
     let kind: ActivityKind
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            Canvas { gc, size in
-                switch kind {
-                case .generic:
-                    let r: CGFloat = 1.4
-                    let gap: CGFloat = 4.2
-                    let startX = (size.width - gap * 2) / 2
-                    let cy = size.height / 2
-                    for i in 0..<3 {
-                        let phase = t * 5.8 - Double(i) * 1.15
-                        let dy = reduceMotion ? 0 : CGFloat(sin(phase)) * 1.8
-                        let alpha = reduceMotion ? 0.85 : 0.45 + 0.55 * (0.5 + 0.5 * sin(phase))
-                        let rect = CGRect(x: startX + CGFloat(i) * gap - r, y: cy + dy - r, width: r * 2, height: r * 2)
-                        gc.fill(Circle().path(in: rect), with: .color(color.opacity(alpha)))
-                    }
-                case .command:
-                    let barW: CGFloat = 2.0
-                    let gap: CGFloat = 3.8
-                    let startX = (size.width - (gap * 2 + barW)) / 2
-                    let speeds: [Double] = [7.2, 5.6, 8.4]
-                    let offsets: [Double] = [0, 1.4, 2.7]
-                    for i in 0..<3 {
-                        let norm = reduceMotion ? [0.55, 0.9, 0.45][i] : (0.28 + 0.72 * (0.5 + 0.5 * sin(t * speeds[i] + offsets[i])))
-                        let h = max(2.5, size.height * CGFloat(norm))
-                        let rect = CGRect(x: startX + CGFloat(i) * gap, y: size.height - h, width: barW, height: h)
-                        gc.fill(Capsule().path(in: rect), with: .color(color))
-                    }
-                case .files:
-                    let barH: CGFloat = 2.0
-                    let trackW = size.width
-                    for row in 0..<2 {
-                        let y = row == 0 ? size.height * 0.28 - barH / 2 : size.height * 0.74 - barH / 2
-                        gc.fill(Capsule().path(in: CGRect(x: 0, y: y, width: trackW, height: barH)), with: .color(color.opacity(0.24)))
-                        let segW = trackW * (row == 0 ? 0.52 : 0.42)
-                        let cycle = (t * (row == 0 ? 1.15 : 0.9) + Double(row) * 0.45).truncatingRemainder(dividingBy: 1)
-                        let x = reduceMotion ? (row == 0 ? 0 : trackW * 0.3) : CGFloat(cycle) * (trackW + segW) - segW
-                        let clipped = CGRect(x: max(0, x), y: y, width: max(0, min(trackW, x + segW) - max(0, x)), height: barH)
-                        if clipped.width > 0.5 {
-                            gc.fill(Capsule().path(in: clipped), with: .color(color))
-                        }
-                    }
-                }
+        Group {
+            if reduceMotion {
+                staticGlyph
+            } else {
+                ActivityGlyphLayerView(kind: kind, color: UIColor(color))
             }
         }
         .frame(width: 14, height: 10)
         .accessibilityHidden(true)
+    }
+
+    private var staticGlyph: some View {
+        Canvas { gc, size in
+            switch kind {
+            case .generic:
+                let r: CGFloat = 1.4
+                let gap: CGFloat = 4.2
+                let startX = (size.width - gap * 2) / 2
+                let cy = size.height / 2
+                for i in 0..<3 {
+                    let rect = CGRect(x: startX + CGFloat(i) * gap - r, y: cy - r, width: r * 2, height: r * 2)
+                    gc.fill(Circle().path(in: rect), with: .color(color.opacity(0.85)))
+                }
+            case .command:
+                let barW: CGFloat = 2.0
+                let gap: CGFloat = 3.8
+                let startX = (size.width - (gap * 2 + barW)) / 2
+                let heights: [CGFloat] = [0.55, 0.9, 0.45]
+                for i in 0..<3 {
+                    let h = max(2.5, size.height * heights[i])
+                    let rect = CGRect(x: startX + CGFloat(i) * gap, y: size.height - h, width: barW, height: h)
+                    gc.fill(Capsule().path(in: rect), with: .color(color))
+                }
+            case .files:
+                let barH: CGFloat = 2.0
+                let trackW = size.width
+                for row in 0..<2 {
+                    let y = row == 0 ? size.height * 0.28 - barH / 2 : size.height * 0.74 - barH / 2
+                    gc.fill(Capsule().path(in: CGRect(x: 0, y: y, width: trackW, height: barH)), with: .color(color.opacity(0.24)))
+                    let segW = trackW * (row == 0 ? 0.52 : 0.42)
+                    let x: CGFloat = row == 0 ? 0 : trackW * 0.3
+                    gc.fill(Capsule().path(in: CGRect(x: x, y: y, width: segW, height: barH)), with: .color(color))
+                }
+            }
+        }
+    }
+}
+
+private struct ActivityGlyphLayerView: UIViewRepresentable {
+    let kind: ActivityKind
+    let color: UIColor
+
+    func makeUIView(context: Context) -> ActivityGlyphUIView {
+        ActivityGlyphUIView(kind: kind, color: color)
+    }
+
+    func updateUIView(_ view: ActivityGlyphUIView, context: Context) {
+        view.configure(kind: kind, color: color)
+    }
+}
+
+private final class ActivityGlyphUIView: UIView {
+    private var kind: ActivityKind
+    private var tint: UIColor
+    private var itemLayers: [CALayer] = []
+    private var trackLayers: [CALayer] = []
+    private var builtSize: CGSize = .zero
+
+    init(kind: ActivityKind, color: UIColor) {
+        self.kind = kind
+        self.tint = color
+        super.init(frame: CGRect(x: 0, y: 0, width: 14, height: 10))
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.applyColors()
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(kind: ActivityKind, color: UIColor) {
+        let kindChanged = self.kind != kind
+        self.kind = kind
+        self.tint = color
+        if kindChanged {
+            rebuild()
+        } else {
+            applyColors()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != builtSize { rebuild() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            rebuild()
+        } else {
+            removeAnimations()
+        }
+    }
+
+    private func removeAnimations() {
+        for l in itemLayers { l.removeAllAnimations() }
+    }
+
+    private func applyColors() {
+        let cg = tint.resolvedColor(with: traitCollection).cgColor
+        let trackCG = tint.resolvedColor(with: traitCollection).withAlphaComponent(0.24).cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in itemLayers { l.backgroundColor = cg }
+        for t in trackLayers { t.backgroundColor = trackCG }
+        CATransaction.commit()
+    }
+
+    private func rebuild() {
+        itemLayers.forEach { $0.removeFromSuperlayer() }
+        trackLayers.forEach { $0.removeFromSuperlayer() }
+        itemLayers = []
+        trackLayers = []
+        builtSize = bounds.size
+        guard bounds.width > 0, bounds.height > 0 else { return }
+
+        let size = bounds.size
+        let cg = tint.resolvedColor(with: traitCollection).cgColor
+        let trackCG = tint.resolvedColor(with: traitCollection).withAlphaComponent(0.24).cgColor
+        let active = window != nil
+
+        switch kind {
+        case .generic:
+            let r: CGFloat = 1.4
+            let gap: CGFloat = 4.2
+            let startX = (size.width - gap * 2) / 2
+            let cy = size.height / 2
+            let halfPeriod = Double.pi / 5.8
+            for i in 0..<3 {
+                let dot = CALayer()
+                dot.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+                dot.cornerRadius = r
+                dot.position = CGPoint(x: startX + CGFloat(i) * gap, y: cy)
+                dot.backgroundColor = cg
+                layer.addSublayer(dot)
+                itemLayers.append(dot)
+                if active {
+                    let yAnim = CABasicAnimation(keyPath: "position.y")
+                    yAnim.fromValue = cy - 1.8
+                    yAnim.toValue = cy + 1.8
+                    let aAnim = CABasicAnimation(keyPath: "opacity")
+                    aAnim.fromValue = 0.45
+                    aAnim.toValue = 1.0
+                    let group = CAAnimationGroup()
+                    group.animations = [yAnim, aAnim]
+                    group.duration = halfPeriod
+                    group.autoreverses = true
+                    group.repeatCount = .infinity
+                    group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    group.timeOffset = Double(i) * (1.15 / 5.8)
+                    group.isRemovedOnCompletion = false
+                    dot.add(group, forKey: "bounce")
+                }
+            }
+        case .command:
+            let barW: CGFloat = 2.0
+            let gap: CGFloat = 3.8
+            let startX = (size.width - (gap * 2 + barW)) / 2
+            let speeds: [Double] = [7.2, 5.6, 8.4]
+            let offsets: [Double] = [0, 1.4, 2.7]
+            for i in 0..<3 {
+                let bar = CALayer()
+                bar.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+                bar.bounds = CGRect(x: 0, y: 0, width: barW, height: size.height)
+                bar.cornerRadius = barW / 2
+                bar.position = CGPoint(x: startX + CGFloat(i) * gap + barW / 2, y: size.height)
+                bar.backgroundColor = cg
+                layer.addSublayer(bar)
+                itemLayers.append(bar)
+                if active {
+                    let scale = CABasicAnimation(keyPath: "transform.scale.y")
+                    scale.fromValue = 0.28
+                    scale.toValue = 1.0
+                    scale.duration = Double.pi / speeds[i]
+                    scale.autoreverses = true
+                    scale.repeatCount = .infinity
+                    scale.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    scale.timeOffset = offsets[i] / speeds[i]
+                    scale.isRemovedOnCompletion = false
+                    bar.add(scale, forKey: "eq")
+                }
+            }
+        case .files:
+            let barH: CGFloat = 2.0
+            let trackW = size.width
+            for row in 0..<2 {
+                let y = row == 0 ? size.height * 0.28 : size.height * 0.74
+                let track = CALayer()
+                track.bounds = CGRect(x: 0, y: 0, width: trackW, height: barH)
+                track.cornerRadius = barH / 2
+                track.position = CGPoint(x: trackW / 2, y: y)
+                track.backgroundColor = trackCG
+                track.masksToBounds = true
+                layer.addSublayer(track)
+                trackLayers.append(track)
+
+                let segW = trackW * (row == 0 ? 0.52 : 0.42)
+                let seg = CALayer()
+                seg.bounds = CGRect(x: 0, y: 0, width: segW, height: barH)
+                seg.cornerRadius = barH / 2
+                seg.position = CGPoint(x: segW / 2, y: barH / 2)
+                seg.backgroundColor = cg
+                track.addSublayer(seg)
+                itemLayers.append(seg)
+                if active {
+                    let speed = row == 0 ? 1.15 : 0.9
+                    let sweep = CABasicAnimation(keyPath: "position.x")
+                    sweep.fromValue = -segW / 2
+                    sweep.toValue = trackW + segW / 2
+                    sweep.duration = 1.0 / speed
+                    sweep.repeatCount = .infinity
+                    sweep.timeOffset = Double(row) * 0.45 / speed
+                    sweep.isRemovedOnCompletion = false
+                    seg.add(sweep, forKey: "sweep")
+                }
+            }
+        }
     }
 }
 
@@ -496,31 +680,103 @@ struct StatusDot: View {
 
 /// The working dot's slow pulse; still under Reduce Motion.
 ///
-/// Its own keyframes, not a repeating animation begun as it appears: that one was the
-/// transaction of everything else changing in the same update, so a navigation bar's height
-/// or the scroll view's inset, laid out as a dot came on screen, went on growing back from
-/// where it was every 1.4 s, and the transcript under it shook for as long as the screen
-/// was open.
+/// Driven by Core Animation on a `CAShapeLayer` (not a SwiftUI repeating transaction or per-frame
+/// `KeyframeAnimator`): zero main-thread display-link ticks per working sidebar row and no
+/// animation leaking into surrounding SwiftUI layouts.
 struct PulseRing: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if reduceMotion {
-            ring(0)
+            Circle().stroke(color.opacity(0.6), lineWidth: 2)
         } else {
-            KeyframeAnimator(initialValue: 0.0, repeating: true) { phase in
-                ring(phase)
-            } keyframes: { _ in
-                LinearKeyframe(1, duration: 1.4, timingCurve: .easeOut)
-            }
+            PulseRingLayerView(color: UIColor(color))
+        }
+    }
+}
+
+private struct PulseRingLayerView: UIViewRepresentable {
+    let color: UIColor
+
+    func makeUIView(context: Context) -> PulseRingUIView {
+        PulseRingUIView(color: color)
+    }
+
+    func updateUIView(_ view: PulseRingUIView, context: Context) {
+        view.setColor(color)
+    }
+}
+
+private final class PulseRingUIView: UIView {
+    private let ring = CAShapeLayer()
+    private var tint: UIColor
+    private var builtBounds: CGRect = .zero
+
+    init(color: UIColor) {
+        self.tint = color
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        clipsToBounds = false
+        ring.fillColor = nil
+        ring.lineWidth = 2
+        layer.addSublayer(ring)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.applyColor()
+        }
+        applyColor()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setColor(_ color: UIColor) {
+        tint = color
+        applyColor()
+    }
+
+    private func applyColor() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.strokeColor = tint.resolvedColor(with: traitCollection).cgColor
+        CATransaction.commit()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds != builtBounds else { return }
+        builtBounds = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.frame = bounds
+        ring.path = UIBezierPath(ovalIn: bounds).cgPath
+        CATransaction.commit()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            startAnimating()
+        } else {
+            ring.removeAllAnimations()
         }
     }
 
-    private func ring(_ phase: Double) -> some View {
-        Circle()
-            .stroke(color.opacity(0.6 * (1 - phase)), lineWidth: 2)
-            .scaleEffect(1 + 1.2 * phase)
+    private func startAnimating() {
+        guard ring.animation(forKey: "pulse") == nil else { return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 1.0
+        scale.toValue = 2.2
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.6
+        opacity.toValue = 0.0
+        let group = CAAnimationGroup()
+        group.animations = [scale, opacity]
+        group.duration = 1.4
+        group.repeatCount = .infinity
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        group.isRemovedOnCompletion = false
+        ring.add(group, forKey: "pulse")
     }
 }
 

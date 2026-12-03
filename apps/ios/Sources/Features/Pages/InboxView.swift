@@ -10,8 +10,8 @@ struct InboxView: View {
     @Bindable var search: SearchModel
     @FocusState private var searchFocused: Bool
     /// Where the search field is on screen (a list's rows don't see its named spaces), so a tap
-    /// anywhere else folds the keyboard.
-    @State private var searchFrame: CGRect = .null
+    /// anywhere else folds the keyboard. Held on `InboxScrolled` (non-observable), not `@State`:
+    /// it changes on every frame of a scroll while the search row moves.
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// "Focus the session list" (⌃⇧0) on a phone, whose session list this is.
@@ -32,8 +32,6 @@ struct InboxView: View {
     @State private var searchRow: CGFloat = 52
     /// Where the bar ends over the list: the search folds as it goes under it.
     @State private var barEnd: CGFloat = 0
-    /// Whether the list is long enough to scroll its search all the way out of sight.
-    @State private var canTuck = false
     /// The search is to be tucked away once the list has its size (on arrival, a new Space).
     @State private var tuckPending = true
 
@@ -67,8 +65,10 @@ struct InboxView: View {
                     FoldingSearch(fold: fold, height: searchRow, barEnd: barEnd) {
                         AhSearchField(text: $search.query.q, prompt: "Sessions, history, what was said", focused: $searchFocused, onCancel: searching ? { closeSearch() } : nil)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                                searchFrame = frame
-                                if searchRow != frame.height + 8 { searchRow = frame.height + 8 }
+                                scrolled.searchFrame = frame
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                if searchRow != height + 8 { searchRow = height + 8 }
                             }
                     }
                         .listRowInsets(EdgeInsets(top: 4, leading: Self.searchSide, bottom: 4, trailing: Self.searchSide))
@@ -172,6 +172,7 @@ struct InboxView: View {
                     Section {
                         ForEach(inbox.running) { row in
                             SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.open(row.key) }
+                                .equatable()
                                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                                 .sessionSwipes(row: row, scene: scene, hub: hub)
                                 .ahRow()
@@ -184,6 +185,7 @@ struct InboxView: View {
                     Section {
                         ForEach(inbox.rest) { row in
                             SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.open(row.key) }
+                                .equatable()
                                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                                 .sessionSwipes(row: row, scene: scene, hub: hub)
                                 .ahRow()
@@ -234,7 +236,7 @@ struct InboxView: View {
             if barEnd != top.barEnd { barEnd = top.barEnd }
             let folded = top.tucked > searchRow / 2
             if fold.hidden != folded { fold.hidden = folded }
-            if canTuck != (top.travel >= searchRow) { canTuck = top.travel >= searchRow }
+            scrolled.canTuck = top.travel >= searchRow
             // Tucked on arrival, again as the list fills in, until it is (asked once, while the
             // list was still coming, it went part way and stayed there, faded). Not once the
             // list is touched, nor while a search is open (a launch back into one).
@@ -247,7 +249,7 @@ struct InboxView: View {
             let tucked = scrolled.tucked
             guard !phone, phase == .idle, !searching, tucked > 1, tucked < searchRow - 1 else { return }
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-                proxy.scrollTo(canTuck && tucked >= searchRow / 2 ? InboxScroll.title : InboxScroll.search, anchor: .top)
+                proxy.scrollTo(scrolled.canTuck && tucked >= searchRow / 2 ? InboxScroll.title : InboxScroll.search, anchor: .top)
             }
         }
         // The notes' New Note, where a chat keeps its box: over the tab bar, out of the list.
@@ -278,7 +280,7 @@ struct InboxView: View {
         // A tap outside the search field folds the keyboard too, as scrolling does: the search
         // and what it found stay, the whole screen to scroll them. Cancel still closes it.
         .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
-            if searchFocused, !searchFrame.contains(tap.location) { searchFocused = false }
+            if searchFocused, !scrolled.searchFrame.contains(tap.location) { searchFocused = false }
         })
         // …and the connection's banner comes and goes the same way.
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
@@ -543,6 +545,10 @@ final class InboxScrolled {
     var tucked: CGFloat = 0
     /// A tuck asked for and not yet made: one at a time, as the list fills in.
     var tucking = false
+    /// Whether the list is long enough to scroll its search all the way out of sight.
+    var canTuck = false
+    /// Where the search field is on screen, for the tap-outside-to-dismiss gesture.
+    var searchFrame: CGRect = .null
 }
 
 /// The search, folding away as it goes up under the bar: smaller toward its foot, blurred, and
@@ -688,7 +694,15 @@ private struct ReviewAlertRow: View {
 }
 
 /// A session in a list: its status, title, what it's doing, where it is.
-struct SessionRowView: View {
+struct SessionRowView: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.row == rhs.row
+            && lhs.multiHost == rhs.multiHost
+            && lhs.dense == rhs.dense
+            && lhs.selectable == rhs.selectable
+            && lhs.shownSpace == rhs.shownSpace
+            && lhs.isOpen == rhs.isOpen
+    }
     let row: SessionRow
     let multiHost: Bool
     /// The sidebar: titles get the room, and only a status that needs you takes words.
@@ -1113,6 +1127,7 @@ struct SessionBlocks: View {
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
                         SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.open(row.key) }
+                            .equatable()
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
