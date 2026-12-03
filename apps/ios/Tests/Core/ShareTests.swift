@@ -43,16 +43,19 @@ private func credential(_ token: String, expires: Date) throws -> Data {
 
 /// A host for the extension: its state (and a peer's), uploads, sessions, sends, a queue.
 private final class ShareHost: HTTPTransport, @unchecked Sendable {
+    // Asked from the client's threads, read from the test's: both under the lock.
     private let lock = NSLock()
-    private(set) var log: [String] = []
-    private(set) var sent: [String] = []
+    private var requests: [String] = []
+    private var texts: [String] = []
+    var log: [String] { lock.withLock { requests } }
+    var sent: [String] { lock.withLock { texts } }
     var failUpload = false
     var loseSendAnswer = false
     var queued: [[String: Any]] = []
     var refuse = false
     var loseCreateAnswer = false
 
-    func record(_ s: String) { lock.withLock { log.append(s) } }
+    func record(_ s: String) { lock.withLock { requests.append(s) } }
 
     private func ok(_ request: URLRequest, _ object: Any, status: Int = 200) -> (Data, HTTPURLResponse) {
         (try! JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -78,7 +81,7 @@ private final class ShareHost: HTTPTransport, @unchecked Sendable {
         if path == "/api/windows" { if loseCreateAnswer { throw URLError(.networkConnectionLost) }; return ok(request, ["id": "@9", "uid": "n1"], status: 201) }
         if path.hasSuffix("/send") {
             let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]) ?? [:]
-            lock.withLock { sent.append(body["text"] as? String ?? "") }
+            lock.withLock { texts.append(body["text"] as? String ?? "") }
             if loseSendAnswer { throw URLError(.timedOut) }
             return ok(request, ["outcome": "queued", "windowId": "@1", "resumed": false, "queued": 1, "starting": true])
         }
@@ -118,6 +121,22 @@ private let photo = SharedItem.file(.init(name: "shot.png", url: URL(fileURLWith
     #expect(share.agents.map(\.id) == ["claude"], "no shell to start for a share")
     #expect(share.projects.map(\.path) == ["/p/orbit-api"])
     #expect(!share.canSend, "nowhere chosen yet")
+    #expect(host.log.filter { $0 == "GET /api/state" }.count == 1, "read once: making the model doesn't start a second load")
+    #expect(host.log.filter { $0 == "GET /h/mac/api/state" }.count == 1)
+}
+
+@MainActor
+@Test func anotherHostPickedReadsItsSessions() async throws {
+    let host = ShareHost()
+    let desk = SharedAccount(origin: "https://desk.tail.ts.net", token: "t2", expired: false)
+    let share = ShareModel(accounts: [SharedAccount(origin: origin, token: "t", expired: false), desk], items: [.text("x")], transport: host, device: DeviceDescriptor(name: "iPhone", client: "share"))
+    await share.load()
+    share.destination = .session(try #require(share.sessions.first))
+    share.account = desk
+    for _ in 0..<400 where host.log.filter({ $0 == "GET /h/mac/api/state" }).count < 2 || share.loading { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(host.log.filter { $0 == "GET /api/state" }.count == 2, "read again for the host picked")
+    #expect(share.destination == nil, "a session of the other host isn't where this goes")
+    #expect(share.sessions.count == 3)
 }
 
 @MainActor
