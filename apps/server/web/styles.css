@@ -1711,13 +1711,19 @@ button.pill {
   padding: 0 12px;
 }
 
-.send-btn:disabled {
+.send-btn:disabled,
+.send-btn[aria-disabled='true'] {
   background: var(--line-2);
   color: var(--faint);
   cursor: default;
 }
 
-:where(:root:not([data-touch])) .send-btn:not(.stop):hover:not(:disabled) {
+/* Pressed with nothing to send (Composer.tsx refused): red for a moment. */
+.send-btn.refused {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+
+:where(:root:not([data-touch])) .send-btn:not(.stop):hover:not(:disabled, [aria-disabled='true']) {
   background: var(--accent-hover, var(--accent));
 }
 
