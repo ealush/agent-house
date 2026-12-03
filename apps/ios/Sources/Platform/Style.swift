@@ -76,7 +76,7 @@ private final class HexColors: @unchecked Sendable {
 
 /// The palette the app paints with right now: system (light/dark following iOS), forced dark
 /// or light, or the host's Omarchy colors.
-struct Theme: Equatable, Sendable {
+struct Theme: Hashable, Sendable {
     var palette: ThemePalette
     var followsSystem: Bool
 

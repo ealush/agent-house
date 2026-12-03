@@ -5,7 +5,7 @@ import Foundation
 /// sunken fields, hairlines, and pink only for what needs you. Hex strings here; the platform
 /// layer makes colors. Status semantics stay the same everywhere: needs you is the brand mark,
 /// working is cyan, done is green, limited is amber.
-struct ThemePalette: Equatable, Sendable {
+struct ThemePalette: Hashable, Sendable {
     var background: String
     var surface: String
     var raised: String
@@ -134,7 +134,7 @@ struct ThemePalette: Equatable, Sendable {
 }
 
 /// The terminal's 16 colors plus ground, cursor and selection.
-struct TerminalPalette: Equatable, Sendable {
+struct TerminalPalette: Hashable, Sendable {
     var background: String
     var foreground: String
     var cursor: String
