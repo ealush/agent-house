@@ -16,7 +16,7 @@ struct SetupView: View {
 
     private static var defaultDeviceName: String {
         #if targetEnvironment(macCatalyst)
-        return DeviceDescriptor.macName(hostName: ProcessInfo.processInfo.hostName)
+        return DeviceDescriptor.thisMacName
         #else
         return UIDevice.current.name
         #endif
@@ -47,6 +47,15 @@ struct SetupView: View {
     }
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        macBody
+        #else
+        phoneBody
+        #endif
+    }
+
+    /// iPhone and iPad: one form, the host's address and code.
+    private var phoneBody: some View {
         NavigationStack {
             Form {
                 Section {
@@ -68,42 +77,22 @@ struct SetupView: View {
                             .foregroundStyle(theme.muted)
                             .multilineTextAlignment(.center)
                         // Someone who just installed the app has no host yet: the guide is how to make one.
-                        if showsInstallGuide {
-                            Link(destination: Self.installGuide) {
-                                HStack(spacing: 4) {
-                                    Text("No host yet? Set one up")
-                                    Image(systemName: "arrow.up.right").imageScale(.small)
-                                }
-                                .font(.ah(.callout).weight(.semibold))
+                        Link(destination: Self.installGuide) {
+                            HStack(spacing: 4) {
+                                Text("No host yet? Set one up")
+                                Image(systemName: "arrow.up.right").imageScale(.small)
                             }
-                            .buttonStyle(.borderless)
-                            .tint(theme.brand)
-                            .accessibilityIdentifier("installGuide")
+                            .font(.ah(.callout).weight(.semibold))
                         }
+                        .buttonStyle(.borderless)
+                        .tint(theme.brand)
+                        .accessibilityIdentifier("installGuide")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .listRowBackground(Color.clear)
                 }
-                #if targetEnvironment(macCatalyst)
-                Section {
-                    Picker("Host location", selection: $mode) {
-                        Text("This Mac").tag(Mode.thisMac)
-                        Text("Another Host").tag(Mode.remote)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
-                }
-                if mode == .thisMac {
-                    LocalHostSetupSections(app: app, label: $label, done: done)
-                } else {
-                    remoteSections
-                }
-                #else
                 remoteSections
-                #endif
             }
             // A comfortable column on a big screen, not a form across the whole iPad.
             .frame(maxWidth: 600)
@@ -119,14 +108,41 @@ struct SetupView: View {
                 }
             }
             .onAppear {
-                #if targetEnvironment(macCatalyst)
+                field = .address
+                prefill()
+            }
+        }
+        .interactiveDismissDisabled(app.accounts.isEmpty || busy)
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// The Mac: This Mac or Another Host under one header, each a Mac form in a column with
+    /// its button bottom right.
+    private var macBody: some View {
+        NavigationStack {
+            Group {
+                if mode == .thisMac {
+                    LocalHostSetup(app: app, label: $label, done: done) { macHeader }
+                } else {
+                    MacSetupPage { macHeader } content: { macRemoteGroups } actions: { macConnectBar }
+                }
+            }
+            .navigationTitle(app.accounts.isEmpty ? "" : "Add a Host")
+            .navigationBarTitleDisplayMode(.inline)
+            // The first window has nothing to put in a bar: the page starts at the top.
+            .toolbar(app.accounts.isEmpty ? .hidden : .automatic, for: .navigationBar)
+            .toolbar {
+                if !app.accounts.isEmpty {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                }
+            }
+            .onAppear {
                 // This Mac is already one of the hosts: what's left to add is another.
                 if app.accounts.contains(where: { $0.origin == LocalHostConfig.defaultOrigin }) {
                     mode = .remote
                 }
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["AH_DEBUG_SETUP"] == "remote" { mode = .remote }
-                #endif
                 #endif
                 field = .address
                 prefill()
@@ -135,14 +151,107 @@ struct SetupView: View {
         .interactiveDismissDisabled(app.accounts.isEmpty || busy)
     }
 
-    /// The guide to making a host. This Mac's own setup makes one, so it shows with Another Host.
-    private var showsInstallGuide: Bool {
-        #if targetEnvironment(macCatalyst)
-        return mode == .remote
-        #else
-        return true
-        #endif
+    private var macHeader: some View {
+        VStack(spacing: 0) {
+            Image("AppMark")
+                .resizable()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 14.5, style: .continuous))
+                .shadow(color: theme.brand.opacity(0.3), radius: 12, y: 5)
+                .accessibilityHidden(true)
+            Text("Connect to Agent House")
+                .font(.ah(.title).weight(.bold))
+                .foregroundStyle(theme.text)
+                .padding(.top, MacSpace.l)
+            Text("Agent House runs on a computer of yours, private on your tailnet. This device gets its own key, which you can remove from any other device.")
+                .font(.ah(.body))
+                .foregroundStyle(theme.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 430)
+                .padding(.top, MacSpace.s)
+            Picker("Host location", selection: $mode) {
+                Text("This Mac").tag(Mode.thisMac)
+                Text("Another Host").tag(Mode.remote)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 240)
+            .padding(.top, MacSpace.xl)
+        }
+        .frame(maxWidth: .infinity)
     }
+
+    /// A host somewhere else, on the Mac: its address, a setup code and this Mac's name.
+    @ViewBuilder
+    private var macRemoteGroups: some View {
+        MacFormGroup("Host", footer: Text("Run \(Text.code("tailscale serve status")) on the host to see its address. For a setup code, use Settings → Hosts and Security → Issue a Setup Code on a device that’s signed in, or run \(Text.code("ah auth code")) on the host.")) {
+            MacFieldRow("Address") {
+                TextField("https://your-host.your-tailnet.ts.net", text: $address)
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($field, equals: .address)
+                    .onSubmit { field = .code }
+                    .accessibilityIdentifier("hostAddress")
+            }
+            MacFieldRow("Setup code") {
+                TextField("XXXXX-XXXXX", text: $code)
+                    .font(.ahMono(.body))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .textContentType(.oneTimeCode)
+                    .focused($field, equals: .code)
+                    .onSubmit { field = .label }
+                    .accessibilityIdentifier("setupCode")
+            }
+            MacFieldRow("Device name") {
+                TextField("Name", text: $label)
+                    .focused($field, equals: .label)
+                    .onSubmit { Task { await enroll() } }
+                    .accessibilityIdentifier("deviceLabel")
+            }
+        }
+        if let error {
+            Banner(text: error, tone: .error)
+                .accessibilityIdentifier("setupError")
+        }
+    }
+
+    @ViewBuilder
+    private var macConnectBar: some View {
+        // Where a Mac assistant keeps its help: bottom left, away from the button that goes on.
+        // This Mac's own page makes a host, so the guide is for one somewhere else.
+        Link(destination: Self.installGuide) {
+            HStack(spacing: MacSpace.xs) {
+                Text("No host yet? Set one up")
+                Image(systemName: "arrow.up.right").imageScale(.small)
+            }
+            .font(.ah(.footnote).weight(.medium))
+        }
+        .buttonStyle(.borderless)
+        .tint(theme.accent)
+        .accessibilityIdentifier("installGuide")
+        Spacer()
+        Button {
+            Task { await enroll() }
+        } label: {
+            ZStack {
+                // The word holds the button's width while a spinner stands in for it.
+                Text("Connect").fontWeight(.semibold).opacity(busy ? 0 : 1)
+                if busy { ProgressView().controlSize(.small).tint(theme.accentInk) }
+            }
+            .frame(minWidth: MacSpace.button)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(theme.accentStrong)
+        .keyboardShortcut(.defaultAction)
+        .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
+        .accessibilityIdentifier("connectHost")
+    }
+    #endif
 
     /// A host somewhere else: its address and a setup code from it.
     @ViewBuilder

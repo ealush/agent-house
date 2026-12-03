@@ -716,4 +716,14 @@ final class LocalHostManager {
         return 1
     }
 }
+
+extension DeviceDescriptor {
+    /// This Mac as other devices list it: the Computer Name in System Settings (readable by
+    /// any app outside a sandbox), else its host name.
+    static var thisMacName: String {
+        let preferences = NSDictionary(contentsOfFile: "/Library/Preferences/SystemConfiguration/preferences.plist")
+        let system = (preferences?["System"] as? [String: Any])?["System"] as? [String: Any]
+        return macName(computerName: system?["ComputerName"] as? String, hostName: ProcessInfo.processInfo.hostName)
+    }
+}
 #endif

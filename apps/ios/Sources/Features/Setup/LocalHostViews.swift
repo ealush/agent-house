@@ -2,12 +2,13 @@
 import SwiftUI
 import UIKit
 
-/// Mac-only setup sections for installing, starting, and enrolling a local `ah` server on
-/// this Mac alongside connecting to a remote host.
-struct LocalHostSetupSections: View {
+/// Setup's This Mac page: hosting Agent House on this Mac (prerequisites, install, launchd,
+/// sign-in) as a Mac form, its one main button bottom right.
+struct LocalHostSetup<Top: View>: View {
     let app: AppModel
     @Binding var label: String
     let done: (AccountSession) -> Void
+    @ViewBuilder let top: Top
     @State private var manager = LocalHostManager.shared
     @State private var installHooks = true
     @State private var manualCode = ""
@@ -15,220 +16,258 @@ struct LocalHostSetupSections: View {
     @State private var showLog = false
     @Environment(\.theme) private var theme
 
-    private static let brewInstallCommand = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+    private static var brewInstallCommand: String { "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"" }
 
     private var alreadyConnected: Bool {
         app.accounts.contains { $0.origin == LocalHostConfig.defaultOrigin }
     }
 
+    private var port: String { String(LocalHostConfig.defaultPort) }
+
+    /// A server already running from a folder the app didn't set up: its code comes by hand.
+    private var needsManualCode: Bool { manager.state == .running && manager.checkoutPath == nil }
+
     var body: some View {
-        Section {
-            switch manager.state {
-            case .checking:
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking this Mac…").foregroundStyle(theme.muted)
-                }
-                .ahRow()
-            case .running:
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Agent House is running on this Mac")
-                            .font(.ah(.callout).weight(.semibold))
-                        Text(manager.checkoutPath.map { "Listening on 127.0.0.1:\(String(LocalHostConfig.defaultPort)) · \($0)" } ?? "Listening on 127.0.0.1:\(String(LocalHostConfig.defaultPort))")
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
-                    }
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.done)
-                }
-                .ahRow()
-            case .installedStopped:
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Found Agent House on this Mac")
-                            .font(.ah(.callout).weight(.semibold))
-                        Text("\(manager.checkoutPath ?? manager.defaultInstallPath)\(manager.isBuilt ? " · ready to start" : " · needs build")")
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
-                    }
-                } icon: {
-                    Image(systemName: "desktopcomputer").foregroundStyle(theme.accent)
-                }
-                .ahRow()
-            case .notInstalled:
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Host Agent House on this Mac")
-                            .font(.ah(.callout).weight(.semibold))
-                        Text("Installs to ~/.local/share/ah/server and runs via launchd + tmux so your sessions keep running even when you quit this app.")
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
-                    }
-                } icon: {
-                    Image(systemName: "desktopcomputer").foregroundStyle(theme.accent)
-                }
-                .ahRow()
+        MacSetupPage {
+            top
+        } content: {
+            serverGroup
+            if manager.state != .running && manager.state != .checking {
+                requirementsGroup
             }
-        } header: {
-            Text("Local server")
-        } footer: {
-            Text("Listens only on 127.0.0.1:\(String(LocalHostConfig.defaultPort)). You can enable Tailscale Serve later in Settings → Hosts and Security to reach this Mac from your iPhone or iPad.")
-        }
-
-        if manager.state != .running {
-            Section {
-                ForEach(manager.prereqs) { req in
-                    HStack(spacing: 10) {
-                        Image(systemName: req.satisfied ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundStyle(req.satisfied ? theme.done : theme.limited)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(req.name).font(.ah(.callout))
-                            Text(req.detail).font(.ah(.caption)).foregroundStyle(theme.muted)
-                        }
-                        Spacer()
+            if needsManualCode {
+                MacFormGroup("Setup Code", footer: Text("Agent House is running from a folder of its own. Run \(Text.code("ah auth code")) there and paste the code here.")) {
+                    MacFieldRow("Setup code") {
+                        TextField("XXXXX-XXXXX", text: $manualCode)
+                            .font(.ahMono(.body))
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("localSetupCode")
                     }
-                    .ahRow()
                 }
-                if !manager.missingPrereqs.isEmpty {
-                    if manager.brewPath != nil {
-                        Button {
-                            Task { await manager.installMissingPrereqs() }
-                        } label: {
-                            Label("Install Missing Tools with Homebrew", systemImage: "shippingbox")
-                        }
-                        .disabled(manager.busy)
-                        .ahRow()
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Homebrew isn’t installed yet. Install it in Terminal, then click Re-check:")
-                                .font(.ah(.caption))
+            }
+            MacFormGroup("This Mac", footer: Text("Other devices list this Mac by this name.")) {
+                if manager.state != .running {
+                    Toggle(isOn: $installHooks) {
+                        VStack(alignment: .leading, spacing: MacSpace.line) {
+                            Text("Install Claude Code and Codex hooks")
+                            Text("Agent House then knows at once when an agent is working, waiting for approval or done.")
+                                .font(.ah(.footnote))
                                 .foregroundStyle(theme.muted)
-                            HStack {
-                                Text(Self.brewInstallCommand)
-                                    .font(.ahMono(.caption2))
-                                    .lineLimit(2)
-                                    .textSelection(.enabled)
-                                Spacer()
-                                Button("Copy") { UIPasteboard.general.string = Self.brewInstallCommand }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                            }
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .ahRow()
                     }
-                }
-                Button {
-                    Task { await manager.refresh() }
-                } label: {
-                    Label("Re-check Prerequisites", systemImage: "arrow.clockwise")
-                }
-                .disabled(manager.busy)
-                .ahRow()
-            } header: {
-                Text("Requirements")
-            }
-
-            Section {
-                Toggle("Install Claude Code & Codex hooks", isOn: $installHooks)
+                    .toggleStyle(.switch)
+                    .tint(theme.accentStrong)
                     .disabled(manager.busy)
-                    .ahRow()
-            } footer: {
-                Text("Hooks let Agent House know right away when an agent is working, waiting for approval, or finished.")
-            }
-        }
-
-        if manager.state == .running && manager.checkoutPath == nil {
-            Section {
-                TextField("Setup code", text: $manualCode)
-                    .font(.ahMono(.title3))
-                    .autocorrectionDisabled()
-                    .ahRow()
-            } header: {
-                Text("Setup code")
-            } footer: {
-                Text("Agent House is running from a custom folder. Run `ah auth code` there and paste the code here.")
-            }
-        }
-
-        Section("This device’s name") {
-            TextField("Name", text: $label)
-                .ahRow()
-        }
-
-        if let phase = manager.phase {
-            Section {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(phase).font(.ah(.callout))
-                    Spacer()
-                    Button("Cancel", role: .destructive) { manager.cancelActiveCommand() }
-                        .buttonStyle(.borderless)
                 }
-                .ahRow()
-            }
-        }
-
-        if !manager.logLines.isEmpty {
-            Section {
-                DisclosureGroup("Setup output (\(manager.logLines.count) lines)", isExpanded: $showLog) {
-                    ScrollView {
-                        Text(manager.logLines.joined(separator: "\n"))
-                            .font(.ahMono(.caption2))
-                            .foregroundStyle(theme.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
-                    .frame(maxHeight: 160)
+                MacFieldRow("Device name") {
+                    TextField("Name", text: $label)
+                        .accessibilityIdentifier("deviceLabel")
                 }
-                .ahRow()
             }
-        }
-
-        if let error = manualError ?? manager.error {
-            Section {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(theme.danger)
-                    .ahRow()
-            }
-        }
-
-        Section {
-            if alreadyConnected {
-                Label("This Mac is already connected.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(theme.done)
-                    .ahRow()
-            } else {
-                Button {
-                    Task { await runPrimaryAction() }
-                } label: {
-                    Group {
-                        if manager.busy {
-                            ProgressView().tint(theme.accentInk)
-                        } else {
-                            Text(primaryButtonTitle).fontWeight(.semibold)
+            if !manager.logLines.isEmpty {
+                MacFormGroup {
+                    DisclosureGroup("Setup output (\(manager.logLines.count) lines)", isExpanded: $showLog) {
+                        ScrollView {
+                            Text(manager.logLines.joined(separator: "\n"))
+                                .font(.ahMono(.caption))
+                                .foregroundStyle(theme.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
                         }
+                        .frame(maxHeight: 160)
+                        .padding(.top, MacSpace.s)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+                    .tint(theme.text2)
                 }
-                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .disabled(!canRunPrimaryAction)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
+            if let error = manualError ?? manager.error {
+                Banner(text: error, tone: .error)
+            }
+        } actions: {
+            actionBar
         }
         .task { await manager.refresh() }
     }
 
+    // MARK: The server
+
+    private var serverGroup: some View {
+        MacFormGroup("Local Server", footer: Text("Agent House listens only on 127.0.0.1:\(port). To reach this Mac from an iPhone or iPad, turn on Tailscale Serve later in Settings → Hosts and Security.")) {
+            HStack(alignment: .center, spacing: MacSpace.m) {
+                MacSymbolTile(symbol: "desktopcomputer", tint: manager.state == .running ? theme.done : theme.accent)
+                VStack(alignment: .leading, spacing: MacSpace.line) {
+                    Text(serverTitle).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                    serverDetail
+                        .font(.ah(.footnote))
+                        .foregroundStyle(theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                serverBadge
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var serverTitle: String {
+        switch manager.state {
+        case .checking: "Checking this Mac…"
+        case .running: "Agent House is running on this Mac"
+        case .installedStopped: "Agent House is installed on this Mac"
+        case .notInstalled: "Host Agent House on this Mac"
+        }
+    }
+
+    private var serverDetail: Text {
+        switch manager.state {
+        case .checking:
+            return Text("Looking for Agent House and the tools it needs.")
+        case .running:
+            if let path = manager.checkoutPath { return Text("127.0.0.1:\(port) · \(Text.code(path))") }
+            return Text("127.0.0.1:\(port)")
+        case .installedStopped:
+            return Text(verbatim: manager.checkoutPath ?? manager.defaultInstallPath).font(.ahMono(.footnote))
+        case .notInstalled:
+            return Text("Installs in \(Text.code("~/.local/share/ah/server")) and runs under launchd and tmux, so your sessions keep running after you quit the app.")
+        }
+    }
+
+    @ViewBuilder
+    private var serverBadge: some View {
+        switch manager.state {
+        case .checking: ProgressView().controlSize(.small)
+        case .running: MacStatusBadge(title: "Running", color: theme.done)
+        case .installedStopped: MacStatusBadge(title: manager.isBuilt ? "Stopped" : "Not built", color: theme.limited)
+        case .notInstalled: MacStatusBadge(title: "Not set up", color: theme.faint)
+        }
+    }
+
+    // MARK: Requirements
+
+    private var requirementsGroup: some View {
+        MacFormGroup("Requirements") {
+            ForEach(manager.prereqs) { req in
+                HStack(spacing: MacSpace.s) {
+                    Image(systemName: req.satisfied ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.ah(.body))
+                        .foregroundStyle(req.satisfied ? theme.done : theme.limited)
+                        .accessibilityLabel(req.satisfied ? "Installed" : "Missing")
+                    Text(req.name).foregroundStyle(theme.text)
+                    Spacer(minLength: 8)
+                    if req.satisfied {
+                        Text(verbatim: Self.shortVersion(req))
+                            .font(.ahMono(.footnote))
+                            .foregroundStyle(theme.muted)
+                            .textSelection(.enabled)
+                    } else {
+                        Text(req.detail).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.limited)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if !manager.missingPrereqs.isEmpty, manager.brewPath == nil {
+                VStack(alignment: .leading, spacing: MacSpace.s) {
+                    Text("Homebrew isn’t installed. Install it in Terminal, then check again:")
+                        .font(.ah(.footnote))
+                        .foregroundStyle(theme.muted)
+                    HStack(spacing: MacSpace.s) {
+                        Text(verbatim: Self.brewInstallCommand)
+                            .font(.ahMono(.caption))
+                            .foregroundStyle(theme.text2)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, MacSpace.s)
+                            .padding(.vertical, MacSpace.xs)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(theme.sunken, in: RoundedRectangle(cornerRadius: MacSpace.corner - MacSpace.xs, style: .continuous))
+                        Button("Copy") { UIPasteboard.general.string = Self.brewInstallCommand }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+            }
+            HStack(spacing: MacSpace.s) {
+                Spacer()
+                Button {
+                    Task { await manager.refresh() }
+                } label: {
+                    Label("Check Again", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("recheckPrereqs")
+                if !manager.missingPrereqs.isEmpty, manager.brewPath != nil {
+                    Button {
+                        Task { await manager.installMissingPrereqs() }
+                    } label: {
+                        Label("Install with Homebrew", systemImage: "shippingbox")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("installPrereqs")
+                }
+            }
+            .disabled(manager.busy)
+        }
+    }
+
+    /// "git version 2.54.0 (Apple Git-157)" → "2.54.0"; "tmux 3.8" → "3.8".
+    static func shortVersion(_ req: LocalHostConfig.Prereq) -> String {
+        guard let version = req.version, let match = version.firstMatch(of: /\d+(\.\d+)+[a-z]?/) else { return req.detail }
+        return String(match.output.0)
+    }
+
+    // MARK: The bottom bar
+
+    @ViewBuilder
+    private var actionBar: some View {
+        if let phase = manager.phase {
+            ProgressView().controlSize(.small)
+            Text(phase).font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+            Spacer(minLength: 12)
+            Button("Cancel", role: .cancel) { manager.cancelActiveCommand() }
+                .buttonStyle(.bordered)
+        } else if alreadyConnected {
+            Label("This Mac is already connected.", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(theme.done)
+            Spacer()
+        } else {
+            if let hint = primaryHint {
+                Text(hint).font(.ah(.footnote)).foregroundStyle(theme.muted).lineLimit(2)
+            }
+            Spacer(minLength: 12)
+            Button {
+                Task { await runPrimaryAction() }
+            } label: {
+                Text(primaryButtonTitle).fontWeight(.semibold).frame(minWidth: MacSpace.button)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(theme.accentStrong)
+            .keyboardShortcut(.defaultAction)
+            .disabled(!canRunPrimaryAction)
+            .accessibilityIdentifier("setUpThisMac")
+        }
+    }
+
+    /// Why the main button can't go yet.
+    private var primaryHint: String? {
+        guard !manager.busy else { return nil }
+        switch manager.state {
+        case .checking: return nil
+        case .running: return needsManualCode && manualCode.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a setup code to connect." : nil
+        case .installedStopped, .notInstalled:
+            let missing = manager.missingPrereqs.map(\.name)
+            guard !missing.isEmpty else { return nil }
+            return "Install \(ListFormatter.localizedString(byJoining: missing)) to continue."
+        }
+    }
+
     private var primaryButtonTitle: String {
         switch manager.state {
-        case .checking: return "Checking…"
-        case .running: return "Connect to This Mac"
-        case .installedStopped: return manager.isBuilt ? "Start & Connect This Mac" : "Build, Start & Connect This Mac"
-        case .notInstalled: return "Install & Start on This Mac"
+        case .checking, .notInstalled: return "Set Up This Mac"
+        case .running: return "Connect"
+        case .installedStopped: return manager.isBuilt ? "Start and Connect" : "Build and Connect"
         }
     }
 
@@ -237,7 +276,7 @@ struct LocalHostSetupSections: View {
         switch manager.state {
         case .checking: return false
         case .running:
-            if manager.checkoutPath == nil {
+            if needsManualCode {
                 return !manualCode.trimmingCharacters(in: .whitespaces).isEmpty
             }
             return true
@@ -249,7 +288,7 @@ struct LocalHostSetupSections: View {
     private func runPrimaryAction() async {
         showLog = true
         manualError = nil
-        if manager.state == .running && manager.checkoutPath == nil {
+        if needsManualCode {
             let trimmed = manualCode.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { return }
             do {
@@ -320,7 +359,7 @@ struct LocalHostSettingsSection: View {
                 if !connectedLocally {
                     Button("Connect to This Mac", systemImage: "link") {
                         Task {
-                            let label = DeviceDescriptor.macName(hostName: ProcessInfo.processInfo.hostName)
+                            let label = DeviceDescriptor.thisMacName
                             if let account = await manager.connectThisMac(app: scene.app, label: label, installHooks: false) {
                                 scene.useAccount(account.origin)
                                 scene.toast("Connected to this Mac")
