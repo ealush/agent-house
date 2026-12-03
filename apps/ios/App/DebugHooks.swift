@@ -9,6 +9,10 @@ import UIKit
 /// - `AH_SNAPSHOT_DIR=<folder>`: each `notifyutil -p dev.ealush.ah.native.snapshot` writes
 ///   every window, as the app draws it, to `<folder>/window-N.png`, and its topmost sheet to
 ///   `window-N-sheet.png` (no screen recording permission involved).
+/// - `AH_DEBUG_OPEN=<agenthub: link>` follows that link in the window a few seconds after
+///   launch (once a pairing has had time to land), without asking LaunchServices: another
+///   copy of the app (an installed one) would get the link.
+/// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
     static func install(app: AppModel) {
@@ -26,6 +30,14 @@ enum DebugHooks {
                         trace("pairing failed: \(APIError.wrap(error).message)")
                     }
                 }
+            }
+        }
+        if let link = environment["AH_DEBUG_OPEN"].flatMap(URL.init(string:)).flatMap(AppLink.init(url:)) {
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+                trace("opening \(environment["AH_DEBUG_OPEN"] ?? "-"): \(model?.follow(link) ?? false)")
             }
         }
         if let folder = environment["AH_SNAPSHOT_DIR"] {
