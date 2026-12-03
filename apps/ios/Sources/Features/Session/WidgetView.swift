@@ -76,7 +76,7 @@ struct WidgetView: View {
                         .background(picked == i ? theme.accent.opacity(0.15) : theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .disabled(answered || (picked != nil && picked != i))
                 }
             }
@@ -143,7 +143,7 @@ struct WidgetView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover()
                     .disabled({ if case .unsupported = link.target { return true } else { return false } }())
                 }
             }

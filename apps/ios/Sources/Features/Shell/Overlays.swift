@@ -428,7 +428,7 @@ struct SwitcherView: View {
                                 Label("See all results for “\(text)”", systemImage: "arrow.right").font(.ah(.callout))
                             }
                             .buttonStyle(.plain)
-                            .hoverEffect(.highlight)
+                            .ahHover()
                             .foregroundStyle(theme.accent)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)

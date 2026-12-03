@@ -148,7 +148,7 @@ struct NewSessionSheet: View {
                                     .overlay(Capsule().stroke(presetID == p.id ? theme.accentStrong : .clear))
                                 }
                                 .buttonStyle(.plain)
-                                .hoverEffect(.highlight)
+                                .ahHover(mac: Capsule())
                                 .accessibilityAddTraits(presetID == p.id ? .isSelected : [])
                             }
                         }
@@ -168,7 +168,7 @@ struct NewSessionSheet: View {
                         } else {
                             Button(action: editFolder) { PathLabel(path: cwd) }
                                 .buttonStyle(.plain)
-                                .hoverEffect(.highlight)
+                                .ahHover()
                                 .accessibilityLabel("Folder \(cwd)")
                                 .accessibilityHint("Edit the path")
                         }
@@ -355,7 +355,7 @@ struct NewSessionSheet: View {
                 .overlay(Capsule().stroke(on ? theme.accentStrong : .clear))
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover(mac: Capsule())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

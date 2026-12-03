@@ -67,7 +67,7 @@ struct LineageSheet: View {
         .buttonStyle(.plain)
         // The one you're in isn't dimmed; it just has nowhere to go.
         .disabled(!openable(node) && !node.current)
-        .hoverEffect(.highlight)
+        .ahHover()
     }
 
     /// How a conversation came from its parent, in a few words.

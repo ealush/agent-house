@@ -862,7 +862,7 @@ struct NewSessionScreen: View {
         .frame(minHeight: chipHeight)
         .glassEffect(danger ? .regular.tint(theme.danger.opacity(0.22)).interactive() : .regular.interactive(), in: Capsule())
         .contentShape(Capsule())
-        .hoverEffect(.highlight)
+        .ahHover(mac: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(value ?? "Default")")
         .accessibilityAddTraits(.isButton)

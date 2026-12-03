@@ -254,7 +254,7 @@ struct ReviewHomeView: View {
         }
         .padding(.vertical, 6)
         .opacity(removing ? 0.55 : 1)
-        .hoverEffect(.highlight)
+        .ahHover()
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 confirmRemove = stack

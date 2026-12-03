@@ -477,8 +477,7 @@ private struct NoteBar: View {
             }
             .foregroundStyle(waiting ? theme.muted : theme.accent)
             .contentShape(Capsule())
-            .contentShape(.hoverEffect, Capsule())
-            .hoverEffect(.highlight)
+            .ahHover(Capsule())
             .touchTarget()
         }
         .buttonStyle(.ahPress)

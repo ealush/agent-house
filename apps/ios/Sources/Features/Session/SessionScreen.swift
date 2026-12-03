@@ -417,7 +417,7 @@ private struct SessionHeader: View {
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: Capsule())
                     .accessibilityLabel("Maximized, pane \(index + 1) of \(leaves.count). Restore the layout")
                 }
                 Spacer(minLength: 4)
@@ -607,7 +607,7 @@ private struct SessionHeader: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover(mac: Capsule())
                 .accessibilityLabel("Open \(match.stackTitle) in Review")
             } else if row.isLocal, row.dto.branch != nil, !session.isSubagent {
                 let opening = scene.openingReviewForSession == session.ref
@@ -633,7 +633,7 @@ private struct SessionHeader: View {
                     .foregroundStyle(theme.text2)
                 }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover(mac: Capsule())
                 .disabled(opening)
                 .accessibilityLabel("Open or start Review for this session")
             }

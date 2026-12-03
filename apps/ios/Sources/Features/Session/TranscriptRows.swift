@@ -567,7 +567,7 @@ private struct PartView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover()
                     .accessibilityLabel(showReasoning ? "Hide thinking" : "Show thinking")
                     if showReasoning {
                         MarkdownView(text, compact: true).foregroundStyle(theme.muted)
@@ -623,7 +623,7 @@ private struct ToolGroupView: View {
                         .foregroundStyle(folded.failed > 0 ? theme.danger : theme.muted)
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover()
                     if unfolded { rows(steps) }
                 }
                 rows(said)
@@ -636,7 +636,7 @@ private struct ToolGroupView: View {
                     }
                         .font(.ah(.footnote))
                         .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
+                        .ahHover()
                         .foregroundStyle(theme.muted)
                 }
                 rows(Array(calls.suffix(calls.count - hidden)))
@@ -695,7 +695,7 @@ struct ToolRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hoverEffect(.highlight)
+            .ahHover()
             .accessibilityLabel("\(view.label) \(view.summary), \(view.status.accessibilityLabel)")
             .accessibilityHint(open ? "Collapses the details" : "Shows the details")
             if open {
@@ -718,7 +718,7 @@ struct ToolRowView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.accent)
-                .hoverEffect(.highlight)
+                .ahHover()
                 .accessibilityHint("Opens the conversation of the agent this spawned")
             }
         }
@@ -823,7 +823,7 @@ private struct ToolBodyView: View {
                 Label(path, systemImage: "doc.text").font(.ahMono(.caption)).lineLimit(1).truncationMode(.head)
             }
             .buttonStyle(.plain)
-            .hoverEffect(.highlight)
+            .ahHover()
             .foregroundStyle(theme.accent)
         }
     }
@@ -946,7 +946,7 @@ struct WorkingRow: View {
         if let steps {
             Button(action: toggleSteps) { line.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover()
                 .accessibilityHint(steps ? "Hides its steps" : "Shows its steps")
         } else {
             line
@@ -1101,7 +1101,7 @@ struct StartConversation: View {
                     .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover(mac: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
         if !recent.isEmpty {
@@ -1126,7 +1126,7 @@ struct StartConversation: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover()
                 }
             }
         }

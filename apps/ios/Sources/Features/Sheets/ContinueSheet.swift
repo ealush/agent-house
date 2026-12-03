@@ -125,7 +125,7 @@ private struct PortableContinue: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(preset.id == model.source.agent ? "\(preset.name), same agent: resume or fork" : preset.name)
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .hoverEffect(.highlight)
+                    .ahHover()
                     .id(preset.id)
                 }
             }

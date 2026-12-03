@@ -205,8 +205,7 @@ struct AttachmentTile: View {
                 if shape == .card { card } else { picture }
             }
             .quickLookOrigin(origin, id: attachment.source)
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .hoverEffect(.lift)
+            .ahHover(RoundedRectangle(cornerRadius: 12, style: .continuous), lift: true)
         }
         .buttonStyle(TilePress())
         .disabled(hostFiles?.open == nil)

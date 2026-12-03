@@ -585,7 +585,7 @@ private struct ScreenChoicesView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover()
                 .disabled(cursor.sent != nil)
             }
         }
@@ -841,7 +841,7 @@ struct QuestionFormView: View {
             .modifier(CursorRing(on: keys.focused && model.cursor == .option(qi, oi)))
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover()
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -900,7 +900,7 @@ struct QuestionFormView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hoverEffect(.highlight)
+            .ahHover()
             .modifier(CursorRing(on: keys.focused && model.cursor == .other(qi)))
         }
     }

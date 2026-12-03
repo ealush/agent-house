@@ -38,7 +38,7 @@ struct SidebarView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
                 SessionListView(scene: scene, hub: hub, selection: scene.workspace.focusedKey)
@@ -59,7 +59,7 @@ struct SidebarView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Button { scene.perform("new-note") } label: {
                         Text("Note")
                             .font(.ah(.callout).weight(.medium))
@@ -72,7 +72,7 @@ struct SidebarView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel("New Note")
                     .help("New Note")
                 }
@@ -660,7 +660,7 @@ private struct PaneStrip: View {
                         .foregroundStyle(active ? theme.text : theme.muted)
                     }
                     .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: Capsule())
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
@@ -697,7 +697,7 @@ private struct ZoomBadge: View {
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover(mac: Capsule())
         .padding(10)
         .accessibilityLabel("Maximized, pane \(index + 1) of \(count). Restore the layout")
     }
@@ -902,7 +902,7 @@ private struct ChooserContent: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover()
     }
 }
 
@@ -923,7 +923,7 @@ private struct SeamHandle: View {
             .frame(width: seam.row ? thickness : box.w * size.width, height: seam.row ? box.h * size.height : thickness)
             .contentShape(Rectangle())
             .offset(x: x, y: y)
-            .hoverEffect(.highlight)
+            .ahHover()
             .gesture(DragGesture(coordinateSpace: .named("workspace")).onChanged { value in
                 if !dragging {
                     dragging = true

@@ -168,7 +168,7 @@ private struct ClaimRow: View {
                                 .background(theme.tile, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .hoverEffect(.highlight)
+                            .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
                             .accessibilityLabel("Go to \(e.label), \(e.side.rawValue): \(e.text)")
                         }
                     }
@@ -238,7 +238,7 @@ private struct DependencyDiagram: View {
                             .opacity(picked != nil && picked != node.id && !graph.edges.contains { ($0.from == picked && $0.to == node.id) || ($0.to == picked && $0.from == node.id) } ? 0.4 : 1)
                         }
                         .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
+                        .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .offset(x: rect.minX, y: rect.minY)
                     }
                 }
