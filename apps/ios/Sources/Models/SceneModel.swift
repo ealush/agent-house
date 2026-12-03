@@ -901,6 +901,8 @@ final class SceneModel {
 
     /// Open a session: in a split it replaces the focused pane, on a phone it pushes.
     func open(_ key: String) {
+        let from = place
+        defer { noteVisit(from: from) }
         overtakeRestore()
         // Made now, not when its screen first draws: the transcript, draft and queue are on
         // their way while the screen comes in. A new one says it's in focus as it opens.
@@ -1007,6 +1009,8 @@ final class SceneModel {
 
     /// A page (Inbox, History, Review…): leaves the split.
     func show(_ page: SceneSnapshot.Route) {
+        let from = place
+        defer { noteVisit(from: from) }
         overtakeRestore()
         workspace.leaveSplit()
         route = page
@@ -1402,6 +1406,8 @@ final class SceneModel {
         case "command-palette", "switcher", "new-session", "new-project", "cycle-prev", "cycle-next", "go-inbox", "go-review",
              "go-search", "go-settings", "worktrees", "show-shortcuts", "reload-page", "focus-sidebar", "scratchpad":
             return true
+        case "go-back": return history.canGoBack
+        case "go-forward": return history.canGoForward
         case "go-jobs": return hub?.jobs != nil
         case "go-usage": return hub?.shownState?.supports("usage") == true
         case "toggle-sidebar": return !narrow
@@ -1510,6 +1516,8 @@ final class SceneModel {
         case "go-inbox": show(.inbox)
         case "go-review": show(.review(ReviewRoute()))
         case "go-search": openSearch()
+        case "go-back": goBack()
+        case "go-forward": goForward()
         case "go-settings": sheet = .settings(nil)
         case "worktrees": sheet = .worktrees
         case "go-jobs": sheet = .jobs
@@ -1835,6 +1843,34 @@ final class SceneModel {
     func shareLink(to place: Place) {
         guard let url = link(to: place) else { return }
         share(url)
+    }
+
+    /// Where this window has been, for Back and Forward.
+    private(set) var history = NavigationHistory()
+    /// Going Back or Forward: the move isn't a visit of its own.
+    private var traversing = false
+
+    private func noteVisit(from: Place) {
+        guard !traversing, restored else { return }
+        history.visit(from: from, to: place)
+    }
+
+    /// Back (⌘[ on the Mac): where this window was before.
+    func goBack() {
+        guard let target = history.goBack(from: place) else { return }
+        traverse(to: target)
+    }
+
+    /// Forward (⌘] on the Mac): where Back came from.
+    func goForward() {
+        guard let target = history.goForward(from: place) else { return }
+        traverse(to: target)
+    }
+
+    private func traverse(to target: Place) {
+        traversing = true
+        defer { traversing = false }
+        go(target)
     }
 
     /// Where this window is, as a place a link can name (the focused session with its view).

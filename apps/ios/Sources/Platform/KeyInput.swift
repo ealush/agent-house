@@ -97,6 +97,7 @@ enum MenuCommands {
             .section(["terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset"]),
         ]),
         (.own(.navigate, "Go"), [
+            .section(["go-back", "go-forward"]),
             .section(["switcher", "go-to-session"]),
             .section(["cycle-prev", "cycle-next"]),
             .numberedSessions,
