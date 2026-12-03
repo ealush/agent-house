@@ -5,7 +5,7 @@ import Foundation
 /// is shown as text, but for an `<img>`, read as the picture it names (its `src` and `alt`,
 /// nothing else), as agents write them in a table of screenshots. Links keep their URL for the
 /// view to vet before opening.
-enum MarkdownBlock: Equatable, Sendable {
+enum MarkdownBlock: Hashable, Sendable {
     case heading(level: Int, [MarkdownInline])
     case paragraph([MarkdownInline])
     case code(language: String?, text: String)
@@ -16,13 +16,13 @@ enum MarkdownBlock: Equatable, Sendable {
     /// Raw HTML from the source: shown as text, never rendered.
     case html(String)
 
-    struct ListItem: Equatable, Sendable {
+    struct ListItem: Hashable, Sendable {
         /// nil: not a task; true/false: a checked/unchecked task box.
         var task: Bool?
         var blocks: [MarkdownBlock]
     }
 
-    enum Alignment: Equatable, Sendable { case leading, center, trailing, none }
+    enum Alignment: Hashable, Sendable { case leading, center, trailing, none }
 
     /// Text alone, which one run of selectable text can hold: a heading, a paragraph without
     /// images, or a list whose items hold only such paragraphs and lists.
@@ -43,7 +43,7 @@ enum MarkdownBlock: Equatable, Sendable {
 }
 
 /// A block as it was written (`Markdown.sources`): its lines, and a list's items' lines each.
-struct MarkdownSource: Equatable, Sendable {
+struct MarkdownSource: Hashable, Sendable {
     var text: String
     var items: [String] = []
 }
@@ -54,7 +54,7 @@ enum MarkdownRun: Equatable, Sendable {
     case block(MarkdownBlock)
 }
 
-indirect enum MarkdownInline: Equatable, Sendable {
+indirect enum MarkdownInline: Hashable, Sendable {
     case text(String)
     case code(String)
     case emphasis([MarkdownInline])

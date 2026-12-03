@@ -307,9 +307,7 @@ private struct TranscriptCollectionHost: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: TranscriptController, context: Context) {
-        controller.theme = theme
-        controller.hostFiles = hostFiles
-        controller.reduceMotion = context.environment.accessibilityReduceMotion
+        controller.applyEnvironment(theme: theme, hostFiles: hostFiles, reduceMotion: context.environment.accessibilityReduceMotion)
         controller.update(content)
     }
 }
@@ -369,6 +367,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     private var dataSource: UICollectionViewDiffableDataSource<Int, TranscriptItem>!
     private var content = TranscriptContent()
     private var blocksByID: [String: (block: FeedBlock, index: Int)] = [:]
+    /// Monotonic versions so a recycled cell handed back for the same unchanged item skips
+    /// rebuilding its `UIHostingConfiguration`.
+    private var globalVersion = 0
+    private var itemVersions: [TranscriptItem: Int] = [:]
     private var anchor: Anchor = .end
     private var top: CGFloat = 0
     private var bottom: CGFloat = 0
@@ -456,7 +458,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
         let registration = UICollectionView.CellRegistration<TranscriptCell, TranscriptItem> { [weak self] cell, _, item in
             guard let self else { return }
+            let token = TranscriptCell.Token(item: item, global: self.globalVersion, version: self.itemVersions[item] ?? 0, isLive: self.session.isLive)
+            if cell.configuredToken == token, cell.contentConfiguration != nil {
+                return
+            }
             cell.item = item
+            cell.configuredToken = token
             // A row growing or folding in an animation is drawn inside its cell as it goes. Not a
             // message on its way, whose "Sending…" hangs below it.
             cell.clipsRow = { if case .outgoing = item { false } else { true } }()
@@ -605,9 +612,21 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     // MARK: Content
 
+    func applyEnvironment(theme: Theme, hostFiles: HostFiles?, reduceMotion: Bool) {
+        if self.theme != theme || self.reduceMotion != reduceMotion {
+            globalVersion &+= 1
+        }
+        self.theme = theme
+        self.hostFiles = hostFiles
+        self.reduceMotion = reduceMotion
+    }
+
     func update(_ new: TranscriptContent) {
         guard new != content else { return }
         let old = content
+        if new.epoch != old.epoch || new.stepsHidden != old.stepsHidden || new.pictureLook != old.pictureLook {
+            globalVersion &+= 1
+        }
         let oldItems = Set(dataSource.snapshot().itemIdentifiers)
         // A page going in above that carries on the turn at the top: the turn comes back keyed
         // by the page's first entry. It stays the row it was (a new one would go in at its
@@ -647,7 +666,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         var changed: [TranscriptItem] = []
         for (index, block) in new.blocks.enumerated() where oldItems.contains(item(block.id)) {
             let last = index == new.blocks.count - 1
-            if let was = oldBlocks[item(block.id)], was.0 == block, was.1 == last, old.pictureLook == new.pictureLook, old.ends[block.id] == new.ends[block.id], old.dayBreaks[block.id] == new.dayBreaks[block.id], (old.linked == block.id) == (new.linked == block.id), old.highlightNonce == new.highlightNonce || new.linked != block.id { continue }
+            if let was = oldBlocks[item(block.id)], was.0 == block, was.1 == last, old.stepsHidden == new.stepsHidden, old.pictureLook == new.pictureLook, old.ends[block.id] == new.ends[block.id], old.dayBreaks[block.id] == new.dayBreaks[block.id], (old.linked == block.id) == (new.linked == block.id), old.highlightNonce == new.highlightNonce || new.linked != block.id { continue }
             changed.append(item(block.id))
         }
         for item in new.outgoing where oldItems.contains(.outgoing(item.id)) && old.outgoing.first(where: { $0.id == item.id }) != item {
@@ -655,6 +674,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
         if oldItems.contains(.working), new.working != nil, old.working != new.working || old.blocks.last?.id != new.blocks.last?.id { changed.append(.working) }
         if oldItems.contains(.older), new.hasOlder, old.loadingOlder != new.loadingOlder { changed.append(.older) }
+        for changedItem in changed { itemVersions[changedItem, default: 0] &+= 1 }
         snapshot.reconfigureItems(changed)
 
         // What you send, and the agent setting to work on it, come in moving; the transcript
@@ -686,6 +706,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // Answered while you read it: back to the end, where the conversation goes on.
         if !new.ask, case .row(.ask, _) = anchor { anchor = .end }
         arriving.formIntersection(snapshot.itemIdentifiers)
+        for arrivingItem in arriving { itemVersions[arrivingItem, default: 0] &+= 1 }
 
         let more = new.items.count > old.items.count || new.blocks.last != old.blocks.last
         applying = true
@@ -969,6 +990,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         var snapshot = dataSource.snapshot()
         let present = items.filter { snapshot.indexOfItem($0) != nil }
         guard !present.isEmpty else { return }
+        for presentItem in present { itemVersions[presentItem, default: 0] &+= 1 }
         snapshot.reconfigureItems(present)
         applying = true
         dataSource.apply(snapshot, animatingDifferences: false)
@@ -1359,8 +1381,17 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     /// A swipe that starts this close to the screen's left edge is Back, not a quote.
     private static let edgeForBack: CGFloat = 24
 
+    struct Token: Equatable {
+        let item: TranscriptItem
+        let global: Int
+        let version: Int
+        let isLive: Bool
+    }
+
     /// The row it shows now.
     var item: TranscriptItem?
+    /// The version of `item` currently hosted in `contentConfiguration`.
+    var configuredToken: Token?
     private var swipeAction: ((String) -> Void)?
     /// All of the message's words, and whether a swipe takes the block under the finger instead.
     private var swipeText = ""

@@ -73,13 +73,19 @@ struct SelectableProse: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = ProseTextView.make()
+        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize)
+        let key = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
+        let view: ProseTextView
+        if let cached = ProseViewCache.shared.take(for: key) {
+            view = cached.view
+            context.coordinator.shown = (blocks, look, sources)
+            context.coordinator.cacheKey = key
+            context.coordinator.fits = cached.fits
+        } else {
+            view = ProseTextView.make()
+        }
         view.delegate = context.coordinator
-        // A brief tap on the words, off a link: the message's actions (`\.messageTapped`).
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        tap.cancelsTouchesInView = false
-        tap.delegate = context.coordinator
-        view.addGestureRecognizer(tap)
+        view.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
         return view
     }
 
@@ -87,13 +93,27 @@ struct SelectableProse: UIViewRepresentable {
         context.coordinator.menu = menu
         context.coordinator.openURL = openURL
         context.coordinator.messageTapped = messageTapped
+        (view as? ProseTextView)?.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
         // Only new words or a new look replace the text: replacing it drops a selection.
         let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize)
         guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
         context.coordinator.shown = (blocks, look, sources)
+        context.coordinator.cacheKey = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
         view.attributedText = ProseText(theme: theme, compact: compact).text(blocks, sources: sources)
         context.coordinator.fits = [:]
         view.invalidateIntrinsicContentSize()
+    }
+
+    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        view.delegate = nil
+        if let prose = view as? ProseTextView {
+            prose.onTap = nil
+            if let key = coordinator.cacheKey {
+                ProseViewCache.shared.park(prose, fits: coordinator.fits, for: key)
+            }
+        }
+        coordinator.cacheKey = nil
+        coordinator.fits = [:]
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
@@ -107,7 +127,7 @@ struct SelectableProse: UIViewRepresentable {
         return fit
     }
 
-    struct Look: Equatable {
+    struct Look: Hashable {
         let theme: Theme
         let compact: Bool
         let scheme: ColorScheme
@@ -115,28 +135,14 @@ struct SelectableProse: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate {
         var menu: TextMenu?
         var openURL: OpenURLAction?
         var messageTapped: (@MainActor @Sendable () -> Void)?
         var shown: (blocks: [MarkdownBlock], look: Look, sources: [MarkdownSource]?)?
+        fileprivate var cacheKey: ProseViewCache.Key?
         /// The shown words' measured size at each proposed width, cleared when the text changes.
         var fits: [CGFloat: CGSize] = [:]
-
-        @objc func tapped(_ tap: UITapGestureRecognizer) {
-            guard let messageTapped, let view = tap.view as? ProseTextView, let text = view.attributedText else { return }
-            // A tap that lets go of a selection, or opens a link, does only that.
-            guard !view.selectedAtTouch else { return }
-            if let position = view.closestPosition(to: tap.location(in: view)) {
-                let index = view.offset(from: view.beginningOfDocument, to: position)
-                for i in [index, index - 1] where i >= 0 && i < text.length {
-                    if text.attribute(.link, at: i, effectiveRange: nil) != nil { return }
-                }
-            }
-            messageTapped()
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             let selected = (textView.attributedText.string as NSString).substring(with: range)
@@ -182,20 +188,112 @@ struct SelectableProse: UIViewRepresentable {
     }
 }
 
+/// Bounded LRU cache of detached, already-laid-out `ProseTextView` instances keyed by content and
+/// look: scrolling a long conversation recycles cells across turns whose `ForEach` part IDs differ,
+/// and keeping TextKit 2's laid-out text views avoids re-shaping prose when scrolling back.
+@MainActor
+private final class ProseViewCache {
+    struct Key: Hashable {
+        let blocks: [MarkdownBlock]
+        let look: SelectableProse.Look
+        let sources: [MarkdownSource]?
+    }
+
+    struct Entry {
+        let key: Key
+        let view: ProseTextView
+        let fits: [CGFloat: CGSize]
+    }
+
+    static let shared = ProseViewCache()
+    private static let limit = 64
+    private var entries: [Entry] = []
+    private var index: [Key: [Int]] = [:]
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.evictAll() }
+        }
+    }
+
+    func take(for key: Key) -> Entry? {
+        guard var positions = index[key], !positions.isEmpty else { return nil }
+        while let pos = positions.popLast() {
+            let entry = entries[pos]
+            guard entry.view.superview == nil, entry.view.window == nil else { continue }
+            remove(at: pos)
+            return entry
+        }
+        index[key] = nil
+        return nil
+    }
+
+    func park(_ view: ProseTextView, fits: [CGFloat: CGSize], for key: Key) {
+        view.prepareForCache()
+        entries.append(Entry(key: key, view: view, fits: fits))
+        index[key, default: []].append(entries.count - 1)
+        if entries.count > Self.limit {
+            remove(at: 0)
+        }
+    }
+
+    func evictAll() {
+        entries.removeAll(keepingCapacity: false)
+        index.removeAll(keepingCapacity: false)
+    }
+
+    private func remove(at pos: Int) {
+        entries.remove(at: pos)
+        index.removeAll(keepingCapacity: true)
+        for (i, entry) in entries.enumerated() {
+            index[entry.key, default: []].append(i)
+        }
+    }
+}
+
 /// The prose's text view: what it has selected goes once it stops being the first responder,
 /// and a tap anywhere in the transcript lets the selection go (`dropSelection`).
-final class ProseTextView: UITextView {
+final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     /// Words were selected when this touch began: a tap then only lets them go.
     private(set) var selectedAtTouch = false
     /// Whether the last `dropSelection` let words go. A tap on the words makes their view the
     /// first responder with nothing selected, so its answering says nothing by itself.
     static var dropped = false
+    /// Brief tap on prose off a link: forwards to the current `SelectableProse`'s `messageTapped`.
+    var onTap: (() -> Void)?
 
     /// The chips behind its @files (`MentionChip`), and the text they were laid out for.
     private var chips: [UIView] = []
     private var chipsFor: (text: NSAttributedString, width: CGFloat)?
     /// Its chips, for a swipe that drags a block to take them with it.
     var chipViews: [UIView] { chips }
+
+    func prepareForCache() {
+        onTap = nil
+        delegate = nil
+        selectedAtTouch = false
+        if selectedRange.length > 0 { selectedRange = NSRange(location: 0, length: 0) }
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard let onTap, let text = attributedText else { return }
+        // A tap that lets go of a selection, or opens a link, does only that.
+        guard !selectedAtTouch else { return }
+        if let position = closestPosition(to: tap.location(in: self)) {
+            let index = offset(from: beginningOfDocument, to: position)
+            for i in [index, index - 1] where i >= 0 && i < text.length {
+                if text.attribute(.link, at: i, effectiveRange: nil) != nil { return }
+            }
+        }
+        onTap()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     override var attributedText: NSAttributedString! {
         didSet { setNeedsLayout() }
@@ -274,6 +372,11 @@ final class ProseTextView: UITextView {
         // Each link run carries the accent itself.
         view.linkTextAttributes = [:]
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // A brief tap on the words, off a link: the message's actions (`\.messageTapped`).
+        let tap = UITapGestureRecognizer(target: view, action: #selector(ProseTextView.tapped(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = view
+        view.addGestureRecognizer(tap)
         return view
     }
 
