@@ -833,13 +833,30 @@
   font-size: var(--type-13);
 }
 
-.gui .reasoning-head span {
+.gui .reasoning-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.gui .reasoning-head > span:last-child {
   display: inline-block;
   transition: transform var(--dur-1);
 }
 
-.gui .reasoning.open .reasoning-head span {
+.gui .reasoning.open .reasoning-head > span:last-child {
   transform: rotate(90deg);
+}
+
+/* Folded, what it thought on one line. */
+.gui .reasoning-head .reasoning-peek {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
 }
 
 .gui .reasoning .md {
@@ -972,8 +989,12 @@
   animation: gui-pulse var(--dur-beat) ease-in-out infinite;
 }
 
+/* A step that failed: an ×, not a dot one has to tell by its colour (the app's statusMark). */
 .gui .tool-dot.error {
-  background: var(--danger);
+  border-radius: 0;
+  background:
+    linear-gradient(45deg, transparent 40%, var(--danger) 40% 60%, transparent 60%),
+    linear-gradient(-45deg, transparent 40%, var(--danger) 40% 60%, transparent 60%);
 }
 
 @keyframes gui-pulse {
@@ -1937,4 +1958,104 @@
 
 :where(:root:not([data-touch])) .gui .gui-starter:hover {
   border-color: var(--accent-line);
+}
+
+/* Under the last of a turn that ended (BlockView): how long it took, and when (the app's TurnFooter). */
+.gui .turn-footer {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: var(--type-11);
+}
+
+.gui .turn-footer .grow {
+  flex: 1;
+}
+
+/* What the agent is at, beside "Working" (the app's activity glyphs): three dots for anything,
+   three bars for a command, two scanning bars for files. Still under Reduce Motion. */
+.gui .activity {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 14px;
+  height: 10px;
+  color: var(--accent);
+}
+
+.gui .activity i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.gui .activity.command i {
+  height: 10px;
+  border-radius: 0;
+  transform-origin: bottom;
+}
+
+.gui .activity.files i {
+  width: 6px;
+  height: 2px;
+}
+
+.gui .activity.files {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.gui .activity.files i:last-child {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gui .activity.generic i {
+    animation: activity-bob var(--dur-beat) ease-in-out infinite;
+  }
+  .gui .activity.generic i:nth-child(2) {
+    animation-delay: calc(var(--dur-beat) / -3);
+  }
+  .gui .activity.generic i:nth-child(3) {
+    animation-delay: calc(var(--dur-beat) / -1.5);
+  }
+  .gui .activity.command i {
+    animation: activity-bar var(--dur-spin) ease-in-out infinite alternate;
+  }
+  .gui .activity.command i:nth-child(2) {
+    animation-duration: var(--dur-beat);
+  }
+  .gui .activity.command i:nth-child(3) {
+    animation-duration: var(--dur-flash);
+  }
+  .gui .activity.files i {
+    animation: activity-scan var(--dur-breathe) ease-in-out infinite alternate;
+  }
+  .gui .activity.files i:nth-child(2) {
+    animation-delay: calc(var(--dur-breathe) / -2);
+  }
+}
+
+@keyframes activity-bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes activity-bar {
+  from {
+    transform: scaleY(0.3);
+  }
+}
+
+@keyframes activity-scan {
+  to {
+    transform: translateX(8px);
+  }
 }

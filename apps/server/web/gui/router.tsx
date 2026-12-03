@@ -22,7 +22,10 @@ function Reasoning({ text }: { text: string }) {
   return (
     <div className={`reasoning ${open ? 'open' : ''}`}>
       <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Thinking <span aria-hidden>›</span>
+        Thinking
+        {/* Folded, its first words on one line (the app's reasoning preview). */}
+        {!open && <span className="reasoning-peek">{text.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim()}</span>}
+        <span aria-hidden>›</span>
       </button>
       {open && <Markdown text={text} />}
     </div>

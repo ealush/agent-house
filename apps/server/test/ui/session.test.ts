@@ -839,3 +839,43 @@ test("desktop: a blip in the connection says nothing; a drop that lasts says it'
   await page.locator('.gui-conn', { hasText: 'Reconnecting…' }).waitFor({ timeout: 5000 });
   await ctx.close();
 });
+
+test('desktop: a turn that ended says how long it took; a failed step is an ×; reasoning folds to its first words', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Turns');
+  await say(uid, 'ERR');
+  await say(uid, 'THINK');
+  await say(uid, 'Time this');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const last = page.locator('.gui-feed > .msg.agent', { hasText: 'Got it: Time this' });
+  await last.waitFor({ timeout: 15_000 });
+  const footer = last.locator('.turn-footer');
+  await footer.waitFor();
+  assert.match(await footer.innerText(), /Done in \d+s/);
+  assert.match(String(await footer.getAttribute('aria-label')), /^The agent took \d+s, finished at /);
+  const failed = page.locator('.tool-dot.error').first();
+  await failed.waitFor();
+  assert.match(await failed.evaluate((el) => getComputedStyle(el).backgroundImage), /linear-gradient/, 'an ×, not a red dot');
+  assert.equal(await failed.getAttribute('aria-label'), 'Failed');
+  const peek = page.locator('.reasoning-peek').last();
+  await peek.waitFor();
+  assert.equal(await peek.innerText(), 'The ranking runs on every patch, so memoize the selector first.');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: while the agent works, a light runs round the box and Working shows what it is at; Reduce Motion: the edge breathes', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Works');
+  await say(uid, 'SLOW long job');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  for (const motion of ['no-preference', 'reduce'] as const) {
+    const { ctx, page, errors } = await open(desktop, uid);
+    await page.emulateMedia({ reducedMotion: motion });
+    const box = page.locator('form.composer.thinking');
+    await box.waitFor({ timeout: 10_000 });
+    const anim = await box.evaluate((el) => getComputedStyle(el, '::after').animationName);
+    assert.equal(anim, motion === 'reduce' ? 'thinking-breathe' : 'thinking-lap');
+    await page.locator('.working .activity.generic').waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});

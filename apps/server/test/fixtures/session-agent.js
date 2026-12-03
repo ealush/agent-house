@@ -3,7 +3,9 @@
 //
 //   ASK        a Bash call waiting on Claude's permission prompt, drawn on screen; any key answers it
 //   SLOW …     a turn that runs 20 s (the screen moving), then its reply; Escape stops it
-//   anything   a reply that says what it got
+//   ERR        a step (Bash) that fails
+//   THINK      a reply with its reasoning before it
+//   anything   a reply that says what it got, 400 ms later (a turn with a length to it)
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -88,7 +90,18 @@ process.stdin.on('data', (chunk) => {
       slow = { ticking, done };
       continue;
     }
-    write('assistant', [{ type: 'text', text: `Got it: ${prompt}` }]);
+    if (prompt === 'ERR') {
+      const id = `toolu_${++tool}`;
+      write('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }]);
+      write('user', [{ type: 'tool_result', tool_use_id: id, content: '2 tests failed', is_error: true }]);
+      write('assistant', [{ type: 'text', text: 'Two tests fail.' }]);
+      continue;
+    }
+    if (prompt === 'THINK') {
+      write('assistant', [{ type: 'thinking', thinking: 'The **ranking** runs on every patch, so memoize the selector first.', signature: 'x' }, { type: 'text', text: 'Memoizing it.' }]);
+      continue;
+    }
     console.log(`RECEIVED:${prompt}`);
+    setTimeout(() => write('assistant', [{ type: 'text', text: `Got it: ${prompt}` }]), 400);
   }
 });
