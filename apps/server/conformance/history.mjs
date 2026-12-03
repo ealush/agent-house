@@ -163,7 +163,8 @@ sc('mid-turn: a message that waited past maxWait goes into the running turn at i
   try {
     await ready(s.uid);
     const done = `DONE${tag()}`, mid = `MID${tag()}`;
-    await send(s.uid, `Use your Bash tool four times, one call after another (four separate tool calls, never in one command, never in the background), each running exactly: ping -c 25 127.0.0.1\nAfter the fourth has finished, reply with the word ${done}.`);
+    // One call outlasts the host's wait (45 s): the message goes in during it, and Claude Code hands it over after it.
+    await send(s.uid, `With your Bash tool, run exactly: ping -c 70 127.0.0.1\nOnce it has finished, run exactly: ping -c 3 127.0.0.1\nThen reply with the word ${done}.`);
     await until(async () => (await view(s.uid))?.status === 'busy', 60_000, 'busy');
     const q = await send(s.uid, `Also reply with the word ${mid} at the end of your answer.`);
     check(q.json?.outcome === 'queued', `queued: ${q.text}`);
