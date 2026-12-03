@@ -107,13 +107,18 @@ async function room(page: Page) {
   });
 }
 
-/** To the top of the conversation, as a reader scrolls (a wheel's turn first: a script's scroll alone keeps the feed on its end). */
+/** To the top of the conversation, as a reader scrolls (a wheel's turn first: a script's scroll alone keeps the feed on its end),
+ *  and there still a moment later: on a slow machine the rest of the history may still be coming in under the first message. */
 async function toTop(page: Page) {
-  await page.locator('.gui-scroll').evaluate((el) => {
-    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
-    el.scrollTo({ top: 0, behavior: 'instant' });
-  });
-  await page.waitForTimeout(300);
+  const scroller = page.locator('.gui-scroll');
+  await until(async () => {
+    await scroller.evaluate((el) => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      el.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await page.waitForTimeout(300);
+    return scroller.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollTop < 2);
+  }, 10_000, 'the feed at its top, and staying there');
 }
 
 let waitingUid = '';
