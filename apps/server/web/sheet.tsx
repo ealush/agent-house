@@ -240,6 +240,8 @@ export function Sheet({ label, className = '', onClose, title, onBack, backLabel
       tabIndex={-1}
       style={style}
       onCancel={(e) => {
+        // Its own Escape, not one a dialog opened inside it bubbles up (dialog.tsx).
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         dismiss();
       }}

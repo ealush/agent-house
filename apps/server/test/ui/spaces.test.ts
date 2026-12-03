@@ -9,7 +9,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -391,5 +391,83 @@ test("phone: a Space's note opens as a note, and Back comes back to the Space's 
   await page.locator('.space-notes-list li', { hasText: 'Kickoff' }).waitFor();
   await page.locator('button.title-pick', { hasText: 'Briefs' }).waitFor();
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a Space's files read in place (a Markdown artifact as a document), rows say when they changed, and say what they do: Send to its Chief, Copy Path", { skip, timeout: 120_000 }, async () => {
+  const { dir } = await seedSpace('Docs', { title: 'Scratch', markdown: 'x' });
+  mkdirSync(join(dir, 'artifacts'), { recursive: true });
+  writeFileSync(join(dir, 'artifacts', 'report.md'), '# Quarterly report\n\nShipped **twelve** things.\n');
+  await until(async () => (await windowsNow()).some((w) => w.title === 'Docs Chief'), 15_000, 'the Chief');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  const sent: string[] = [];
+  await page.route('**/api/sessions/*/send', async (route) => {
+    sent.push(route.request().postDataJSON().text);
+    await route.continue();
+  });
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Docs/ }).click();
+  await page.getByRole('button', { name: 'Docs Space' }).click();
+  await page.getByRole('menu', { name: 'Docs Space' }).getByRole('menuitem', { name: 'Files' }).click();
+  const files = page.locator('dialog.space-tool-sheet[open]');
+  await files.getByRole('button', { name: 'artifacts/' }).click();
+  const row = files.locator('.fs-row', { hasText: 'report.md' });
+  await row.waitFor();
+  // Its size and when it changed, as the app's rows say.
+  assert.match(await row.locator('.fs-size').innerText(), /^\d+ B · now$/);
+  assert.equal(await files.getByRole('button', { name: 'Insert', exact: true }).count(), 0, 'no bare Insert that sends on its own');
+  await shot(page, 'spaces-16-files.png');
+
+  // Read in place: the document rendered, not its source in a <pre>.
+  await row.locator('.fs-name').click();
+  const preview = page.locator('dialog.file-preview');
+  await preview.locator('h1', { hasText: 'Quarterly report' }).waitFor();
+  await preview.locator('strong', { hasText: 'twelve' }).waitFor();
+  await shot(page, 'spaces-17-file-preview.png');
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await preview.waitFor({ state: 'detached' });
+  // Escape closes the preview only: the Files sheet under it stays.
+  await row.locator('.fs-name').click();
+  await preview.locator('h1', { hasText: 'Quarterly report' }).waitFor();
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  assert.ok(await files.isVisible(), 'the Files sheet is still open');
+
+  // Copy Path copies; Send to its Chief says where it went.
+  await row.getByRole('button', { name: 'Copy path of report.md' }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), join(dir, 'artifacts', 'report.md'));
+  await row.getByRole('button', { name: 'Send report.md to Docs Chief' }).click();
+  await page.locator('.toast', { hasText: /Sent .*report\.md to Docs Chief/ }).waitFor();
+  assert.match(sent.at(-1) ?? '', /report\.md/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("phone: a Space's file rows keep their names on screen; what they do is in each row's menu", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Docs/ }).click();
+  await page.getByRole('button', { name: 'Docs Space' }).click();
+  await page.getByRole('menu', { name: 'Docs Space' }).getByRole('menuitem', { name: 'Files' }).click();
+  const files = page.locator('dialog.space-tool-sheet[open]');
+  await files.getByRole('button', { name: 'artifacts/' }).click();
+  const row = files.locator('.fs-row', { hasText: 'report.md' });
+  await row.waitFor();
+  // Nothing wider than the screen: the sheet doesn't scroll sideways.
+  assert.ok(await files.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), 'no sideways scroll');
+  const more = row.getByRole('button', { name: 'report.md: more' });
+  const box = await more.boundingBox();
+  assert.ok(box && box.x + box.width <= 390, `its menu on screen (${box?.x})`);
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'report.md' });
+  for (const name of ['Send to Docs Chief', 'Copy Path', 'Download']) await menu.getByRole('menuitem', { name }).waitFor();
+  await shot(page, 'spaces-18-phone-file-menu.png');
   await ctx.close();
 });

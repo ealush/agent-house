@@ -40,6 +40,7 @@ import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
 const FilesPanel = lazyRetry(() => import('./Files.tsx').then((m) => ({ default: m.FilesPanel })));
+const FilePreview = lazyRetry(() => import('./FilePreview.tsx').then((m) => ({ default: m.FilePreview })));
 // Its notes are the Notes page's rows and editor: with that page's code, when the tab shows.
 const SpaceNotesPane = lazyRetry(() => import('./SpaceNotes.tsx').then((m) => ({ default: m.SpaceNotesPane })));
 
@@ -388,6 +389,7 @@ export function SpacePortal({
           chief={activeChief}
           onSelectChief={setSelectedChiefUid}
           onOpenChief={activeChief ? () => onOpen(activeChief) : undefined}
+          media={(effectiveHostState.features?.media ?? 0) >= 1}
         />
         </SpaceToolSheet>
       )}
@@ -615,6 +617,7 @@ function SpaceFilesPane({
   chief,
   onSelectChief,
   onOpenChief,
+  media,
 }: {
   spaceName: string;
   absPath: string;
@@ -625,9 +628,13 @@ function SpaceFilesPane({
   chief: Win | null;
   onSelectChief: (uid: string) => void;
   onOpenChief?: () => void;
+  /** The host streams media: video and sound play in the preview. */
+  media: boolean;
 }) {
   const [rootPath, setRootPath] = useState(absPath);
   const [keyBump, setKeyBump] = useState(0);
+  // A file read in place: Markdown as a document, pictures, video and sound (as the app's Quick Look).
+  const [preview, setPreview] = useState<string | null>(null);
 
   useEffect(() => {
     setRootPath(absPath);
@@ -647,22 +654,24 @@ function SpaceFilesPane({
     setKeyBump((k) => k + 1);
   }
 
-  async function handleInsert(ref: string) {
+  /** A file or folder handed to the Chief (its path, relative to the Space when it's in it). */
+  async function sendToChief(ref: string) {
+    if (!chief) return;
     const clean = ref.trim();
-    if (chief) {
-      try {
-        await client.send(chief.uid, `Please review ${clean}`, true);
-        toast(`Sent ${clean} to ${chief.title}`);
-        onOpenChief?.();
-        return;
-      } catch (e) {
-        toast(errorText(e));
-        return;
-      }
+    try {
+      await client.send(chief.uid, `Please review ${clean}`, true);
+      toast(`Sent ${clean} to ${chief.title}`);
+      onOpenChief?.();
+    } catch (e) {
+      toast(errorText(e));
     }
-    await copyText(clean).catch(() => {});
-    toast(`Copied ${clean}`);
   }
+  const copyPath = async (path: string) => {
+    await copyText(path).catch(() => {});
+    toast(`Copied ${path}`);
+  };
+  const name = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+  const rel = (path: string) => (path.startsWith(`${absPath}/`) ? path.slice(absPath.length + 1) : path);
 
   return (
     <div className="space-pane space-files-pane">
@@ -684,7 +693,7 @@ function SpaceFilesPane({
           {chiefs.length > 1 && chief && (
             <select
               className="space-select"
-              aria-label="Chief target for file inserts"
+              aria-label="The Chief files go to"
               value={chief.uid}
               onChange={(e) => onSelectChief(e.target.value)}
             >
@@ -695,7 +704,7 @@ function SpaceFilesPane({
               ))}
             </select>
           )}
-          <span className="hint">{chief ? `Insert sends to ${chief.title}` : 'Drop files below to upload into this Space'}</span>
+          <span className="hint">Drop files below to upload into this Space</span>
         </div>
       </div>
       <Suspense fallback={null}>
@@ -705,8 +714,14 @@ function SpaceFilesPane({
         start={rootPath}
         cwd={absPath}
         agent={chief?.agent ?? 'claude'}
-        onInsert={(t) => void handleInsert(t)}
+        onInsert={(t) => (chief ? void sendToChief(t) : void copyPath(t.trim()))}
+        onOpenFile={setPreview}
+        rowActions={(path, file) => [
+          ...(chief ? [{ label: `Send to ${chief.title}`, aria: `Send ${file} to ${chief.title}`, run: () => void sendToChief(rel(path)) }] : []),
+          { label: 'Copy Path', aria: `Copy path of ${file}`, run: () => void copyPath(path) },
+        ]}
       />
+      {preview && <FilePreview fs={client.fs} path={preview} title={name(preview)} media={media} onClose={() => setPreview(null)} />}
       </Suspense>
     </div>
   );

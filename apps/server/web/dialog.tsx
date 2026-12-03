@@ -49,13 +49,15 @@ export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefO
       pressed.current = false;
       if (backdrop) dismiss();
     },
-    // Escape: the same exit as the rest.
+    // Escape: the same exit as the rest. Only its own: React carries a dialog opened inside it
+    // (a file's preview over a sheet) up to it too, and that one closing leaves this one open.
     onCancel: (e: SyntheticEvent<E>) => {
+      if (e.target !== e.currentTarget) return;
       e.preventDefault();
       dismiss();
     },
     // Closed some other way (a form with method="dialog"): it's gone already.
-    onClose: () => onClose(),
+    onClose: (e: SyntheticEvent<E>) => e.target === e.currentTarget && onClose(),
   };
   return { dismiss, props };
 }
