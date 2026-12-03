@@ -28,6 +28,10 @@ const SHORT = [
   { talk: 2.5, pause: 30 },
 ];
 const QUIET = [{ talk: 0, pause: 31 }];
+// Waits that let the speech end before ✓, with room for a loaded machine: SHORT's ends 3.5 s after the
+// press; LONG's second part 2.4 s after its first batch is heard.
+const SPOKEN = 4500;
+const AFTER_FIRST = 4000;
 
 before(async () => {
   if (skip) return;
@@ -61,7 +65,7 @@ test('desktop: the host hears it: batches cut at a pause while you speak, joined
   // The first batch goes while you're still speaking: cut at the pause past ten seconds.
   await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard while you speak');
   assert.equal(await box(page).inputValue(), '', 'nothing in the box until you’re done');
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(AFTER_FIRST);
   await page.getByRole('button', { name: 'Stop dictation' }).click();
   const heard = host.provider.heardCalls().slice(before);
   await until(async () => (await box(page).inputValue()) !== '', 20_000, 'the words in the box');
@@ -83,7 +87,7 @@ test('desktop: a provider that doesn’t answer loses nothing: Try Again writes 
   const { ctx, page, errors } = await openSession(SHORT);
   host.provider.fail(2);
   await page.getByRole('button', { name: 'Dictate' }).click();
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(SPOKEN);
   await page.getByRole('button', { name: 'Stop dictation' }).click();
   const toast = page.locator('.toast').filter({ hasText: 'Couldn’t write down part of it: Groq didn’t answer.' });
   await toast.waitFor({ timeout: 20_000 });
@@ -122,7 +126,7 @@ test('desktop: a browser that can’t write speech down itself (Firefox) dictate
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
   const { ctx, page, errors } = await openSession(SHORT, firefoxLike);
   await page.getByRole('button', { name: 'Dictate' }).click();
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(SPOKEN);
   await page.getByRole('button', { name: 'Stop dictation' }).click();
   await until(async () => /^part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'the host wrote it down');
   assert.deepEqual(errors, []);
