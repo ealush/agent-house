@@ -910,6 +910,8 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       : []),
     { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
     ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
+    // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
+    ...(w.agent ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
     { separator: true },
     ...(terminalSupported
       ? [

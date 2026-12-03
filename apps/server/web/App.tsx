@@ -86,6 +86,7 @@ const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ defau
 const NotesView = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
+const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
@@ -212,6 +213,8 @@ export function App({ onLock }: { onLock: () => void }) {
   const [forking, setForking] = useState<ForkTarget | null>(null);
   /** Move to another host: the History item being moved, while its dialog is open. */
   const [moving, setMoving] = useState<{ ref: string; host: string; title: string } | null>(null);
+  /** A conversation's usage, in its sheet (web/SessionUsage.tsx). */
+  const [usageOf, setUsageOf] = useState<{ uid: string; host?: string; title: string } | null>(null);
   const [switching, setSwitching] = useState(false);
   const [palette, setPalette] = useState(false);
   const [keymap, setKeymap] = useState(false);
@@ -1331,8 +1334,14 @@ export function App({ onLock }: { onLock: () => void }) {
       const detail = (e as CustomEvent<{ name?: string; host?: string }>).detail;
       if (detail?.name && detail?.host) openSpace(detail.name, detail.host);
     };
+    // A conversation's usage (its session's menu, Usage's Busiest conversations): one sheet for both.
+    const onUsage = (e: Event) => setUsageOf((e as CustomEvent<{ uid: string; host?: string; title: string }>).detail);
     window.addEventListener('ah:open-space', onOpenSpace);
-    return () => window.removeEventListener('ah:open-space', onOpenSpace);
+    window.addEventListener('ah:session-usage', onUsage);
+    return () => {
+      window.removeEventListener('ah:open-space', onOpenSpace);
+      window.removeEventListener('ah:session-usage', onUsage);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1633,6 +1642,15 @@ export function App({ onLock }: { onLock: () => void }) {
             await refresh(host);
             open(keyFor(host, uid));
           }}
+        />
+      )}
+      {usageOf && state && (
+        <SessionUsage
+          client={clientFor(usageOf.host)}
+          uid={usageOf.uid}
+          title={usageOf.title}
+          onClose={() => setUsageOf(null)}
+          onOpen={state.windows.some((w) => w.uid === usageOf.uid) && keyFor(usageOf.host ?? state.hostname, usageOf.uid) !== selected ? () => (setUsageOf(null), open(keyFor(usageOf.host ?? state.hostname, usageOf.uid))) : undefined}
         />
       )}
       {moving && state && (
