@@ -118,7 +118,7 @@ struct SessionScreen: View {
             pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
             pullKnown: { [hub = session.hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) },
             openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } },
-            reviews: { [hub = session.hub] in hub.review.map { (origin: hub.api.origin.absoluteString, branches: $0.branches) } },
+            reviews: { [hub = session.hub] in hub.reviewBranches.map { (origin: hub.api.origin.absoluteString, branches: $0) } },
             openReview: { [scene] route in scene.openReview(fromSession: route) }))
         .quickLook($previewURL, in: previewItems)
         .mediaPlayer($playing)

@@ -71,6 +71,19 @@ final class HubStore {
         return slot
     }
 
+    /// Per-host session chip labels (`uid -> "#title"` / `"♛ title"`), review branches, and
+    /// link feature flags, updated only when they actually change: `MarkdownView` reads these in
+    /// every visible transcript cell, and reading `hub.rows` / `hub.review` / `hub.state` directly
+    /// re-rendered every cell on every background session's SSE tick.
+    private(set) var sessionLabelsByHost: [String: [String: String]] = [:]
+    private(set) var reviewBranches: [ReviewStateDTO.Branch]?
+    private(set) var supportsReviewLinks = false
+    private(set) var supportsKnownPulls = false
+
+    func sessionChipLabels(forHost host: String?) -> [String: String] {
+        sessionLabelsByHost[host ?? ""] ?? [:]
+    }
+
     private func refreshSlots() {
         for (key, slot) in slots {
             let row = row(key)
@@ -78,6 +91,21 @@ final class HubStore {
             let preset = row.flatMap(preset)
             if slot.preset != preset { slot.preset = preset }
         }
+        var labels: [String: [String: String]] = [:]
+        for row in rows {
+            let hostKey = row.isLocal ? "" : row.host
+            if labels[hostKey]?[row.uid] == nil {
+                let prefix = row.dto.supervision?.role == .chief ? "♛ " : "#"
+                labels[hostKey, default: [:]][row.uid] = "\(prefix)\(row.title)"
+            }
+        }
+        if labels != sessionLabelsByHost { sessionLabelsByHost = labels }
+        let branches = shownState?.review?.branches
+        if branches != reviewBranches { reviewBranches = branches }
+        let links = hub.state?.supports("reviewLinks") == true
+        if links != supportsReviewLinks { supportsReviewLinks = links }
+        let pulls = hub.state?.supports("reviewKnownPulls") == true
+        if pulls != supportsKnownPulls { supportsKnownPulls = pulls }
     }
 
     @ObservationIgnored private var stateCache: StateCache?
@@ -352,7 +380,7 @@ final class HubStore {
     @ObservationIgnored private var reviewReposAsked: Date?
 
     func reviewableRepos(now: Date = Date()) -> Set<String> {
-        guard hub.state?.supports("reviewLinks") == true else { return [] }
+        guard supportsReviewLinks else { return [] }
         if reviewReposAsked.map({ now.timeIntervalSince($0) > 300 }) ?? true {
             reviewReposAsked = now
             Task { [api, weak self] in
@@ -374,7 +402,7 @@ final class HubStore {
     /// The "#<n>" of `numbers` the host knows are pull requests in `repo`, asking about the rest
     /// (drawn again once it answers); nil on a host that can't say, where every "#<n>" is a chip.
     func knownPulls(repo: String, numbers: Set<Int>, now: Date = Date()) -> Set<Int>? {
-        guard hub.state?.supports("reviewKnownPulls") == true else { return nil }
+        guard supportsKnownPulls else { return nil }
         let key = repo.lowercased()
         let yes = knownPullNumbers[key] ?? []
         let ask = numbers.subtracting(yes).filter { n in pullsAsked[key]?[n].map { now.timeIntervalSince($0) > 600 } ?? true }.sorted()
