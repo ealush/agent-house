@@ -4,15 +4,24 @@ import OSLog
 
 private let log = Logger(subsystem: "dev.ealush.ah.native", category: "folders")
 
-/// A session's folder, when its host is this Mac: shown in Finder or opened in Terminal, as
-/// `open -R` and `open -a Terminal` do (Mac Catalyst has no NSWorkspace or Process; the app
-/// isn't sandboxed, so `/usr/bin/open` is there to ask).
+/// A session's folder, when its host is this Mac: shown in Finder or opened in an editor or a
+/// terminal, as `open -R` and `open -a <app>` do (Mac Catalyst has no NSWorkspace or Process;
+/// the app isn't sandboxed, so `/usr/bin/open` is there to ask).
 enum MacFolders {
     static func open(_ path: String, in app: AppModel.FolderApp) {
         switch app {
         case .finder: spawn(["-R", path])
-        case .terminal: spawn(["-a", "Terminal", path])
+        case .app(let name): spawn(["-a", name, path])
         }
+    }
+
+    /// Which of Open In's apps (`FolderOpener.known`) are installed where apps go: the
+    /// Applications folders, and the system's own for Terminal.
+    static func installed() -> Set<String> {
+        let folders = ["/Applications", NSHomeDirectory() + "/Applications", "/System/Applications/Utilities"]
+        return Set(FolderOpener.known.map(\.name).filter { name in
+            folders.contains { FileManager.default.fileExists(atPath: "\($0)/\(name).app") }
+        })
     }
 
     private static func spawn(_ arguments: [String]) {

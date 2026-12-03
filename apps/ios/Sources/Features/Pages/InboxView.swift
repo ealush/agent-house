@@ -1234,7 +1234,11 @@ struct SessionRowMenu: View {
         // Its folder, when it's on this Mac's disk, as the Session menu has it for the one in front.
         if scene.localFolder(for: row) != nil {
             Button("Show in Finder", systemImage: CommandCatalog.icon("reveal-in-finder")) { scene.open(folderOf: row, in: .finder) }
-            Button("Open in Terminal", systemImage: CommandCatalog.icon("open-in-terminal")) { scene.open(folderOf: row, in: .terminal) }
+            Menu("Open In", systemImage: "arrow.up.forward.app") {
+                ForEach(scene.app.folderOpeners) { opener in
+                    Button(opener.title, systemImage: opener.symbol) { scene.open(folderOf: row, in: opener) }
+                }
+            }
         }
         if row.dto.agent != nil && row.dto.feed != nil {
             Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }

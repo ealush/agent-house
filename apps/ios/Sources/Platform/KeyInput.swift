@@ -63,6 +63,9 @@ enum MenuCommands {
         case submenu(String, String, [CommandID])
         /// ⌘1–⌘9, the sidebar's first nine sessions (the Mac's Go menu).
         case numberedSessions
+        /// Show in Finder and Open In ▸, the apps on this Mac the session's folder opens in
+        /// (the Mac's Session menu). Open in Terminal is in it, as Terminal.
+        case openIn
     }
 
     /// Where a menu's commands go: a menu of the app's own (after View), or the top of one of
@@ -107,7 +110,7 @@ enum MenuCommands {
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in"]),
             .section(["jump-latest", "browse-messages", "copy-last"]),
             .submenu("Terminal", "terminal", ["toggle-keys", "scrollback", "copy-attach"]),
-            .section(["reveal-in-finder", "open-in-terminal"]),
+            .openIn,
             .section(["session-usage", "conversation-lineage"]),
             .section(["session-menu", "terminate"]),
             .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),
@@ -172,6 +175,7 @@ enum MenuCommands {
                 switch part {
                 case .section(let ids), .submenu(_, _, let ids): return ids
                 case .numberedSessions: return []
+                case .openIn: return ["reveal-in-finder", "open-in-terminal"]
                 }
             })
         }
@@ -180,7 +184,7 @@ enum MenuCommands {
     /// `taken`: the key equivalents the system's own menu items hold (`systemChords`), which
     /// no item here may repeat (`KeyBindings.menuChord`). `leaving`: commands a system item
     /// already is.
-    static func menus(bindings: KeyBindings, taken: Set<Chord> = [], leaving: Set<CommandID> = []) -> [(Home, UIMenu)] {
+    static func menus(bindings: KeyBindings, taken: Set<Chord> = [], leaving: Set<CommandID> = [], folderOpeners: @escaping @MainActor () -> [FolderOpener] = { [] }) -> [(Home, UIMenu)] {
         // The palette and Settings have their own items in the app menu.
         let shown = CommandCatalog.all.filter { $0.id != "command-palette" && $0.id != "go-settings" && !leftOut.contains($0.id) && !leaving.contains($0.id) }
         // Menu order first: where two commands could take the same key, the one higher up does.
@@ -203,6 +207,8 @@ enum MenuCommands {
                     return elements.isEmpty ? nil : UIMenu(title: name, image: UIImage(systemName: symbol), children: elements)
                 case .numberedSessions:
                     return UIMenu(title: "", options: .displayInline, children: numberedSessions())
+                case .openIn:
+                    return UIMenu(title: "", options: .displayInline, children: items(["reveal-in-finder"]) + [openIn(folderOpeners)])
                 }
             }
             switch home {
@@ -232,6 +238,19 @@ enum MenuCommands {
         (1...9).map { number in
             UIKeyCommand(title: "Session \(number)", image: nil, action: numberedAction, input: "\(number)", modifierFlags: .command, propertyList: "\(number)", alternates: [], discoverabilityTitle: "Open the sidebar's session \(number)", attributes: [], state: .off)
         }
+    }
+
+    static let openInAction = #selector(SceneRootController.openFolderIn(_:))
+
+    /// Open In ▸: the apps on this Mac a session's folder opens in, the last one chosen first,
+    /// read as the menu opens (an app installed since shows up).
+    static func openIn(_ openers: @escaping @MainActor () -> [FolderOpener]) -> UIMenu {
+        UIMenu(title: "Open In", image: UIImage(systemName: "arrow.up.forward.app"), children: [
+            UIDeferredMenuElement.uncached { done in
+                let apps = MainActor.assumeIsolated { openers() }
+                done(apps.map { UICommand(title: $0.title, image: UIImage(systemName: $0.symbol), action: openInAction, propertyList: $0.name) })
+            },
+        ])
     }
 
     /// `chord`: the key equivalent `KeyBindings.menuChords` chose. A two-key chord can't be

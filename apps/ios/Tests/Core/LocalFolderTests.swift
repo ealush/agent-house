@@ -46,3 +46,34 @@ import Testing
     scene.open(folderOf: row, in: .finder)
     #expect(opened.isEmpty)
 }
+
+// Open In: the editors and terminals on this Mac, the last one chosen first.
+
+@Test func openInListsOnlyTheInstalledAppsEditorsFirst() {
+    let shown = FolderOpener.shown(installed: ["Terminal", "Ghostty", "Visual Studio Code", "Unrelated"], last: nil)
+    #expect(shown.map(\.title) == ["VS Code", "Ghostty", "Terminal"])
+    #expect(FolderOpener.shown(installed: [], last: "Zed").isEmpty)
+}
+
+@Test func openInPutsTheLastChoiceFirstWhileItsStillInstalled() {
+    let installed: Set<String> = ["Terminal", "Ghostty", "Visual Studio Code"]
+    #expect(FolderOpener.shown(installed: installed, last: "Ghostty").map(\.title) == ["Ghostty", "VS Code", "Terminal"])
+    #expect(FolderOpener.shown(installed: installed, last: "Cursor").map(\.title) == ["VS Code", "Ghostty", "Terminal"], "uninstalled since")
+}
+
+@MainActor
+@Test func openInHasNoAppsWhereFoldersDontOpenAndRemembersTheLastChoice() throws {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let app = AppModel(services: services)
+    app.installedFolderApps = { ["Terminal", "Zed"] }
+    #expect(app.folderOpeners.isEmpty, "no way to open a folder: iPhone, iPad")
+    app.openFolder = { _, _ in }
+    #expect(app.folderOpeners.map(\.title) == ["Zed", "Terminal"])
+    app.preferences.lastFolderApp = "Terminal"
+    #expect(app.folderOpeners.map(\.title) == ["Terminal", "Zed"])
+    #expect(services.preferences.device().lastFolderApp == "Terminal", "kept on this device")
+}

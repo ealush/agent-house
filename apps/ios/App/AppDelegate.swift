@@ -53,6 +53,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         SessionActivities.install(app)
         #if targetEnvironment(macCatalyst)
         app.openFolder = { MacFolders.open($0, in: $1) }
+        app.installedFolderApps = { MacFolders.installed() }
         #endif
         app.didShowSessions = { [weak app] keys in
             guard let app else { return }
@@ -150,7 +151,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         let leaving: Set<CommandID> = builder.menu(for: .sidebar) != nil ? ["toggle-sidebar"] : []
         // The app's own menus each after View, last first, so a menu UIKit refuses can't take
         // the ones after it along; the Mac's File, View and Help get theirs at the top.
-        for (home, menu) in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving).reversed() {
+        for (home, menu) in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving, folderOpeners: { [weak app] in app?.folderOpeners ?? [] }).reversed() {
             switch home {
             case .own: builder.insertSibling(menu, afterMenu: .view)
             case .system(.help): builder.insertChild(menu, atEndOfMenu: .help)
