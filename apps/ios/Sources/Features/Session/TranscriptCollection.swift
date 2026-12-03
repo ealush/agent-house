@@ -209,21 +209,7 @@ struct TranscriptCollection: View {
                 }
             }
             .overlay(alignment: .leading) {
-                let items = session.railItems
-                if items.count > 2 {
-                    let top = scene.scrollAnchors[session.key]?.seq
-                    MessageRail(items: items, active: FeedProjection.activeRail(items, topSeq: top, atLatest: top == nil) ?? items.count - 1) { item in
-                        guard let seq = item.seq else {
-                            scroll.controller?.toEnd(animated: true)
-                            return
-                        }
-                        Task {
-                            guard await session.reveal(seq: seq) else { return }
-                            await Task.yield()
-                            scroll.controller?.show(seq: seq, mark: true, light: true)
-                        }
-                    }
-                }
+                TranscriptRail(session: session, scene: scene, scroll: scroll)
             }
             // A link to a message: once the transcript is here, page back to it, bring it to the
             // top and mark it a moment.
@@ -289,6 +275,32 @@ struct TranscriptCollection: View {
         default:
             if fresh && session.feed.status == .live {
                 StartConversation(session: session, scene: scene)
+            }
+        }
+    }
+}
+
+private struct TranscriptRail: View {
+    let session: SessionModel
+    let scene: SceneModel
+    let scroll: TranscriptScroll
+
+    var body: some View {
+        let items = session.railItems
+        if items.count > 2 {
+            // Read here, not in TranscriptCollection.body, so crossing a message boundary while
+            // scrolling updates only this rail and never rebuilds or diffs TranscriptContent.
+            let top = scene.scrollAnchors[session.key]?.seq
+            MessageRail(items: items, active: FeedProjection.activeRail(items, topSeq: top, atLatest: top == nil) ?? items.count - 1) { item in
+                guard let seq = item.seq else {
+                    scroll.controller?.toEnd(animated: true)
+                    return
+                }
+                Task {
+                    guard await session.reveal(seq: seq) else { return }
+                    await Task.yield()
+                    scroll.controller?.show(seq: seq, mark: true, light: true)
+                }
             }
         }
     }

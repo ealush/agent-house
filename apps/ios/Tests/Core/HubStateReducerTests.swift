@@ -280,6 +280,30 @@ func invalidBaselineOrPatchCannotRemainActionable(_ payload: String) throws {
     #expect(hub.slot("u1") === fix, "one slot a session")
 }
 
+@MainActor
+@Test func transcriptLinkMetadataHearsOnlyRelevantChanges() throws {
+    func state(status: String, title: String = "docs") throws -> HubStateDTO {
+        try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"desk","windows":[{"id":"%1","uid":"u1","name":"fix","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"idle"},{"id":"%2","uid":"u2","name":"\#(title)","label":"\#(title)","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"\#(status)"}]}"#.utf8))
+    }
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
+    hub.useCache(HubStore.StateCache(load: { try? state(status: "idle") }, store: { _ in }))
+    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "#docs")
+    let told = Told()
+    withObservationTracking {
+        _ = hub.sessionChipLabels(forHost: nil)
+        _ = hub.reviewBranches
+        _ = hub.supportsReviewLinks
+        _ = hub.supportsKnownPulls
+    } onChange: { told.count += 1 }
+    // Another session's status/activity tick leaves transcript link metadata quiet.
+    hub.useCache(HubStore.StateCache(load: { try? state(status: "busy") }, store: { _ in }))
+    #expect(told.count == 0)
+    // Renaming a session updates the chip labels and notifies observers.
+    hub.useCache(HubStore.StateCache(load: { try? state(status: "busy", title: "renamed") }, store: { _ in }))
+    #expect(told.count == 1)
+    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "#renamed")
+}
+
 private final class Told: @unchecked Sendable {
     var count = 0
 }

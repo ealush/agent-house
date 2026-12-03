@@ -131,13 +131,7 @@ final class SessionModel: Identifiable {
 
     /// Map of session UID → chip display label for transcripts on this host.
     func sessionChipLabels() -> [String: String] {
-        Dictionary(
-            sameHostSessions.map { r in
-                let prefix = r.dto.supervision?.role == .chief ? "♛ " : "#"
-                return (r.uid, "\(prefix)\(r.title)")
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
+        hub.sessionChipLabels(forHost: host)
     }
 
     /// Resolves a session UID on this host to its navigation key (`uid` on local hub, `host/uid` on peer).
