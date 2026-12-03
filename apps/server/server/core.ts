@@ -1312,7 +1312,7 @@ export class Core {
     }
     // An agent session whose agent isn't up yet (just launched, its window still a shell) is one
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
-    const toAgent = !!shown?.agent || (this.registry.get(target.uid)?.harness ?? 'shell') !== 'shell';
+    const toAgent = !!shown?.agent || this.launchedAgent(target.uid);
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
     const from = toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
     if (o.remember !== false && !from) this.remember(text);
@@ -1341,7 +1341,7 @@ export class Core {
       // its UI is up: before that, Enter doesn't submit. Its process may not exist yet
       // (the window still looks like a shell), so the launch record says what it is.
       const settled = !!w?.agent && (w.status !== 'busy' || this.sentAt.has(w.uid));
-      const fresh = !!w && starting(w) && !settled && (!!w.agent || (this.registry.get(w.uid)?.harness ?? 'shell') !== 'shell');
+      const fresh = !!w && starting(w) && !settled && (!!w.agent || this.launchedAgent(w.uid));
       // A screen in front of the prompt (trust, sign-in, setup), a picker or a question
       // dialog is not a question this text answers: the TUI drops the paste and takes the
       // Enter as its highlighted row, so the text would vanish and the row be chosen for
@@ -1777,6 +1777,17 @@ export class Core {
    */
   private agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
     return !w.agent && this.agentSession(w.uid);
+  }
+
+  /**
+   * Started as an agent: what ah launched the window as, not what last ran in it. A shell
+   * whose agent quit is a shell again (its hooks had named the record theirs). A window ah
+   * didn't start (no launch record) goes by its record.
+   */
+  private launchedAgent(uid: string): boolean {
+    const rec = this.registry.get(uid);
+    const launched = rec?.meta?.['ah.launchedAs'];
+    return (typeof launched === 'string' ? launched : (rec?.harness ?? 'shell')) !== 'shell';
   }
 
   /**
