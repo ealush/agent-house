@@ -195,6 +195,39 @@ test('desktop: a reviewer question that failed is asked again with its own layer
   await ctx.close();
 });
 
+test("desktop: the reviewer's box takes a long paste as a chip, sent before the question, as a session's box does", { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  const asked: { text: string }[] = [];
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON();
+    asked.push(body);
+    const msg = (id: number, role: string, text: string) => ({ id, role, text, at: 1, pr: body.pr, context: [] });
+    return route.fulfill({ json: { asked: msg(1, 'user', body.text), message: msg(2, 'assistant', 'That log says the build is fine.'), followups: [], findings: [] } });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Discuss c.ts with the reviewer' }).click();
+  const side = page.getByRole('complementary', { name: 'Reviewer' });
+  const box = side.getByRole('textbox');
+  const log = Array.from({ length: 9 }, (_, i) => `build step ${i + 1} ok`).join('\n');
+  await box.evaluate((el, log) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', log);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, log);
+  await side.locator('.snippet.pill[data-kind="paste"]').waitFor();
+  assert.equal(await box.inputValue(), '', 'the paste is a chip, not a wall in the box');
+  await box.fill('Is this log fine?');
+  await box.press('Enter');
+  await page.getByText('That log says the build is fine.').waitFor({ timeout: 20_000 });
+  assert.equal(asked[0].text, `${log}\n\nIs this log fine?`);
+  assert.equal(await side.locator('.snippet').count(), 0, 'the chip went with it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: resolving a GitHub thread asks what to reply, and a failed reply keeps what you wrote', { skip, timeout: 120_000 }, async () => {
   await fetched(3);
   host.gh((st) => {

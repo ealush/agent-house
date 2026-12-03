@@ -1,3 +1,4 @@
+import { ComposerBar } from './Composer.tsx';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
@@ -485,8 +486,6 @@ function SpaceChiefCard({
   onAdoptAll: () => void;
 }) {
   const { color } = look(chief.agent);
-  const [quickText, setQuickText] = useState('');
-  const [sending, setSending] = useState(false);
   const [wakes, setWakes] = useState<Job[]>([]);
   const [togglingWake, setTogglingWake] = useState<string | null>(null);
 
@@ -517,22 +516,6 @@ function SpaceChiefCard({
       toast(errorText(err));
     } finally {
       setTogglingWake(null);
-    }
-  }
-
-  async function sendQuick(e: React.FormEvent) {
-    e.preventDefault();
-    const msg = quickText.trim();
-    if (!msg || sending) return;
-    setSending(true);
-    try {
-      await client.send(chief.uid, msg, true);
-      setQuickText('');
-      toast(`Sent to ${chief.title || chief.name}`);
-    } catch (err) {
-      toast(errorText(err));
-    } finally {
-      setSending(false);
     }
   }
 
@@ -593,18 +576,10 @@ function SpaceChiefCard({
           })}
         </div>
       )}
-      <form className="space-chief-quick" onSubmit={(e) => void sendQuick(e)}>
-        <input
-          value={quickText}
-          onChange={(e) => setQuickText(e.target.value)}
-          placeholder={`Direct ${chief.title || 'Chief'}…`}
-          aria-label={`Quick message to ${chief.title || 'Chief'}`}
-          disabled={sending}
-        />
-        <button type="submit" className="btn ghost small" disabled={sending || !quickText.trim()}>
-          {sending ? 'Sending…' : 'Send'}
-        </button>
-      </form>
+      {/* The session's own box (the app's ChiefComposer): chips, long pastes, @ files, files, the mic, the draft kept. */}
+      <div className="space-chief-quick">
+        <ComposerBar client={client} target={chief.uid} agent={chief.agent} w={chief} chief onSent={(r) => toast(r.outcome === 'queued' ? `Queued for ${chief.title || chief.name}` : `Sent to ${chief.title || chief.name}`)} />
+      </div>
     </div>
   );
 }

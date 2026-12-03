@@ -6,6 +6,10 @@ import { Icon } from '../icons.tsx';
 import { Markdown } from '../Markdown.tsx';
 import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { FindingRow } from './Findings.tsx';
+import { ComposerMic, pasteFiles, useComposerMic } from '../composerCore.tsx';
+import { appendSaid } from '../dictation.ts';
+import { SnippetChips } from '../SnippetChips.tsx';
+import { addSnippet, combine, type Snippet } from '../snippets.ts';
 
 /** A question as it was asked: its words, the layer it was about and what was attached. A retry sends exactly this. */
 type Question = { text: string; pr: number | null; attached: Attachment[] };
@@ -99,6 +103,9 @@ export function Thread({
   const [subs, setSubs] = useState<Subscription[] | null>(null);
   const [subId, setSubId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState('');
+  // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const mic = useComposerMic('reviewer', (said) => setDraft((d) => appendSaid(d, said)));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
@@ -149,10 +156,11 @@ export function Thread({
   }, [rows.length]);
 
   /** Ask about the layer you're on (unless you took its chip off), with what you attached. */
-  function ask(text: string) {
-    const t = text.trim();
+  function ask(text: string, chips: Snippet[] = []) {
+    const t = combine(chips, text).trim();
     if (!t || sending.current) return;
     setDraft('');
+    setSnippets([]);
     // What goes with it leaves the field now; the question keeps it, for a retry.
     onDetach(null);
     return put({ text: t, pr: scoped ? pr : null, attached });
@@ -329,7 +337,7 @@ export function Thread({
         className="sidechat-compose"
         onSubmit={(e) => {
           e.preventDefault();
-          void ask(draft);
+          void ask(draft, snippets);
         }}
       >
         {subs && subs.length > 0 && (
@@ -370,6 +378,7 @@ export function Thread({
             Asking about the whole stack · <span className="mono">{layer.role || `#${layer.pr}`}</span> again
           </button>
         )}
+        <SnippetChips snippets={snippets} onChange={setSnippets} />
         <div className="sidechat-field">
           <textarea
             ref={areaRef}
@@ -380,14 +389,16 @@ export function Thread({
             placeholder={busy ? 'Reviewer is reading…' : attached.length ? 'Ask about these…' : on ? `Ask about ${on.role || `#${on.pr}`}…` : 'Ask about the stack…'}
             title="Shift+Enter for a new line"
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={pasteFiles(() => showNotice('The reviewer reads words', 'Paste the words instead, or attach the file to the conversation.'), (pasted) => setSnippets((l) => addSnippet(l, 'paste', pasted)))}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void ask(draft);
+                void ask(draft, snippets);
               }
             }}
           />
-          <button type="submit" className="send-btn" disabled={!draft.trim() || noSub || busy} aria-label={busy ? 'Sending' : 'Ask'} title={busy ? 'Reviewer is reading…' : 'Ask'}>
+          <ComposerMic mic={mic} />
+          <button type="submit" className="send-btn" disabled={(!draft.trim() && !snippets.length) || noSub || busy} aria-label={busy ? 'Sending' : 'Ask'} title={busy ? 'Reviewer is reading…' : 'Ask'}>
             <Icon name="up" />
           </button>
         </div>
