@@ -1,4 +1,4 @@
-import { memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
 import { useDictation, type MicBox, type VoiceHost } from './dictation.ts';
@@ -127,15 +127,29 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
  * picked one; else the browser does. Shown where one of them can listen and the role takes a mic.
  */
 export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost) {
-  const { available, listening, writing, armed, heard, levels, toggle, cancel, arm } = useDictation(box, host);
+  const d = useDictation(box, host);
+  const { available, listening, writing, armed, heard, levels } = d;
   // One object while listening doesn't change: the mic doesn't draw again with each key.
-  const latest = useRef({ toggle, cancel, arm });
-  latest.current = { toggle, cancel, arm };
+  const latest = useRef(d);
+  latest.current = d;
   const shown = available && ROLES[role].mic;
-  return useMemo(
-    () => ({ shown, listening, writing, armed, heard, levels, toggle: () => latest.current.toggle(), cancel: () => latest.current.cancel(), arm: () => latest.current.arm() }),
-    [shown, listening, writing, armed, heard, levels],
-  );
+  return useMemo(() => {
+    // Held, the mic listens until let go (micHold.ts, loaded at the press); the click after a hold isn't a tap.
+    let held = false;
+    const live = { start: () => latest.current.start(), finish: () => latest.current.finish(), cancel: () => latest.current.cancel() };
+    return {
+      shown, listening, writing, armed, heard, levels,
+      toggle: () => (held ? void (held = false) : latest.current.toggle()),
+      cancel: () => latest.current.cancel(),
+      arm: () => latest.current.arm(),
+      press: (e: PointerEvent<HTMLElement>) => {
+        if (e.button || latest.current.listening || latest.current.writing) return;
+        held = false;
+        const down = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), mic: e.currentTarget };
+        void import('./micHold.ts').then((m) => m.hold(down, live, () => (held = true)));
+      },
+    };
+  }, [shown, listening, writing, armed, heard, levels]);
 }
 
 /** The mic button, the same in every box. While the host writes down what was said, it waits. */
@@ -143,7 +157,7 @@ export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-bt
   if (!mic.shown) return null;
   const label = mic.writing ? 'Writing down what you said' : mic.listening ? 'Stop dictation' : 'Dictate';
   return (
-    <button type="button" className={`${className} ${mic.listening ? 'live' : ''} ${mic.writing ? 'writing' : ''}`} title={label} aria-label={label} aria-pressed={mic.listening} aria-busy={mic.writing || undefined} aria-disabled={mic.writing || undefined} onClick={mic.toggle}>
+    <button type="button" className={`${className} mic-btn ${mic.listening ? 'live' : ''} ${mic.writing ? 'writing' : ''}`} title={label} aria-label={label} aria-pressed={mic.listening} aria-busy={mic.writing || undefined} aria-disabled={mic.writing || undefined} onPointerDown={mic.press} onClick={mic.toggle}>
       <Icon name="mic" />
     </button>
   );

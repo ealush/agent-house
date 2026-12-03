@@ -366,3 +366,102 @@ test('screenshots for the PR: Send while the words are written', { skip: skip ||
     host.provider.slow(0);
   }
 });
+
+/** The mouse down on the mic, held `ms`. */
+async function holdMic(page: Page, ms = 700) {
+  const mic = (await page.getByRole('button', { name: 'Dictate' }).boundingBox())!;
+  const at = { x: mic.x + mic.width / 2, y: mic.y + mic.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  return at;
+}
+async function slide(page: Page, from: { x: number; y: number }, dx: number, dy: number) {
+  for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
+}
+
+test('desktop: hold the mic to dictate, let go to put it in; slide left to cancel; slide up to lock it hands-free; a tap still toggles', { skip, timeout: 180_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const { ctx, page, errors } = await openSession(SHORT);
+  const hints = page.locator('.mic-hold');
+
+  // Held: it listens, the hints float over it; let go, the words go in.
+  let before = transcriptions();
+  await box(page).fill('Held:');
+  let at = await holdMic(page);
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 3000 });
+  assert.equal(await hints.locator('.mic-hold-lock').textContent(), 'Slide up to lock dictation');
+  assert.equal(await hints.locator('.mic-hold-cancel').textContent(), '‹ Slide to cancel');
+  await page.waitForTimeout(SPOKEN);
+  await page.mouse.up();
+  await until(async () => (await box(page).inputValue()) === `Held: part ${before + 1} of what you said`, 20_000, 'in when let go');
+  assert.equal(await hints.count(), 0, 'the hints go');
+  await page.getByRole('button', { name: 'Dictate' }).waitFor();
+
+  // Slid left past the line: nothing goes in, and nothing is heard.
+  await page.reload();
+  await box(page).waitFor({ timeout: 20_000 });
+  await box(page).fill('Cancelled:');
+  before = transcriptions();
+  at = await holdMic(page);
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 3000 });
+  await slide(page, at, -50, 0);
+  assert.equal(await hints.locator('.mic-hold-cancel.near').count(), 1, 'red near the line');
+  await slide(page, { x: at.x - 50, y: at.y }, -40, 0);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Dictate' }).waitFor({ timeout: 5000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await box(page).inputValue(), 'Cancelled:');
+  assert.equal(transcriptions(), before, 'nothing heard');
+
+  // Slid up: locked, it goes on listening when let go; ✓ puts it in.
+  await page.reload();
+  await box(page).waitFor({ timeout: 20_000 });
+  await box(page).fill('Locked:');
+  before = transcriptions();
+  at = await holdMic(page);
+  await slide(page, at, 0, -60);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 2000 });
+  await page.waitForTimeout(SPOKEN);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await until(async () => (await box(page).inputValue()) === `Locked: part ${before + 1} of what you said`, 20_000, 'in on ✓');
+
+  // A tap: on, then ✓.
+  await page.reload();
+  await box(page).waitFor({ timeout: 20_000 });
+  await box(page).fill('Tapped:');
+  before = transcriptions();
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 3000 });
+  assert.equal(await hints.count(), 0, 'no hints for a tap');
+  await page.waitForTimeout(SPOKEN);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await until(async () => (await box(page).inputValue()) === `Tapped: part ${before + 1} of what you said`, 20_000, 'in on ✓');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('screenshots for the PR: the mic held', { skip: skip || (!shots && 'set AH_VOICE_SHOTS'), timeout: 300_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  for (const theme of ['light', 'dark'] as const)
+    for (const [w, options] of WIDTHS) {
+      const { ctx, page } = await host.open({ ...options, hasTouch: false, isMobile: false }, uid, theme, SHORT);
+      await box(page).waitFor({ timeout: 20_000 });
+      // The host's copy of the draft lands a moment after the page: then the words for the picture.
+      await page.waitForTimeout(1000);
+      await box(page).fill('Look at the failing test, then');
+      const mic = (await page.getByRole('button', { name: 'Dictate' }).boundingBox())!;
+      await page.mouse.move(mic.x + mic.width / 2, mic.y + mic.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: join(shots!, `held-${w}-${theme}.png`) });
+      await page.mouse.move(mic.x + mic.width / 2 - 55, mic.y + mic.height / 2, { steps: 6 });
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: join(shots!, `held-cancel-${w}-${theme}.png`) });
+      await page.mouse.move(mic.x + mic.width / 2 - 100, mic.y + mic.height / 2, { steps: 6 });
+      await page.mouse.up();
+      await ctx.close();
+    }
+});
