@@ -237,7 +237,10 @@ test('phone: the message rail is there; a finger slides along it, a bubble above
   const lit = page.locator('.gui-feed .jump-mark');
   await lit.waitFor({ timeout: 5000 });
   assert.match(await lit.innerText(), new RegExp(tip!.text.replace(/[.]/g, '\\.')));
-  await until(async () => Math.abs((await reading(page)).at - 12) <= 4, 5000, 'the message 12 px under the bar');
+  // The jump scrolls smoothly, and a slow runner lays out late: give it time, and say where it stopped if it doesn't.
+  await until(async () => Math.abs((await reading(page)).at - 12) <= 4, 10_000, 'the message 12 px under the bar').catch(async (e) => {
+    throw new Error(`${e.message}; it sits at ${JSON.stringify(await reading(page))}`);
+  });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
