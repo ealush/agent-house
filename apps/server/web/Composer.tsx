@@ -15,7 +15,7 @@ import { QueueTray, type QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken } from './uploads.ts';
-import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
@@ -173,7 +173,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:snippet', onSnippet);
     return () => window.removeEventListener('ah:snippet', onSnippet);
   }, [target]);
-  const uploading = files.some((f) => !f.path);
   // The unsent text also lives on the host, so it follows you to your next device (and a
   // reload): as the message it would send, each uploaded file's path where its chip is, so
   // the box that takes it back has the files again, not chips naming files it doesn't have.
@@ -337,9 +336,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const typed = text;
     const sentFiles = files;
     const sentSnippets = snippets;
-    if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy || uploading) return;
+    if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     haptic('tap');
-    const draft = combine(sentSnippets, withAttachments(sentFiles, typed));
+    // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
+    // their progress, and goes once they're on the host, their paths where their chips were.
+    const waitFor = sentFiles.filter((f) => !f.path);
+    let draft = waitFor.length ? combine(sentSnippets, typed) : combine(sentSnippets, withAttachments(sentFiles, typed));
     const before = requeueBefore.get(target);
     requeueBefore.delete(target);
     // A working agent queues it; anything else types it in now. The server decides,
@@ -349,7 +351,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const again = cameBack.get(target);
     cameBack.delete(target);
     const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', again?.text === draft ? again.id : undefined);
-    const at = Date.now();
+    const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
+    let at = Date.now();
     // The host names the message by our id (`sendId`): asking again with it never types it twice.
     const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
     recent.current = [draft, ...recent.current.filter((r) => r !== draft)];
@@ -360,6 +363,25 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     editSnippets(target, () => []);
     draftSync.saveNow('');
     sending.current = sending.current.then(async () => {
+      if (waitFor.length) {
+        try {
+          const paths = new Map(await Promise.all(waitFor.map(async (f) => [f.id, await (uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)))] as const)));
+          draft = combine(sentSnippets, withAttachments(sentFiles.map((f) => (f.path ? f : { ...f, path: paths.get(f.id) })), typed));
+          at = Date.now();
+          updateOutgoing(id, { text: draft, upload: undefined });
+        } catch (e) {
+          // A file that didn't make it: the message comes back to the box, with the files that did.
+          stopWatching();
+          removeOutgoing([id]);
+          if (target === current.current) setText((t) => t || typed);
+          editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(sentFiles.filter((f) => f.path))));
+          editSnippets(target, (list) => (list.length ? list : sentSnippets));
+          showError(e, "Couldn't send");
+          return;
+        } finally {
+          stopWatching();
+        }
+      }
       const took = async (result: SendResult) => {
         // Back where it was before the tray shows the server's list, so it never shows at the end.
         if (before && result.outcome === 'queued' && result.queueId) await putBack(client, target, result.queueId, before);
@@ -478,7 +500,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
-  const canSend = !empty && !busy && !uploading;
+  const canSend = !empty && !busy;
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
   const queues = !isShell && (working || landing);

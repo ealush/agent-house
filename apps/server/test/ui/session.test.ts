@@ -460,3 +460,53 @@ test("desktop: a draft the app left with chips opens with them; changed elsewher
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: Send while a file uploads: the message shows at once with its progress, and goes with the file once it is up', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Uploads');
+  const { ctx, page, errors } = await open(desktop, uid);
+  // A slow line up to the host: 600 KB at 200 KB/s.
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 5_000_000, uploadThroughput: 200_000 });
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'big.log', mimeType: 'text/plain', buffer: Buffer.alloc(600_000, 'x') });
+  await page.locator('.composer-file.uploading').waitFor();
+  await box.fill('Read this log');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  assert.ok(await send.isEnabled(), 'Send is there while the file uploads');
+  const sent = nextSend(page);
+  await send.click();
+  // At once: the box is free again, and the message is in the feed saying how far its file is.
+  assert.equal(await box.inputValue(), '');
+  const bar = page.locator('.msg.user.pending .msg-upload');
+  await bar.waitFor({ timeout: 3000 });
+  assert.match(await bar.innerText(), /^Uploading the attachment · \d+%$/);
+  // Then it goes, the file's path where its chip was.
+  const body = (await sent).text;
+  assert.match(body, /\/ah\/uploads\/\S*big\.log Read this log$/);
+  await bar.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a file that doesn't upload brings the message back to the box", { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Upload fails');
+  const { ctx, page, errors } = await open(desktop, uid);
+  await page.route('**/api/upload?**', async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fulfill({ status: 507, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full' }) });
+  });
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'big.log', mimeType: 'text/plain', buffer: Buffer.alloc(1000, 'x') });
+  await page.locator('.composer-file.uploading').waitFor();
+  await box.fill('Read this log');
+  let sends = 0;
+  page.on('request', (r) => r.method() === 'POST' && /\/send$/.test(r.url()) && sends++);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('.toast', { hasText: "Couldn't send" }).waitFor({ timeout: 10_000 });
+  await until(async () => (await box.inputValue()).includes('Read this log'), 5000, 'the words back in the box');
+  assert.equal(sends, 0, 'nothing was sent');
+  assert.equal(await page.locator('.msg.user.pending').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

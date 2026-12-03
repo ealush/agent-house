@@ -578,13 +578,38 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 
 const enc = encodeURIComponent;
 
-async function postFile(url: string, file: File): Promise<string> {
+async function postFile(url: string, file: File, progress?: (fraction: number) => void): Promise<string> {
+  // How far along: only an XHR can say (fetch has no upload progress).
+  if (progress) return postFileWithProgress(url, file, progress);
   const res = await fetch(url, { method: 'POST', headers: { 'x-ah': '1', 'content-type': 'application/octet-stream' }, body: file });
   const body = await res.json();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw new Error(body.error ?? res.statusText);
   clientLog.uploaded(body.path, file.size, file.type);
   return body.path as string;
+}
+
+function postFileWithProgress(url: string, file: File, progress: (fraction: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('x-ah', '1');
+    x.setRequestHeader('content-type', 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total);
+    x.onload = () => {
+      let body: { path?: string; error?: string } = {};
+      try {
+        body = JSON.parse(x.responseText);
+      } catch {}
+      if (x.status === 401) onUnauthorized();
+      if (x.status < 200 || x.status >= 300 || !body.path) return reject(new Error(body.error ?? (x.statusText || `HTTP ${x.status}`)));
+      clientLog.uploaded(body.path, file.size, file.type);
+      resolve(body.path);
+    };
+    // As fetch's: no answer at all.
+    x.onerror = x.onabort = () => reject(new TypeError('Failed to fetch'));
+    x.send(file);
+  });
 }
 
 /**
@@ -815,7 +840,8 @@ export function hostApi(base: string) {
     prompts: () => r<Array<{ text: string; at: number }>>('GET', '/api/prompts'),
     clearPrompts: () => r('DELETE', '/api/prompts'),
     /** Pasted/dropped files land in the host's upload folder. */
-    upload: (file: File) => postFile(`${base}/api/upload?name=${enc(file.name || 'paste.png')}`, file),
+    /** `progress`: told how far along it is, 0–1. */
+    upload: (file: File, progress?: (fraction: number) => void) => postFile(`${base}/api/upload?name=${enc(file.name || 'paste.png')}`, file, progress),
     fs: {
       list: (path: string, hidden: boolean) => r<FsListing>('GET', `/api/fs/list?path=${enc(path)}${hidden ? '&hidden=1' : ''}`),
       url: (path: string, download = false) => `${base}/api/fs/file?path=${enc(path)}${download ? '&download=1' : ''}`,

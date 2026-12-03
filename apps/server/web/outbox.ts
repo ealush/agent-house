@@ -14,6 +14,10 @@ export type Outgoing = {
   state: 'sending' | 'sent' | 'queued';
   /** When the server answered. A queue fetch that started after this has the real row. */
   confirmedAt?: number;
+  /** Sent before its files were on the host: how far their uploads are (0–1) until they are. */
+  upload?: number;
+  /** How many files it waits on. */
+  uploads?: number;
 };
 
 const EMPTY: Outgoing[] = [];
@@ -36,7 +40,7 @@ export function addOutgoing(uid: string, text: string, state: Outgoing['state'],
   return id;
 }
 
-export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt'>>) {
+export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt' | 'text' | 'upload' | 'uploads'>>) {
   if (!items.some((o) => o.id === id)) return;
   set(items.map((o) => (o.id === id ? { ...o, ...patch } : o)));
 }
@@ -69,6 +73,10 @@ export function useOutbox(uid: string): Outgoing[] {
 }
 
 /** Whitespace-insensitive, the way an agent's transcript may reflow what was typed. */
+/** What a message waiting on its uploads says (the app's UploadBar). */
+export const uploadWords = (o: Pick<Outgoing, 'upload' | 'uploads'>) =>
+  (o.upload ?? 0) >= 0.995 ? 'Finishing the upload' : `Uploading ${(o.uploads ?? 1) === 1 ? 'the attachment' : `${o.uploads} attachments`} · ${Math.round((o.upload ?? 0) * 100)}%`;
+
 export const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

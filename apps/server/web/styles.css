@@ -5655,8 +5655,41 @@ ul.queue-items {
   display: block;
 }
 
-.composer-file.uploading {
+.composer-file.uploading > :not(.composer-file-ring, .composer-file-remove) {
   opacity: 0.5;
+}
+
+/* An upload's progress (attachments.tsx, a message waiting on its files): a ring that fills and
+   turns while it runs (the app's RadialTransferRing, a turn every 1.6 s). */
+.upload-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: conic-gradient(var(--accent) calc(max(0.08, var(--upload, 0)) * 1turn), var(--line-2) 0);
+  mask: radial-gradient(circle, transparent 4.5px, #000 5px);
+}
+
+.composer-file-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  mask: radial-gradient(circle, transparent 8px, #000 8.5px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .upload-ring {
+    animation: upload-turn var(--dur-breathe) linear infinite;
+  }
+}
+
+@keyframes upload-turn {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .composer-file-name {

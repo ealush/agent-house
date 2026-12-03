@@ -12,7 +12,7 @@ import { AgentLogo } from '../logos.tsx';
 import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { removeOutgoing, sameText, useOutbox } from '../outbox.ts';
+import { removeOutgoing, sameText, uploadWords, useOutbox } from '../outbox.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
@@ -799,7 +799,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               <div key={o.id} className="msg user pending" data-out={o.id}>
                 <div className="bubble"><UserText text={o.text} /></div>
                 <div className="msg-meta">
-                  <span className="msg-time">{o.state === 'sending' ? 'Sending…' : time(o.at)}</span>
+                  {o.upload !== undefined ? (
+                    // Sent before its files were up: how far they are (the app's UploadBar).
+                    <span className="msg-upload" role="status">
+                      <span className="upload-ring" style={{ '--upload': o.upload } as React.CSSProperties} aria-hidden />
+                      {uploadWords(o)}
+                    </span>
+                  ) : (
+                    <span className="msg-time">{o.state === 'sending' ? 'Sending…' : time(o.at)}</span>
+                  )}
                 </div>
               </div>
             ))}
