@@ -47,6 +47,8 @@ before(async () => {
           id: 'claude', name: 'Session test', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude',
           waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'], interruptKeys: ['Escape'],
         },
+        // The same, for New session, which offers only what's on the host to launch (an "exec …" command isn't).
+        { id: 'starter', name: 'Starter', command: `${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
       ],
     });
   } finally {
@@ -728,4 +730,43 @@ test('phone: a finger swiping down on the box puts the keyboard away', { skip, t
   await until(() => box.evaluate((el) => el !== document.activeElement), 3000, 'the box let go of the keyboard');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('desktop: New session is the stage the conversation will be on: who and where, the box at the foot, the first message in place while it starts', { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  await page.keyboard.press('Control+Shift+Enter');
+  const screen = page.getByRole('region', { name: 'New session' });
+  await screen.getByRole('heading', { name: 'Starter is ready' }).waitFor({ timeout: 15_000 });
+  await screen.getByText('Send starts it, with a message or without.').waitFor();
+  const box = screen.locator('.ns-dock textarea#ns-prompt');
+  await box.waitFor();
+  const stage = (await screen.locator('.ns-stage').boundingBox())!;
+  assert.ok((await box.boundingBox())!.y > stage.y + stage.height, 'the box is at the foot, under the stage');
+  // Held a moment on its way, to see it in place.
+  await page.route('**/api/windows', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1500));
+    await route.fallback();
+  });
+  await box.fill('Hello there, start with the tests');
+  await screen.getByRole('button', { name: /^Start Starter/ }).click();
+  await screen.locator('.ns-first', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 3000 });
+  await screen.getByRole('heading', { name: 'Starting Starter…' }).waitFor();
+  await page.locator('.gui-feed .msg.user', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 30_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('screenshots: New session as it is', { skip: skip || (!shots && 'set AH_SESSION_SHOTS'), timeout: 120_000 }, async () => {
+  const uid = await quiet();
+  for (const [w, options] of [['390', phone], ['1440', desktop]] as const) {
+    const { ctx, page } = await open(options, uid);
+    if (w === '390') {
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /New session/ }).first().tap();
+    } else await page.keyboard.press('Control+Shift+Enter');
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(shots!, `new-${w}.png`) });
+    await ctx.close();
+  }
 });

@@ -8146,6 +8146,73 @@ ul.queue-items {
   font-weight: 600;
 }
 
+/* New session's stage (NewDialog screen, CMP-06): who's starting and where, over the choices, as
+   the app's NewSessionScreen; the first message in place while it starts. */
+.ns-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 8px 6px;
+  text-align: center;
+}
+
+.ns-stage h3 {
+  margin: 6px 0 0;
+  font-size: var(--type-20);
+  font-weight: 600;
+}
+
+.ns-stage .hint,
+.ns-stage-where {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.ns-stage .ns-first {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+
+.ns-stage .ns-first .bubble {
+  max-width: 85%;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--raised);
+  opacity: 0.7;
+  text-align: start;
+  white-space: pre-wrap;
+}
+
+/* The first message's box at the foot, where a session's is, with Start under it. */
+.ns-screen .ns-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.ns-screen .ns-dock .ns-prompt {
+  margin: 0;
+}
+
+.ns-screen .ns-dock .actions {
+  border-top: 0;
+  padding-top: 4px;
+}
+
 /* Start stays in reach however long the form is. */
 .ns-screen .actions {
   flex: none;
@@ -8410,9 +8477,15 @@ ul.queue-items {
    width in the middle, and the buttons sit on the right at their own size. */
 .ns-screen .ns-body,
 .ns-screen .ns-head,
+.ns-screen .ns-dock,
 .ns-screen .actions {
   padding-left: max(16px, calc((100% - 760px) / 2));
   padding-right: max(16px, calc((100% - 760px) / 2));
+}
+
+.ns-screen .ns-dock .actions {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 @media (min-width: 761px) {
