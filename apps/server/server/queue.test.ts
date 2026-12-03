@@ -560,3 +560,40 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   assert.equal(q.wasDelivered('u1', 'r4nd0m01'), false, 'an id ah made up takes no room in the ledger');
   assert.equal(q.wasDelivered('u1', 'job-run-2'), false, 'still queued');
 });
+
+test('a queue that isn’t going in says why, and since when its oldest message has waited', async () => {
+  const state = { writing: false, gone: false };
+  const { q, win } = await setup(async () => {}, { writing: async () => state.writing, agentGone: () => state.gone });
+  q.clear('u1');
+  q.enqueue('u1', { id: 'a', text: 'say a', enter: true, at: 1000 });
+  q.enqueue('u1', { id: 'b', text: 'say b', enter: true, at: 2000 });
+  const held = async (w: any) => {
+    await q.deliverDue([w]);
+    return w.queueHeld;
+  };
+  assert.deepEqual(await held({ ...win(), status: 'busy' }), { reason: 'working', since: 1000 });
+  assert.deepEqual(await held({ ...win(), status: 'waiting', ask: { kind: 'permission' } }), { reason: 'prompt', since: 1000 });
+  assert.deepEqual(await held({ ...win(), status: 'waiting', ask: { kind: 'gate', gate: { kind: 'trust' } } }), { reason: 'gate', since: 1000 });
+  assert.deepEqual(await held({ ...win(), createdAt: Math.floor(Date.now() / 1000) }), { reason: 'starting', since: 1000 });
+  state.gone = true;
+  assert.deepEqual(await held(win()), { reason: 'agent-gone', since: 1000 });
+  state.gone = false;
+  state.writing = true;
+  assert.deepEqual(await held(win()), { reason: 'working', since: 1000 }, 'a turn of its own is starting');
+  state.writing = false;
+  // Idle: the first goes in, and what's left waits for the turn it starts, from when it was queued.
+  const w = win();
+  await q.deliverDue([w]);
+  assert.deepEqual(w.queueHeld, { reason: 'working', since: 2000 });
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['b']);
+  q.clear('u1');
+  assert.equal(await held({ ...win(), queued: 0 }), null, 'nothing queued, nothing held');
+});
+
+test('a delivery not yet seen in the conversation holds the next one: confirming', async () => {
+  const { q, win } = await setup(async () => {}, { transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) });
+  await q.deliverDue([win()]);
+  const w = win();
+  await q.deliverDue([w]);
+  assert.equal(w.queueHeld?.reason, 'confirming');
+});

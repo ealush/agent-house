@@ -8,6 +8,7 @@ import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
 import { placeOf } from './requeue.ts';
 import { fromPeek, fromWhat } from './messageFrom.ts';
+import { heldLine } from './queueHeld.ts';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
@@ -25,10 +26,11 @@ export type QueueTrayHandle = {
 
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
-type Props = { client: HostApi; uid: string; queued: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+/** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
+type Props = { client: HostApi; uid: string; queued: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ client, uid, queued, canResume, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ client, uid, queued, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
   const [listed, setItems] = useState<QueueItem[]>([]);
   // Not sent ones come first in the list; only the queued ones move, by their own places.
   const unsent = listed.filter((q) => q.unsent);
@@ -150,7 +152,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const trimmed = !all && items.length > 3;
   const shown = trimmed ? items.slice(0, 2) : items;
   const title = count ? `Up next · ${count}` : unsent.length ? 'Not sent' : '';
-  const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : 'Sent one by one when this turn ends';
+  const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   return (
     <ul className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (

@@ -36,6 +36,7 @@ GET /api/capabilities.features.messageFrom: number
 GET /api/capabilities.features.migration: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.portable: number
+GET /api/capabilities.features.queueHeld: number
 GET /api/capabilities.features.recovery: number
 GET /api/capabilities.features.relaunchInterrupt: number
 GET /api/capabilities.features.resumeInPlace: number
@@ -118,6 +119,7 @@ GET /api/hello.features.messageFrom: number
 GET /api/hello.features.migration: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.portable: number
+GET /api/hello.features.queueHeld: number
 GET /api/hello.features.recovery: number
 GET /api/hello.features.relaunchInterrupt: number
 GET /api/hello.features.resumeInPlace: number
@@ -222,6 +224,7 @@ GET /api/state.features.messageFrom: number
 GET /api/state.features.migration: number
 GET /api/state.features.notes: number
 GET /api/state.features.portable: number
+GET /api/state.features.queueHeld: number
 GET /api/state.features.recovery: number
 GET /api/state.features.relaunchInterrupt: number
 GET /api/state.features.resumeInPlace: number
@@ -411,6 +414,9 @@ GET /api/state.windows[].panes: number
 GET /api/state.windows[].pinned: boolean
 GET /api/state.windows[].project: string
 GET /api/state.windows[].projectPath: string
+GET /api/state.windows[].queueHeld.reason: string
+GET /api/state.windows[].queueHeld.since: number
+GET /api/state.windows[].queueHeld: null|object
 GET /api/state.windows[].queued: number
 GET /api/state.windows[].recovery: null
 GET /api/state.windows[].reply: null
@@ -530,6 +536,7 @@ SSE /api/events state.features.messageFrom: number
 SSE /api/events state.features.migration: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.portable: number
+SSE /api/events state.features.queueHeld: number
 SSE /api/events state.features.recovery: number
 SSE /api/events state.features.relaunchInterrupt: number
 SSE /api/events state.features.resumeInPlace: number
@@ -719,6 +726,9 @@ SSE /api/events state.windows[].panes: number
 SSE /api/events state.windows[].pinned: boolean
 SSE /api/events state.windows[].project: string
 SSE /api/events state.windows[].projectPath: string
+SSE /api/events state.windows[].queueHeld.reason: string
+SSE /api/events state.windows[].queueHeld.since: number
+SSE /api/events state.windows[].queueHeld: null|object
 SSE /api/events state.windows[].queued: number
 SSE /api/events state.windows[].recovery: null
 SSE /api/events state.windows[].reply: null

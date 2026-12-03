@@ -32,6 +32,26 @@ export type QueueItem = {
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/**
+ * Why a session's queue isn't going in now (WindowView.queueHeld): its turn runs (`working`), it
+ * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is still
+ * starting or has left its window (`agent-gone`), or the last one ah typed isn't in its
+ * conversation yet (`confirming`).
+ */
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'starting' | 'agent-gone' | 'confirming';
+
+/** What a held queue waits for, in words (a stuck queue's alert). Pure. */
+export function holdWords(reason: QueueHold): string {
+  switch (reason) {
+    case 'working': return 'Its turn is still going';
+    case 'prompt': return 'It asks you something first';
+    case 'gate': return 'A screen in front of its prompt needs you first';
+    case 'starting': return 'Its agent is still starting';
+    case 'agent-gone': return "Its agent isn't running in its window: resume it";
+    case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
+  }
+}
+
 /** Who a queued message is from when it isn't you: a session, or the host about one. */
 const theirs = (q: QueueItem): MessageFrom | null => q.from ?? unwrapMessage(q.text)?.from ?? null;
 const sameEvent = (a: MessageFrom | null, b: MessageFrom) => a?.kind === 'event' && a.session === b.session && (a.event ?? '') === (b.event ?? '');
@@ -457,27 +477,53 @@ export class QueueManager {
     this.setNotSent(uid, []);
   }
 
+  /** When the oldest of the session's queue was queued (epoch seconds), or null when it's empty. */
+  oldest(uid: string): number | null {
+    const items = this.items(uid);
+    return items.length ? Math.min(...items.map((q) => q.at || now())) : null;
+  }
+
   /**
    * Type the oldest queued item into every session that went idle. Waiting
    * sessions are skipped on purpose: they are blocked on a prompt, and an
    * older follow-up must not answer it — an explicit send delivers there.
+   * Every session with a queue it doesn't type into says why (`queueHeld`).
    */
   async deliverDue(windows: WindowView[]): Promise<void> {
     const t0 = now();
     for (const w of windows) {
-      if (!w.queued || (w.status !== 'idle' && w.status !== 'attention')) continue;
-      if (starting(w, t0)) continue;
+      w.queueHeld = null;
+      if (!w.queued) continue;
+      const hold = (reason: QueueHold) => {
+        const since = this.oldest(w.uid);
+        w.queueHeld = since === null ? null : { reason, since };
+      };
+      if (w.status === 'busy') {
+        hold('working');
+        continue;
+      }
+      if (w.status === 'waiting') {
+        hold(w.ask?.gate ? 'gate' : 'prompt');
+        continue;
+      }
+      if (starting(w, t0)) {
+        hold('starting');
+        continue;
+      }
       // An agent session whose agent is gone, its shell left behind: a follow-up typed now
       // would run as a command there. It waits for an agent in the window.
-      if (this.rt.agentGone?.(w)) continue;
+      if (this.rt.agentGone?.(w)) {
+        hold('agent-gone');
+        continue;
+      }
       await this.rt.withInput(w.uid, async () => {
-        if (this.rt.justSent(w.uid)) return;
+        if (this.rt.justSent(w.uid)) return hold('working');
         // Idle by its status, but its transcript is being written: a turn of its own
         // (a background task reporting back) is starting, and what's typed now would
         // wait in its input queue. Next tick.
-        if (await this.rt.writing(w).catch(() => false)) return;
+        if (await this.rt.writing(w).catch(() => false)) return hold('working');
         // The one before it isn't confirmed yet: settle that first, in order.
-        if (this.unconfirmed.has(w.uid)) return;
+        if (this.unconfirmed.has(w.uid)) return hold('confirming');
         const first = this.items(w.uid)[0];
         if (!first) return;
         const mark = await this.markFor(w, first);
@@ -507,6 +553,7 @@ export class QueueManager {
         }
         w.queued = rest.length;
         w.status = 'busy';
+        if (rest.length) hold('working');
       });
     }
   }

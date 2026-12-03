@@ -13,6 +13,7 @@ import type { WindowView } from './sessions.ts';
 import { lastSaid, type Apns } from './apns.ts';
 import { shouldMuteAlert } from './supervision.ts';
 import { Finishes } from './finishes.ts';
+import { holdWords } from './queue.ts';
 
 export type PushEvents = { waiting: boolean; done: boolean };
 /** What an alert says on this device: everything, or (private) only that a session needs you or finished, as the app's lock-screen setting. */
@@ -47,6 +48,8 @@ export class Push {
   private waitingSince = new Map<string, number>();
   /** Waiting sessions whose direct user alert was muted for their supervisor: fail open if unhandled. */
   private mutedWaiting = new Set<string>();
+  /** Per session, the held queue it alerted about (its oldest message's time): one alert each time one sticks. */
+  private queueAlerted = new Map<string, number>();
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
@@ -104,9 +107,9 @@ export class Push {
     return this.devices.get(endpoint)?.preview ?? 'full';
   }
 
-  /** Called every tick: notify on transitions into needs-you / done. */
+  /** Called every tick: notify on transitions into needs-you / done, and on a queue stuck past `maxWait`. */
   /** `name`: an agent's display name ("Claude Code"), from its preset. */
-  observe(windows: WindowView[], name: (agent: string) => string = (a) => a) {
+  observe(windows: WindowView[], name: (agent: string) => string = (a) => a, maxWait = 0) {
     const now = Date.now() / 1000;
     const present = new Set<string>(windows.map((w) => w.uid));
     // Track when each waiting session began waiting (used for muted fail-open escalation).
@@ -192,11 +195,41 @@ export class Push {
         this.mutedWaiting.delete(uid);
       }
     }
+    this.stuckQueues(windows, now, maxWait);
     this.primed = true;
     // Native badges also follow changes that alert nobody (answered on another device).
     this.apns?.badge(Number(waiting));
     // Live Activities follow every tick, not only alerting transitions: what it's doing changes too.
     this.apns?.follow(windows, askLine);
+  }
+
+  /**
+   * Messages queued for a session that has held them longer than `maxWait` seconds: said once
+   * for each time one sticks (its oldest message), never for a session whose question or screen
+   * already alerted "needs you". A queue behind a running turn is that turn's to end: told
+   * only once it has run six times as long, when the turn is more likely stuck than long.
+   */
+  private stuckQueues(windows: WindowView[], now: number, maxWait: number) {
+    for (const w of windows) {
+      const held = w.queueHeld;
+      if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
+        this.queueAlerted.delete(w.uid);
+        continue;
+      }
+      if (now - held.since < (held.reason === 'working' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
+      this.queueAlerted.set(w.uid, held.since);
+      // Learnt, not told, on the first pass: restarting ah must not replay alerts.
+      if (!this.primed) continue;
+      const waited = Math.round((now - held.since) / 60);
+      const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
+      this.alert({
+        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${w.title || w.name}`,
+        body: `${w.project} · ${holdWords(held.reason)}`,
+        tag: `${w.uid}:queue`,
+        url: `/#${w.uid}`,
+      });
+    }
+    for (const uid of this.queueAlerted.keys()) if (!windows.some((w) => w.uid === uid)) this.queueAlerted.delete(uid);
   }
 
   /** A needs-you alert that isn't a session's status (stack review, forwarded prompt): goes where "needs you" goes. */

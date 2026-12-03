@@ -212,6 +212,9 @@ struct SessionDTO: Codable, Equatable, Sendable {
     /// Messages typed in that the agent never took (`unsent` 1): listed first in its queue when
     /// asked for (`queueAndUnsent`). 0 from a host that predates it.
     let unsent: Int
+    /// Why what's queued isn't going in now, and since when its oldest has waited
+    /// (`features.queueHeld`). Nil when nothing waits, or from a host that predates it.
+    let queueHeld: QueueHeld?
     let order: Double?
     let launch: String?
     let launchModel: String?
@@ -264,6 +267,13 @@ struct SessionDTO: Codable, Equatable, Sendable {
         var isYours: Bool { role == "user" }
     }
 
+    struct QueueHeld: Codable, Equatable, Sendable {
+        /// "working", "prompt", "gate", "starting", "agent-gone", "confirming"; a newer one reads as "working".
+        let reason: String
+        /// Epoch seconds when the oldest queued message was queued.
+        let since: Double
+    }
+
     struct DraftPreview: Codable, Equatable, Sendable {
         let text: String
         /// Epoch milliseconds when it was last saved.
@@ -281,7 +291,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm
+        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm
     }
 
     init(from decoder: any Decoder) throws {
@@ -318,6 +328,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         queued = try c.decodeIfPresent(Int.self, forKey: .queued) ?? 0
         unsent = try c.decodeIfPresent(Int.self, forKey: .unsent) ?? 0
+        queueHeld = try? c.decodeIfPresent(QueueHeld.self, forKey: .queueHeld)
         order = try c.decodeIfPresent(Double.self, forKey: .order)
         launch = try c.decodeIfPresent(String.self, forKey: .launch)
         launchModel = try c.decodeIfPresent(String.self, forKey: .launchModel)

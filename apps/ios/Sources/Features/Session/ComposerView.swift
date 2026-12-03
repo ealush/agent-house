@@ -71,7 +71,7 @@ struct ComposerView: View {
             // With hardly any room (a phone on its side, the keyboard up), not even its line: the box
             // comes first, and the queue is a tap away in its panel (and the menu's Send Queued Now).
             if roomHeight >= Self.roomForQueueLine {
-                QueueTrayView(queue: session.queue, composer: composer, working: session.working, held: session.awaitingGate, hardwareKeyboard: scene.hardwareKeyboard,
+                QueueTrayView(queue: session.queue, composer: composer, working: session.working, held: session.awaitingGate, hold: session.queueHeld, hardwareKeyboard: scene.hardwareKeyboard,
                               folded: scene.app.preferences.queueFolded || showsTray || session.panel == .queue,
                               maxHeight: queueRoom,
                               // Too little room to open it here: the line opens the Queue panel (a
@@ -2126,6 +2126,8 @@ struct QueueTrayView: View {
     var working = false
     /// Held behind the agent's folder-trust prompt: nothing goes in, or can be steered in, until it's answered.
     var held = false
+    /// Why the queue isn't going in now, and since when (`queueHeld`): what its line says.
+    var hold: SessionDTO.QueueHeld?
     var hardwareKeyboard = false
     /// Only its line: how many, and what goes next.
     var folded = false
@@ -2338,6 +2340,8 @@ struct QueueTrayView: View {
             guard let next = queue.items.first else { return onlyTheirs ? "" : "Sending…" }
             return next.from == nil ? Uploads.summary(next.text) : theirLine(next)
         }
+        // The host says what it waits for (`queueHeld`); an older one, the turn.
+        if let hold { return QueueHold.line(hold, theirs: onlyTheirs) }
         if onlyTheirs { return working ? "Sent when this turn ends" : "Sending…" }
         if held { return "Sent once you answer above" }
         return working ? "Sent one by one when this turn ends" : "Sending…"

@@ -73,6 +73,8 @@ export const FEATURES: Record<string, number> = {
   folderFiles: 1,
   /** A prompt is answered once: a second approve/deny/choose for the prompt just answered is 409 `already_answered`. */
   answerOnce: 1,
+  /** Windows' `queueHeld` ({ reason, since }): why what's queued isn't going in now, and since when the oldest has waited. */
+  queueHeld: 1,
   /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. */
   sendId: 1,
   /** Subagents as sessions (server/subagents, docs/spec/16-subagents.md): windows' `subagents` counts, GET /api/sessions/:ref/subagents, child refs' feeds. */
