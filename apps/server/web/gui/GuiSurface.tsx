@@ -23,6 +23,8 @@ import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { haptic } from '../haptic.ts';
+import { markJump } from './jumpMark.ts';
+import { MESSAGES, room } from './room.ts';
 import './gui.css';
 import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
@@ -47,12 +49,33 @@ const MORE_BLOCKS = 40;
 
 const time = (at: number) => (at ? clock(at) : '');
 
-/** The part of the feed a reader sees: the scroller less what its glass bars cover (a phone's scroll-padding). */
-function room(el: HTMLElement) {
-  const cs = getComputedStyle(el);
-  const box = el.getBoundingClientRect();
-  return { top: box.top + (parseFloat(cs.scrollPaddingTop) || 0), bottom: box.bottom - (parseFloat(cs.scrollPaddingBottom) || 0) };
+/** Where you were reading in each session (SES-07): the message at the top of the room and how far below
+ *  its top it sat; none at the end. Kept for the tab's life, a reload included. */
+type Place = { seq: number; at: number };
+const PLACES = 'ah.places';
+const places: Map<string, Place> = (() => {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(PLACES) ?? '[]'));
+  } catch {
+    return new Map();
+  }
+})();
+let savingPlaces: ReturnType<typeof setTimeout> | undefined;
+function keepPlace(key: string, place: Place | null) {
+  if (place) places.set(key, place);
+  else if (!places.delete(key)) return;
+  // The newest 50, written once scrolling settles.
+  while (places.size > 50) places.delete(places.keys().next().value!);
+  clearTimeout(savingPlaces);
+  savingPlaces = setTimeout(() => {
+    try {
+      sessionStorage.setItem(PLACES, JSON.stringify([...places]));
+    } catch {}
+  }, 300);
 }
+
+/** A scroll counts as yours this long after a wheel, a key or a finger (a flick's momentum included). */
+const INTENT_MS = 1500;
 
 /** A question counts as seen once this much of it is in the room (the app's 24 pt). */
 const ASK_SEEN = 24;
@@ -366,7 +389,35 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const placeKey = `${w.host}\t${w.uid}`;
+  // Where you were the last time this session was open, if not at its end.
+  const [restore] = useState(() => places.get(placeKey) ?? null);
+  const stick = useRef(!restore);
+  // The message you're reading and how far below the room's top it is: held there while what's
+  // above it grows (SES-08). Read whenever the feed scrolls.
+  const anchor = useRef<Place | null>(null);
+  const readAnchor = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const top = room(el).top;
+    const msg = [...el.querySelectorAll<HTMLElement>(MESSAGES)].find((m) => m.getBoundingClientRect().bottom > top + 1);
+    anchor.current = msg ? { seq: Number(msg.dataset.seq), at: msg.getBoundingClientRect().top - top } : null;
+  };
+  const holdAnchor = () => {
+    const el = scroller.current;
+    const a = anchor.current;
+    if (!el || !a || stick.current) return;
+    const msg = el.querySelector<HTMLElement>(`.gui-feed > .msg[data-seq="${a.seq}"]`);
+    if (!msg) return;
+    const moved = msg.getBoundingClientRect().top - room(el).top - a.at;
+    if (Math.abs(moved) >= 1) el.scrollTop += moved;
+  };
+  // When you last scrolled it yourself: only that takes the feed off its end (SES-08).
+  const intent = useRef(-Infinity);
+  const touching = useRef(false);
+  // Output that arrived while you read above: Latest says so (the app's "new output").
+  const [unseen, setUnseen] = useState(false);
+  const lastBlock = useRef<Block | undefined>(undefined);
   const [away, setAway] = useState(false);
   // A question waiting below while you read above: the one button takes you to it instead (SES-02).
   const approval = useRef<HTMLDivElement>(null);
@@ -385,6 +436,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
   function jumpLatest() {
     stick.current = true;
+    // Asked for the end: the smooth scroll there is no scroll of the reader's own, whatever the wheel did just before.
+    intent.current = -Infinity;
+    setUnseen(false);
     const el = scroller.current;
     if (!el) return;
     // Mobile insets can resize as the writing field loses focus. Land at the
@@ -499,11 +553,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
-  // entries in until it is loaded, then scroll to it and flash it, once.
-  const jumpSeq = useRef<number | null>(null);
+  // entries in until it is loaded, then scroll to it and light it, once.
+  const jumpSeq = useRef<number | null>(restore?.seq ?? null);
   const jumpTries = useRef(0);
-  // The rail's jumps put your message at the top, quietly; search results flash in the middle.
-  const jumpTop = useRef(false);
+  // The rail's jumps put your message 12 px under the bar and light it lightly; search results and
+  // links to a message light it deeper, in the middle; coming back to a session puts you where you were.
+  const jumpKind = useRef<'rail' | 'search' | 'restore'>(restore ? 'restore' : 'search');
   const [jumpVersion, setJumpVersion] = useState(0);
   // A rebuilt projection is a new conversation: start at its end.
   useEffect(() => {
@@ -514,7 +569,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const accept = (jump: { host?: string; uid?: string; seq?: number }) => {
       if (jump.host !== w.host || jump.uid !== w.uid || typeof jump.seq !== 'number') return;
       sessionStorage.removeItem('ah.seqJump');
-      jumpSeq.current = jump.seq; jumpTries.current = 0; jumpTop.current = false; stick.current = false;
+      jumpSeq.current = jump.seq; jumpTries.current = 0; jumpKind.current = 'search'; stick.current = false;
       setJumpVersion((n) => n + 1);
     };
     try {
@@ -533,17 +588,21 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const candidates = Array.from(scroller.current?.querySelectorAll<HTMLElement>('[data-seq]') ?? []);
     // Loaded but still waiting to be drawn: draw everything, then look again.
     if (loaded && !allShown) return setShownCount(Infinity);
-    const el = loaded ? candidates.filter((el) => Number(el.dataset.seq) <= target).sort((a, b) => Number(b.dataset.seq) - Number(a.dataset.seq))[0] : undefined;
-    if (el) {
+    const kind = jumpKind.current;
+    // A place you come back to is kept by a whole message, as it was read.
+    const among = kind === 'restore' ? candidates.filter((c) => c.matches(MESSAGES)) : candidates;
+    const el = loaded ? among.filter((el) => Number(el.dataset.seq) <= target).sort((a, b) => Number(b.dataset.seq) - Number(a.dataset.seq))[0] : undefined;
+    const box = scroller.current;
+    if (el && box) {
       jumpSeq.current = null;
-      const box = scroller.current;
-      if (jumpTop.current && box) {
-        box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
-        return;
+      if (kind === 'search') {
+        el.scrollIntoView({ block: 'center' });
+        markJump(el, true);
+      } else {
+        box.scrollTop += el.getBoundingClientRect().top - room(box).top - (kind === 'restore' ? (restore?.at ?? 0) : 12);
+        if (kind === 'rail') markJump(el);
       }
-      el.scrollIntoView({ block: 'center' });
-      el.classList.add('jump-flash');
-      setTimeout(() => el.classList.remove('jump-flash'), 2400);
+      readAnchor();
       return;
     }
     // Not loaded yet: the snapshot holds only the newest page, so page older.
@@ -564,11 +623,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     // Your own message brings you back down to it.
     if (outgoing.length > prevOut.current) stick.current = true;
     prevOut.current = outgoing.length;
-    if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current && !stick.current) {
-      el.scrollTop += el.scrollHeight - prevHeight.current;
-    } else if (stick.current) {
-      el.scrollTop = el.scrollHeight;
-    }
+    if (stick.current) el.scrollTop = el.scrollHeight;
+    else if (anchor.current) holdAnchor();
+    else if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current) el.scrollTop += el.scrollHeight - prevHeight.current;
+    // New output while you read above.
+    const last = blocks[blocks.length - 1];
+    if (!stick.current && lastBlock.current && last !== lastBlock.current) setUnseen(true);
+    lastBlock.current = last;
     prevHeight.current = el.scrollHeight;
     prevFirst.current = first;
   }, [shown, outgoing.length, w.status, hidden]);
@@ -576,9 +637,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const onScroll = () => {
     const el = scroller.current!;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    stick.current = atBottom;
+    // Off the end only by your own hand: a script's or a focus's scroll leaves the feed following.
+    if (atBottom) stick.current = true;
+    else if (touching.current || performance.now() - intent.current < INTENT_MS) stick.current = false;
+    if (atBottom) setUnseen(false);
     setAway(!atBottom);
     measureAsk();
+    readAnchor();
+    keepPlace(placeKey, stick.current || !anchor.current ? null : anchor.current);
     if (el.scrollTop < 200 && allShown && state.hasOlder && !loadingOlder) loadOlder();
   };
 
@@ -610,12 +676,38 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const follow = new ResizeObserver(() => {
       if (stick.current) el.scrollTop = el.scrollHeight;
+      else holdAnchor();
       measureAsk();
     });
     follow.observe(el);
     // Border boxes: a phone's growing draft only pads the feed (--mobile-composer-height).
     for (const child of Array.from(el.children)) follow.observe(child, { box: 'border-box' });
     return () => follow.disconnect();
+  }, [empty]);
+  // What counts as your own scrolling: a wheel, keys, a finger (and the momentum after it), the scroll bar.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const mark = () => (intent.current = performance.now());
+    const down = () => {
+      touching.current = true;
+      mark();
+    };
+    const up = () => {
+      touching.current = false;
+      mark();
+    };
+    const opts = { passive: true };
+    for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.addEventListener(type, mark, opts);
+    el.addEventListener('touchstart', down, opts);
+    el.addEventListener('touchend', up, opts);
+    el.addEventListener('touchcancel', up, opts);
+    return () => {
+      for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.removeEventListener(type, mark);
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchend', up);
+      el.removeEventListener('touchcancel', up);
+    };
   }, [empty]);
   // What a waiting agent asks about is the newest call still without a result in this turn: the
   // command or edit a permission prompt is for, or the question it put to you. Each reads "Waiting for you".
@@ -710,13 +802,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
           </div>
         </div>
-        {railItems.length > 1 && (
+        {railItems.length > 2 && (
           <MessageRail
             items={railItems}
             scroller={scroller}
             onJump={() => (stick.current = false)}
             onSeek={(seq) => {
-              jumpSeq.current = seq; jumpTries.current = 0; jumpTop.current = true;
+              jumpSeq.current = seq; jumpTries.current = 0; jumpKind.current = 'rail';
               setJumpVersion((n) => n + 1);
             }}
           />
@@ -728,7 +820,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           </button>
         ) : (
           away && (
-            <button key="latest" className="gui-latest" onClick={jumpLatest} aria-label="Jump to the newest message" title="Jump to the newest message">
+            <button key="latest" className={`gui-latest ${unseen ? 'unseen' : ''}`} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
               Latest
             </button>
