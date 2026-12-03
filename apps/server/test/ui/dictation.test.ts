@@ -75,8 +75,9 @@ test('desktop: the host hears it: batches cut at a pause while you speak, joined
   for (const c of calls) assert.match(c.body.toString('latin1'), /filename="speech\.wav"/, 'each a WAV');
   assert.match(calls[1].body.toString('latin1'), /part 1 of what you said/, 'the second heard with the first as its context');
   assert.ok(calls[0].bytes > 300_000, `the first batch holds its ten seconds and more (${calls[0].bytes} bytes)`);
-  assert.equal(host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length, chats + 1, 'tidied once, at the end');
   await until(async () => (await box(page).inputValue()) === tidy(`part ${before + 1} of what you said part ${before + 2} of what you said`), 10_000, 'tidied, in the box');
+  // Counted once it's in: the live words fill the box before the tidy is asked for.
+  assert.equal(host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length, chats + 1, 'tidied once, at the end');
   await page.getByRole('button', { name: 'Dictate' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
