@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ObjectiveC.runtime
 
@@ -25,6 +26,11 @@ public final class MacBridgePrincipal: NSObject, MacBridgePlugin, NSMenuDelegate
     private var dockHookInstalled = false
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
+    private var hotKeyRef: UnsafeMutableRawPointer?
+    private var hotKeyHandlerRef: UnsafeMutableRawPointer?
+
+    nonisolated private static let hotKeySignature: UInt32 = 0x4148484B // 'AHHK'
+    nonisolated private static let hotKeyID: UInt32 = 1
 
     public override init() {
         super.init()
@@ -76,6 +82,94 @@ public final class MacBridgePrincipal: NSObject, MacBridgePlugin, NSMenuDelegate
             statusItem = nil
             statusMenu = nil
         }
+    }
+
+    public func setGlobalHotkeyEnabled(_ enabled: Bool) {
+        if enabled {
+            registerGlobalHotkey()
+        } else {
+            unregisterGlobalHotkey()
+        }
+    }
+
+    /// Registers system-wide ⌥Space using HIToolbox `RegisterEventHotKey`, which requires neither
+    /// Accessibility nor Input Monitoring permission on macOS. Symbols are resolved from
+    /// HIToolbox.framework directly to avoid importing the deprecated Carbon umbrella module.
+    private func registerGlobalHotkey() {
+        guard hotKeyRef == nil, let api = HIToolboxAPI.load() else { return }
+        var eventType = HIToolboxEventTypeSpec(
+            eventClass: HIToolboxAPI.kEventClassKeyboard,
+            eventKind: HIToolboxAPI.kEventHotKeyPressed
+        )
+        let callback: HIToolboxAPI.EventHandlerFn = { _, event, _ in
+            guard let event, let api = HIToolboxAPI.load() else { return HIToolboxAPI.eventNotHandledErr }
+            var pressed = HIToolboxHotKeyID(signature: 0, id: 0)
+            let status = api.getEventParameter(
+                event,
+                HIToolboxAPI.kEventParamDirectObject,
+                HIToolboxAPI.typeEventHotKeyID,
+                nil,
+                MemoryLayout<HIToolboxHotKeyID>.size,
+                nil,
+                &pressed
+            )
+            guard status == 0,
+                  pressed.signature == MacBridgePrincipal.hotKeySignature,
+                  pressed.id == MacBridgePrincipal.hotKeyID else {
+                return HIToolboxAPI.eventNotHandledErr
+            }
+            Task { @MainActor in
+                MacBridgePrincipal.activeInstance?.handleGlobalHotkey()
+            }
+            return 0
+        }
+        guard let target = api.getApplicationEventTarget() else { return }
+        if hotKeyHandlerRef == nil {
+            let installStatus = withUnsafeBytes(of: &eventType) { raw -> Int32 in
+                guard let base = raw.baseAddress else { return -1 }
+                return api.installEventHandler(
+                    target,
+                    callback,
+                    1,
+                    base,
+                    nil,
+                    &hotKeyHandlerRef
+                )
+            }
+            guard installStatus == 0 else { return }
+        }
+        // C ABI on arm64 & x86_64 passes 8-byte EventHotKeyID { UInt32 signature; UInt32 id }
+        // packed into one 64-bit integer register (little-endian: signature low, id high).
+        let packedID = UInt64(Self.hotKeySignature) | (UInt64(Self.hotKeyID) << 32)
+        var ref: UnsafeMutableRawPointer?
+        let registerStatus = api.registerEventHotKey(
+            HIToolboxAPI.kVKSpace,
+            HIToolboxAPI.optionKeyMask,
+            packedID,
+            target,
+            0,
+            &ref
+        )
+        if registerStatus == 0 {
+            hotKeyRef = ref
+        }
+    }
+
+    private func unregisterGlobalHotkey() {
+        guard let api = HIToolboxAPI.load() else { return }
+        if let ref = hotKeyRef {
+            _ = api.unregisterEventHotKey(ref)
+            hotKeyRef = nil
+        }
+        if let handler = hotKeyHandlerRef {
+            _ = api.removeEventHandler(handler)
+            hotKeyHandlerRef = nil
+        }
+    }
+
+    private func handleGlobalHotkey() {
+        NSApp?.activate(ignoringOtherApps: true)
+        onAction?("global-new-session", nil)
     }
 
     private func refreshStatusItemButton() {
@@ -281,4 +375,93 @@ public final class MacBridgePrincipal: NSObject, MacBridgePlugin, NSMenuDelegate
     @objc private func triggerHideMenuBar() {
         onAction?("hide-menubar", nil)
     }
+}
+
+private struct HIToolboxEventTypeSpec {
+    var eventClass: UInt32
+    var eventKind: UInt32
+}
+
+private struct HIToolboxHotKeyID {
+    var signature: UInt32
+    var id: UInt32
+}
+
+/// Minimal dynamic bindings for HIToolbox's global hotkey C API (`RegisterEventHotKey`).
+private struct HIToolboxAPI: @unchecked Sendable {
+    typealias EventHandlerFn = @convention(c) (
+        UnsafeMutableRawPointer?,
+        UnsafeMutableRawPointer?,
+        UnsafeMutableRawPointer?
+    ) -> Int32
+    typealias GetAppTargetFn = @convention(c) () -> UnsafeMutableRawPointer?
+    typealias InstallHandlerFn = @convention(c) (
+        UnsafeMutableRawPointer,
+        EventHandlerFn,
+        Int,
+        UnsafeRawPointer,
+        UnsafeMutableRawPointer?,
+        UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+    ) -> Int32
+    typealias RemoveHandlerFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
+    typealias RegisterHotKeyFn = @convention(c) (
+        UInt32,
+        UInt32,
+        UInt64,
+        UnsafeMutableRawPointer,
+        UInt32,
+        UnsafeMutablePointer<UnsafeMutableRawPointer?>
+    ) -> Int32
+    typealias UnregisterHotKeyFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
+    typealias GetEventParamFn = @convention(c) (
+        UnsafeMutableRawPointer,
+        UInt32,
+        UInt32,
+        UnsafeMutablePointer<UInt32>?,
+        Int,
+        UnsafeMutablePointer<Int>?,
+        UnsafeMutableRawPointer
+    ) -> Int32
+
+    static let kEventClassKeyboard: UInt32 = 0x6B657962 // 'keyb'
+    static let kEventHotKeyPressed: UInt32 = 5
+    static let kEventParamDirectObject: UInt32 = 0x2D2D2D2D // '----'
+    static let typeEventHotKeyID: UInt32 = 0x686B6964 // 'hkid'
+    static let kVKSpace: UInt32 = 0x31
+    static let optionKeyMask: UInt32 = 0x0800
+    static let eventNotHandledErr: Int32 = -9874
+
+    let getApplicationEventTarget: GetAppTargetFn
+    let installEventHandler: InstallHandlerFn
+    let removeEventHandler: RemoveHandlerFn
+    let registerEventHotKey: RegisterHotKeyFn
+    let unregisterEventHotKey: UnregisterHotKeyFn
+    let getEventParameter: GetEventParamFn
+
+    private static let cached: HIToolboxAPI? = {
+        let path = "/System/Library/Frameworks/Carbon.framework/Frameworks/HIToolbox.framework/HIToolbox"
+        guard let handle = dlopen(path, RTLD_LAZY) else { return nil }
+        func sym<T>(_ name: String, as type: T.Type) -> T? {
+            guard let ptr = dlsym(handle, name) else { return nil }
+            return unsafeBitCast(ptr, to: type)
+        }
+        guard let getApp = sym("GetApplicationEventTarget", as: GetAppTargetFn.self),
+              let install = sym("InstallEventHandler", as: InstallHandlerFn.self),
+              let remove = sym("RemoveEventHandler", as: RemoveHandlerFn.self),
+              let register = sym("RegisterEventHotKey", as: RegisterHotKeyFn.self),
+              let unregister = sym("UnregisterEventHotKey", as: UnregisterHotKeyFn.self),
+              let getParam = sym("GetEventParameter", as: GetEventParamFn.self) else {
+            return nil
+        }
+        return HIToolboxAPI(
+            getApplicationEventTarget: getApp,
+            installEventHandler: install,
+            removeEventHandler: remove,
+            registerEventHotKey: register,
+            unregisterEventHotKey: unregister,
+            getEventParameter: getParam
+        )
+    }()
+
+    static func load() -> HIToolboxAPI? { cached }
 }

@@ -15,6 +15,7 @@ final class MacBridgeClient {
     private weak var app: AppModel?
     private var lastSnapshot: MacStatusSnapshot?
     private var lastMenuBarEnabled: Bool?
+    private var lastGlobalHotkeyEnabled: Bool?
 
     private init() {}
 
@@ -67,6 +68,11 @@ final class MacBridgeClient {
             if menuBarEnabled != lastMenuBarEnabled {
                 lastMenuBarEnabled = menuBarEnabled
                 plugin?.setMenuBarItemEnabled(menuBarEnabled)
+            }
+            let hotkeyEnabled = app.preferences.macGlobalHotkey
+            if hotkeyEnabled != lastGlobalHotkeyEnabled {
+                lastGlobalHotkeyEnabled = hotkeyEnabled
+                plugin?.setGlobalHotkeyEnabled(hotkeyEnabled)
             }
             let snapshot = buildSnapshot(from: app)
             if snapshot != lastSnapshot {
@@ -122,7 +128,7 @@ final class MacBridgeClient {
             bringFrontWindowAndRun {
                 SceneDelegate.open(link, origin: parsed.origin)
             }
-        case "new-session":
+        case "new-session", "global-new-session":
             bringFrontWindowAndRun {
                 if let front = SceneDelegate.front, let model = front.model {
                     model.perform("new-session")

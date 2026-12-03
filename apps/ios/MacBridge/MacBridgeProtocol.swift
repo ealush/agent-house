@@ -22,5 +22,8 @@ public protocol MacBridgePlugin: NSObjectProtocol {
 
     /// Shows or removes the opt-in macOS menu-bar status item.
     @objc func setMenuBarItemEnabled(_ enabled: Bool)
+
+    /// Registers or unregisters the opt-in system-wide ⌥Space hotkey (no Accessibility permission needed).
+    @objc func setGlobalHotkeyEnabled(_ enabled: Bool)
 }
 #endif

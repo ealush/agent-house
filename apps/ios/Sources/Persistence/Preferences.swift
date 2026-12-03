@@ -148,6 +148,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     /// When enabled, shows a live Agent House status item in the macOS menu bar (OFF by default).
     var macMenuBarItem = false
+    /// When enabled, registers ⌥Space globally on macOS to bring Agent House forward to start a new session (OFF by default).
+    var macGlobalHotkey = false
 
     struct Place: Codable, Equatable, Sendable {
         var host: String?
@@ -205,7 +207,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -236,6 +238,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()
         pictureLook = (try? c.decode(PictureLook.self, forKey: .pictureLook)) ?? .stack
         macMenuBarItem = (try? c.decode(Bool.self, forKey: .macMenuBarItem)) ?? false
+        macGlobalHotkey = (try? c.decode(Bool.self, forKey: .macGlobalHotkey)) ?? false
     }
 
     enum KeyBarMode: String, Codable, Sendable, CaseIterable {
