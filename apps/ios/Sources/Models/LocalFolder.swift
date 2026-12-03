@@ -15,6 +15,13 @@ extension SceneModel {
         return row.dto.cwd
     }
 
+    /// Shows `row`'s folder in Finder or opens Terminal there, from its right-click menu: what
+    /// the Session menu's commands do for the session in front.
+    func open(folderOf row: SessionRow, in folderApp: AppModel.FolderApp) {
+        guard let folder = localFolder(for: row) else { return }
+        app.openFolder?(folder, folderApp)
+    }
+
     /// A host reached over loopback runs on this very device.
     nonisolated static func isThisDevice(_ origin: String) -> Bool {
         (try? HostEndpoint(origin, allowLoopback: true))?.isLoopback == true
