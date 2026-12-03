@@ -343,11 +343,23 @@ enum Haptics {
 /// A session (by key) or a pane (`pane:…`) on the move between the sidebar and panes. Its
 /// own content type, so a pane reacts to sessions and panes only, never to a file path or
 /// a queued message dragged past it (those travel as plain text).
+///
+/// With a `link` (Copy Link's), it's also that link for whatever it's dropped on outside the
+/// app, as a browser tab dragged out is: Messages, Mail and Notes take it, a terminal or text
+/// field types it, and Finder keeps it as a .webloc.
 struct SessionDrag: Codable, Transferable {
     let key: String
+    var link: URL? = nil
+
+    /// Only the key: inside the app a drop is read by its key, and the link goes as its own types.
+    private enum CodingKeys: String, CodingKey { case key }
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .agentHubSession)
+        ProxyRepresentation { (drag: SessionDrag) in drag.link ?? URL(fileURLWithPath: "/") }
+            .exportingCondition { $0.link != nil }
+        ProxyRepresentation { (drag: SessionDrag) in drag.link?.absoluteString ?? "" }
+            .exportingCondition { $0.link != nil }
     }
 }
 
