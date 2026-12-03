@@ -70,7 +70,10 @@ async function open(options: BrowserContextOptions, target = uid, theme: 'light'
   // Each test starts from an empty box: a draft an earlier one left on the host keeps its files,
   // and would bring them back as tiles into this one's.
   await http(ah, 'PUT', `/api/sessions/${target}/draft`, { body: { text: '' } });
-  const ctx = await browser.newContext(options);
+  // No service worker: the page installs one once it's idle, and once it takes the page over,
+  // page.route no longer sees the page's requests. A send a test meant to cut off then reached
+  // the host (no "Couldn't send"), and one meant to lose its answer was never asked again.
+  const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
   const errors: string[] = [];
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
