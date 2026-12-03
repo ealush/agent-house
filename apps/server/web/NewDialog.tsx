@@ -531,10 +531,56 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     }
   }
 
+  // What the first message said, shown in place while the session starts (the app's "Starting X…").
+  const [starting, setStarting] = useState('');
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setStarting(prompt.trim());
     await submitWith();
   }
+
+  const promptField = (
+        <div className="field ns-prompt" {...fileDrop.handlers}>
+          {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
+          <div className="ns-prompt-head">
+            <label htmlFor="ns-prompt">Prompt</label>
+            <span className="ns-prompt-tools">
+              {!isShell && (
+                <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+                  <Icon name="attach" size={16} />
+                </button>
+              )}
+              <ComposerMic mic={mic} className="icon-btn small" />
+            </span>
+            <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
+              attach(e.target.files);
+              // Picking the same file again should attach it again.
+              e.target.value = '';
+            }} />
+          </div>
+          {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
+          <textarea
+            ref={promptArea}
+            id="ns-prompt"
+            className={chips.length ? 'prose has-mentions' : 'prose'}
+            value={prompt}
+            {...picker.field}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              setPromptCaret(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onSelect={syncPromptCaret}
+            onClick={syncPromptCaret}
+            onKeyDown={(e) => void picker.onKey(e)}
+            onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
+            rows={initialPrompt ? 8 : 3}
+            placeholder={isShell ? 'Optional. Sent once the session starts.' : 'Optional. Sent once the session starts, with any files.'}
+          />
+          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
+          {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
+        </div>
+  );
+  const who = preset?.name ?? 'The agent';
 
   const form = (
       <form onSubmit={submit}>
@@ -557,6 +603,27 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         </header>
 
         <div className="ns-body">
+        {/* On its screen New session is the stage the conversation will be on (CMP-06, the app's
+            NewSessionScreen): who's starting and where, over the choices, the first message's box at
+            the foot, and that message in place while it starts. */}
+        {screen && !isNew && !newProject && (
+          <div className="ns-stage">
+            <span className="chip xl" style={{ '--agent': look(preset?.id ?? null).color } as React.CSSProperties}>
+              <AgentLogo id={preset?.id ?? null} size={28} />
+            </span>
+            <h3>{busy ? `Starting ${who}…` : `${who} is ready`}</h3>
+            <p className="ns-stage-where mono">{path}</p>
+            <p className="hint">{isShell ? 'Send starts it, with a command or without.' : 'Send starts it, with a message or without.'}</p>
+            {busy && starting && (
+              <div className="msg user pending ns-first">
+                <div className="bubble">{starting}</div>
+                <div className="msg-meta">
+                  <span className="msg-time">Starting {who}…</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {shellPreset && agents.length > 0 && (
           <div
             className="seg kind"
@@ -800,45 +867,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           </label>
         )}
 
-        <div className="field ns-prompt" {...fileDrop.handlers}>
-          {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
-          <div className="ns-prompt-head">
-            <label htmlFor="ns-prompt">Prompt</label>
-            <span className="ns-prompt-tools">
-              {!isShell && (
-                <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-                  <Icon name="attach" size={16} />
-                </button>
-              )}
-              <ComposerMic mic={mic} className="icon-btn small" />
-            </span>
-            <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
-              attach(e.target.files);
-              // Picking the same file again should attach it again.
-              e.target.value = '';
-            }} />
-          </div>
-          {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
-          <textarea
-            ref={promptArea}
-            id="ns-prompt"
-            className={chips.length ? 'prose has-mentions' : 'prose'}
-            value={prompt}
-            {...picker.field}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              setPromptCaret(e.target.selectionStart ?? e.target.value.length);
-            }}
-            onSelect={syncPromptCaret}
-            onClick={syncPromptCaret}
-            onKeyDown={(e) => void picker.onKey(e)}
-            onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
-            rows={initialPrompt ? 8 : 3}
-            placeholder={isShell ? 'Optional. Sent once the session starts.' : 'Optional. Sent once the session starts, with any files.'}
-          />
-          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
-          {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
-        </div>
+        {!screen && promptField}
 
         {!isNew && supportsCheckouts && canIsolate && (
           <p className="hint" style={{ margin: '0 0 6px' }}>
@@ -924,6 +953,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         )}
         </div>
 
+        <div className={screen ? 'ns-dock' : 'actions-wrap'}>
+        {screen && promptField}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -935,6 +966,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           >
             {busy ? (files.some((f) => !f.path) && !isShell ? 'Uploading…' : 'Starting…') : `${isNew ? 'Create & start' : 'Start'} ${preset?.name ?? ''}`}
           </ConfirmButton>
+        </div>
         </div>
       </form>
   );
