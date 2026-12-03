@@ -1,7 +1,6 @@
 // A layer read as a reviewer reads it: its title in full beside the actions, its role from
 // the PR title, and findings you can reword and close where the agent left them. Real page →
 // disposable host → a stand-in GitHub (test/ui/reviewHost.ts). No production state.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

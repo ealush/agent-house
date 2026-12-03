@@ -7,7 +7,6 @@
 // work in it. The page is built unminified (still React's production build) so components keep
 // their names. BUDGET holds the ceilings; each run prints its numbers (AH_SPEED_OUT=<file>
 // writes them as JSON), and AH_SPEED_PHONE=1 adds an iPhone at 4× CPU, reported, not budgeted.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

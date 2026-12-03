@@ -1,7 +1,6 @@
 // A link to a review here: "Copy link" from Review, the "#" completion in a session's box, and
 // a chip in what the agent said that opens it. Real page → disposable host → a stand-in GitHub
 // (me/proj, #1 ← #2 ← #3 in review) and a stand-in agent whose answer links layer #2's review.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

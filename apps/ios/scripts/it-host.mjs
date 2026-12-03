@@ -7,17 +7,21 @@
 // Prints one JSON line {port, localToken, dir} once ah listens, then keeps it running
 // until stdin closes (or SIGTERM), and cleans everything up.
 import { pathToFileURL } from 'node:url';
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { serverRoot } from './server-root.mjs';
 
 const source = serverRoot();
+// Made before the helpers move TMPDIR into a folder of their own: its tmux socket's path
+// stays short enough for macOS (104 bytes). The helpers still remove it, its ah and its tmux
+// server when this ends, however it ends (stdin closed, SIGTERM, Ctrl-C, a crash).
+const dir = mkdtempSync(join(tmpdir(), 'ah-native-it-'));
 const { startAh, cleanup } = await import(pathToFileURL(join(source, 'test/helpers.ts')).href);
 const fixture = (name) => join(source, 'test/fixtures', name);
 const node = process.execPath;
-const dir = mkdtempSync(join(tmpdir(), 'ah-native-it-'));
 const keys = join(dir, 'picker-keys.log');
 // Each fixture runs node under its own name, so ah tells them apart by process (comm).
 const bin = join(dir, 'bin');
@@ -75,7 +79,13 @@ const ah = await startAh({
     // and its transcript is Claude-shaped (the plan's ExitPlanMode call, the answers).
     { id: 'demo-claude', name: 'Demo agent', command: `exec ${demoNode} ${demoAgent} --scenario=none`, match: '^ahit-demo$', feed: 'claude', waitingPatterns: claudeRules, questions: 'claude' },
   ],
-}, dir);
+}, dir).catch((e) => {
+  // It never started: its tmux server (by its socket, never yours) and its folder go now.
+  const socket = join(dir, 'tmux', `tmux-${process.getuid()}`, 'default');
+  if (existsSync(socket)) spawnSync('tmux', ['-S', socket, 'kill-server'], { env: { ...process.env, TMUX: '' }, stdio: 'ignore' });
+  rmSync(dir, { recursive: true, force: true });
+  throw e;
+});
 
 process.stdout.write(JSON.stringify({ port: ah.port, localToken: ah.localToken(), dir: ah.dir, keys, questionKeys }) + '\n');
 // ah's own log goes to stderr, which scripts/integration.sh can keep (AH_IT_LOG).

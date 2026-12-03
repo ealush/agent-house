@@ -1,7 +1,6 @@
 // Merging from the Review list: real page → disposable host → a stand-in GitHub (`gh` on
 // PATH, pull requests in a JSON file, a real git remote). A stack's card merges just the
 // next layer, or the whole stack, without opening the stack first. No production state.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -9,7 +9,6 @@
 // layout and paint, as a person sees it. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
-import '../scratch.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

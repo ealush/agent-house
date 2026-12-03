@@ -50,6 +50,9 @@ test('create, attach two viewers, type, resize, detach, SIGKILL ah, restart: the
   // Presence shows up on the next state tick.
   await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.id === id)?.devices.length === 2, 5000, 'presence');
 
+  // A prompt wider than viewer B (user@host:cwd, as Ubuntu's is, with the cwd under a test's
+  // scratch dir) has tmux pan B's view to the cursor, past the column the output starts in.
+  a.ws.send(JSON.stringify({ t: 'i', d: "PS1='$ '\r" }));
   a.ws.send(JSON.stringify({ t: 'i', d: 'echo marker-$((40+2))\r' }));
   await until(() => a.seen().includes('marker-42') && b.seen().includes('marker-42'), 5000, 'both viewers see output');
 

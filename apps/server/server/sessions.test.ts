@@ -1,4 +1,3 @@
-import '../test/scratch.ts';
 import { test, mock } from 'node:test';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

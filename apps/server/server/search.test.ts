@@ -1,4 +1,3 @@
-import '../test/scratch.ts';
 import { test } from 'node:test';
 import { agyMetaBlob, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 import assert from 'node:assert/strict';
