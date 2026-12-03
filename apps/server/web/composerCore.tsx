@@ -179,10 +179,11 @@ export const DictationFoot = memo(function DictationFoot({ mic }: { mic: ReturnT
 });
 
 /** What the browser is hearing but hasn't settled on yet: above the box, muted, its end (three lines at most). */
-export function DictationHeard({ heard }: { heard: string }) {
+// Memoized: the box it sits under draws on every key; this only when what's heard changes.
+export const DictationHeard = memo(function DictationHeard({ heard }: { heard: string }) {
   return heard ? (
     <p className="dictation-heard" aria-live="polite">
       {heard.length > 240 ? `…${heard.slice(-240)}` : heard}
     </p>
   ) : null;
-}
+});
