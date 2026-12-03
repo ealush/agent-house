@@ -307,6 +307,7 @@ private struct SessionHeader: View {
     var pane: LayoutNode.Path?
     var paneFocused = true
     @Environment(\.theme) private var theme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var renameFocused: Bool
@@ -317,8 +318,18 @@ private struct SessionHeader: View {
     /// Narrow: the status is a dot, the view switch one button, splitting via the menus.
     private var tight: Bool { width < 560 }
 
+    /// On Mac desktop widths, keep title, metadata, and actions on one compact bar.
+    private var desktopSingleRow: Bool {
+        #if targetEnvironment(macCatalyst)
+        return !compact && width >= 680 && session.renaming == nil && !session.isSubagent
+        #else
+        return false
+        #endif
+    }
+
     /// The detail column has no navigation bar while it shows sessions, so the leading
-    /// header (the single session, or the top-left pane) offers the sidebar back.
+    /// header (the single session, or the top-left pane) offers the sidebar back on iPad.
+    /// On Mac the native unified toolbar always holds the sidebar toggle.
     private var showsSidebarButton: Bool {
         #if targetEnvironment(macCatalyst)
         return false
@@ -331,7 +342,7 @@ private struct SessionHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: desktopSingleRow ? .center : .firstTextBaseline, spacing: desktopSingleRow ? 8 : 10) {
                 if showsSidebarButton {
                     Button {
                         scene.perform("toggle-sidebar")
@@ -341,7 +352,7 @@ private struct SessionHeader: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Show Sidebar")
                 }
-                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 24)
+                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: desktopSingleRow ? 20 : 24)
                     .modifier(PaneDragHandle(pane: pane))
                 if session.renaming != nil {
                     TextField("Name", text: Binding(get: { session.renaming ?? "" }, set: { session.renaming = $0 }))
@@ -387,6 +398,11 @@ private struct SessionHeader: View {
                         .transition(.opacity)
                 } else if let row = session.row {
                     StatusPill(word: row.word, compact: tight, toolKind: session.activeToolKind, detail: row.dto.detail).fixedSize()
+                }
+                if desktopSingleRow, let row = session.row {
+                    Text("·").foregroundStyle(theme.faint)
+                    metadataStrip(row)
+                        .font(.ah(.caption))
                 }
                 if let pane, scene.workspace.zoom, let leaves = scene.workspace.layout?.leaves(), let index = leaves.firstIndex(where: { $0.path == pane }) {
                     // Maximized: which pane of how many, and the way back to the split.
@@ -446,191 +462,208 @@ private struct SessionHeader: View {
             if !compact, session.isSubagent {
                 SubagentCaption(session: session, scene: scene)
             }
-            if !compact, let row = session.row {
-                // The Space it's in (`spaces` 3: the host's word, never its project); in none,
-                // "No Space", which shows the others in none.
-                let effectiveSpace = row.spaceName
-                let workers: [SessionRow] = row.dto.supervision?.role == .chief
-                    ? SpacePortalLogic.workersOf(scene.hub?.rows ?? [], chiefUid: row.uid, host: row.host)
-                    : []
-                let manager: SessionRow? = row.dto.supervision?.managedBy.flatMap { uid in
-                    scene.hub?.rows.first(where: { $0.host == row.host && $0.uid == uid })
-                }
-                HStack(spacing: 8) {
-                    if let effectiveSpace {
-                        Button {
-                            scene.openSpace(InboxProject(host: row.host, name: effectiveSpace))
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "square.grid.2x2").imageScale(.small)
-                                Text(effectiveSpace).lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.muted)
-                        .accessibilityLabel("Open \(effectiveSpace) Space Portal")
-                    } else if row.hostPlacesSpaces {
-                        Button {
-                            scene.openSpace(.outside)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "tray").imageScale(.small)
-                                Text("No Space").lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.faint)
-                        .accessibilityLabel("Not in a Space. Shows the sessions in none")
-                    }
-                    if row.dto.supervision?.role == .chief {
-                        if workers.isEmpty {
-                            Label("Chief", systemImage: "crown.fill")
-                                .font(.ah(.caption).weight(.semibold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(theme.accentTint, in: Capsule())
-                                .foregroundStyle(theme.accent)
-                        } else {
-                            Menu {
-                                Section("Supervised Workers") {
-                                    ForEach(workers) { worker in
-                                        Button {
-                                            scene.open(worker.key)
-                                        } label: {
-                                            Label("\(worker.title) · \(worker.word.rawValue)", systemImage: "person")
-                                        }
-                                    }
-                                }
-                                if let effectiveSpace {
-                                    Divider()
-                                    Button("Open \(effectiveSpace) Portal", systemImage: "square.grid.2x2") {
-                                        scene.openSpace(InboxProject(host: row.host, name: effectiveSpace))
-                                    }
-                                }
-                            } label: {
-                                Label("Chief · \(workers.count)", systemImage: "crown.fill")
-                                    .font(.ah(.caption).weight(.semibold))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(theme.accentTint, in: Capsule())
-                                    .foregroundStyle(theme.accent)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    } else if let manager {
-                        Button {
-                            scene.open(manager.key)
-                        } label: {
-                            Label(manager.title, systemImage: "crown")
-                                .font(.ah(.caption).weight(.medium))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(theme.tile, in: Capsule())
-                                .foregroundStyle(theme.text2)
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Supervised by \(manager.title)")
-                    }
-                    if let branch = row.dto.branch {
-                        Button {
-                            scene.sheet = .branch(session.key)
-                        } label: {
-                            Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.muted)
-                        .disabled(!session.isLive)
-                        .accessibilityLabel("Branch \(branch)")
-                        .accessibilityHint("Switch branch")
-                    }
-                    if row.isLocal, let match = scene.hub?.reviewLink(for: session.ref, branch: row.dto.branch, project: row.dto.project) {
-                        Button {
-                            Haptics.selection()
-                            scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
-                        } label: {
-                            Label(match.label, systemImage: "square.stack.3d.up")
-                                .font(.ah(.caption).weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background((match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accentStrong).opacity(0.14), in: Capsule())
-                                .foregroundStyle(match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accent)
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .accessibilityLabel("Open \(match.stackTitle) in Review")
-                    } else if row.isLocal, row.dto.branch != nil, !session.isSubagent {
-                        let opening = scene.openingReviewForSession == session.ref
-                        Button {
-                            Haptics.selection()
-                            Task {
-                                let opened = await scene.openReview(forSession: session.ref, branch: row.dto.branch, project: row.dto.project)
-                                if !opened { session.panel = .stack }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if opening {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Image(systemName: "square.stack.3d.up")
-                                }
-                                Text(opening ? "Opening…" : "Review")
-                            }
-                            .font(.ah(.caption).weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(theme.tile, in: Capsule())
-                            .foregroundStyle(theme.text2)
-                        }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .disabled(opening)
-                        .accessibilityLabel("Open or start Review for this session")
-                    }
-                    if let launch = row.dto.launch { Text(launch).foregroundStyle(theme.faint).lineLimit(1) }
-                    if let limit = row.dto.limit { Label(limit, systemImage: "hourglass").foregroundStyle(theme.limited) }
-                    if !session.otherDevices.isEmpty {
-                        Label("Also open on \(session.otherDevices.joined(separator: ", "))", systemImage: "rectangle.on.rectangle").foregroundStyle(theme.faint)
-                    }
-                    if let fork = row.dto.fork {
-                        Button {
-                            scene.sheet = .forks(session.key)
-                        } label: {
-                            Label(fork.parentTitle.isEmpty ? "\(fork.forks) fork\(fork.forks == 1 ? "" : "s")" : "Fork of \(fork.parentTitle)", systemImage: "arrow.branch").lineLimit(1)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.faint)
-                        .accessibilityHint("Show the fork family")
-                    }
-                    if let continued = row.dto.continued {
-                        // Where its conversation came from (another agent, or a fork): its
-                        // whole family, and the way back to the original.
-                        Button {
-                            scene.sheet = .lineage(session.key)
-                        } label: {
-                            Label(ContinueWords.origin(continued) { id in scene.hub?.presets(host: row.isLocal ? nil : row.host).first { $0.id == id }?.name ?? id }, systemImage: "arrow.turn.down.right").lineLimit(1)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.faint)
-                        .accessibilityHint("Show where this conversation came from")
-                    }
-                }
-                .font(.ah(.caption))
+            if !compact, !desktopSingleRow, let row = session.row {
+                metadataStrip(row)
+                    .font(.ah(.caption))
             }
         }
+        #if targetEnvironment(macCatalyst)
+        .padding(.horizontal, 14)
+        .padding(.vertical, desktopSingleRow ? 7 : 8)
+        #else
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        #endif
         // The shield arrives and leaves, and the view switch turns its glyph over, in place.
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: session.launch.warning != nil)
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: session.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Glyphs in the label color, as a bar's are; status and branch keep their own.
         .tint(.primary)
+        #if targetEnvironment(macCatalyst)
+        .background(theme.surface)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(theme.line).frame(height: 1 / displayScale)
+        }
+        #else
         .background(.bar)
+        #endif
         .opacity(pane == nil || paneFocused ? 1 : 0.72)
         .contextMenu {
             if !scene.narrow { PaneMenuItems(scene: scene, path: pane) }
+        }
+    }
+
+    @ViewBuilder
+    private func metadataStrip(_ row: SessionRow) -> some View {
+        // The Space it's in (`spaces` 3: the host's word, never its project); in none,
+        // "No Space", which shows the others in none.
+        let effectiveSpace = row.spaceName
+        let workers: [SessionRow] = row.dto.supervision?.role == .chief
+            ? SpacePortalLogic.workersOf(scene.hub?.rows ?? [], chiefUid: row.uid, host: row.host)
+            : []
+        let manager: SessionRow? = row.dto.supervision?.managedBy.flatMap { uid in
+            scene.hub?.rows.first(where: { $0.host == row.host && $0.uid == uid })
+        }
+        HStack(spacing: 8) {
+            if let effectiveSpace {
+                Button {
+                    scene.openSpace(InboxProject(host: row.host, name: effectiveSpace))
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.grid.2x2").imageScale(.small)
+                        Text(effectiveSpace).lineLimit(1)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.muted)
+                .accessibilityLabel("Open \(effectiveSpace) Space Portal")
+            } else if row.hostPlacesSpaces {
+                Button {
+                    scene.openSpace(.outside)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "tray").imageScale(.small)
+                        Text("No Space").lineLimit(1)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.faint)
+                .accessibilityLabel("Not in a Space. Shows the sessions in none")
+            }
+            if row.dto.supervision?.role == .chief {
+                if workers.isEmpty {
+                    Label("Chief", systemImage: "crown.fill")
+                        .font(.ah(.caption).weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(theme.accentTint, in: Capsule())
+                        .foregroundStyle(theme.accent)
+                } else {
+                    Menu {
+                        Section("Supervised Workers") {
+                            ForEach(workers) { worker in
+                                Button {
+                                    scene.open(worker.key)
+                                } label: {
+                                    Label("\(worker.title) · \(worker.word.rawValue)", systemImage: "person")
+                                }
+                            }
+                        }
+                        if let effectiveSpace {
+                            Divider()
+                            Button("Open \(effectiveSpace) Portal", systemImage: "square.grid.2x2") {
+                                scene.openSpace(InboxProject(host: row.host, name: effectiveSpace))
+                            }
+                        }
+                    } label: {
+                        Label("Chief · \(workers.count)", systemImage: "crown.fill")
+                            .font(.ah(.caption).weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(theme.accentTint, in: Capsule())
+                            .foregroundStyle(theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else if let manager {
+                Button {
+                    scene.open(manager.key)
+                } label: {
+                    Label(manager.title, systemImage: "crown")
+                        .font(.ah(.caption).weight(.medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(theme.tile, in: Capsule())
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Supervised by \(manager.title)")
+            }
+            if let branch = row.dto.branch {
+                Button {
+                    scene.sheet = .branch(session.key)
+                } label: {
+                    Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.muted)
+                .disabled(!session.isLive)
+                .accessibilityLabel("Branch \(branch)")
+                .accessibilityHint("Switch branch")
+            }
+            if row.isLocal, let match = scene.hub?.reviewLink(for: session.ref, branch: row.dto.branch, project: row.dto.project) {
+                Button {
+                    Haptics.selection()
+                    scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
+                } label: {
+                    Label(match.label, systemImage: "square.stack.3d.up")
+                        .font(.ah(.caption).weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background((match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accentStrong).opacity(0.14), in: Capsule())
+                        .foregroundStyle(match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accent)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel("Open \(match.stackTitle) in Review")
+            } else if row.isLocal, row.dto.branch != nil, !session.isSubagent {
+                let opening = scene.openingReviewForSession == session.ref
+                Button {
+                    Haptics.selection()
+                    Task {
+                        let opened = await scene.openReview(forSession: session.ref, branch: row.dto.branch, project: row.dto.project)
+                        if !opened { session.panel = .stack }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        if opening {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "square.stack.3d.up")
+                        }
+                        Text(opening ? "Opening…" : "Review")
+                    }
+                    .font(.ah(.caption).weight(.medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(theme.tile, in: Capsule())
+                    .foregroundStyle(theme.text2)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .disabled(opening)
+                .accessibilityLabel("Open or start Review for this session")
+            }
+            if let launch = row.dto.launch { Text(launch).foregroundStyle(theme.faint).lineLimit(1) }
+            if let limit = row.dto.limit { Label(limit, systemImage: "hourglass").foregroundStyle(theme.limited) }
+            if !session.otherDevices.isEmpty {
+                Label("Also open on \(session.otherDevices.joined(separator: ", "))", systemImage: "rectangle.on.rectangle").foregroundStyle(theme.faint)
+            }
+            if let fork = row.dto.fork {
+                Button {
+                    scene.sheet = .forks(session.key)
+                } label: {
+                    Label(fork.parentTitle.isEmpty ? "\(fork.forks) fork\(fork.forks == 1 ? "" : "s")" : "Fork of \(fork.parentTitle)", systemImage: "arrow.branch").lineLimit(1)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.faint)
+                .accessibilityHint("Show the fork family")
+            }
+            if let continued = row.dto.continued {
+                // Where its conversation came from (another agent, or a fork): its
+                // whole family, and the way back to the original.
+                Button {
+                    scene.sheet = .lineage(session.key)
+                } label: {
+                    Label(ContinueWords.origin(continued) { id in scene.hub?.presets(host: row.isLocal ? nil : row.host).first { $0.id == id }?.name ?? id }, systemImage: "arrow.turn.down.right").lineLimit(1)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.faint)
+                .accessibilityHint("Show where this conversation came from")
+            }
         }
     }
 }
