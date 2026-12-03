@@ -8,6 +8,7 @@ import { CodeBlock } from './gui/CodeBlock.tsx';
 import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } from './media.ts';
 import './gui/gui.css';
 import { Loading } from './states.tsx';
+import { calm, EASE_SHEET } from './motion.ts';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
 // the feed opens it here, and so does a link to a file on the host. Text and images show, a
@@ -19,7 +20,22 @@ const MAX = 1024 * 1024;
 
 type Shown = { image: true } | { media: MediaKind } | { text: string } | { note: string };
 
-export function FilePreview({ fs, path: first, title, media, onClose }: { fs: HostApi['fs']; path: string; title?: string; media?: boolean; onClose: () => void }) {
+/**
+ * A video grows out of what was pressed to open it (SES-12, the app's zoom from its tile): from that
+ * box to where it plays, once it knows its size. Nothing moves under Reduce Motion.
+ */
+function growFrom(video: HTMLVideoElement | null, from: HTMLElement | null | undefined) {
+  if (!video || !from || !from.isConnected || calm()) return;
+  const a = from.getBoundingClientRect();
+  const b = video.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  video.animate(
+    [{ transform: `translate(${a.left + a.width / 2 - (b.left + b.width / 2)}px, ${a.top + a.height / 2 - (b.top + b.height / 2)}px) scale(${Math.max(0.05, a.width / b.width)}, ${Math.max(0.05, a.height / b.height)})`, opacity: 0.4 }, { transform: 'none', opacity: 1 }],
+    { duration: 320, easing: EASE_SHEET },
+  );
+}
+
+export function FilePreview({ fs, path: first, title, media, from, onClose }: { fs: HostApi['fs']; path: string; title?: string; media?: boolean; /** What was pressed to open it: a video grows out of it. */ from?: HTMLElement | null; onClose: () => void }) {
   // The files followed from a document's links, the one shown last: Back goes down the trail.
   const [trail, setTrail] = useState([first]);
   const path = trail[trail.length - 1];
@@ -88,7 +104,7 @@ export function FilePreview({ fs, path: first, title, media, onClose }: { fs: Ho
         ) : 'image' in shown || ('media' in shown && shown.media === 'image') ? (
           <img src={src} alt={name} />
         ) : 'media' in shown && shown.media === 'video' ? (
-          <video src={src} controls autoPlay playsInline preload="metadata" />
+          <video src={src} controls autoPlay playsInline preload="metadata" onLoadedMetadata={(e) => trail.length === 1 && growFrom(e.currentTarget, from)} />
         ) : 'media' in shown ? (
           <audio src={src} controls autoPlay preload="metadata" />
         ) : 'text' in shown && markdown && !source ? (

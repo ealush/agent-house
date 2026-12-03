@@ -24,7 +24,8 @@ export type GuiActions = {
   mentions?: { fs: HostApi['fs']; cwd: string; open: (path: string) => void };
   /** A link to a picture, video or sound on the host: its stream, and opening it in the viewer.
    *  Absent when the host doesn't stream media (feature `media`). */
-  media?: { url: (path: string) => string; open: (path: string) => void };
+  /** `from`: what was pressed, for a video to open out of it (SES-12). */
+  media?: { url: (path: string) => string; open: (path: string, from?: HTMLElement) => void };
   /** Session chips (`#<uid>`, `<uid>`, or session URL): resolves live session name and opens it. */
   sessions?: { lookup: Map<string, SessionChipInfo>; open: (uid: string) => void };
   /** A link to a pull request in a repository this host reviews: a chip that opens its review (web/pullLinks.ts).

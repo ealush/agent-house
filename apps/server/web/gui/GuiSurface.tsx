@@ -643,6 +643,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // An @file's chip in a message opens it here (web/FilePreview.tsx), and so does a link to
   // a picture, video or sound, streamed when this host streams media.
   const [preview, setPreview] = useState<string | null>(null);
+  const previewFrom = useRef<HTMLElement | null>(null);
   const streams = (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
   // The context below changes only when what the transcript draws with it changes. It was new on
   // every state patch (the sessions list, App's callbacks), and every message's markdown drew again.
@@ -700,7 +701,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       snippetRun,
       openSubagent: onOpenSubagent,
       mentions: { fs: client.fs, cwd: w.cwd, open: setPreview },
-      media: streams ? { url: client.fs.media, open: setPreview } : undefined,
+      // A video grows out of what was pressed (SES-12); the preview is a sheet a finger pulls down to put away.
+      media: streams ? { url: client.fs.media, open: (path: string, from?: HTMLElement) => ((previewFrom.current = from ?? null), setPreview(path)) } : undefined,
       ...(opensSessions ? { sessions: { lookup: sessionLookup, open: (uid: string) => latest.current.onOpenSession?.(uid) } } : {}),
       pulls,
       reviews,
@@ -1074,7 +1076,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           </AfterABeat>
         )}
       </div>
-      {preview && <FilePreview fs={client.fs} path={preview} media={streams} onClose={() => setPreview(null)} />}
+      {preview && <FilePreview fs={client.fs} path={preview} media={streams} from={previewFrom.current} onClose={() => ((previewFrom.current = null), setPreview(null))} />}
       {menu && (
         <AhMenu
           label={menu.block.kind === 'user' ? 'Your message' : 'The agent’s message'}
