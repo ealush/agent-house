@@ -133,3 +133,21 @@ test('a message is answered once the agent says or does anything after it; stopp
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a message typed into a running turn has landed once Claude Code hands it to the model', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('start the migration'));
+    const mark = await markConversation('claude', file);
+    const said = 'check the deploy logs too';
+    // Queued while it worked: the queue's own bookkeeping says nothing of the model having it.
+    appendFileSync(file, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), content: said }) + '\n');
+    assert.equal(await conversationHas(mark, file, said), false);
+    const queued = { type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: `<pasted_content id="1">\n${said}\n</pasted_content>`, commandMode: 'prompt', origin: { kind: 'human' } } };
+    appendFileSync(file, JSON.stringify(queued) + '\n');
+    assert.equal(await conversationHas(mark, file, said), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

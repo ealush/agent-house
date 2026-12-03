@@ -458,3 +458,14 @@ test('feed stream: a viewer holding the transcript carries on from its own copy,
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('claude: a message typed while it worked shows where it went in; a subagent’s report or a task’s notice does not', () => {
+  const queued = (attachment: Record<string, unknown>) => parseClaudeLine({ type: 'attachment', uuid: 'q', timestamp: at, attachment: { type: 'queued_command', ...attachment } }, 3);
+  const yours = queued({ prompt: '<pasted_content id="2bbb">\ncheck the deploy too\n</pasted_content>', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true });
+  assert.equal(yours?.role, 'user');
+  assert.deepEqual(yours?.parts, [{ type: 'text', text: 'check the deploy too' }]);
+  assert.deepEqual(queued({ prompt: 'from before Claude Code named who', commandMode: 'prompt' })?.parts, [{ type: 'text', text: 'from before Claude Code named who' }]);
+  assert.equal(queued({ prompt: '<agent-message from="a1">report</agent-message>', commandMode: 'prompt', isMeta: true, origin: { kind: 'peer', from: 'a1' } }), null);
+  assert.equal(queued({ prompt: '<task-notification>…</task-notification>', commandMode: 'task-notification', origin: { kind: 'task-notification' } }), null);
+  assert.equal(parseClaudeLine({ type: 'attachment', uuid: 'e', timestamp: at, attachment: { type: 'environment' } }, 4), null);
+});

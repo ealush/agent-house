@@ -425,6 +425,8 @@ export class Core {
       clearInput: (windowId) => t.clearInput(windowId, 1000),
       press: (windowId) => t.sendKeys(windowId, 'Enter'),
       agentGone: (w) => this.agentGone(w),
+      midTurn: (w) => !!w.agent && !!this.config.presets.find((p) => p.id === w.agent)?.midTurnInput,
+      maxWait: () => this.config.queue?.maxWait ?? 0,
     });
     try {
       if (existsSync(HIDDEN_FILE)) this.hidden = new Set(JSON.parse(readFileSync(HIDDEN_FILE, 'utf8')));

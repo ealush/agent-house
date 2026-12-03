@@ -597,3 +597,56 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
   await q.deliverDue([w]);
   assert.equal(w.queueHeld?.reason, 'confirming');
 });
+
+/** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
+async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string }) {
+  const typed: string[] = [];
+  const turns: string[] = [];
+  const env = { box: opts.box === undefined ? '' : opts.box };
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), {
+    midTurn: () => opts.midTurn ?? true,
+    maxWait: () => opts.maxWait ?? 600,
+    inputBox: async () => env.box,
+    captureTurnStart: async (_uid, text) => void turns.push(text),
+    transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
+  });
+  q.clear('u1');
+  const at = Math.floor(Date.now() / 1000) - opts.age;
+  q.enqueue('u1', { id: 'a', text: opts.text ?? 'look at the failing check', enter: true, at });
+  q.enqueue('u1', { id: 'b', text: 'and then the docs', enter: true, at: at + 1 });
+  const busy = () => ({ ...win(), status: 'busy' });
+  return { q, busy, typed, turns, env };
+}
+
+test('a message that waited past maxWait goes into the running turn, for an agent that takes it there', async () => {
+  const { q, busy, typed, turns } = await midTurnSetup({ age: 601 });
+  const w = busy();
+  await q.deliverDue([w]);
+  assert.deepEqual(typed, ['look at the failing check']);
+  assert.deepEqual(turns, [], 'no new turn: no turn snapshot');
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['b']);
+  assert.deepEqual(w.queueHeld?.reason, 'working', 'the rest waits for the turn');
+  assert.equal(w.status, 'busy');
+  // Watched like any delivery: the next waits until that one is seen, not typed in behind it.
+  await q.deliverDue([busy()]);
+  assert.deepEqual(typed, ['look at the failing check']);
+  assert.equal(q.watched('u1')?.id, 'a');
+});
+
+test('mid-turn: never before maxWait, never with maxWait 0, never for an agent that can’t take it', async () => {
+  for (const opts of [{ age: 599 }, { age: 99_999, maxWait: 0 }, { age: 99_999, midTurn: false }]) {
+    const { q, busy, typed } = await midTurnSetup(opts);
+    await q.deliverDue([busy()]);
+    assert.deepEqual(typed, [], JSON.stringify(opts));
+    assert.equal(q.items('u1').length, 2);
+  }
+});
+
+test('mid-turn: never over your own typing in its box, into a dialog with no box, nor a slash command', async () => {
+  for (const opts of [{ age: 700, box: 'half a thought' }, { age: 700, box: null }, { age: 700, text: '/compact' }]) {
+    const { q, busy, typed } = await midTurnSetup(opts);
+    await q.deliverDue([busy()]);
+    assert.deepEqual(typed, [], JSON.stringify(opts));
+    assert.equal(q.items('u1').length, 2);
+  }
+});
