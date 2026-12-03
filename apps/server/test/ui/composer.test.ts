@@ -675,10 +675,19 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
     assert.ok(last.y + last.height <= (await dock.boundingBox())!.y, 'last message clears the composer');
     await input.fill('');
 
+    // Real lettering under the composer: the middle of the long reply's paragraph where the pixels
+    // are read. Scrolled to 40% of the feed, the composer sat over whatever the conversation had
+    // there, as often a reply's choice card, blank where it's read, with nothing to blur.
     // A reader's scroll (a wheel's turn with it): a script's alone keeps the feed on its end.
-    await scroll.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); el.scrollTop = (el.scrollHeight - el.clientHeight) * .4; });
-    await page.locator('.gui-latest').waitFor();
     const textBox = (await composer.boundingBox())!;
+    const prose = page.locator('.gui .msg.agent p', { hasText: 'Keep the conversation readable' }).last();
+    await prose.evaluate((p, y) => {
+      const r = p.getBoundingClientRect();
+      const scroller = p.closest('.gui-scroll')!;
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      scroller.scrollTop += r.top + r.height / 2 - y;
+    }, textBox.y + 20);
+    await page.locator('.gui-latest').waitFor();
     const textPoints = Array.from({ length: 80 }, (_, i) => ({ x: textBox.x + textBox.width * .4 + (i % 20) * textBox.width * .025, y: textBox.y + 8 + Math.floor(i / 20) * 6 }));
     const textBlurred = await readPixels(page, textPoints);
     await composer.evaluate((el) => el.style.setProperty('--glass-blur', 'none'));
