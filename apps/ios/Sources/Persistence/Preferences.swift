@@ -146,6 +146,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     /// The app a session's folder last opened in from Open In (`FolderOpener.name`): first there.
     var lastFolderApp: String?
 
+    /// When enabled, shows a live Agent House status item in the macOS menu bar (OFF by default).
+    var macMenuBarItem = false
+
     struct Place: Codable, Equatable, Sendable {
         var host: String?
         var cwd: String
@@ -202,7 +205,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -232,6 +235,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true
         readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()
         pictureLook = (try? c.decode(PictureLook.self, forKey: .pictureLook)) ?? .stack
+        macMenuBarItem = (try? c.decode(Bool.self, forKey: .macMenuBarItem)) ?? false
     }
 
     enum KeyBarMode: String, Codable, Sendable, CaseIterable {

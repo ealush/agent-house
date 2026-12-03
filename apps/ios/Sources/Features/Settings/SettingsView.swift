@@ -573,6 +573,15 @@ private struct AppearanceSection: View {
             } footer: {
                 Text("What other devices see when this one has a session open, from the next time Agent House opens.")
             }
+            #if targetEnvironment(macCatalyst)
+            Section {
+                Toggle("Show in menu bar", isOn: $app.preferences.macMenuBarItem)
+            } header: {
+                Text("This Mac")
+            } footer: {
+                Text("Shows how many sessions need you in the macOS menu bar and lets you jump straight to one. Approvals still open the session on this unlocked Mac.")
+            }
+            #endif
         }
     }
 }

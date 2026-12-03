@@ -14,6 +14,7 @@ final class MacBridgeClient {
     private var plugin: (any MacBridgePlugin)?
     private weak var app: AppModel?
     private var lastSnapshot: MacStatusSnapshot?
+    private var lastMenuBarEnabled: Bool?
 
     private init() {}
 
@@ -62,6 +63,11 @@ final class MacBridgeClient {
     private func observeSessions() {
         guard let app else { return }
         withObservationTracking {
+            let menuBarEnabled = app.preferences.macMenuBarItem
+            if menuBarEnabled != lastMenuBarEnabled {
+                lastMenuBarEnabled = menuBarEnabled
+                plugin?.setMenuBarItemEnabled(menuBarEnabled)
+            }
             let snapshot = buildSnapshot(from: app)
             if snapshot != lastSnapshot {
                 lastSnapshot = snapshot
@@ -126,6 +132,16 @@ final class MacBridgeClient {
             }
         case "new-window":
             SceneDelegate.newWindow(nil, origin: SceneDelegate.front?.model?.account?.origin ?? app?.accounts.first?.origin)
+        case "open-app":
+            bringFrontWindowAndRun {
+                if SceneDelegate.front == nil {
+                    SceneDelegate.newWindow(nil, origin: self.app?.accounts.first?.origin)
+                }
+            }
+        case "open-settings":
+            SettingsWindow.open(section: nil, origin: SceneDelegate.front?.model?.account?.origin ?? app?.accounts.first?.origin)
+        case "hide-menubar":
+            app?.preferences.macMenuBarItem = false
         default:
             break
         }

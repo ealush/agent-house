@@ -76,4 +76,19 @@ struct MacStatusSnapshotTests {
         ])
         #expect(oneActive.summaryText == "All quiet · 1 session")
     }
+
+    @Test func menuBarPreferenceDefaultsOffAndRoundTrips() throws {
+        let fresh = DevicePreferences()
+        #expect(fresh.macMenuBarItem == false)
+
+        // Legacy saved preferences without the new key stay off by default.
+        let legacy = try JSONDecoder().decode(DevicePreferences.self, from: Data("{}".utf8))
+        #expect(legacy.macMenuBarItem == false)
+
+        var enabled = DevicePreferences()
+        enabled.macMenuBarItem = true
+        let data = try JSONEncoder().encode(enabled)
+        let decoded = try JSONDecoder().decode(DevicePreferences.self, from: data)
+        #expect(decoded.macMenuBarItem == true)
+    }
 }
