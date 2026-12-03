@@ -782,8 +782,11 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   await group.getByRole('radio', { name: 'Everforest' }).click();
   // Kept at once (the fade only paints it): the reload finds it saved.
   assert.equal(await group.getByRole('radio', { name: 'Everforest' }).evaluate(() => JSON.parse(localStorage.getItem('ah.palette') ?? 'null')?.name ?? localStorage.getItem('ah.palette')), 'Everforest');
-  // The first paint after a reload is already the palette's (theme-boot.js), and it stays.
+  // The first paint after a reload is already the palette's (theme-boot.js), and it stays. 'commit' comes before the
+  // parser has run that script (blocking, in the head, through the service worker): nothing paints before the head is
+  // through, and <body> is there only then.
   await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => document.body !== null, null, { polling: 10 });
   assert.equal(await page.evaluate(() => document.documentElement.style.background), 'rgb(45, 53, 59)');
   await page.waitForLoadState('networkidle');
   assert.deepEqual(await painted(), { theme: 'dark', bg: '#2d353b', limited: '#dbbc7f', term: '#2d353b' });
