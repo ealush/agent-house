@@ -368,7 +368,7 @@ struct ComposerBox<Action: View>: View {
                     .foregroundStyle(theme.muted)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
-                    .hoverEffect(.highlight)
+                    .ahHover(mac: Circle())
                     .touchTarget()
             }
             .buttonStyle(.plain)

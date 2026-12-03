@@ -259,8 +259,7 @@ struct ComposerView: View {
                     .padding(.top, 5)
                     .frame(width: 72, height: 12, alignment: .top)
                     .contentShape(Rectangle())
-                    .contentShape(.hoverEffect, Capsule())
-                    .hoverEffect(.highlight)
+                    .ahHover(Capsule())
             }
             .buttonStyle(.plain)
             .transition(.opacity)
@@ -388,8 +387,7 @@ struct DictationCancel: View {
                 .foregroundStyle(theme.muted)
                 .frame(width: control - 12, height: control - 12)
                 .contentShape(Circle())
-                .contentShape(.hoverEffect, Circle())
-                .hoverEffect(.highlight)
+                .ahHover(Circle())
                 .touchTarget()
         }
         .buttonStyle(.ahPress)
@@ -624,8 +622,7 @@ struct DictationMic: View {
                 .foregroundStyle(theme.muted)
                 .frame(width: control - 12, height: control - 12)
                 .contentShape(Circle())
-                .contentShape(.hoverEffect, Circle())
-                .hoverEffect(.highlight)
+                .ahHover(Circle())
                 .touchTarget()
         }
     }
@@ -761,8 +758,7 @@ struct ComposerFloat: View {
                     .foregroundStyle(theme.text2)
                     .frame(width: control * 0.82, height: control * 0.82)
                     .modifier(PanelsGlyphDot(session: session))
-                    .contentShape(.hoverEffect, Circle())
-                    .hoverEffect(.highlight)
+                    .ahHover(Circle())
                     .touchTarget()
             }
             // In the order written, wherever the menu opens.
@@ -1123,7 +1119,7 @@ struct SettingChipLabel<Badge: View>: View {
         .glassEffect(danger ? .regular.tint(theme.danger.opacity(0.22)).interactive() : .regular.interactive(), in: Capsule())
         .contentShape(Capsule())
         // A pointer finds every chip, the menus' too.
-        .hoverEffect(.highlight)
+        .ahHover(mac: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(mark.map { "\(name), \(spoken), \($0.spoken)" } ?? "\(name), \(spoken)")
         .accessibilityAddTraits(.isButton)
@@ -1175,7 +1171,7 @@ struct SuggestionList: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
+                        .ahHover(mac: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .id(i)
                     }
                 }
@@ -2487,8 +2483,7 @@ struct AttachMenu: View {
                 .foregroundStyle(theme.text2)
                 .frame(width: control - 12, height: control - 12)
                 .contentShape(Circle())
-                .contentShape(.hoverEffect, Circle())
-                .hoverEffect(.highlight)
+                .ahHover(Circle())
                 .touchTarget()
         }
         // In the order written, wherever the menu opens: the library first.
@@ -2599,8 +2594,7 @@ struct AttachmentTiles: View {
                         }
                         .overlay { if file.path == nil { UploadRing(outbox: composer.outbox, upload: file.upload) } }
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .hoverEffect(.lift)
+                        .ahHover(RoundedRectangle(cornerRadius: 12, style: .continuous), lift: true)
                     }
                     .buttonStyle(TilePress())
                     .disabled(file.path == nil || hostFiles?.open == nil)

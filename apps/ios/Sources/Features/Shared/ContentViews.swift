@@ -780,8 +780,7 @@ struct HostImage: View {
                         .frame(width: fitted(image)?.width, height: fitted(image)?.height)
                         .frame(maxHeight: maxHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .hoverEffect(.lift)
+                        .ahHover(RoundedRectangle(cornerRadius: 10, style: .continuous), lift: true)
                 }
                 .buttonStyle(TilePress())
                 .disabled(remote == nil && hostFiles?.open == nil)
@@ -808,7 +807,7 @@ struct HostImage: View {
                     .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(TilePress())
-                .hoverEffect(.highlight)
+                .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityLabel("\(alt.isEmpty ? "Image" : alt), from \(remote.host() ?? "the web")")
                 .accessibilityHint("Loads it")
                 .accessibilityIdentifier("remote-image")

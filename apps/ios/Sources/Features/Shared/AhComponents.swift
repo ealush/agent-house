@@ -109,9 +109,10 @@ struct AhPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            // An iPad pointer finds it, as it does the system buttons around it (Send, Stop,
-            // Queue, the agent tiles).
-            .hoverEffect(.highlight)
+            // A pointer finds it, as it does the system buttons around it (Send, Stop, Queue,
+            // the agent tiles); on the Mac its wash is round as the control is (a circle is a
+            // capsule as wide as it's tall).
+            .ahHover(mac: Capsule())
     }
 }
 

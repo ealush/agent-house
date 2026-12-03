@@ -520,7 +520,7 @@ struct InboxListSwitch: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover(mac: Capsule())
         .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
         .accessibilityAddTraits(on ? [.isSelected] : [])
         .accessibilityIdentifier(id)
@@ -645,7 +645,7 @@ private struct AskCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hoverEffect(.highlight)
+            .ahHover()
             if let ask = row.dto.ask {
                 if AskParts.isForm(ask) {
                     // The form below says the question; the card only says what this is.
@@ -730,7 +730,7 @@ struct SessionRowView: View, Equatable {
         } else {
             Button(action: open) { content.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
                 .accessibilityIdentifier("session:\(row.title)")
@@ -1505,7 +1505,7 @@ struct HistoryRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover()
         .swipeActions(edge: .leading) {
             Button { resume() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Resume").tint(theme.swipe(\.done))
         }
@@ -1697,7 +1697,7 @@ struct SearchResults: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverEffect(.highlight)
+        .ahHover()
         .ahRow()
     }
 

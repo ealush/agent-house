@@ -1075,7 +1075,7 @@ private struct SnapshotsPanel: View {
                 .disabled(model.restoring != nil)
             Button { undo = nil } label: { Image(systemName: "xmark").font(.ah(.caption).weight(.bold)) }
                 .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .ahHover()
                 .foregroundStyle(theme.faint)
                 .accessibilityLabel("Dismiss")
         }
@@ -1393,7 +1393,7 @@ private struct PreviewPanel: View {
                                     .background(theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
-                                .hoverEffect(.highlight)
+                                .ahHover(mac: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .accessibilityIdentifier("preview:\(port)")
                             }
                         }
