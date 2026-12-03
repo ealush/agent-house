@@ -1380,6 +1380,13 @@ struct SessionSwipes: ViewModifier {
                     .accessibilityLabel("Terminate")
                     .tint(theme.swipe(\.danger))
             }
+            // A Mac has no swipe to find them: the same two under the pointer.
+            .macHoverActions(alignment: .trailing) {
+                #if targetEnvironment(macCatalyst)
+                HoverAction(title: row.dto.pinned ? "Unpin" : "Pin", symbol: row.dto.pinned ? "pin.slash" : "pin") { SessionPin.toggle(row, scene: scene, hub: hub) }
+                HoverAction(title: "Terminate…", symbol: "xmark.octagon") { scene.sheet = .confirmTerminate(row.key) }
+                #endif
+            }
     }
 }
 

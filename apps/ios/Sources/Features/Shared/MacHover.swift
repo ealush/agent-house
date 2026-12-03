@@ -49,3 +49,60 @@ private struct PointerHighlight: ViewModifier {
         #endif
     }
 }
+
+extension View {
+    /// Actions that come up over this while the pointer is on it (the Mac): a message's Copy, a
+    /// row's Pin, in a small floating bar, as Mail's and Messages' rows have them. The same
+    /// actions stay in its menus and on the keyboard; nothing elsewhere.
+    func macHoverActions<Actions: View>(alignment: Alignment = .topTrailing, @ViewBuilder _ actions: @escaping () -> Actions) -> some View {
+        #if targetEnvironment(macCatalyst)
+        modifier(HoverActions(alignment: alignment, actions: actions))
+        #else
+        self
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+private struct HoverActions<Actions: View>: ViewModifier {
+    let alignment: Alignment
+    @ViewBuilder let actions: () -> Actions
+    @State private var hovering = false
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: alignment) {
+                if hovering {
+                    HStack(spacing: 2) { actions() }
+                        .buttonStyle(.borderless)
+                        .labelStyle(.iconOnly)
+                        .font(.ah(.footnote))
+                        .foregroundStyle(theme.text2)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(theme.raised, in: Capsule())
+                        .overlay(Capsule().strokeBorder(theme.faint.opacity(0.35), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                        .padding(4)
+                        .transition(.opacity)
+                }
+            }
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// One action in a hover bar: its glyph, named for VoiceOver and as its tooltip.
+struct HoverAction: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Label(title, systemImage: symbol).frame(width: 24, height: 22) }
+            .ahHover(mac: Capsule())
+            .help(title)
+    }
+}
+#endif

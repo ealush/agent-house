@@ -149,6 +149,7 @@ struct BlockRow: View {
             UserBubble(text: text, at: at, media: parts)
                 // A brief tap: the message's actions where the finger was (`MessageActions`).
                 .onTapGesture { messageTapped?() }
+                .macHoverActions(alignment: .topLeading) { copyAction(text) }
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
                     LinkButtons(place: messagePlace, scene: scene)
@@ -210,6 +211,7 @@ struct BlockRow: View {
                 }
             }
             .environment(\.snippetRun, snippetRun)
+            .macHoverActions { copyAction(block.text) }
         case .notice(_, _, _, let kind, let text):
             HStack(spacing: 8) {
                 Image(systemName: kind == .compacted ? "arrow.down.right.and.arrow.up.left" : kind == .interrupted ? "stop.circle" : "info.circle")
@@ -223,6 +225,13 @@ struct BlockRow: View {
 }
 
 extension BlockRow {
+    /// Copy, over a message under the pointer (the Mac).
+    @ViewBuilder fileprivate func copyAction(_ text: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        HoverAction(title: "Copy", symbol: "doc.on.doc") { scene.copy(text, say: "the message") }
+        #endif
+    }
+
     /// This message, as a link names it: the session's GUI at the block's first entry.
     fileprivate var messagePlace: Place { Place(.session(session.key), message: block.seq) }
 
