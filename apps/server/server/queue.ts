@@ -591,7 +591,8 @@ export class QueueManager {
     // ends): in its conversation by now, it's done, read once rather than at the turn's end.
     const pending = this.unconfirmed.get(w.uid);
     if (pending) {
-      if (!(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
+      // Others typed in behind it are settled with it once the turn ends (confirmDeliveries).
+      if (pending.after?.length || !(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
       this.unconfirmed.delete(w.uid);
       this.stuck.delete(pending.item.id);
       devlog.event('queue', { action: 'confirmed', uid: w.uid, item: pending.item.id, afterMs: Date.now() - pending.at, midTurn: true });
