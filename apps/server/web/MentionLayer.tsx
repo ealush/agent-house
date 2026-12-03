@@ -101,12 +101,29 @@ export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }:
     };
     fit();
     const follow = () => (el.scrollTop = box.scrollTop);
+    // Fitted again whenever what it copies may have changed, not only on a resize of the box's
+    // text area: its border box too, a class or style changing in its composer (a rule that
+    // indents or spaces the text resizes nothing), a sibling coming or going, focus moving in or
+    // out (:focus-within). The layer's own changes are its own, not the box's.
     const resized = new ResizeObserver(fit);
     resized.observe(box);
+    const framed = new ResizeObserver(fit);
+    framed.observe(box, { box: 'border-box' });
+    const scope = box.closest('form') ?? box.parentElement ?? box;
+    const restyled = new MutationObserver((records) => {
+      if (records.some((r) => !el.contains(r.target))) fit();
+    });
+    restyled.observe(scope, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true });
     box.addEventListener('scroll', follow, { passive: true });
+    scope.addEventListener('focusin', fit);
+    scope.addEventListener('focusout', fit);
     return () => {
       resized.disconnect();
+      framed.disconnect();
+      restyled.disconnect();
       box.removeEventListener('scroll', follow);
+      scope.removeEventListener('focusin', fit);
+      scope.removeEventListener('focusout', fit);
     };
   }, [area, text]);
 

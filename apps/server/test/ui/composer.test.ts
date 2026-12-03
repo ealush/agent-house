@@ -447,6 +447,39 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
   });
 }
 
+// The chips' layer copies how the box lays its text out. A change to that which resizes neither box
+// (its content or its border) went unseen: the layer kept the old lines over the box's new ones (Stack
+// 6's CI caught the layer a padding behind the box). Inline on the box, and from a rule its composer's
+// class turns on.
+test('desktop: the chips follow the box when its text moves without the box resizing', { skip, timeout: 60_000 }, async () => {
+  mkdirSync(join(ah.dir, 'files', 'src'), { recursive: true });
+  writeFileSync(join(ah.dir, 'files', 'notes.md'), '# Notes\nhello from the notes\n');
+  writeFileSync(join(ah.dir, 'files', 'src', 'app.ts'), 'export const app = 1;\n');
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await input.fill('Read @notes.md and compare it with @src/app.ts, then tell @nobody what changed and why it matters for the next release');
+  const chips = composer.locator('.mention-chip');
+  await until(async () => (await chips.count()) === 2, 8000, 'two chips');
+  await input.blur();
+  const box = (await composer.locator('.composer-input').boundingBox())!;
+  const lineUp = async (how: string) => {
+    const size = await input.evaluate((el) => `${el.offsetWidth}x${el.offsetHeight} ${el.clientWidth}`);
+    const off = await differing(page, box,
+      '.mention-layer { visibility: hidden } .composer textarea.has-mentions { color: var(--text) !important; -webkit-text-fill-color: var(--text) !important }',
+      '.mention-chip { color: inherit !important; background: none !important; box-shadow: none !important; outline: none !important } .mention-x { color: inherit !important } .mention-x svg { display: none !important }');
+    assert.ok(off.aligned < off.shifted / 3, `${how}: layer and box text line up (${(off.aligned * 100).toFixed(1)}% of the text differs; ${(off.shifted * 100).toFixed(1)}% a pixel off)`);
+    return size;
+  };
+  const before = await lineUp('as drawn');
+  await input.evaluate((el) => (el.style.textIndent = '48px'));
+  assert.equal(await lineUp('indented on the box'), before, 'the box itself kept its size');
+  await input.evaluate((el) => (el.style.textIndent = ''));
+  await page.addStyleTag({ content: '.composer.zz-moved textarea { text-indent: 48px }' });
+  await composer.evaluate((el) => el.classList.add('zz-moved'));
+  assert.equal(await lineUp("indented by its composer's class"), before, 'the box itself kept its size');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: an @file in a sent message is a chip in the feed that opens the file; in code it stays code', { skip, timeout: 60_000 }, async () => {
   writeFileSync(join(ah.dir, 'files', 'feed-notes.md'), 'notes for the feed\n');
   const sent = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Check @feed-notes.md and `@feed-notes.md` please' } });
