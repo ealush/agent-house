@@ -1795,6 +1795,17 @@ final class SceneModel {
         accountOrigin.flatMap { AppLink.webURL(origin: $0, place: place) }
     }
 
+    /// The link a session dragged out of the sidebar carries, for a drop outside the app. On
+    /// the Mac, where a drag out to Messages, Mail or a browser is an everyday thing; iPhone
+    /// and iPad drags stay the app's own.
+    func dragLink(to key: String) -> URL? {
+        #if targetEnvironment(macCatalyst)
+        link(to: Place(.session(key)))
+        #else
+        nil
+        #endif
+    }
+
     func copyLink(to place: Place) {
         guard let url = link(to: place) else { return }
         copy(url.absoluteString, say: place.message != nil ? "a link to the message" : "the link")

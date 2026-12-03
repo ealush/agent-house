@@ -1129,7 +1129,7 @@ struct SessionBlocks: View {
                         SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.open(row.key) }
                             .equatable()
                             .tag(row.key)
-                            .draggable(SessionDrag(key: row.key))
+                            .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow(!sidebar)
