@@ -397,7 +397,9 @@ async function worker(ctx: import('playwright-core').BrowserContext) {
 type Shown = { title: string; body: string; tag: string; badge: string; actions: Array<{ action: string; title: string }>; data: any };
 /**
  * What the worker shows, as it shows it, and each alert kept to tap: headless Chromium has no
- * screen to keep notifications on, and drops each about a second after it's shown.
+ * screen to keep notifications on, and drops each about a second after it's shown. An alert is
+ * logged once it's kept, so one the test sees shown is there to tap; one dropped before it could
+ * be read back (a busy runner takes longer than that second) is shown again and read back.
  */
 const record = (sw: import('playwright-core').Worker) =>
   sw.evaluate(() => {
@@ -408,10 +410,13 @@ const record = (sw: import('playwright-core').Worker) =>
     const reg = g.registration;
     const real = reg.showNotification.bind(reg);
     reg.showNotification = async (title: string, o: any = {}) => {
-      await real(title, o);
-      g.shownLog.push({ title, body: o.body ?? '', tag: o.tag ?? '', badge: o.badge ?? '', actions: (o.actions ?? []).map((a: any) => ({ action: a.action, title: a.title })), data: o.data ?? null });
-      const [n] = await reg.getNotifications({ tag: o.tag });
+      let n;
+      for (let i = 0; i < 5 && !n; i++) {
+        await real(title, o);
+        [n] = await reg.getNotifications({ tag: o.tag });
+      }
       if (n) g.kept[o.tag] = n;
+      g.shownLog.push({ title, body: o.body ?? '', tag: o.tag ?? '', badge: o.badge ?? '', actions: (o.actions ?? []).map((a: any) => ({ action: a.action, title: a.title })), data: o.data ?? null });
     };
   });
 const shown = (sw: import('playwright-core').Worker) => sw.evaluate(() => (self as any).shownLog as Shown[]);
