@@ -604,17 +604,20 @@ test('desktop: the queue tray says what is up next, shows two of five until aske
   await ctx.close();
 });
 
-test('desktop: Send with nothing to send shakes, goes red and says why; Reduce Motion keeps it still', { skip, timeout: 90_000 }, async () => {
+test('desktop: Return with nothing to send shakes the box, goes red and says why; Reduce Motion keeps it still', { skip, timeout: 90_000 }, async () => {
   const uid = await quiet();
   for (const motion of ['no-preference', 'reduce'] as const) {
     const { ctx, page, errors } = await open(desktop, uid);
     await page.emulateMedia({ reducedMotion: motion });
     let sends = 0;
     page.on('request', (r) => r.method() === 'POST' && /\/send$/.test(r.url()) && sends++);
-    const send = page.locator('.composer .send-btn');
-    assert.equal(await send.getAttribute('aria-disabled'), 'true', 'Send says it has nothing to send, and can still be pressed');
-    await send.click({ force: true });
-    const seen = await send.evaluate((el) => ({ refused: el.classList.contains('refused'), moving: el.getAnimations().length > 0 }));
+    // Send is folded away while there's nothing to send (the app's); Return is still pressed.
+    assert.equal(await page.locator('.composer .send-btn').count(), 0, 'no Send with nothing to send');
+    const box = page.locator('form.composer');
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.focus();
+    await input.press('Enter');
+    const seen = await box.evaluate((el) => ({ refused: el.classList.contains('refused'), moving: el.getAnimations().some((a) => a instanceof Animation && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) }));
     assert.ok(seen.refused, 'red for a moment');
     assert.equal(seen.moving, motion === 'no-preference', motion === 'reduce' ? 'no shake under Reduce Motion' : 'a shake');
     await page.locator('.toast.error', { hasText: 'Nothing to send yet' }).waitFor();

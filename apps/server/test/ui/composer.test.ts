@@ -90,7 +90,7 @@ async function open(options: BrowserContextOptions, target = uid, theme: 'light'
   return { ctx, page, composer, input: composer.getByRole('textbox', { name: 'Message', exact: true }), errors };
 }
 
-test('mobile: a stable toolbar fits narrow phones, landscape and iPad; drafts grow without moving Send', { skip, timeout: 90_000 }, async () => {
+test('mobile: the box fits narrow phones, landscape and iPad; drafts grow without moving Send', { skip, timeout: 90_000 }, async () => {
   for (const [name, options] of [
     ['phone', devices['iPhone 15 Pro']],
     ['small-phone', { ...devices['iPhone SE'], viewport: { width: 320, height: 640 } }],
@@ -98,8 +98,11 @@ test('mobile: a stable toolbar fits narrow phones, landscape and iPad; drafts gr
     ['ipad', devices['iPad Pro 11']],
   ] as const) {
     const { ctx, page, composer, input, errors } = await open(options);
-    assert.equal(await composer.locator('.tool-chip').count(), 0, 'settings do not compete with the draft');
+    assert.equal(await composer.locator('.tool-chip:visible, .composer-model:visible').count(), 0, 'settings do not compete with the draft');
+    // Send comes up with something to send (the app's), in the box's corner.
     const action = composer.locator('.send-btn');
+    await input.fill('A message');
+    await action.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     const initial = (await action.boundingBox())!;
     await input.fill('A longer message\nwith room to think\nand a third line.');
     const after = (await action.boundingBox())!;
@@ -150,9 +153,15 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
   for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['landscape', devices['iPhone 15 Pro landscape']], ['ipad', devices['iPad Pro 11']]] as const) {
     const { ctx, page, composer, input, errors } = await open(options);
     await input.fill('Keep this draft while choosing settings');
-    await composer.getByRole('button', { name: /^Session settings:/ }).tap();
+    // Folded behind the grabber, as the app's: brought out, then opened.
+    await composer.getByRole('button', { name: 'Show session settings', exact: true }).tap();
+    // A chip opens its own page of the sheet; Back goes to the list of them.
+    await composer.getByRole('button', { name: /^Model:/ }).tap();
     const sheet = page.getByRole('dialog', { name: 'Session settings', exact: true });
     await sheet.waitFor();
+    assert.equal(await sheet.locator('.sheet-title').innerText(), 'Model');
+    await sheet.getByRole('button', { name: 'Back to Session settings' }).tap();
+    await page.waitForFunction(() => document.querySelector('.composer-options .sheet-title')?.textContent === 'Session settings');
     // Measured where it comes to rest, not on its way up from the bottom edge: a screenshot
     // doesn't wait for the rise, and on a slow runner it caught the sheet still under the screen.
     await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
@@ -540,10 +549,14 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
   const earlier = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Earlier prompt' } });
   assert.equal(earlier.status, 200, earlier.body);
   const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1440, height: 900 } });
-  assert.equal(await composer.locator('.tool-chip').count(), 3);
-  assert.equal(await composer.locator('.composer-add').count(), 0);
+  // The settings wait behind the grabber; the box's + holds Previous message (and ↑ still recalls).
+  assert.equal(await composer.locator('.tool-chip:visible').count(), 0);
+  await composer.getByRole('button', { name: 'Show session settings', exact: true }).click();
+  await until(async () => (await composer.locator('.tool-chip:visible').count()) === 3, 3000, 'the three settings');
+  await page.keyboard.press('Escape');
   await input.fill('Draft before history');
-  await composer.getByRole('button', { name: 'Previous message', exact: true }).click();
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await composer.getByRole('menuitem', { name: /^Previous message/ }).click();
   assert.notEqual(await input.inputValue(), 'Draft before history');
   await input.press('ArrowDown');
   assert.equal(await input.inputValue(), 'Draft before history');
@@ -556,6 +569,67 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// The app's ComposerBox: one slim field of glass, + in its leading corner and the microphone and
+// Send in its trailing one, centred on a line of text (on the last line of a longer one); Send
+// only once there's something to send; the settings folded behind the grabber, floating over
+// the conversation when brought out, the box staying where it is.
+for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']], ['ipad', devices['iPad Pro 11']]] as const) {
+  test(`${name}: the box is one slim field of glass, its controls in its corners on the text's line, Send only with something to send, the settings behind the grabber`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, composer, input, errors } = await open(options);
+    const touch = name !== 'desktop';
+    const press = (l: import('playwright-core').Locator) => (touch ? l.tap() : l.click());
+    const at = async (l: import('playwright-core').Locator) => (await l.boundingBox())!;
+    const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
+    const add = composer.getByRole('button', { name: 'Add to message', exact: true });
+    const corner = composer.locator('.composer-actions');
+    const send = composer.getByRole('button', { name: 'Send', exact: true });
+
+    const rest = await at(composer);
+    assert.ok(rest.height <= 54, `a line's box is slim: ${rest.height}`);
+    const field = await at(input);
+    for (const [what, b] of [['+', await at(add)], ['the trailing corner', await at(corner)]] as const) {
+      assert.ok(Math.abs(middle(b) - middle(rest)) <= 2, `${what} is centred in a one-line box: ${middle(b)} vs ${middle(rest)}`);
+    }
+    assert.ok((await at(add)).x + (await at(add)).width <= field.x + 1 && (await at(corner)).x >= field.x + field.width - 1, 'the text sits between the corners');
+    assert.equal(await send.count(), 0, 'nothing to send: no Send');
+    assert.equal(await composer.locator('.tool-chip:visible, .composer-model:visible').count(), 0, 'the settings are not in the box');
+    assert.match(await composer.evaluate((el) => getComputedStyle(el).backdropFilter + getComputedStyle(el, '::before').backdropFilter), /blur\(/, 'the box is glass');
+
+    await input.fill('Hi');
+    await send.waitFor();
+    // Measured at rest, not as it comes up.
+    await send.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const line = await at(composer);
+    assert.ok(line.height <= 54, `with Send it's as slim: ${line.height}`);
+    assert.ok(Math.abs(middle(await at(send)) - middle(line)) <= 2, 'Send comes up in the corner, on the line');
+    const disc = await send.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { w: r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), clip: cs.backgroundClip }; });
+    assert.ok(Math.abs(disc.w - 32) <= 1 && disc.clip === 'content-box', `Send is the app's 32px disc in a full touch target: ${JSON.stringify(disc)}`);
+
+    await input.fill('One\nTwo\nThree\nFour');
+    const tall = await at(composer);
+    assert.ok(tall.height > 90, `it grows with its lines: ${tall.height}`);
+    const last = await input.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight) / 2; });
+    for (const [what, b] of [['+', await at(add)], ['Send', await at(send)]] as const) {
+      assert.ok(Math.abs(middle(b) - last) <= 3, `${what} rides the last line: ${middle(b)} vs ${last}`);
+    }
+
+    // The settings: out of the way until asked for, then over the conversation, the box unmoved.
+    await press(composer.getByRole('button', { name: 'Show session settings', exact: true }));
+    const tray = page.getByRole('group', { name: 'Session settings', exact: true });
+    await tray.waitFor();
+    const trayBox = await at(tray);
+    assert.ok(trayBox.y + trayBox.height <= tall.y + 1, 'the settings float above the box');
+    assert.equal((await at(composer)).y, tall.y, 'and the box stays where it is');
+    for (const setting of [/^Model/, /^Effort/, /^Permissions/]) assert.equal(await tray.getByRole('button', { name: setting }).count(), 1, `with what the session runs with: ${setting}`);
+    if (shots) await page.screenshot({ path: join(shots, `${name}-one-field-settings.png`) });
+    await page.keyboard.press('Escape');
+    await tray.waitFor({ state: 'detached' });
+    assert.equal(await input.inputValue(), 'One\nTwo\nThree\nFour');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
 
 test('mobile: real conversation scrolls behind glass; growing drafts and a keyboard keep messages reachable', { skip, timeout: 60_000 }, async () => {
   const text = 'Mobile glass scroll check. ' + 'Keep the conversation readable while the controls float above it. '.repeat(100);
