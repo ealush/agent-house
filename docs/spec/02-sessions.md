@@ -82,6 +82,12 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   typed nothing is requeued.
 - Delivered at the next idle, never into a waiting session (typed text would
   answer its prompt), except replies sent while waiting, which deliver at once.
+- Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`,
+  `starting`, `agent-gone`, `confirming`) and since when its oldest was queued;
+  the tray's line says it, with how long once that's a minute. Held past
+  `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
+  never when a question or screen already alerted "needs you", and behind a
+  running turn only after six times as long.
 - Per item: **Send now** (stops the turn, delivers this; a prompt the stop
   hands back unanswered, as Claude Code does stopped before its first word,
   goes in again ahead of it, a blank line between, pictures and all; a message typed in the
