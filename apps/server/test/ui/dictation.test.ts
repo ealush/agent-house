@@ -8,7 +8,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
-import { until } from '../helpers.ts';
+import { http, until } from '../helpers.ts';
 import { tidy } from '../fixtures/voice-provider.ts';
 import { join } from 'node:path';
 import { chrome, desktop, voiceHost, WIDTHS, type VoiceHost } from './voiceHost.ts';
@@ -51,9 +51,18 @@ async function openSession(says = SHORT, init?: (page: Page) => Promise<void>) {
     await init(opened.page);
     await opened.page.reload();
   }
-  await box(opened.page).waitFor({ timeout: 20_000 });
+  await drafted(opened.page);
   await box(opened.page).fill('');
   return opened;
+}
+/**
+ * The box once the host's draft is in it. On load the box takes the host's copy when it comes, and a
+ * late one would land on what a test types first ("Held:Cancelled:").
+ */
+async function drafted(page: Page) {
+  await box(page).waitFor({ timeout: 20_000 });
+  const there = async () => (await http(host.ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
+  await until(async () => (await box(page).inputValue()) === (await there()), 10_000, 'the host’s draft in the box');
 }
 const transcriptions = () => host.provider.recorded();
 
@@ -400,7 +409,7 @@ test('desktop: hold the mic to dictate, let go to put it in; slide left to cance
 
   // Slid left past the line: nothing goes in, and nothing is heard.
   await page.reload();
-  await box(page).waitFor({ timeout: 20_000 });
+  await drafted(page);
   await box(page).fill('Cancelled:');
   before = transcriptions();
   at = await holdMic(page);
@@ -416,7 +425,7 @@ test('desktop: hold the mic to dictate, let go to put it in; slide left to cance
 
   // Slid up: locked, it goes on listening when let go; ✓ puts it in.
   await page.reload();
-  await box(page).waitFor({ timeout: 20_000 });
+  await drafted(page);
   await box(page).fill('Locked:');
   before = transcriptions();
   at = await holdMic(page);
@@ -430,7 +439,7 @@ test('desktop: hold the mic to dictate, let go to put it in; slide left to cance
 
   // A tap: on, then ✓.
   await page.reload();
-  await box(page).waitFor({ timeout: 20_000 });
+  await drafted(page);
   await box(page).fill('Tapped:');
   before = transcriptions();
   await page.getByRole('button', { name: 'Dictate' }).click();
