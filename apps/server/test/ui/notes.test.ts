@@ -360,3 +360,85 @@ test("desktop: a note's preview shows its words while the markdown renderer can'
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/** A finger on a row, through CDP as iOS sends it: held, or dragged left by `dist`. */
+async function finger(page: Page, row: import('playwright-core').Locator, o: { hold?: boolean; dist?: number }) {
+  const cdp = await page.context().newCDPSession(page);
+  const b = (await row.boundingBox())!;
+  const y = b.y + b.height / 2;
+  if (o.hold) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 80, y, id: 1 }] });
+    await page.waitForTimeout(650);
+  } else {
+    const x0 = b.x + b.width - 30;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y, id: 1 }] });
+    for (let i = 1; i <= 12; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - (o.dist! * i) / 12, y, id: 1 }] });
+      await page.waitForTimeout(20);
+    }
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  await cdp.detach();
+}
+
+/** What has the keyboard when a tap's click is done: iOS raises it only for a focus made inside the tap. */
+async function focusAtTap(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { focusAtTap: string[] };
+    w.focusAtTap = [];
+    window.addEventListener('click', () => w.focusAtTap.push((document.activeElement as HTMLElement | null)?.tagName ?? ''), { once: true });
+  });
+  return async () => (await page.evaluate(() => (window as unknown as { focusAtTap: string[] }).focusAtTap))[0];
+}
+
+test("phone: a note row held lifts into the note's menu, swiped left it deletes (asking first), and New note has the keyboard within the tap", { skip, timeout: 90_000 }, async () => {
+  const ids: string[] = [];
+  for (const [title, markdown] of [['Hold me', 'Held words'], ['Swipe me', 'Swiped words']]) {
+    ids.push(randomUUID());
+    const put = await http(ah, 'PUT', `/api/notes/${ids.at(-1)}`, { body: { baseRevision: 0, writeId: randomUUID(), title, markdown, project: null } });
+    assert.equal(put.status, 201, put.body);
+  }
+  const ctx = await browser.newContext({ ...devices['iPhone 15'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/#notes`, { waitUntil: 'networkidle' });
+  const held = page.locator('.note-row', { hasText: 'Hold me' });
+  await held.waitFor();
+
+  // Held: its menu, and the lift opens nothing.
+  await finger(page, held, { hold: true });
+  const menu = page.locator('.press-menu');
+  await menu.waitFor();
+  assert.match(page.url(), /#notes$/);
+  for (const name of ['Open', 'Send to an Agent…', "Put in a Session's Box…", 'Start a Session from This…', 'Save as File…', 'File Under a Space…', 'Duplicate', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
+  await shot(page, 'notes-8-phone-hold.png');
+  // An item that needs the note opens it, with its sheet.
+  await menu.getByRole('menuitem', { name: 'Send to an Agent…' }).tap();
+  await page.getByRole('dialog', { name: 'Send to an agent' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Note', exact: true }).inputValue(), 'Held words');
+  await page.getByRole('dialog', { name: 'Send to an agent' }).getByRole('button', { name: 'Close' }).tap();
+  await page.locator('.note-bar').getByRole('button', { name: 'Notes', exact: true }).tap();
+
+  // Swiped left: Delete, which asks first; a full swipe too.
+  const swiped = page.locator('.note-row', { hasText: 'Swipe me' });
+  await finger(page, swiped, { dist: 140 });
+  const open = page.locator('.swipe.open');
+  await open.getByRole('button', { name: 'Delete' }).waitFor();
+  assert.match(page.url(), /#notes$/, 'a swipe opens nothing');
+  await shot(page, 'notes-9-phone-swipe.png');
+  await open.getByRole('button', { name: 'Delete' }).tap();
+  const ask = page.getByRole('dialog').filter({ hasText: 'Delete “Swipe me”?' });
+  await ask.getByRole('button', { name: 'Delete' }).tap();
+  await swiped.waitFor({ state: 'detached' });
+  await until(async () => (await hostNotes()).find((n) => n.id === ids[1])?.deleted, 10_000, 'tombstone');
+
+  // New note: something that takes typing has the focus by the time the tap is done.
+  const atTap = await focusAtTap(page);
+  await page.locator('.page-head').getByRole('button', { name: 'New note' }).tap();
+  assert.match(await atTap(), /^(INPUT|TEXTAREA)$/, 'focused inside the tap');
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('note-text')), 5000, 'the note has the keyboard');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

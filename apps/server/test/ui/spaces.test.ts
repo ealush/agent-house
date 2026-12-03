@@ -471,3 +471,54 @@ test("phone: a Space's file rows keep their names on screen; what they do is in 
   await shot(page, 'spaces-18-phone-file-menu.png');
   await ctx.close();
 });
+
+test("phone: a Space's note row held has the Space's own items too, swiped it offers Promote and Delete; New note has the keyboard within the tap", { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Briefs/ }).click();
+  await page.getByRole('tablist', { name: 'Briefs: sessions or notes' }).getByRole('tab', { name: /Notes/ }).click();
+  const row = page.locator('.space-notes-list .note-row', { hasText: 'Kickoff' });
+  await row.waitFor();
+  const cdp = await ctx.newCDPSession(page);
+  const b = (await row.boundingBox())!;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 60, y: b.y + b.height / 2, id: 1 }] });
+  await page.waitForTimeout(650);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const menu = page.locator('.press-menu');
+  await menu.waitFor();
+  for (const name of ['Open', 'Send to Briefs Chief', 'Promote to Space Knowledge', 'Send to an Agent…', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
+  await shot(page, 'spaces-19-phone-note-hold.png');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  const x0 = b.x + b.width - 30;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: b.y + b.height / 2, id: 1 }] });
+  for (let i = 1; i <= 12; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - (170 * i) / 12, y: b.y + b.height / 2, id: 1 }] });
+    await page.waitForTimeout(20);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // Settled where it stays open.
+  await page.waitForTimeout(400);
+  const open = page.locator('.swipe.open');
+  await open.getByRole('button', { name: 'Promote' }).waitFor();
+  await open.getByRole('button', { name: 'Delete' }).waitFor();
+  await shot(page, 'spaces-20-phone-note-swipe.png');
+  await open.getByRole('button', { name: 'Promote' }).tap();
+  await page.locator('.toast', { hasText: /Promoted to Space memory/ }).waitFor();
+
+  // New note in the Space: typing has the focus when the tap is done.
+  await page.evaluate(() => {
+    const w = window as unknown as { focusAtTap: string[] };
+    w.focusAtTap = [];
+    window.addEventListener('click', () => w.focusAtTap.push((document.activeElement as HTMLElement | null)?.tagName ?? ''), { once: true });
+  });
+  await page.locator('.space-pane-head').getByRole('button', { name: 'New note' }).tap();
+  assert.match((await page.evaluate(() => (window as unknown as { focusAtTap: string[] }).focusAtTap))[0], /^(INPUT|TEXTAREA)$/);
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('note-text')), 5000, 'the new note has the keyboard');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
