@@ -758,7 +758,8 @@ final class ComposerModel {
         // A screen in front of the prompt (trust, a sign-in), a picker or a question dialog isn't
         // answered in words: the message waits for it.
         if trusting { return "Message \(agent ?? "the agent") · sent once you answer" }
-        if waiting { return "Reply to answer" }
+        // With a keyboard, an empty box answers it (`PlainAnswer`).
+        if waiting { return touchOnly ? "Reply to answer" : "Reply to answer · ↵ approves · esc denies" }
         if working && queued > 0 { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · \(steer) on empty steers the next · \(now) sends now · esc stops" }
         if working { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · sent when it’s free · \(now) sends now · esc stops" }
         // A finger finds / and @ among the settings a swipe up brings out; the box says only

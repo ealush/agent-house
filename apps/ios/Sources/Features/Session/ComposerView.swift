@@ -1461,9 +1461,23 @@ struct ComposerTextField: UIViewRepresentable {
 
         /// Keys the composer answers itself, after the app's commands had their chance.
         func handle(_ press: KeyPress, in textView: ComposerTextView) -> Bool {
-            if scene.handle(press, scope: .field, field: fieldState(textView)) { return true }
             let mods = press.modifiers
             let session = parent.role.session
+            // A prompt waiting on this session answers to plain keys while the box is empty:
+            // Return approves, Esc denies, a digit picks its choice. With words in it, Return sends.
+            if let session, let row = session.row, row.dto.status == .waiting, composer.suggestions.isEmpty,
+               let answer = PlainAnswer(key: press.key ?? "", modifiers: mods, ask: row.dto.ask, answerable: row.dto.answerable, boxEmpty: composer.isEmpty) {
+                Haptics.selection()
+                Task {
+                    switch answer {
+                    case .approve: await session.answer(approve: true)
+                    case .deny: await session.answer(approve: false)
+                    case .choose(let option): await session.choose(option)
+                    }
+                }
+                return true
+            }
+            if scene.handle(press, scope: .field, field: fieldState(textView)) { return true }
             let commandSends = scene.app.preferences.sendKey == .commandReturn
             switch press.key {
             case "Enter" where mods.isEmpty && commandSends && composer.suggestions.isEmpty:
