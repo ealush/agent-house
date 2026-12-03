@@ -6,6 +6,15 @@ import SwiftUI
 /// A root page's title with the brand's full stop ("Inbox."), and the line that states the
 /// page under it.
 struct AhLargeTitle: View {
+    /// The line under the title: 17 pt on a phone and iPad, the Mac's body size on a Mac.
+    static var taglineFont: Font {
+        #if targetEnvironment(macCatalyst)
+        return .ah(.body)
+        #else
+        return .custom(AhType.ui, size: 17, relativeTo: .headline)
+        #endif
+    }
+
     let title: String
     var tagline: String? = nil
     /// A phone tab's own (`tabTitle`): the switch to and from Search turns it into the other's.
@@ -19,7 +28,7 @@ struct AhLargeTitle: View {
                 .accessibilityLabel(title)
             if let tab { word.tabTitle(tab.id, word: title, in: tab.scene) } else { word }
             if let tagline, !tagline.isEmpty {
-                Text(tagline).font(.custom(AhType.ui, size: 17, relativeTo: .headline)).foregroundStyle(theme.text2)
+                Text(tagline).font(Self.taglineFont).foregroundStyle(theme.text2)
                     // Counts change in place, as numbers do, not as two sentences ghosting
                     // over each other.
                     .contentTransition(.numericText())
@@ -36,9 +45,19 @@ struct AhTitleWord: View {
     let word: String
     @Environment(\.theme) private var theme
 
+    /// A phone's and iPad's large title; a Mac's page titles are a size down, as a Mac
+    /// window's content headings are (22 pt, not 26).
+    static var font: Font {
+        #if targetEnvironment(macCatalyst)
+        return .ah(.title).weight(.bold)
+        #else
+        return .ah(.largeTitle)
+        #endif
+    }
+
     var body: some View {
         (Text(word).foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
-            .font(.ah(.largeTitle))
+            .font(Self.font)
             .tracking(-0.6)
     }
 }
