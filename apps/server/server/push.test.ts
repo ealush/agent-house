@@ -1,7 +1,7 @@
 import '../test/scratch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -258,4 +258,19 @@ test('a browser that renewed its subscription keeps its events and name, and the
   assert.deepEqual(push.settings(SUB(4).endpoint), { waiting: true, done: false });
   push.unsubscribe(SUB(3).endpoint);
   push.unsubscribe(SUB(4).endpoint);
+});
+
+// Hosts started one after another in one process (relaunch.test.ts makes a Core a test) each wrote
+// keys of their own while none were on disk, in place: one starting mid-write read an empty
+// vapid.json and failed to start ("Unexpected end of JSON input").
+test('hosts starting while the keys are still being written all start, and the keys land whole', async () => {
+  const dir = join(process.env.XDG_STATE_HOME!, 'ah');
+  rmSync(join(dir, 'vapid.json'), { force: true });
+  for (let i = 0; i < 200; i++) {
+    new Push();
+    await new Promise((r) => setImmediate(r));
+  }
+  for (let i = 0; i < 100 && readdirSync(dir).some((f) => f.endsWith('.part')); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.part')), [], 'no part file left behind');
+  assert.ok(JSON.parse(readFileSync(join(dir, 'vapid.json'), 'utf8')).publicKey);
 });
