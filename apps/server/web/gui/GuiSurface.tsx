@@ -562,7 +562,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const holdAnchor = () => {
     const el = scroller.current;
     const a = anchor.current;
-    if (!el || !a || stick.current) return;
+    if (!el || !a || stick.current || jumping()) return;
     const msg = el.querySelector<HTMLElement>(`.gui-feed > .msg[data-seq="${a.seq}"]`);
     if (!msg) return;
     const moved = msg.getBoundingClientRect().top - room(el).top - a.at;
@@ -571,6 +571,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // When you last scrolled it yourself: only that takes the feed off its end (SES-08).
   const intent = useRef(-Infinity);
   const touching = useRef(false);
+  // When the rail last sent you to a message. Its smooth scroll is yours and owns the feed while it
+  // runs: its first frames are still at the end, and the feed following the end again (or holding a
+  // place read mid-way) would pull it back there at the next render or resize.
+  const jumped = useRef(-Infinity);
+  const jumping = () => performance.now() - jumped.current < INTENT_MS;
   // Output that arrived while you read above: Latest says so (the app's "new output").
   const [unseen, setUnseen] = useState(false);
   const lastBlock = useRef<Block | undefined>(undefined);
@@ -817,8 +822,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const el = scroller.current!;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     // Off the end only by your own hand: a script's or a focus's scroll leaves the feed following.
-    if (atBottom) stick.current = true;
-    else if (touching.current || performance.now() - intent.current < INTENT_MS) stick.current = false;
+    if (atBottom && !jumping()) stick.current = true;
+    else if (jumping() || touching.current || performance.now() - intent.current < INTENT_MS) stick.current = false;
     if (atBottom) setUnseen(false);
     setAway(!atBottom);
     measureAsk();
@@ -1047,7 +1052,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           <MessageRail
             items={railItems}
             scroller={scroller}
-            onJump={() => (stick.current = false)}
+            onJump={() => {
+              stick.current = false;
+              jumped.current = performance.now();
+            }}
             onSeek={(seq) => {
               jumpSeq.current = seq; jumpTries.current = 0; jumpKind.current = 'rail';
               setJumpVersion((n) => n + 1);
