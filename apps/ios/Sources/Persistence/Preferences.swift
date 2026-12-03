@@ -150,6 +150,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var macMenuBarItem = false
     /// When enabled, registers ⌥Space globally on macOS to bring Agent House forward to start a new session (OFF by default).
     var macGlobalHotkey = false
+    /// When enabled on macOS, indexes session titles and folder names in Spotlight (OFF by default).
+    var macSpotlightIndexing = false
 
     struct Place: Codable, Equatable, Sendable {
         var host: String?
@@ -207,7 +209,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -239,6 +241,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         pictureLook = (try? c.decode(PictureLook.self, forKey: .pictureLook)) ?? .stack
         macMenuBarItem = (try? c.decode(Bool.self, forKey: .macMenuBarItem)) ?? false
         macGlobalHotkey = (try? c.decode(Bool.self, forKey: .macGlobalHotkey)) ?? false
+        macSpotlightIndexing = (try? c.decode(Bool.self, forKey: .macSpotlightIndexing)) ?? false
     }
 
     enum KeyBarMode: String, Codable, Sendable, CaseIterable {

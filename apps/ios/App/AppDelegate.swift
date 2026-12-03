@@ -55,6 +55,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         app.openFolder = { MacFolders.open($0, in: $1) }
         app.installedFolderApps = { MacFolders.installed() }
         MacBridgeClient.shared.install(app: app)
+        MacSpotlightIndexer.shared.install(app: app)
         #endif
         app.didShowSessions = { [weak app] keys in
             guard let app else { return }
