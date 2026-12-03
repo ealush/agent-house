@@ -60,6 +60,9 @@ for (const [name, options] of [
   });
 
   test(`${name}: a pull request's link in the box is a chip too, opening its review`, { skip, timeout: 120_000 }, async () => {
+    // From an empty box: the desktop run left these words as the session's draft on the host, and
+    // the page restoring it while the box is filled (select all, then insert) put them in twice.
+    await http(host.ah, 'PUT', `/api/sessions/${host.agentUid}/draft`, { body: { text: '' } });
     const { ctx, page, errors } = await host.open(options, host.agentUid!, 'dark');
     const box = page.locator('textarea').last();
     await box.waitFor({ timeout: 20_000 });
