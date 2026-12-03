@@ -188,6 +188,27 @@ enum AhType {
     /// so the app reads as the system does, and grows and shrinks with it from there. Body,
     /// callout and subheadline were a point smaller.
     static func size(_ style: Font.TextStyle) -> CGFloat {
+        #if targetEnvironment(macCatalyst)
+        // The Mac's own sizes (body 13, as AppKit's): in the Mac idiom nothing scales a custom
+        // font, so the phone's 17 drew every line a third larger than the Mac's controls and
+        // menus beside it. Footnote and caption keep 11, a point over the Mac's, for Rubik.
+        switch style {
+        case .largeTitle: return 26
+        case .title: return 22
+        case .title2: return 17
+        case .title3: return 15
+        case .headline, .body: return 13
+        case .callout: return 12
+        case .subheadline, .footnote, .caption: return 11
+        case .caption2: return 10
+        default: return 13
+        }
+        #else
+        return phoneSize(style)
+        #endif
+    }
+
+    private static func phoneSize(_ style: Font.TextStyle) -> CGFloat {
         switch style {
         case .largeTitle: 34
         case .title: 28
