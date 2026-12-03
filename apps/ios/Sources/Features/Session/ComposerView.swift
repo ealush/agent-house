@@ -2193,7 +2193,8 @@ struct QueueTrayView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(lineTitle), \(lineCount)\(onlyUnsent || onlyTheirs ? "" : " queued")")
-                    .accessibilityValue(shut ? "Folded" : "Open")
+                    // What its second line says, too: what goes next, or what the queue waits for.
+                    .accessibilityValue("\(shut ? "Folded" : "Open"), \(lineDetail(shut: shut))")
                     .accessibilityHint(shut ? "Shows the queued messages" : "Folds the queue to one line")
                     Spacer()
                     if let showInPanel {

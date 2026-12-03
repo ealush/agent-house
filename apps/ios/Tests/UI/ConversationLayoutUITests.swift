@@ -182,6 +182,23 @@ final class ConversationLayoutUITests: XCTestCase {
         assertTranscriptDrawn("queue expanded")
     }
 
+    /// 35. A queue that has waited a minute says how long, and what it waits for (the host's
+    /// `queueHeld`): behind a running turn, that turn.
+    func test35QueueSaysHowLongItWaited() async throws {
+        try await host.send(Self.main, ["/stream 400"] + Self.queued(2))
+        settle(65)
+        open(Self.main)
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue tray with two queued")
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up next'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        if (line.value as? String)?.hasPrefix("Folded") == true {
+            line.tap()
+            settle()
+        }
+        XCTAssertEqual(line.value as? String, "Open, Waited 1 min · Sent one by one when this turn ends")
+        keep("queue waited")
+    }
+
     /// 6. Add and remove queued messages with the keyboard up: the box doesn't move.
     func test06QueueEditsWithKeyboard() async throws {
         try await host.send(Self.main, ["/stream 400"] + Self.queued(10))
