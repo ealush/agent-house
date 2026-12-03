@@ -259,8 +259,13 @@ struct AhPage: ViewModifier {
     /// one, as a session keeps its conversation: across the whole screen, a row's time sat a
     /// foot from its title.
     static func readableMargin(_ width: CGFloat) -> CGFloat? {
+        #if targetEnvironment(macCatalyst)
+        // A Mac's lists run the width of the window, as its other apps' do.
+        return nil
+        #else
         let column = SessionScreen.readableWidth
         return width > column + 80 ? (width - column) / 2 : nil
+        #endif
     }
 
     func body(content: Content) -> some View {
@@ -313,12 +318,22 @@ extension View {
     func ahFormGround() -> some View { modifier(AhFormGround()) }
 }
 
+extension EnvironmentValues {
+    /// Rows of a plain, full-width list (the Mac's Inbox): on the page's own surface, not cards.
+    @Entry var plainRows = false
+}
+
 private struct AhRowGround: ViewModifier {
     let on: Bool
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plainRows) private var plainRows
     func body(content: Content) -> some View {
-        if on {
+        if on, plainRows {
+            content
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(theme.line)
+        } else if on {
             content
                 .listRowBackground(sizeClass == .compact ? theme.card : theme.raised)
                 .listRowSeparatorTint(theme.line)

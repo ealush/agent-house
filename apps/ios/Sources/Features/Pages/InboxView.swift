@@ -71,7 +71,7 @@ struct InboxView: View {
                                 if searchRow != frame.height + 8 { searchRow = frame.height + 8 }
                             }
                     }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: 4, leading: Self.searchSide, bottom: 4, trailing: Self.searchSide))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .id(InboxScroll.search)
@@ -216,7 +216,7 @@ struct InboxView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .modifier(InboxListStyle())
         // Sections a short step apart: the grouped list's own gap kept the first session a
         // screen's third down.
         .listSectionSpacing(12)
@@ -1871,6 +1871,16 @@ extension InboxView {
         #endif
     }
 
+    /// The search field's side inset: none in a card's width (phone, iPad), the list's margin
+    /// on the Mac's full-width list.
+    static var searchSide: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        return 16
+        #else
+        return 0
+        #endif
+    }
+
     /// The title row's end: the Mac's actions sit there, clear of the list's edge.
     static var titleTrailing: CGFloat {
         #if targetEnvironment(macCatalyst)
@@ -1910,3 +1920,15 @@ private struct InboxMacActions: View {
     }
 }
 #endif
+
+/// The Inbox's list: grouped cards on a phone and iPad; on a Mac, a full-width list, its rows
+/// edge to edge between hairlines as a Mac app's mailbox or file list.
+private struct InboxListStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.listStyle(.plain).environment(\.plainRows, true)
+        #else
+        content.listStyle(.insetGrouped)
+        #endif
+    }
+}
