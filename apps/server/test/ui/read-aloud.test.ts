@@ -77,7 +77,8 @@ test('desktop: Read Aloud from a reply’s menu: read by the host a piece at a t
   // The message, said without its marks: its words, its list, its code named.
   // As the provider gets them: the host puts the narration first ("[warm] ").
   const said = host.provider.spoken().slice(spokeBefore).map((t) => t.replace(/^\[\w+\] /, ''));
-  assert.ok(said[0].startsWith('Step 30 is done. I read the module and moved the sort out of the render path.'), said[0]);
+  // (This piece and the next are asked for together, so they can reach the provider in either order.)
+  assert.ok(said.some((s) => s.startsWith('Step 30 is done. I read the module and moved the sort out of the render path.')), said.join(' | '));
   assert.ok(said.join(' ').includes('TypeScript code, 1 line.'), said.join(' | '));
   assert.ok(said.every((s) => s.length <= 193), 'each piece within what the reader takes (Orpheus, less the narration)');
   assert.ok(said.length <= 2, `this piece and the next, no more (${said.length})`);
