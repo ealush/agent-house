@@ -571,6 +571,30 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         scene.runMenuCommand(CommandID(rawValue: raw), chord: (sender as? UIKeyCommand).flatMap(Chord.init(keyCommand:)))
     }
 
+    /// ⌘1–⌘9 (the Mac's Go menu): the sidebar's session of that number.
+    @objc func openNumberedSession(_ sender: UICommand) {
+        guard let number = (sender.propertyList as? String).flatMap(Int.init) else { return }
+        scene.openNumberedSession(number)
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// What each menu item says as the menu opens: Show or Hide Sidebar as it is now, a
+    /// checkmark on a setting that's on, ⌘1–⌘9 named after their sessions.
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if command.action == #selector(openNumberedSession(_:)), let number = (command.propertyList as? String).flatMap(Int.init) {
+            let rows = scene.numberedSessions
+            command.title = rows.indices.contains(number - 1) ? rows[number - 1].title : "Session \(number)"
+            command.state = rows.indices.contains(number - 1) && rows[number - 1].key == scene.workspace.focusedKey ? .on : .off
+            return
+        }
+        guard command.action == #selector(runKeyCommand(_:)), let raw = command.propertyList as? String else { return }
+        let id = CommandID(rawValue: raw)
+        if let title = scene.menuTitle(id) { command.title = title }
+        command.state = scene.menuChecked(id) ? .on : .off
+    }
+    #endif
+
     /// The first key of a two-key chord, from its hidden menu key command.
     @objc func startChord(_ sender: UIKeyCommand) {
         guard let lead = Chord(keyCommand: sender) else { return }
@@ -585,6 +609,10 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
                   let command = sender as? UICommand, let raw = command.propertyList as? String else { return false }
             let chord = (sender as? UIKeyCommand).flatMap(Chord.init(keyCommand:))
             return scene.allowsMenuCommand(CommandID(rawValue: raw), chord: chord)
+        }
+        if action == #selector(openNumberedSession(_:)) {
+            guard case .main = phase, !scene.modalShown, let number = ((sender as? UICommand)?.propertyList as? String).flatMap(Int.init) else { return false }
+            return scene.numberedSessions.indices.contains(number - 1)
         }
         if action == #selector(startChord(_:)) {
             guard case .main = phase, scene.pendingChord == nil, let command = sender as? UIKeyCommand, let lead = Chord(keyCommand: command) else { return false }
