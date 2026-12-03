@@ -100,6 +100,11 @@ type Props = {
   compact?: boolean;
   /** Live sessions on this host for `#` session autocomplete. */
   sessions?: Win[];
+  /**
+   * A Chief's box on its Space's page (the app's ChiefComposer): the same box, without the session's
+   * settings, queue tray or larger editor; Send says whom it's for.
+   */
+  chief?: boolean;
 };
 
 export type ComposerHandle = { attach: (files: File[]) => void; focus: () => void; insert: (snippet: string) => void };
@@ -122,7 +127,7 @@ const cameBack = new Map<string, { text: string; id: string }>();
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ client, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ client, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -614,7 +619,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   const empty = !text.trim() && !files.length && !snippets.length;
   // A long draft offers the larger editor (the app's 600 characters or 7 lines).
-  const outgrown = !isShell && (text.length > OUTGROWN_CHARS || text.split('\n').length > OUTGROWN_LINES);
+  const outgrown = !isShell && !chief && (text.length > OUTGROWN_CHARS || text.split('\n').length > OUTGROWN_LINES);
   const [editorOpen, setEditorOpen] = useState(false);
   // Faded at whichever edge has more text beyond it (the app's fadeEdges).
   const [fades, setFades] = useState('');
@@ -630,11 +635,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
   const queues = !isShell && (working || landing);
-  const actionLabel = isShell ? 'Run' : queues ? 'Queue' : 'Send';
+  const chiefName = chief ? w?.title || w?.name || 'Chief' : '';
+  const actionLabel = isShell ? 'Run' : chief ? `${queues ? 'Queue for' : 'Send to'} ${chiefName}` : queues ? 'Queue' : 'Send';
   // What the box says while empty, the app's words: its keys only with a keyboard to press them.
   const mod = isMac() ? '⌘' : 'Ctrl+';
   const hints = isShell
     ? ['Type a command…']
+    : chief
+      ? [`Message ${chiefName}`, '@ files']
     : compact
       ? [queues ? 'Add to the queue · sent when it’s free' : 'Message…']
       : working
@@ -675,7 +683,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         <Pressable ref={sendBtn} type="submit" className="send-btn" aria-disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel} onMouseDown={(e) => e.preventDefault()}>
           {/* "Queue" only with something to queue: an empty box (just sent, the agent not yet working)
               keeps the round button, so the mic beside it doesn't move under the thumb. */}
-          {compact && queues && !empty ? (
+          {compact && queues && !empty && !chief ? (
             <>
               <Icon name="queue" size={18} />
               <span>Queue</span>
@@ -692,7 +700,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   return (
     <>
-    {w && (
+    {w && !chief && (
       <Suspense fallback={null}>
       <QueueTray
         ref={tray}
@@ -707,7 +715,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     )}
     <form
       ref={form}
-      className={`composer ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${listening ? 'listening' : ''}`}
+      className={`composer ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''}`}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -785,7 +793,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
       <div className="composer-tools">
         {addMenu}
-        <ComposerOptions launch={launch} compact={compact} active={active} />
+        {!chief && <ComposerOptions launch={launch} compact={compact} active={active} />}
 
         <div className="composer-actions">
           {!compact && <button type="button" className="icon-btn" title="Previous messages (↑)" aria-label="Previous message" onClick={() => recall(1)}>

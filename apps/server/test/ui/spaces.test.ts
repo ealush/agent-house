@@ -127,6 +127,20 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   await page.locator('.space-chief-workers .worker-chip', { hasText: 'Release notes' }).waitFor();
   assert.equal(await page.locator('.space-chief-card').getByRole('button', { name: /Adopt/ }).count(), 0, 'no Adopt');
   await shot(page, 'spaces-5-portal-chief.png');
+  // The Chief's box is the session's (the app's ChiefComposer): a long paste is a chip, and Send says whom it's for.
+  const chiefBox = page.locator('.space-chief-card').getByRole('form', { name: 'Message composer' });
+  const chiefField = chiefBox.getByRole('textbox', { name: 'Message', exact: true });
+  await chiefField.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', Array.from({ length: 10 }, (_, i) => `release note line ${i + 1}`).join('\n'));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await chiefBox.locator('.snippet.pill[data-kind="paste"]').waitFor();
+  await chiefField.fill('Fold these into the changelog');
+  const toChief = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/api/sessions/${chief.uid}/send`));
+  await chiefBox.getByRole('button', { name: /^(Send to|Queue for) / }).click();
+  assert.match((await toChief).postDataJSON().text, /^release note line 1\n[\s\S]*release note line 10\n\nFold these into the changelog$/);
+  await page.locator('.toast', { hasText: /^(Sent to|Queued for) / }).first().waitFor();
   await spaceButton.click();
   await spaceMenu.getByRole('menuitem', { name: 'Another Chief of Staff…' }).waitFor();
   await page.keyboard.press('Escape');

@@ -12035,13 +12035,17 @@ button.note-went {
   font-size: var(--type-11);
 }
 .space-chief-quick {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
-.space-chief-quick input,
+/* The Chief's box (ComposerBar chief): the session's box, its words up to 160 px as the app's. */
+.space-chief-quick .composer {
+  margin: 0;
+  width: auto;
+}
+.composer.chief textarea {
+  max-height: 160px;
+}
 .space-input,
 .space-select {
   height: 34px;
@@ -12053,11 +12057,6 @@ button.note-went {
   font: inherit;
   font-size: var(--type-13);
 }
-.space-chief-quick input {
-  flex: 1;
-  min-width: 0;
-}
-.space-chief-quick input:focus,
 .space-input:focus,
 .space-select:focus {
   outline: none;
