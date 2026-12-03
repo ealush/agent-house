@@ -399,8 +399,15 @@ export type StatusInput = {
   quiet?: boolean;
 };
 
+/**
+ * Nothing printed for `idleAfter` seconds. tmux's activity is whole seconds (output at 99.9
+ * reads 99), so it counts from the end of that second: from its start, a window printing every
+ * 100 ms read as quiet for a moment after each second turned, and took a message mid-turn.
+ */
+export const outputQuiet = (now: number, activity: number, idleAfter: number) => now - (activity + 1) >= idleAfter;
+
 export function computeStatus(s: StatusInput): { status: Status; source: WindowView['statusSource'] } {
-  const quiet = s.quiet ?? s.now - s.activity >= s.idleAfter;
+  const quiet = s.quiet ?? outputQuiet(s.now, s.activity, s.idleAfter);
   const unread = (t: number) => t > s.seen && s.viewers === 0;
   if (s.hook) {
     const { state, at } = s.hook;
@@ -698,7 +705,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // when the text does, so an idle TUI's timer repaints go quiet on time.
       const content = trackContent(contentClock.get(w.windowId), tail.join('\n'), w.activity, now);
       contentClock.set(w.windowId, content);
-      const quiet = now - w.activity >= config.idleAfter || now - content.at >= config.idleAfter;
+      const quiet = outputQuiet(now, w.activity, config.idleAfter) || now - content.at >= config.idleAfter;
       const hookAsk = hooked ? parseJson<Ask>(w.hookAsk) : null;
       // A question recorded at PreToolUse counts as waiting only while its dialog is
       // drawn: cancelling it with Esc sends no hook, and must not leave "needs you" stuck.
