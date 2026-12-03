@@ -136,6 +136,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var recentAgents: [String] = []
     /// With a trackpad or mouse, hovering over a pane focuses it.
     var focusFollowsPointer = true
+    /// Which key sends from a message box with a keyboard attached: Return (the other makes a
+    /// new line), or ⌘Return, as Codex and T3 Code let you choose.
+    var sendKey: SendKey = .return
     /// Palette rows run recently (`PaletteAction.recentKey`), newest first.
     var recentPalette: [String] = []
     /// New session's last choices for each agent, by preset id.
@@ -209,7 +212,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -228,6 +231,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         notifications = (try? c.decode(Notifications.self, forKey: .notifications)) ?? Notifications()
         recentAgents = (try? c.decode([String].self, forKey: .recentAgents)) ?? []
         focusFollowsPointer = (try? c.decode(Bool.self, forKey: .focusFollowsPointer)) ?? true
+        sendKey = (try? c.decode(SendKey.self, forKey: .sendKey)) ?? .return
         recentPalette = (try? c.decode([String].self, forKey: .recentPalette)) ?? []
         launchMemory = (try? c.decode([String: LaunchMemory].self, forKey: .launchMemory)) ?? [:]
         lastPlace = try? c.decodeIfPresent(Place.self, forKey: .lastPlace)
@@ -242,6 +246,13 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         macMenuBarItem = (try? c.decode(Bool.self, forKey: .macMenuBarItem)) ?? false
         macGlobalHotkey = (try? c.decode(Bool.self, forKey: .macGlobalHotkey)) ?? false
         macSpotlightIndexing = (try? c.decode(Bool.self, forKey: .macSpotlightIndexing)) ?? false
+    }
+
+    enum SendKey: String, Codable, Sendable, CaseIterable {
+        /// Return sends; ⇧Return or ⌥Return make a new line.
+        case `return`
+        /// ⌘Return sends; Return makes a new line.
+        case commandReturn
     }
 
     enum KeyBarMode: String, Codable, Sendable, CaseIterable {

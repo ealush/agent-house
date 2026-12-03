@@ -664,6 +664,10 @@ private struct ShortcutsSection: View {
                 // Panes and a pointer are an iPad's and a Mac's: a phone has neither.
                 if UIDevice.current.userInterfaceIdiom != .phone {
                     Toggle("Focus follows the pointer", isOn: $app.preferences.focusFollowsPointer)
+                    Picker("Send messages with", selection: $app.preferences.sendKey) {
+                        Text("Return").tag(DevicePreferences.SendKey.return)
+                        Text("⌘ Return").tag(DevicePreferences.SendKey.commandReturn)
+                    }
                 }
                 Picker("Show", selection: $filter) {
                     Text("All").tag(KeymapSearch.Filter.all)

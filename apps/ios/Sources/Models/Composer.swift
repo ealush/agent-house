@@ -741,8 +741,8 @@ final class ComposerModel {
     /// Stop replaces Send only for a working agent and an empty box, and not right after a send.
     func showsStop(working: Bool) -> Bool { !isShell && working && isEmpty && !justSent }
 
-    func placeholder(working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = []) -> String {
-        Self.placeholder(isShell: isShell, working: working, queued: queued, touchOnly: touchOnly, agent: agent, waiting: waiting, trusting: trusting, ended: ended, settings: settings)
+    func placeholder(working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = [], commandSends: Bool = false) -> String {
+        Self.placeholder(isShell: isShell, working: working, queued: queued, touchOnly: touchOnly, agent: agent, waiting: waiting, trusting: trusting, ended: ended, settings: settings, commandSends: commandSends)
     }
 
     /// What Send will do now (ah's Composer): message the agent, add to its queue, answer it, or
@@ -750,15 +750,17 @@ final class ComposerModel {
     /// `settings`: what's in force (the model, the effort), said after whom it messages. What
     /// a message goes out with is visible before it's sent, with nothing added to the box;
     /// the hints drop from the end as the box narrows.
-    nonisolated static func placeholder(isShell: Bool, working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = []) -> String {
+    nonisolated static func placeholder(isShell: Bool, working: Bool, queued: Int, touchOnly: Bool, agent: String? = nil, waiting: Bool = false, trusting: Bool = false, ended: Bool = false, settings: [String] = [], commandSends: Bool = false) -> String {
         if isShell { return "Type or paste a command" }
+        // ⌘Return sends (Settings ▸ Shortcuts): sending now is ⇧⌘Return, steering ⌘Return on empty.
+        let steer = commandSends ? "⌘↵" : "↵", now = commandSends ? "⇧⌘↵" : "⌘↵"
         if ended { return "Message to resume" }
         // A screen in front of the prompt (trust, a sign-in), a picker or a question dialog isn't
         // answered in words: the message waits for it.
         if trusting { return "Message \(agent ?? "the agent") · sent once you answer" }
         if waiting { return "Reply to answer" }
-        if working && queued > 0 { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · ↵ on empty steers the next · ⌘↵ sends now · esc stops" }
-        if working { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · sent when it’s free · ⌘↵ sends now · esc stops" }
+        if working && queued > 0 { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · \(steer) on empty steers the next · \(now) sends now · esc stops" }
+        if working { return touchOnly ? "Add to the queue · sent when it’s free" : "Add to the queue · sent when it’s free · \(now) sends now · esc stops" }
         // A finger finds / and @ among the settings a swipe up brings out; the box says only
         // whom it messages.
         let inForce = settings.filter { !$0.isEmpty }.map { " · " + $0 }.joined()
