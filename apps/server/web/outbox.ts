@@ -73,6 +73,12 @@ export function useOutbox(uid: string): Outgoing[] {
 }
 
 /** Whitespace-insensitive, the way an agent's transcript may reflow what was typed. */
+/**
+ * Where a message's words were when it was sent (SES-10, the app's send flight): its bubble flies
+ * from there to its place in the conversation. Kept a moment; the conversation takes it once.
+ */
+export const flights = new Map<string, { left: number; bottom: number; at: number }>();
+
 /** What a message waiting on its uploads says (the app's UploadBar). */
 export const uploadWords = (o: Pick<Outgoing, 'upload' | 'uploads'>) =>
   (o.upload ?? 0) >= 0.995 ? 'Finishing the upload' : `Uploading ${(o.uploads ?? 1) === 1 ? 'the attachment' : `${o.uploads} attachments`} · ${Math.round((o.upload ?? 0) * 100)}%`;

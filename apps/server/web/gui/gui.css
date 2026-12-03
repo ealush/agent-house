@@ -1605,6 +1605,24 @@
   }
 }
 
+/* Flown from the box (GuiSurface, SES-10): the flight is its arrival, not a rise as well. */
+.gui .msg.user.pending.flown {
+  animation: none;
+}
+
+/* The host's copy in the bubble's place: up from the bubble's dimness, nothing moving. */
+@media (prefers-reduced-motion: no-preference) {
+  .gui .msg.user.landed .bubble {
+    animation: msg-land var(--dur-snappy) var(--ease);
+  }
+}
+
+@keyframes msg-land {
+  from {
+    opacity: 0.7;
+  }
+}
+
 /* A new session: centred in the space above the composer, the project's recent sessions under it. */
 .gui .gui-scroll:has(.gui-blank) {
   display: flex;

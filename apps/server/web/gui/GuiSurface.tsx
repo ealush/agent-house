@@ -12,7 +12,8 @@ import { AgentLogo } from '../logos.tsx';
 import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { removeOutgoing, sameText, uploadWords, useOutbox } from '../outbox.ts';
+import { flights, removeOutgoing, sameText, uploadWords, useOutbox } from '../outbox.ts';
+import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
@@ -156,15 +157,15 @@ const took = (ms: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 };
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number };
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
@@ -179,7 +180,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
   if (block.kind === 'from') return <FromView block={block} seq={seq} />;
   if (block.kind === 'user') {
     return (
-      <div className="msg user" data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
+      <div className={`msg user ${landed ? 'landed' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
         <div className="bubble">
           <UserParts parts={block.parts} />
         </div>
@@ -454,6 +455,16 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
   const outgoing = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  // Your messages the host's copy just replaced (their bubble gone): they come up from its dimness (SES-10),
+  // marked from the first moment they're drawn, while the bubble is still in the outbox.
+  const landedAt = useRef(new Map<string, number>());
+  for (const o of outbox) {
+    if (o.state !== 'sent') continue;
+    for (let i = blocks.length - 1; i >= 0 && i >= blocks.length - 6; i--) {
+      const b = blocks[i];
+      if (b.kind === 'user' && (!b.at || b.at >= o.at - 10_000) && !landedAt.current.has(b.key) && sameText(blockText(b), o.text)) landedAt.current.set(b.key, Date.now());
+    }
+  }
   useEffect(() => {
     const sent = outgoing.filter((o) => o.state === 'sent');
     if (!sent.length) return;
@@ -779,6 +790,27 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     prevFirst.current = first;
   }, [shown, outgoing.length, w.status, hidden]);
 
+  // A message sent a moment ago from the box flies from where its words were to its place (SES-10): two
+  // springs, across then up (the app's 0.28 s and 0.36 s), laid over its rise-in.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || calm()) return;
+    for (const o of outgoing) {
+      const from = flights.get(o.id);
+      if (!from) continue;
+      flights.delete(o.id);
+      if (performance.now() - from.at > 600) continue;
+      const bubble = el.querySelector<HTMLElement>(`[data-out="${o.id}"] .bubble`);
+      if (!bubble) continue;
+      const to = bubble.getBoundingClientRect();
+      bubble.parentElement?.classList.add('flown');
+      const dx = from.left + 10 - to.left;
+      const dy = from.bottom - to.bottom;
+      bubble.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { ...spring({ duration: 0.28, bounce: 0.1 }), composite: 'add' });
+      bubble.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], spring({ duration: 0.36, bounce: 0.2 }));
+    }
+  }, [outgoing]);
+
   const onScroll = () => {
     const el = scroller.current!;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -980,7 +1012,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             )}
 
             {shown.map((b) => (
-              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} />
+              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
             ))}
 
             {outgoing.map((o) => (
