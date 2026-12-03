@@ -41,4 +41,17 @@ enum MacFolders {
         }
     }
 }
+
+/// The modifier keys held right now, as AppKit's `NSEvent.modifierFlags` has them (Mac Catalyst
+/// has no event to ask for a list row's click).
+@MainActor
+enum MacModifiers {
+    static var held: AppModel.ClickModifiers {
+        let flags = (NSClassFromString("NSEvent") as? NSObject.Type)?.value(forKey: "modifierFlags") as? UInt ?? 0
+        var held: AppModel.ClickModifiers = []
+        if flags & (1 << 20) != 0 { held.insert(.command) }
+        if flags & (1 << 19) != 0 { held.insert(.option) }
+        return held
+    }
+}
 #endif

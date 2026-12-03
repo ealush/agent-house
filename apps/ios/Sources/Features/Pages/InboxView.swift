@@ -171,7 +171,7 @@ struct InboxView: View {
                 if !inbox.running.isEmpty {
                     Section {
                         ForEach(inbox.running) { row in
-                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.open(row.key) }
+                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.openClicked(row.key) }
                                 .equatable()
                                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                                 .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -184,7 +184,7 @@ struct InboxView: View {
                 if !inbox.rest.isEmpty {
                     Section {
                         ForEach(inbox.rest) { row in
-                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.open(row.key) }
+                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.openClicked(row.key) }
                                 .equatable()
                                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                                 .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -1048,7 +1048,7 @@ struct SessionListView: View {
         let sections = scene.sidebarSections
         List(selection: Binding(get: { selected }, set: { tag in
             guard let tag else { return }
-            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) { scene.show(page.route) } else { scene.open(tag) }
+            if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) { scene.show(page.route) } else { scene.openClicked(tag) }
         })) {
             ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                 .listRowBackground(Color.clear)
@@ -1126,7 +1126,7 @@ struct SessionBlocks: View {
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(rows) { row in
-                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.open(row.key) }
+                        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, isOpen: row.key == openKey) { scene.openClicked(row.key) }
                             .equatable()
                             .tag(row.key)
                             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
@@ -1739,7 +1739,7 @@ struct SearchResults: View {
             if let hub = scene.hub, !live.isEmpty {
                 Section {
                     ForEach(live) { row in
-                        SessionRowView(row: row, multiHost: hub.multiHost) { scene.open(row.key) }
+                        SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow()

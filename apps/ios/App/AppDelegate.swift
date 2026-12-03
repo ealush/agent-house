@@ -54,6 +54,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         #if targetEnvironment(macCatalyst)
         app.openFolder = { MacFolders.open($0, in: $1) }
         app.installedFolderApps = { MacFolders.installed() }
+        app.clickModifiers = { MacModifiers.held }
         MacBridgeClient.shared.install(app: app)
         MacSpotlightIndexer.shared.install(app: app)
         #endif
