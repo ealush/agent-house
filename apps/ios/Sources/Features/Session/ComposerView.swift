@@ -1995,8 +1995,17 @@ class ComposerTextView: UITextView {
     static func isMedia(_ provider: NSItemProvider) -> Bool { isMedia(types: provider.registeredTypeIdentifiers) }
 
     static func isMedia(types identifiers: [String]) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        if isFile(types: identifiers) { return true }
+        #endif
         let types = identifiers.compactMap(UTType.init)
         return !types.contains { $0.conforms(to: .text) } && types.contains { ($0.conforms(to: .content) || $0.conforms(to: .archive)) && !$0.conforms(to: .url) }
+    }
+
+    /// A file copied in Finder (⌘C): its URL, with its name beside it as text and its icon as
+    /// a picture. On the Mac it pastes as the file, as dropping it does, not as its name.
+    static func isFile(types identifiers: [String]) -> Bool {
+        identifiers.contains(UTType.fileURL.identifier)
     }
 
     /// A pasted item, for a `UITextPasteDelegate`: media goes to the owner to attach, the rest
@@ -2913,6 +2922,17 @@ enum AttachPaste {
     static func attach(_ providers: [NSItemProvider], to composer: ComposerModel) {
         for provider in providers {
             let types = provider.registeredContentTypes
+            #if targetEnvironment(macCatalyst)
+            // A file copied in Finder: the file itself, read from where it is (its pasteboard
+            // picture is only its icon). A folder goes in as its path.
+            if ComposerTextView.isFile(types: provider.registeredTypeIdentifiers) {
+                _ = provider.loadDataRepresentation(for: .fileURL) { data, _ in
+                    guard let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else { return }
+                    Task { @MainActor in attachFile(at: url, to: composer) }
+                }
+                continue
+            }
+            #endif
             if types.contains(where: { $0.conforms(to: .image) }) {
                 // Loaded as it comes: a screenshot handed over from a Mac (Universal Clipboard)
                 // arrives a moment later, and a photo may be HEIC.
@@ -2931,6 +2951,29 @@ enum AttachPaste {
             }
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// A file on this Mac's disk, as dropping it attaches it: a picture with its thumbnail, a
+    /// video streamed from a copy, anything else as it is; a folder's path typed in.
+    @MainActor
+    static func attachFile(at url: URL, to composer: ComposerModel) {
+        let name = url.lastPathComponent
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            composer.insert(Uploads.shellQuote(url.path))
+            return
+        }
+        let type = UTType(filenameExtension: url.pathExtension) ?? .data
+        if type.conforms(to: .movie) {
+            composer.attachVideo(name: name) {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
+                try FileManager.default.copyItem(at: url, to: file)
+                return (file, await VideoFrame.first(of: file))
+            }
+            return
+        }
+        Task { await composer.attach(name: name, image: type.conforms(to: .image)) { try Data(contentsOf: url) } }
+    }
+    #endif
 
     /// A pasted item's provider, handed to the upload that loads it: only read from there once
     /// handed over (an item provider loads on any thread).
