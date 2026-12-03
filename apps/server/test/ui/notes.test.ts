@@ -487,3 +487,42 @@ test('desktop: a note opens as a pane beside a session, is written in there, clo
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("desktop: the list doesn't reorder while you write; each note opens with its caret where you left it", { skip, timeout: 90_000 }, async () => {
+  const older = randomUUID();
+  const newer = randomUUID();
+  for (const [id, title] of [[older, 'Older note'], [newer, 'Newer note']]) {
+    const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title, markdown: 'one two three four five six seven', project: null } });
+    assert.equal(put.status, 201, put.body);
+    await new Promise((r) => setTimeout(r, 1100));
+  }
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#notes/${older}`, { waitUntil: 'networkidle' });
+  const order = () => page.locator('.notes-list .note-row .name').allInnerTexts();
+  const text = page.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  const before = await order();
+  assert.ok(before.indexOf('Newer note') < before.indexOf('Older note'), `newest made first: ${before}`);
+  // Written in: it stays where it was.
+  await text.click();
+  await text.press('End');
+  await text.pressSequentially(' eight');
+  await until(async () => (await hostNotes()).find((n) => n.id === older)?.markdown.endsWith('eight'), 10_000, 'saved');
+  await page.waitForTimeout(500);
+  assert.deepEqual(await order(), before);
+
+  // The caret: put at "three", away to the other note, and back.
+  await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(8, 13));
+  await text.dispatchEvent('select');
+  await page.locator('.note-row', { hasText: 'Newer note' }).click();
+  await until(async () => (await text.inputValue()) === 'one two three four five six seven', 5000, 'the other note');
+  await page.locator('.note-row', { hasText: 'Older note' }).click();
+  await until(async () => (await text.inputValue()).endsWith('eight'), 5000, 'back');
+  assert.deepEqual(await text.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]), [8, 13]);
+  // And after a reload.
+  await page.reload({ waitUntil: 'networkidle' });
+  await text.waitFor();
+  assert.deepEqual(await text.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]), [8, 13]);
+  await ctx.close();
+});
