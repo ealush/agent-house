@@ -115,7 +115,7 @@ jobs:
       # What the composer's pixel checks saw and the gallery's recordings, when one fails on
       # the runner and not on a desk.
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-shots-${{ matrix.shard }}
           path: ${{ runner.temp }}/ui-shots
