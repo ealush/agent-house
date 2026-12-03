@@ -138,12 +138,12 @@ export function UsageView({ state, client, onOpenSession }: Props) {
             <tbody>
               {byModel.rows.map((r) => (
                 <tr key={r.key}>
-                  <td>{r.key}</td>
-                  <td>{short(r.tokens.input + r.tokens.cacheWrite)}</td>
-                  <td>{short(r.tokens.output)}</td>
-                  <td>{short(r.tokens.cacheRead)}</td>
-                  <td>{r.sessions}</td>
-                  <td title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price for this model'}>{r.cost.estimateUsd === null ? 'no price' : usd(r.cost.estimateUsd)}</td>
+                  <td className="usage-key">{r.key}</td>
+                  <td data-label="In">{short(r.tokens.input + r.tokens.cacheWrite)}</td>
+                  <td data-label="Out">{short(r.tokens.output)}</td>
+                  <td data-label="Cache reads">{short(r.tokens.cacheRead)}</td>
+                  <td data-label="Sessions">{r.sessions}</td>
+                  <td data-label="Estimate" title={r.cost.basis ? `${r.cost.basis === 'configured' ? 'Your price' : 'List price'}; billing: ${r.cost.billing}` : 'No price for this model'}>{r.cost.estimateUsd === null ? 'no price' : usd(r.cost.estimateUsd)}</td>
                 </tr>
               ))}
             </tbody>
@@ -268,11 +268,11 @@ function DayTable({ rows }: { rows: UsageRow[] }) {
       <tbody>
         {[...rows].reverse().map((r) => (
           <tr key={r.key}>
-            <td>{r.key}</td>
-            <td>{(r.tokens.input + r.tokens.cacheWrite).toLocaleString()}</td>
-            <td>{r.tokens.output.toLocaleString()}</td>
-            <td>{r.tokens.cacheRead.toLocaleString()}</td>
-            <td>{usd(r.cost.estimateUsd)}</td>
+            <td className="usage-key">{r.key}</td>
+            <td data-label="In">{(r.tokens.input + r.tokens.cacheWrite).toLocaleString()}</td>
+            <td data-label="Out">{r.tokens.output.toLocaleString()}</td>
+            <td data-label="Cache reads">{r.tokens.cacheRead.toLocaleString()}</td>
+            <td data-label="Estimate">{usd(r.cost.estimateUsd)}</td>
           </tr>
         ))}
       </tbody>
