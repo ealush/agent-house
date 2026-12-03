@@ -576,10 +576,11 @@ private struct AppearanceSection: View {
             #if targetEnvironment(macCatalyst)
             Section {
                 Toggle("Show in menu bar", isOn: $app.preferences.macMenuBarItem)
+                Toggle("Global New Session shortcut (⌥Space)", isOn: $app.preferences.macGlobalHotkey)
             } header: {
                 Text("This Mac")
             } footer: {
-                Text("Shows how many sessions need you in the macOS menu bar and lets you jump straight to one. Approvals still open the session on this unlocked Mac.")
+                Text("The menu bar icon shows how many sessions need you and opens one directly (approvals still open the session on this unlocked Mac). With ⌥Space enabled, pressing it from any app brings Agent House forward to start a new session — no Accessibility or Screen Recording permission required.")
             }
             #endif
         }

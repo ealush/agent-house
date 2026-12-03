@@ -91,4 +91,18 @@ struct MacStatusSnapshotTests {
         let decoded = try JSONDecoder().decode(DevicePreferences.self, from: data)
         #expect(decoded.macMenuBarItem == true)
     }
+
+    @Test func globalHotkeyPreferenceDefaultsOffAndRoundTrips() throws {
+        let fresh = DevicePreferences()
+        #expect(fresh.macGlobalHotkey == false)
+
+        let legacy = try JSONDecoder().decode(DevicePreferences.self, from: Data("{}".utf8))
+        #expect(legacy.macGlobalHotkey == false)
+
+        var enabled = DevicePreferences()
+        enabled.macGlobalHotkey = true
+        let data = try JSONEncoder().encode(enabled)
+        let decoded = try JSONDecoder().decode(DevicePreferences.self, from: data)
+        #expect(decoded.macGlobalHotkey == true)
+    }
 }
