@@ -141,18 +141,46 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
 
     private var overlayTargets: OverlayTargets?
     private var overlayWindow: OverlayWindow?
+    private var overlayHideTask: Task<Void, Never>?
+
+    private var overlayActive: Bool {
+        !scene.toasts.isEmpty
+            || !scene.nudges.isEmpty
+            || !scene.whichKey.isEmpty
+            || scene.pendingChord != nil
+            || scene.workspace.submap != nil
+            || MessageReader.shared.reading != nil
+    }
 
     /// Over this scene's window, under the keyboard: it never takes the keyboard, and every
-    /// touch not on one of its cards goes through to the window beneath.
+    /// touch not on one of its cards goes through to the window beneath. Hidden while nothing
+    /// is shown so WindowServer and UIKit don't composite or hit-test an empty full-window layer.
     private func installOverlayWindow() {
         guard overlayWindow == nil, let windowScene = view.window?.windowScene, let overlay, let overlayTargets else { return }
         let window = OverlayWindow(windowScene: windowScene, targets: overlayTargets)
         window.windowLevel = (view.window?.windowLevel ?? .normal) + 1
         window.backgroundColor = .clear
         window.rootViewController = overlay
-        window.isHidden = false
+        window.isHidden = !overlayActive
         overlayWindow = window
         syncOverlayWindow()
+    }
+
+    private func syncOverlayVisibility() {
+        guard let overlayWindow else { return }
+        if overlayActive {
+            overlayHideTask?.cancel()
+            overlayHideTask = nil
+            if overlayWindow.isHidden { overlayWindow.isHidden = false }
+        } else if !overlayWindow.isHidden, overlayHideTask == nil {
+            // Keep visible briefly so a dismissing toast or nudge finishes its exit transition.
+            overlayHideTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(450))
+                guard let self, !Task.isCancelled else { return }
+                self.overlayHideTask = nil
+                if !self.overlayActive { self.overlayWindow?.isHidden = true }
+            }
+        }
     }
 
     /// What a toast must clear at the bottom: the phone's tab bar while it shows, the
@@ -224,6 +252,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         }
         // The pill of a message being read aloud stays up across screens: placed again as they change.
         if !scene.toasts.isEmpty || MessageReader.shared.reading != nil { placeToasts() }
+        syncOverlayVisibility()
         if case .main = next { scene.reconcileIfReady() }
         advertise(scene.handoff)
     }
@@ -690,6 +719,7 @@ private final class OverlayWindow: UIWindow {
     override var canBecomeKey: Bool { false }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !targets.isEmpty else { return nil }
         guard let hit = super.hitTest(point, with: event), hit !== self,
               let hosted = rootViewController?.view, hit.isDescendant(of: hosted) else { return nil }
         // A view of the overlay's own (a control UIKit draws) takes it; the hosting view only
