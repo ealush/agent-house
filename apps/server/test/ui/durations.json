@@ -32,6 +32,7 @@
   "review-reading.test.ts": 56,
   "review-reject.test.ts": 12,
   "run-in-terminal.test.ts": 10,
+  "session.test.ts": 188,
   "signin.test.ts": 13,
   "smoke.test.ts": 123,
   "spaces.test.ts": 28,
