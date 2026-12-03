@@ -173,3 +173,48 @@ test('phone: the video plays in the sheet', { skip, timeout: 90_000 }, async () 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a video grows out of the link that opened it (still under Reduce Motion); on a phone a finger pulls its sheet down to put it away', { skip, timeout: 120_000 }, async () => {
+  for (const motion of ['no-preference', 'reduce'] as const) {
+    const { ctx, page, reply, errors } = await open({ viewport: { width: 1280, height: 800 } });
+    await page.emulateMedia({ reducedMotion: motion });
+    // Whether the video moved as it arrived.
+    await page.evaluate(() => {
+      const w = window as unknown as { __grew: boolean };
+      w.__grew = false;
+      new MutationObserver(() => {
+        const v = document.querySelector('dialog.file-preview video');
+        if (v && v.getAnimations().some((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => String(k.transform ?? '').includes('scale')))) w.__grew = true;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true });
+      document.addEventListener('loadedmetadata', () => requestAnimationFrame(() => {
+        const v = document.querySelector('dialog.file-preview video');
+        if (v?.getAnimations().length) w.__grew = true;
+      }), true);
+    });
+    await reply.locator('a').first().click();
+    await page.locator('dialog.file-preview video').waitFor();
+    await page.waitForFunction(() => (document.querySelector('dialog.file-preview video') as HTMLVideoElement | null)?.readyState! >= 1, null, { timeout: 15_000 });
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => (window as unknown as { __grew: boolean }).__grew), motion === 'no-preference', motion === 'reduce' ? 'still under Reduce Motion' : 'it grows out of the link');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  const { ctx, page, reply, errors } = await open(devices['iPhone 15 Pro']);
+  await reply.locator('a').first().tap();
+  const sheet = page.locator('dialog.file-preview');
+  await sheet.locator('video').waitFor();
+  await page.waitForTimeout(500);
+  const box = (await sheet.boundingBox())!;
+  const cdp = await ctx.newCDPSession(page);
+  const x = box.x + box.width / 2;
+  const y = box.y + 12;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 10; i++) {
+    await page.waitForTimeout(16);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 40 }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sheet.waitFor({ state: 'detached', timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -175,7 +175,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
             <a href={media.url(path)} title={path} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
-              media.open(path);
+              media.open(path, e.currentTarget);
             }}>
               {children}
             </a>
