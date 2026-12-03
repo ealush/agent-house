@@ -1,4 +1,4 @@
-import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
@@ -25,6 +25,9 @@ import { FilePreview } from './FilePreview.tsx';
 import { appendSaid } from './dictation.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
+
+/** The browser grows a text box to its text (CSS field-sizing). */
+const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
 
 /** Touch only (a phone, an iPad without a pointer): no keys to name in hints, as keycaps drop there. */
 const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -306,10 +309,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       .catch(() => {});
   }, [client]);
 
-  // Grow with the text, up to the CSS max-height.
+  // Grow with the text, up to the CSS max-height: by the stylesheet's field-sizing where the browser
+  // has it (one layout a line), else measured here (setting auto, then the height, lays out twice).
   const fitHeight = () => {
     const el = area.current;
-    if (!el) return;
+    if (!el || SIZES_ITSELF) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   };
@@ -463,6 +467,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // ---------- model / effort / mode chip
 
   const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched });
+  // The box's parts get the same callbacks from one key to the next (each calls the newest), so
+  // typing draws the box, not its tray, chips, tiles, settings and buttons too.
+  const latest = useRef({ compose, onChange, removeFile, editSnippets, target, stop, recall });
+  latest.current = { compose, onChange, removeFile, editSnippets, target, stop, recall };
+  const onTrayEdit = useCallback((text: string, before?: string) => latest.current.compose(text, before), []);
+  const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
+  const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
+  const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
@@ -471,6 +483,49 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
   const queues = !isShell && (working || landing);
   const actionLabel = isShell ? 'Run' : queues ? 'Queue' : 'Send';
+  const onStop = useCallback(() => void latest.current.stop(), []);
+  // A phone's + menu: the same element from key to key (its items reach the newest recall).
+  const addMenu = useMemo(
+    () =>
+      compact && (
+        <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={22} />} keepFocus menu="Add to message">
+          {(close) => (
+            <div className="picker composer-add-menu">
+              <button type="button" role="menuitem" onClick={() => { close(); fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>Attach files</span></button>
+              <button type="button" role="menuitem" onClick={() => { close(); latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}><Icon name="recall" size={20} /><span>Previous message</span></button>
+              {cursor.current >= 0 && <button type="button" role="menuitem" onClick={() => { close(); cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}><Icon name="edit" size={20} /><span>Restore draft</span></button>}
+            </div>
+          )}
+        </Popover>
+      ),
+    [compact],
+  );
+  // The same element while what it shows is the same: typing doesn't draw it again.
+  const sendButton = useMemo(
+    () =>
+      showStop ? (
+        <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={onStop}>
+          <span className="stop-square" />
+        </Pressable>
+      ) : (
+        // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
+        <Pressable type="submit" className="send-btn" disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel} onMouseDown={(e) => e.preventDefault()}>
+          {/* "Queue" only with something to queue: an empty box (just sent, the agent not yet working)
+              keeps the round button, so the mic beside it doesn't move under the thumb. */}
+          {compact && queues && !empty ? (
+            <>
+              <Icon name="queue" size={18} />
+              <span>Queue</span>
+            </>
+          ) : isShell ? (
+            'Run'
+          ) : (
+            <Icon name="up" size={compact ? 22 : 18} />
+          )}
+        </Pressable>
+      ),
+    [showStop, canSend, actionLabel, queues, compact, empty, isShell, onStop],
+  );
 
   return (
     <>
@@ -481,8 +536,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         uid={target}
         queued={w.queued + w.unsent}
         canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
-        onChange={() => onChange?.()}
-        onEdit={compose}
+        onChange={onTrayChange}
+        onEdit={onTrayEdit}
       />
     )}
     <form
@@ -499,8 +554,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <Icon name="send" size={12} /> Continued from {draftSync.from}
         </div>
       )}
-      {!isShell && <SnippetChips snippets={snippets} onChange={(edit) => editSnippets(target, edit)} />}
-      <AttachmentTiles files={files} onRemove={removeFile} />
+      {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}
+      <AttachmentTiles files={files} onRemove={onRemoveFile} />
       <div className="composer-input">
         {isShell && <span className="prompt-sign">➜</span>}
         <textarea
@@ -551,15 +606,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </div>
 
       <div className="composer-tools">
-        {compact && (
-          <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={22} />} keepFocus menu="Add to message">
-            {(close) => <div className="picker composer-add-menu">
-              <button type="button" role="menuitem" onClick={() => { close(); fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>Attach files</span></button>
-              <button type="button" role="menuitem" onClick={() => { close(); recall(1); area.current?.focus({ preventScroll: true }); }}><Icon name="recall" size={20} /><span>Previous message</span></button>
-              {cursor.current >= 0 && <button type="button" role="menuitem" onClick={() => { close(); cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}><Icon name="edit" size={20} /><span>Restore draft</span></button>}
-            </div>}
-          </Popover>
-        )}
+        {addMenu}
         <ComposerOptions launch={launch} compact={compact} active={active} />
 
         <div className="composer-actions">
@@ -577,19 +624,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             e.target.value = '';
           }} />
           <ComposerMic mic={mic} />
-          {showStop ? (
-            <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={stop}>
-              <span className="stop-square" />
-            </Pressable>
-          ) : (
-            // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
-            <Pressable type="submit" className="send-btn" disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel}
-              onMouseDown={(e) => e.preventDefault()}>
-              {/* "Queue" only with something to queue: an empty box (just sent, the agent not yet working)
-                  keeps the round button, so the mic beside it doesn't move under the thumb. */}
-              {compact && queues && !empty ? <><Icon name="queue" size={18} /><span>Queue</span></> : isShell ? 'Run' : <Icon name="up" size={compact ? 22 : 18} />}
-            </Pressable>
-          )}
+          {sendButton}
         </div>
       </div>
     </form>

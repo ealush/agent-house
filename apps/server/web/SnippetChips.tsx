@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { Icon } from './icons.tsx';
 import { preview, quoted, SNIPPET_TITLE, type Snippet } from './snippets.ts';
@@ -13,7 +13,7 @@ const GLYPH = { reuse: 'recall', paste: 'file', quote: 'reply' } as const;
  * reused prompt or a long paste as a pill with its size and first words. A chip opens to be
  * changed; ✕ takes it out.
  */
-export function SnippetChips({ snippets, onChange }: { snippets: Snippet[]; onChange: (edit: (list: Snippet[]) => Snippet[]) => void }) {
+export const SnippetChips = memo(function SnippetChips({ snippets, onChange }: { snippets: Snippet[]; onChange: (edit: (list: Snippet[]) => Snippet[]) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   if (!snippets.length) return null;
   const editing = snippets.find((s) => s.id === open);
@@ -65,4 +65,4 @@ export function SnippetChips({ snippets, onChange }: { snippets: Snippet[]; onCh
       )}
     </div>
   );
-}
+});

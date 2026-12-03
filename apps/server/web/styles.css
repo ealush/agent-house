@@ -5945,6 +5945,9 @@ ul.queue-items {
   flex: 1;
   min-width: 0;
   resize: none;
+  /* It grows with its text by itself where the browser can (Composer.tsx's fitHeight otherwise):
+     one layout per new line, not two. */
+  field-sizing: content;
   border: 0;
   outline: none;
   background: none;

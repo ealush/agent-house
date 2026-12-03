@@ -3,6 +3,7 @@
 // session's composer each is also a chip where it was put ("@paste.png", its token),
 // and sending puts its path in that place; one with no token in the text (New
 // dialog's, or its chip deleted as text) goes in front of the message.
+import { memo } from 'react';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import type { HostApi } from './api.ts';
@@ -57,7 +58,7 @@ export function uploadedAttachments(uploads: (Upload & { token?: string })[], cl
   return uploads.map((u) => ({ id: ++attachmentId, name: u.name, image: u.image, path: u.path, token: u.token, src: u.image ? client.fs.url(u.path) : undefined }));
 }
 
-export function AttachmentTiles({ files, onRemove }: { files: Attachment[]; onRemove: (id: number) => void }) {
+export const AttachmentTiles = memo(function AttachmentTiles({ files, onRemove }: { files: Attachment[]; onRemove: (id: number) => void }) {
   if (!files.length) return null;
   return (
     <div className="composer-files">
@@ -79,4 +80,4 @@ export function AttachmentTiles({ files, onRemove }: { files: Attachment[]; onRe
       ))}
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
@@ -27,7 +27,8 @@ export type QueueTrayHandle = {
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 type Props = { client: HostApi; uid: string; queued: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
-export const QueueTray = forwardRef<QueueTrayHandle, Props>(function QueueTray({ client, uid, queued, canResume, onEdit, onChange }, ref) {
+/** Drawn again when its own props change, not with each key typed in the box under it. */
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ client, uid, queued, canResume, onEdit, onChange }, ref) {
   const [listed, setItems] = useState<QueueItem[]>([]);
   // Not sent ones come first in the list; only the queued ones move, by their own places.
   const unsent = listed.filter((q) => q.unsent);
@@ -271,4 +272,4 @@ export const QueueTray = forwardRef<QueueTrayHandle, Props>(function QueueTray({
       ))}
     </ul>
   );
-});
+}));

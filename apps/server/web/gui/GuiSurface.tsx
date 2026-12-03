@@ -74,6 +74,11 @@ function keepPlace(key: string, place: Place | null) {
   }, 300);
 }
 
+/** An element that reads the phone composer's height says so as it mounts (MobileOverlay.tsx gives it the height). */
+const overlayRoom = (el: HTMLElement | null) => {
+  el?.dispatchEvent(new Event('ah:overlay-room', { bubbles: true }));
+};
+
 /** A scroll counts as yours this long after a wheel, a key or a finger (a flick's momentum included). */
 const INTENT_MS = 1500;
 
@@ -389,6 +394,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const scroller = useRef<HTMLDivElement>(null);
+  const scrollerRef = useCallback((el: HTMLDivElement | null) => {
+    scroller.current = el;
+    overlayRoom(el);
+  }, []);
   const placeKey = `${w.host}\t${w.uid}`;
   // Where you were the last time this session was open, if not at its end.
   const [restore] = useState(() => places.get(placeKey) ?? null);
@@ -735,9 +744,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         <div className="sr-only" role="status">
           {said}
         </div>
-        <div className="gui-scroll" ref={scroller} onScroll={onScroll}>
+        <div className="gui-scroll" data-overlay-room="scroll-padding-bottom 16" ref={scrollerRef} onScroll={onScroll}>
           <div
             className="gui-feed"
+            data-overlay-room="padding-bottom 16"
+            ref={overlayRoom}
             onKeyDown={(e) => {
               // Browsing messages (Ctrl+Alt+B): the focused message is the cursor.
               const at = e.target as HTMLElement;
@@ -814,13 +825,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           />
         )}
         {waiting && askAway ? (
-          <button key="ask" className="gui-latest ask" onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
+          <button key="ask" data-overlay-room="bottom 12" ref={overlayRoom} className="gui-latest ask" onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
             <Glyph name="hand" size={16} />
             Question
           </button>
         ) : (
           away && (
-            <button key="latest" className={`gui-latest ${unseen ? 'unseen' : ''}`} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
+            <button key="latest" data-overlay-room="bottom 12" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
               Latest
             </button>

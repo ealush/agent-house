@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ModelPicker, EffortPicker, Popover } from './ModelPicker.tsx';
 import { Icon } from './icons.tsx';
@@ -7,7 +7,7 @@ import { useCommand } from './shortcuts.tsx';
 import type { Launch } from './useLaunch.ts';
 
 /** The same session settings, composed for a pointer or a finger. */
-export function ComposerOptions({ launch, compact, active }: { launch: Launch; compact: boolean; active: boolean }) {
+export const ComposerOptions = memo(function ComposerOptions({ launch, compact, active }: { launch: Launch; compact: boolean; active: boolean }) {
   const { preset, models, model, modelLabel, effort, mode, levels, choose, chooseMode, openSettings } = launch;
   const [section, setSection] = useState<'settings' | 'model' | 'effort' | 'permissions' | null>(null);
   // Where the chip is, so an iPad's or a desktop's settings open as a popover over it (styles.css).
@@ -110,7 +110,7 @@ export function ComposerOptions({ launch, compact, active }: { launch: Launch; c
         </Sheet>, document.body)}
     </>
   );
-}
+});
 
 function Setting({ icon, label, value, onClick }: { icon: string; label: string; value: string; onClick: () => void }) {
   return <button type="button" className="composer-option-row" onClick={onClick}><Icon name={icon} size={20} /><span><strong>{label}</strong><span>{value}</span></span><Icon name="chevron-right" size={16} /></button>;
