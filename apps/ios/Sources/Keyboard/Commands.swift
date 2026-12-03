@@ -336,6 +336,7 @@ enum CommandCatalog {
     static let mac: [Command] = [
         Command("go-back", .navigate, "Back", "Where this window was before: the session or page you came from.", chords: [c("[", meta: true)], terms: ["previous", "history"]),
         Command("go-forward", .navigate, "Forward", "Where Back came from.", chords: [c("]", meta: true)], terms: ["next", "history"]),
+        Command("reopen-closed", .workspace, "Reopen Closed Pane", "The pane ⌘W closed last, or the session a closed window showed.", chords: [c("t", meta: true, shift: true)], terms: ["undo", "close", "restore", "window"]),
         Command("reveal-in-finder", .session, "Show in Finder", "Show the session's folder in Finder. Sessions on this Mac.", terms: ["folder", "files", "reveal", "open"]),
         Command("open-in-terminal", .session, "Open in Terminal", "Open Terminal in the session's folder. Sessions on this Mac.", terms: ["folder", "shell", "cd"]),
     ]
@@ -385,7 +386,7 @@ enum CommandCatalog {
         "new-note": "square.and.pencil", "note-preview": "eye", "note-send": "paperplane", "note-insert": "text.insert",
         "note-new-session": "plus.square", "note-new-session-file": "doc.badge.plus", "note-save-file": "square.and.arrow.down",
         "note-project": "folder", "note-duplicate": "plus.square.on.square", "note-delete": "trash",
-        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "go-forward": "chevron.forward",
+        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "reopen-closed": "arrow.uturn.backward.square", "go-forward": "chevron.forward",
     ]
     static func label(_ id: CommandID) -> String { byID[id]?.label ?? id.rawValue }
 
