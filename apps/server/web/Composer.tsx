@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
@@ -23,8 +23,29 @@ import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { appendSaid } from './dictation.ts';
+import { toast as showToast } from './toast.tsx';
+import { isMac } from './shortcuts.ts';
+import { lazyRetry } from './hostReach.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
+
+/** The larger editor for a long draft (CMP-07), loaded when first opened. */
+const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
+
+/** A draft this long (characters, or lines) offers the larger editor, as the app's does. */
+const OUTGROWN_CHARS = 600;
+const OUTGROWN_LINES = 7;
+
+/** The placeholder's hints, the first ones that fit the box's width (the app drops them from the end). */
+function fitting(parts: string[], width: number): string {
+  let out = parts[0];
+  for (const p of parts.slice(1)) {
+    const next = `${out} · ${p}`;
+    if (next.length * 7.4 > width) break;
+    out = next;
+  }
+  return out;
+}
 
 /** The browser grows a text box to its text (CSS field-sizing). */
 const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
@@ -140,6 +161,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     }
     editFiles(target, (list) => list.filter((f) => f.id !== id));
     area.current?.focus();
+    // Said, as the app does: a tile can go under a finger without its noticing.
+    if (file) showToast({ text: `Removed ${file.name}`, icon: 'attach' });
+  }
+  /** A tile pressed: its file, once it's on the host. */
+  function openFile(id: number) {
+    const file = files.find((f) => f.id === id);
+    if (!file) return;
+    if (file.path) setPreview(file.path);
+    else onNotice(`${file.name} is still uploading`);
   }
   /** Attachments just added: each its token, put in the text where the caret is (a paste's place). */
   function placeFiles(uid: string, added: Attachment[]) {
@@ -332,7 +362,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     return () => observer.disconnect();
   }, []);
 
-  function submit() {
+  /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
+  function submit(now = false) {
     const typed = text;
     const sentFiles = files;
     const sentSnippets = snippets;
@@ -385,6 +416,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       const took = async (result: SendResult) => {
         // Back where it was before the tray shows the server's list, so it never shows at the end.
         if (before && result.outcome === 'queued' && result.queueId) await putBack(client, target, result.queueId, before);
+        // Send Now: it went into the queue (the agent works); now it steers.
+        if (now && result.outcome === 'queued' && result.queueId) {
+          try {
+            const steered = await client.sendNow(target, result.queueId);
+            updateOutgoing(id, { state: 'sent', confirmedAt: Date.now() });
+            onSent(steered, { quiet: true });
+            return;
+          } catch (e) {
+            showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
+          }
+        }
         updateOutgoing(id, { state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
         onSent(result, { quiet: true });
       };
@@ -491,20 +533,48 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched });
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
-  const latest = useRef({ compose, onChange, removeFile, editSnippets, target, stop, recall });
-  latest.current = { compose, onChange, removeFile, editSnippets, target, stop, recall };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall };
   const onTrayEdit = useCallback((text: string, before?: string) => latest.current.compose(text, before), []);
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
+  const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
   const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
+  // A long draft offers the larger editor (the app's 600 characters or 7 lines).
+  const outgrown = !isShell && (text.length > OUTGROWN_CHARS || text.split('\n').length > OUTGROWN_LINES);
+  const [editorOpen, setEditorOpen] = useState(false);
+  // Faded at whichever edge has more text beyond it (the app's fadeEdges).
+  const [fades, setFades] = useState('');
+  const fadeEdges = () => {
+    const el = area.current;
+    if (!el) return;
+    const more = el.scrollHeight - el.clientHeight;
+    const next = more <= 1 ? '' : `${el.scrollTop > 1 ? 'fade-top' : ''} ${el.scrollTop < more - 1 ? 'fade-bottom' : ''}`.trim();
+    setFades((f) => (f === next ? f : next));
+  };
+  useLayoutEffect(fadeEdges, [text]);
   const canSend = !empty && !busy;
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
   const queues = !isShell && (working || landing);
   const actionLabel = isShell ? 'Run' : queues ? 'Queue' : 'Send';
+  // What the box says while empty, the app's words: its keys only with a keyboard to press them.
+  const mod = isMac() ? '⌘' : 'Ctrl+';
+  const hints = isShell
+    ? ['Type a command…']
+    : compact
+      ? [queues ? 'Add to the queue · sent when it’s free' : 'Message…']
+      : working
+        ? touchOnly
+          ? ['Add to the queue', 'sent when it’s free']
+          : (w?.queued ?? 0) > 0
+            ? ['Add to the queue', '↵ on empty steers the next', `${mod}↵ sends now`, 'esc stops']
+            : ['Add to the queue', 'sent when it’s free', `${mod}↵ sends now`, 'esc stops']
+        : ['Send a follow-up', '/ commands', '@ files'];
+  const placeholder = fitting(hints, area.current?.clientWidth ?? 600);
   const onStop = useCallback(() => void latest.current.stop(), []);
   // A phone's + menu: the same element from key to key (its items reach the newest recall).
   const addMenu = useMemo(
@@ -577,13 +647,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         </div>
       )}
       {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}
-      <AttachmentTiles files={files} onRemove={onRemoveFile} />
+      <AttachmentTiles files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
       <div className="composer-input">
         {isShell && <span className="prompt-sign">➜</span>}
         <textarea
           ref={area}
           rows={1}
-          className={chips.length ? 'has-mentions' : undefined}
+          className={`${chips.length ? 'has-mentions' : ''} ${fades}`.trim() || undefined}
           value={text}
           enterKeyHint={touchOnly ? 'enter' : 'send'}
           aria-label={isShell ? 'Command' : 'Message'}
@@ -591,13 +661,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           autoCapitalize={isShell ? 'off' : 'sentences'}
           autoCorrect={isShell ? 'off' : 'on'}
           spellCheck={!isShell}
-          placeholder={isShell ? 'Type a command…' : compact ? queues ? 'Add a follow-up…' : 'Message…' : working && (w?.queued ?? 0) > 0 ? 'Add to the queue · Enter steers the next one' : working ? 'Add to this… (queued until it’s free)' : 'Send a follow-up · / commands · @ files'}
+          placeholder={placeholder}
           onChange={(e) => {
             setText(e.target.value);
             cursor.current = -1;
             setCaret(e.target.selectionStart ?? e.target.value.length);
           }}
           onSelect={syncCaret}
+          onScroll={fadeEdges}
           onClick={syncCaret}
           onKeyDown={(e) => {
             // Safari can report the final IME Enter as keyCode 229 after isComposing clears.
@@ -609,6 +680,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               // Like the agent's own Esc: an empty composer stops the turn.
               e.preventDefault();
               stop();
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && working && !empty && !isShell) {
+              // Send Now, as the app's ⌘↩: past the queue, stopping the turn.
+              e.preventDefault();
+              haptic('threshold');
+              submit(true);
             } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               // An empty box steers the next queued message, like its Steer button.
@@ -624,6 +700,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           }}
           onPaste={pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))}
         />
+        {outgrown && (
+          <button type="button" className="composer-expand" aria-label="Open the message in a larger editor" title="Open the message in a larger editor" onClick={() => setEditorOpen(true)}>
+            <Icon name="expand" size={13} />
+          </button>
+        )}
         {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
       </div>
 
@@ -651,6 +732,23 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </div>
     </form>
     {preview && <FilePreview fs={client.fs} path={preview} onClose={() => setPreview(null)} />}
+    {editorOpen && (
+      <Suspense fallback={null}>
+        <DraftEditor
+          text={text}
+          onChange={(t) => setText(t)}
+          canSend={canSend}
+          onSend={() => {
+            setEditorOpen(false);
+            submit();
+          }}
+          onClose={() => {
+            setEditorOpen(false);
+            requestAnimationFrame(() => area.current?.focus());
+          }}
+        />
+      </Suspense>
+    )}
     </>
   );
 });

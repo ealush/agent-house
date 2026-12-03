@@ -130,6 +130,11 @@ export function SuggestList({ items, index, onPick, kind, id, optionId }: { item
         >
           <span className={`suggest-label ${kind === 'slash' ? 'mono' : ''}`}>{it.label}</span>
           {it.detail && <span className="suggest-detail">{it.detail}</span>}
+          {i === index && (
+            <span className="suggest-enter" aria-hidden>
+              ↵
+            </span>
+          )}
         </li>
       ))}
       <li className="suggest-hint" aria-hidden>

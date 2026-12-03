@@ -510,3 +510,64 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: Ctrl+Enter sends now while the agent works, and the box says so', { skip, timeout: 120_000 }, async () => {
+  const uid = await session('Send now');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await say(uid, 'SLOW refactor');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  await until(async () => /Ctrl\+↵ sends now/.test((await box.getAttribute('placeholder')) ?? ''), 10_000, `the keys in the placeholder (${await box.getAttribute('placeholder')})`);
+  await box.fill('Stop that and do this instead');
+  const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 15_000 });
+  await box.press('Control+Enter');
+  await now;
+  await page.locator('.gui-feed .msg.user', { hasText: 'Stop that and do this instead' }).waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('.toast.error').count(), 0, (await page.locator('.toast').allInnerTexts()).join(' | '));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a long draft opens in a larger editor, fades where more lies, and sends from there', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Long draft');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  const expand = page.getByRole('button', { name: 'Open the message in a larger editor' });
+  await box.fill('A short one');
+  assert.equal(await expand.count(), 0);
+  const long = Array.from({ length: 14 }, (_, i) => `Point ${i + 1}: keep the ranking quick.`).join('\n');
+  await box.fill(long);
+  assert.match(String(await box.getAttribute('class')), /fade-bottom/, 'faded where more text lies below');
+  await expand.click();
+  const editor = page.getByRole('dialog', { name: 'Message' });
+  await editor.waitFor();
+  const field = editor.getByRole('textbox', { name: 'Message' });
+  assert.equal(await field.inputValue(), long);
+  await field.press('End');
+  await field.pressSequentially(' Done.');
+  const sent = nextSend(page);
+  await field.press('Control+Enter');
+  assert.equal((await sent).text, `${long} Done.`);
+  await editor.waitFor({ state: 'detached' });
+  assert.equal(await box.inputValue(), '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a tile opens its file; ✕ takes it out and says so; the chosen suggestion shows ↵', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Tiles');
+  const { ctx, page, errors } = await open(desktop, uid);
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('the notes') });
+  await page.locator('.composer-file:not(.uploading)').waitFor();
+  await page.locator('.composer-file').getByRole('button', { name: 'Open notes.txt' }).click();
+  await page.getByRole('dialog', { name: /notes\.txt/ }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: /notes\.txt/ }).waitFor({ state: 'detached' });
+  await page.locator('.composer-file').getByRole('button', { name: 'Remove notes.txt' }).click();
+  await page.locator('.toast', { hasText: 'Removed notes.txt' }).waitFor();
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.fill('/');
+  await page.locator('[role=option][aria-selected=true] .suggest-enter').waitFor({ timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
