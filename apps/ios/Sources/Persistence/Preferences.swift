@@ -143,6 +143,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     /// Where the last new session started (its host, nil for the hub, and folder): the next
     /// one starts there too.
     var lastPlace: Place?
+    /// The app a session's folder last opened in from Open In (`FolderOpener.name`): first there.
+    var lastFolderApp: String?
 
     struct Place: Codable, Equatable, Sendable {
         var host: String?
@@ -200,7 +202,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -222,6 +224,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         recentPalette = (try? c.decode([String].self, forKey: .recentPalette)) ?? []
         launchMemory = (try? c.decode([String: LaunchMemory].self, forKey: .launchMemory)) ?? [:]
         lastPlace = try? c.decodeIfPresent(Place.self, forKey: .lastPlace)
+        lastFolderApp = try? c.decodeIfPresent(String.self, forKey: .lastFolderApp)
         groupOrder = (try? c.decode(GroupOrder.self, forKey: .groupOrder)) ?? GroupOrder()
         collapsedGroups = (try? c.decode([String].self, forKey: .collapsedGroups)) ?? []
         sessionSort = (try? c.decode(SessionSort.self, forKey: .sessionSort)) ?? .project

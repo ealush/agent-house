@@ -611,6 +611,12 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         scene.openNumberedSession(number)
     }
 
+    /// Session ▸ Open In ▸ an app: the focused session's folder in it.
+    @objc func openFolderIn(_ sender: UICommand) {
+        guard let name = sender.propertyList as? String, let opener = FolderOpener.known.first(where: { $0.name == name }) else { return }
+        scene.open(in: opener)
+    }
+
     #if targetEnvironment(macCatalyst)
     /// What each menu item says as the menu opens: Show or Hide Sidebar as it is now, a
     /// checkmark on a setting that's on, ⌘1–⌘9 named after their sessions.
@@ -647,6 +653,10 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         if action == #selector(openNumberedSession(_:)) {
             guard case .main = phase, !scene.modalShown, let number = ((sender as? UICommand)?.propertyList as? String).flatMap(Int.init) else { return false }
             return scene.numberedSessions.indices.contains(number - 1)
+        }
+        if action == #selector(openFolderIn(_:)) {
+            guard case .main = phase, !scene.modalShown else { return false }
+            return scene.localFolder != nil
         }
         if action == #selector(startChord(_:)) {
             guard case .main = phase, scene.pendingChord == nil, let command = sender as? UIKeyCommand, let lead = Chord(keyCommand: command) else { return false }
