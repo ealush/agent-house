@@ -5,7 +5,7 @@
 import type { GateKind } from './agentgate.ts';
 import webpush from 'web-push';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { hostName } from './host.ts';
 import { dirname, join } from 'node:path';
@@ -25,6 +25,8 @@ const SUBS_FILE = join(DIR, 'push.json');
 const COOLDOWN_S = 30;
 
 export class Push {
+  /** Numbers each write's part file, unique across this process's hosts (save). */
+  private static writes = 0;
   private keys: { publicKey: string; privateKey: string };
   private devices = new Map<string, Device>();
   private last = new Map<string, string>(); // uid → last status seen
@@ -38,6 +40,8 @@ export class Push {
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
+  /** The last file write, so the next waits for it (save). */
+  private writing: Promise<unknown> = Promise.resolve();
   /** Native app delivery (server/apns.ts), beside Web Push; main.ts wires it. */
   apns: Apns | null = null;
 
@@ -215,10 +219,23 @@ export class Push {
     this.save(SUBS_FILE, [...this.devices.values()]);
   }
 
+  /**
+   * Written whole or not at all, one write at a time (as apns.ts writes): a reader (this host
+   * starting again, another host started beside it, a test's next host) never finds half a
+   * vapid.json and fails to start. The part file is this write's own: two hosts that both found
+   * no keys each write theirs, and one truncating a shared part file could rename it empty.
+   */
   private save(file: string, data: unknown) {
-    mkdir(dirname(file), { recursive: true, mode: 0o700 })
-      .then(() => writeFile(file, JSON.stringify(data, null, 2), { mode: 0o600 }))
-      .catch((err) => console.error(`writing ${file} failed:`, err));
+    const text = JSON.stringify(data, null, 2);
+    const part = `${file}.${process.pid}-${++Push.writes}.part`;
+    this.writing = this.writing
+      .then(() => mkdir(dirname(file), { recursive: true, mode: 0o700 }))
+      .then(() => writeFile(part, text, { mode: 0o600 }))
+      .then(() => rename(part, file))
+      .catch((err) => {
+        console.error(`writing ${file} failed:`, err);
+        return rm(part, { force: true }).catch(() => {});
+      });
   }
 }
 
