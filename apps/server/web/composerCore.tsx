@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
-import { canDictate, useDictation } from './dictation.ts';
+import { useDictation, type VoiceHost } from './dictation.ts';
 import { Icon } from './icons.tsx';
 import { haptic } from './haptic.ts';
 import { isLargePaste } from './snippets.ts';
@@ -120,21 +120,26 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
   };
 }
 
-/** Dictation into a box: what's said goes in at the end. Shown where the browser can listen and the role takes a mic. */
-export function useComposerMic(role: ComposerRole, onSaid: (said: string) => void) {
-  const { listening, toggle } = useDictation(onSaid);
+/**
+ * Dictation into a box: what's said goes in at the end. `host`: the box's host, whose speech
+ * subscription hears it when Settings → Voice picked one; else the browser does. Shown where
+ * one of them can listen and the role takes a mic.
+ */
+export function useComposerMic(role: ComposerRole, onSaid: (said: string) => void, host?: VoiceHost) {
+  const { available, listening, writing, toggle } = useDictation(onSaid, host);
   // One object while listening doesn't change: the mic doesn't draw again with each key.
   const latest = useRef(toggle);
   latest.current = toggle;
-  const shown = canDictate && ROLES[role].mic;
-  return useMemo(() => ({ shown, listening, toggle: () => latest.current() }), [shown, listening]);
+  const shown = available && ROLES[role].mic;
+  return useMemo(() => ({ shown, listening, writing, toggle: () => latest.current() }), [shown, listening, writing]);
 }
 
-/** The mic button, the same in every box. */
+/** The mic button, the same in every box. While the host writes down what was said, it waits. */
 export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-btn' }: { mic: ReturnType<typeof useComposerMic>; className?: string }) {
   if (!mic.shown) return null;
+  const label = mic.writing ? 'Writing down what you said' : mic.listening ? 'Stop dictation' : 'Dictate';
   return (
-    <button type="button" className={`${className} ${mic.listening ? 'live' : ''}`} title={mic.listening ? 'Stop dictation' : 'Dictate'} aria-label={mic.listening ? 'Stop dictation' : 'Dictate'} aria-pressed={mic.listening} onClick={mic.toggle}>
+    <button type="button" className={`${className} ${mic.listening ? 'live' : ''} ${mic.writing ? 'writing' : ''}`} title={label} aria-label={label} aria-pressed={mic.listening} aria-busy={mic.writing || undefined} aria-disabled={mic.writing || undefined} onClick={mic.toggle}>
       <Icon name="mic" />
     </button>
   );

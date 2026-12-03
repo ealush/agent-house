@@ -15,6 +15,8 @@ export type VoiceSettings = {
   vocabulary: string[];
   maxBytes: number;
 };
+/** POST /api/voice/dictate: what the speech subscription heard (`raw`), and as tidied (`text`). */
+export type Dictated = { raw: string; text: string; style: VoiceStyle; speech: string; cleanedBy: string | null; language?: string; seconds?: number; cleanupError?: string };
 /** PUT /api/voice: what changes; null turns a job off, a field left out stays. */
 export type VoiceChange = Partial<{
   speech: { subscriptionId: string; model: string } | null;

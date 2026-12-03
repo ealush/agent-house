@@ -5,7 +5,7 @@ import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } fro
 import { clientLog, messageDetail } from './clientLog.ts';
 import { reachText } from './errors.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
-import type { VoiceChange, VoiceSettings } from './voice.ts';
+import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
 
 export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult };
 
@@ -586,6 +586,15 @@ function refusal(res: Response, text: string): ApiError {
   return new ApiError(msg || res.statusText, res.status, code, body);
 }
 
+/** A POST of a file's bytes as they are (a recording to hear), answered in JSON; refused as `request` is. */
+export async function requestRaw<T>(path: string, body: Blob, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': body.type || 'application/octet-stream', 'x-ah': '1' }, body, signal });
+  const text = await res.text();
+  if (res.status === 401) onUnauthorized();
+  if (!res.ok) throw refusal(res, text);
+  return JSON.parse(text) as T;
+}
+
 /** A POST whose answer is a file (Read Aloud's audio): its bytes, or the host's refusal as `request`'s. */
 export async function requestBlob(path: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body), signal });
@@ -810,6 +819,11 @@ export function hostApi(base: string) {
     /** A subscription's speech models, or with `reading` its text-to-speech ones and each one's voices. */
     voiceModels: (subscriptionId: string, kind: 'speech' | 'reading' = 'speech') =>
       r<{ models: string[]; voices?: Record<string, string[]> }>('POST', '/api/voice/models', kind === 'speech' ? { subscriptionId } : { subscriptionId, kind }),
+    /** A recording heard by the host's speech subscription, tidied in `style` unless verbatim; `context`: what was said before it. */
+    dictate: (audio: Blob, q: { name: string; style?: VoiceStyle; context?: string }, signal?: AbortSignal) =>
+      requestRaw<Dictated>(`${base}/api/voice/dictate?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]))}`, audio, signal),
+    /** Words heard in batches, tidied once in the host's style. */
+    refine: (text: string, style?: VoiceStyle) => r<{ text: string; cleanedBy: string | null }>('POST', '/api/voice/refine', style ? { text, style } : { text }),
     /** A piece of a message read aloud by the host's reading subscription (at most its `maxChars`): audio. */
     speak: (text: string, signal?: AbortSignal) => requestBlob(base + '/api/voice/speak', { text }, signal),
     /** One-shot handoff brief from a chat subscription. Not stored as side chat. */

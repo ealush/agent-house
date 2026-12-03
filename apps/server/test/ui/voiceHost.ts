@@ -58,11 +58,11 @@ export function speechWav(parts: Array<{ talk: number; pause: number }>, rate = 
 export type VoiceHost = Awaited<ReturnType<typeof voiceHost>>;
 
 /** A host with the stand-in as subscription "Groq" (not yet picked for anything), and a browser whose microphone says `speech`. */
-export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard }: { speech?: Array<{ talk: number; pause: number }>; heard?: (n: number) => string } = {}) {
+export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard, failFirst }: { speech?: Array<{ talk: number; pause: number }>; heard?: (n: number) => string; failFirst?: number } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-voice-'));
   const dist = join(scratch, 'dist');
   execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
-  const provider = await voiceProvider({ heard });
+  const provider = await voiceProvider({ heard, failFirst });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   let ah: Ah;
@@ -76,12 +76,21 @@ export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard }: { s
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
   }
-  const mic = join(scratch, 'speech.wav');
-  writeFileSync(mic, speechWav(speech));
-  const browser: Browser = await chromium.launch({
-    executablePath: chrome,
-    args: ['--disable-lcd-text', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${mic}`, '--autoplay-policy=no-user-gesture-required'],
-  });
+  // A browser for each thing its microphone says: Chromium's fake one plays a file, once (%noloop), then silence.
+  const browsers = new Map<string, Browser>();
+  async function browserSaying(parts: Array<{ talk: number; pause: number }>): Promise<Browser> {
+    const key = JSON.stringify(parts);
+    if (!browsers.has(key)) {
+      const mic = join(scratch, `speech-${browsers.size}.wav`);
+      writeFileSync(mic, speechWav(parts));
+      browsers.set(key, await chromium.launch({
+        executablePath: chrome,
+        args: ['--disable-lcd-text', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${mic}%noloop`, '--autoplay-policy=no-user-gesture-required'],
+      }));
+    }
+    return browsers.get(key)!;
+  }
+  const browser = await browserSaying(speech);
   const sub = await http(ah, 'POST', '/api/subscriptions', { body: { name: 'Groq', baseUrl: provider.url, model: 'llama-3.3-70b-versatile', apiKey: 'gsk-stand-in' } });
   if (sub.status !== 200) throw new Error(`subscription: ${sub.body}`);
   const groq: string = sub.json().id;
@@ -111,9 +120,9 @@ export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard }: { s
       }, 20_000, `${label} ready`);
       return uid;
     },
-    /** The page at `hash`, in `theme`, with what it throws collected. */
-    async open(options: BrowserContextOptions, hash: string, theme: 'light' | 'dark' = 'light') {
-      const ctx = await browser.newContext({ ...options, colorScheme: theme, permissions: ['microphone'] });
+    /** The page at `hash`, in `theme`, with what it throws collected; its microphone says `says` (by default the host's `speech`). */
+    async open(options: BrowserContextOptions, hash: string, theme: 'light' | 'dark' = 'light', says?: Array<{ talk: number; pause: number }>) {
+      const ctx = await (says ? await browserSaying(says) : browser).newContext({ ...options, colorScheme: theme, permissions: ['microphone'] });
       const page: Page = await ctx.newPage();
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
@@ -125,7 +134,7 @@ export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard }: { s
       return { ctx, page, errors };
     },
     async stop() {
-      await browser.close().catch(() => {});
+      for (const b of browsers.values()) await b.close().catch(() => {});
       await cleanup(ah);
       await provider.close();
       rmSync(scratch, { recursive: true, force: true });
