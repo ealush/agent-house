@@ -34,8 +34,11 @@ const live = () => {
 
 /** The host a box dictates through: its client, and its `voice` feature (0: the browser hears; not known: asked). */
 export type VoiceHost = { client: HostApi; voice?: number };
-/** The box words go into: its text, where its caret is, and a way to set both. */
-export type MicBox = { text: string; caret: () => number; set: (text: string, caret: number) => void };
+/**
+ * The box words go into: its text, where its caret is, and a way to set both. `empty`: nothing in it
+ * (no words, files or chips: ✓ there sends what's said once it's written); `send`: its Send.
+ */
+export type MicBox = { text: string; caret: () => number; set: (text: string, caret: number) => void; empty?: () => boolean; send?: () => void };
 /** The box as dictation reads and writes it, kept current between renders. */
 export type BoxAccess = { get: () => Box; set: (b: Box) => void };
 
@@ -43,17 +46,21 @@ export type BoxAccess = { get: () => Box; set: (b: Box) => void };
 // microphone and audio start in the press itself), and each box that shows reads them again.
 const known = new Map<string, VoiceSettings | null>();
 const listeners = new Set<() => void>();
-function refresh(host: VoiceHost) {
-  if (host.voice === 0) return;
-  host.client.voice().then(
+function refresh(host: VoiceHost): Promise<VoiceSettings | null> {
+  if (host.voice === 0) return Promise.resolve(null);
+  return host.client.voice().then(
     (s) => {
       known.set(host.client.base, s);
       listeners.forEach((l) => l());
+      return s;
     },
-    () => {},
+    // A host that can't say (an older one, or down): nobody there hears it, until it can.
+    () => (known.has(host.client.base) ? (known.get(host.client.base) ?? null) : (known.set(host.client.base, null), null)),
   );
 }
 const heardBy = (host: VoiceHost | undefined) => (host && host.voice !== 0 && canRecord && known.get(host.client.base)?.speech ? known.get(host.client.base)! : null);
+/** The first press after the page loads, before the host's settings are in: it asks them (3 s at most) rather than guessing. */
+const asking = (host: VoiceHost | undefined) => !!host && host.voice !== 0 && canRecord && !known.has(host.client.base);
 
 /** Loudness while listening, about thirty times a second, to whoever draws it (never through React). */
 export type Levels = { subscribe(fn: (level: number) => void): () => void };
@@ -65,6 +72,12 @@ export type Levels = { subscribe(fn: (level: number) => void): () => void };
 export function useDictation(box: MicBox, host?: VoiceHost) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [heard, setHeard] = useState('');
+  // Send pressed while the words are still being written (the app's sendWhenWritten): it goes once
+  // they're in. `pressed`: you pressed it (✓ in an empty box arms it without), which an edit doesn't undo.
+  const whenWritten = useRef<{ pressed: boolean } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [sendSoon, setSendSoon] = useState(0);
+  const emptyAtStart = useRef(false);
   const [, redraw] = useState(0);
   const recognition = useRef<Recognition | null>(null);
   const dictation = useRef<HostDictation | null>(null);
@@ -113,6 +126,13 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     },
     [],
   );
+  // The words are in (this render has them): Send.
+  useEffect(() => void (sendSoon && latest.current.send?.()), [sendSoon]);
+  const disarm = () => {
+    whenWritten.current = null;
+    setArmed(false);
+  };
+
   // The screen stays on while it listens and writes: a pause to think mustn't put the phone to sleep mid-sentence.
   useEffect(() => (phase !== 'idle' ? holdAwake() : undefined), [phase !== 'idle']);
 
@@ -149,7 +169,7 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     setPhase('listening');
   }
 
-  function byHost(settings: VoiceSettings, client: HostApi) {
+  function byHost(settings: VoiceSettings | Promise<VoiceSettings | null>, client: HostApi) {
     // In the press: Safari starts neither later.
     const ctx = new AudioContextClass!();
     void ctx.resume();
@@ -158,8 +178,16 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     const stream = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
     soon.current = null;
     setPhase('listening');
-    Promise.all([stream, import('./hostDictation.ts')]).then(
-      ([stream, { hostDictation }]) => {
+    const told = Promise.race([settings, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+    Promise.all([stream, import('./hostDictation.ts'), told]).then(
+      ([stream, { hostDictation }, settings]) => {
+        if (!settings?.speech) {
+          // Nobody on the host hears it after all: this browser does.
+          stream.getTracks().forEach((t) => t.stop());
+          void ctx.close().catch(() => {});
+          setPhase('idle');
+          return void (canDictate ? byBrowser() : toast({ text: 'Pick who hears you in Settings → Voice', tone: 'error' }));
+        }
         dictation.current = hostDictation({
           client,
           settings,
@@ -170,7 +198,15 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
           on: {
             phase: (p) => {
               setPhase(p);
-              if (p === 'idle') dictation.current = null;
+              if (p !== 'idle') return;
+              dictation.current = null;
+              // Nothing went in (a failure, nothing heard): nothing to send.
+              disarm();
+            },
+            written: (edited) => {
+              const w = whenWritten.current;
+              disarm();
+              if (w && (w.pressed || !edited)) setSendSoon((n) => n + 1);
             },
             level: (l) => levels.fns.forEach((fn) => fn(l)),
             notice: (text, tone, retry) => toast(retry ? { text, tone, action: { label: 'Try Again', run: retry } } : { text, tone }),
@@ -190,19 +226,32 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
   function toggle() {
     if (phase === 'writing') return;
     if (phase === 'listening') {
+      // ✓ in a box that was empty: what's said is the message, sent once it's written.
+      if (emptyAtStart.current && !whenWritten.current) whenWritten.current = { pressed: false };
       if (dictation.current) dictation.current.finish();
       else if (recognition.current) recognition.current.stop();
       else soon.current = 'finish';
       return;
     }
     const settings = heardBy(host);
-    if (host) refresh(host);
+    emptyAtStart.current = latest.current.empty?.() ?? !latest.current.text.trim();
+    disarm();
+    const fresh = host ? refresh(host) : null;
     if (settings && host) byHost(settings, host.client);
+    else if (asking(host) && fresh) byHost(fresh, host!.client);
     else byBrowser();
+  }
+
+  /** Send pressed (or Return) while the words are being written: sent once they're in; pressed again, not. */
+  function arm() {
+    if (phase !== 'writing') return;
+    whenWritten.current = whenWritten.current ? null : { pressed: true };
+    setArmed(!!whenWritten.current);
   }
 
   /** Nothing of this dictation stays in the box. */
   function cancel() {
+    disarm();
     if (dictation.current) return dictation.current.cancel();
     const r = recognition.current;
     if (r) {
@@ -215,5 +264,5 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     setPhase('idle');
   }
 
-  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', heard, levels: levels as Levels, toggle, cancel };
+  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', armed, heard, levels: levels as Levels, toggle, cancel, arm };
 }

@@ -127,14 +127,14 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
  * picked one; else the browser does. Shown where one of them can listen and the role takes a mic.
  */
 export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost) {
-  const { available, listening, writing, heard, levels, toggle, cancel } = useDictation(box, host);
+  const { available, listening, writing, armed, heard, levels, toggle, cancel, arm } = useDictation(box, host);
   // One object while listening doesn't change: the mic doesn't draw again with each key.
-  const latest = useRef({ toggle, cancel });
-  latest.current = { toggle, cancel };
+  const latest = useRef({ toggle, cancel, arm });
+  latest.current = { toggle, cancel, arm };
   const shown = available && ROLES[role].mic;
   return useMemo(
-    () => ({ shown, listening, writing, heard, levels, toggle: () => latest.current.toggle(), cancel: () => latest.current.cancel() }),
-    [shown, listening, writing, heard, levels],
+    () => ({ shown, listening, writing, armed, heard, levels, toggle: () => latest.current.toggle(), cancel: () => latest.current.cancel(), arm: () => latest.current.arm() }),
+    [shown, listening, writing, armed, heard, levels],
   );
 }
 

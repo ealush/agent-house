@@ -57,14 +57,22 @@ async function openSession(says = SHORT, init?: (page: Page) => Promise<void>) {
 }
 const transcriptions = () => host.provider.recorded();
 
+/** Dictation started with the caret after `head` in `head + tail`. */
+async function dictateInto(page: Page, head: string, tail: string) {
+  await box(page).fill(head + tail);
+  await box(page).evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), head.length);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+}
+
 test('desktop: the host hears it: batches cut at a pause while you speak, joined, tidied once, into the box', { skip, timeout: 120_000 }, async () => {
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
   const before = transcriptions();
   const asked = host.provider.heardCalls().length;
   const chats = host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length;
   const { ctx, page, errors } = await openSession(LONG);
-  await page.getByRole('button', { name: 'Dictate' }).click();
-  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+  // Words in the box first: ✓ in an empty one would send what's said (tested below).
+  await dictateInto(page, 'Note:', '');
   // The first batch goes while you're still speaking: cut at the pause past ten seconds.
   await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard while you speak');
   await page.waitForTimeout(AFTER_FIRST);
@@ -75,7 +83,7 @@ test('desktop: the host hears it: batches cut at a pause while you speak, joined
   for (const c of calls) assert.match(c.body.toString('latin1'), /filename="speech\.wav"/, 'each a WAV');
   assert.match(calls[1].body.toString('latin1'), /part 1 of what you said/, 'the second heard with the first as its context');
   assert.ok(calls[0].bytes > 300_000, `the first batch holds its ten seconds and more (${calls[0].bytes} bytes)`);
-  await until(async () => (await box(page).inputValue()) === tidy(`part ${before + 1} of what you said part ${before + 2} of what you said`), 10_000, 'tidied, in the box');
+  await until(async () => (await box(page).inputValue()) === `Note: ${tidy(`part ${before + 1} of what you said part ${before + 2} of what you said`)}`, 10_000, 'tidied, in the box');
   // Counted once it's in: the live words fill the box before the tidy is asked for.
   assert.equal(host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length, chats + 1, 'tidied once, at the end');
   await page.getByRole('button', { name: 'Dictate' }).waitFor();
@@ -126,21 +134,14 @@ test('desktop: a browser that can’t write speech down itself (Firefox) dictate
 
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
   const { ctx, page, errors } = await openSession(SHORT, firefoxLike);
-  await page.getByRole('button', { name: 'Dictate' }).click();
+  await dictateInto(page, 'Note:', '');
   await page.waitForTimeout(SPOKEN);
   await page.getByRole('button', { name: 'Stop dictation' }).click();
-  await until(async () => /^part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'the host wrote it down');
+  await until(async () => /^Note: part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'the host wrote it down');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-/** Dictation started with the caret after `head` in `head + tail`. */
-async function dictateInto(page: Page, head: string, tail: string) {
-  await box(page).fill(head + tail);
-  await box(page).evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), head.length);
-  await page.getByRole('button', { name: 'Dictate' }).click();
-  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
-}
 const inked = (page: Page, selector: string) =>
   page.locator(selector).evaluate((c: HTMLCanvasElement) => {
     const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
@@ -273,4 +274,95 @@ test('screenshots for the PR: dictating', { skip: skip || (!shots && 'set AH_VOI
       await page.getByRole('button', { name: 'Stop dictation' }).first().click();
       await ctx.close();
     }
+});
+
+/** A message of yours in the conversation (its row also holds its time). */
+const sent = (page: Page, words: RegExp) => page.locator('.gui .msg.user').filter({ hasText: words }).first();
+
+test('desktop: Send pressed while the words are being written goes once they’re in; pressed again, they stay; Return does the same', { skip, timeout: 150_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  host.provider.slow(2500);
+  try {
+    const { ctx, page, errors } = await openSession(SHORT);
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    // Pressed while writing: faded with its ring, then full; it goes once the words are in.
+    await dictateInto(page, 'Waited for:', '');
+    await page.waitForTimeout(SPOKEN);
+    await page.getByRole('button', { name: 'Stop dictation' }).click();
+    await send.waitFor({ timeout: 5000 });
+    assert.equal(await send.getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.locator('.send-btn.waiting .writing-ring').count(), 1, 'the ring turns');
+    await send.click();
+    assert.equal(await send.getAttribute('aria-pressed'), 'true', 'it waits, armed');
+    await sent(page, /Waited for: part \d+ of what you said/).waitFor({ timeout: 20_000 });
+    assert.equal(await box(page).inputValue(), '', 'sent from the box');
+
+    // Pressed again: it stays in the box.
+    await dictateInto(page, 'Kept:', '');
+    await page.waitForTimeout(SPOKEN);
+    await page.getByRole('button', { name: 'Stop dictation' }).click();
+    await send.click();
+    await send.click();
+    assert.equal(await send.getAttribute('aria-pressed'), 'false', 'disarmed');
+    await until(async () => /^Kept: part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'in the box');
+    await page.waitForTimeout(1000);
+    assert.match(await box(page).inputValue(), /^Kept: /, 'and not sent');
+    await box(page).fill('');
+
+    // Return while writing arms it too.
+    await dictateInto(page, 'By Return:', '');
+    await page.waitForTimeout(SPOKEN);
+    await page.getByRole('button', { name: 'Stop dictation' }).click();
+    await send.waitFor();
+    await box(page).press('Enter');
+    assert.equal(await send.getAttribute('aria-pressed'), 'true');
+    await sent(page, /By Return: part \d+ of what you said/).waitFor({ timeout: 20_000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    host.provider.slow(0);
+  }
+});
+
+test('desktop: ✓ in an empty box: what’s said is the message, sent once it’s written', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const before = transcriptions();
+  // A session of its own, idle: the last test's messages keep the other one working (a message then queues).
+  const idle = await host.session('Empty box');
+  const { ctx, page, errors } = await host.open(desktop, idle, 'light', SHORT);
+  await box(page).waitFor({ timeout: 20_000 });
+  await dictateInto(page, '', '');
+  await page.waitForTimeout(SPOKEN);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await sent(page, new RegExp(`^part ${before + 1} of what you said`)).waitFor({ timeout: 20_000 });
+  await until(async () => (await box(page).inputValue()) === '', 5000, 'the box empty again');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('screenshots for the PR: Send while the words are written', { skip: skip || (!shots && 'set AH_VOICE_SHOTS'), timeout: 300_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  host.provider.slow(6000);
+  try {
+    for (const theme of ['light', 'dark'] as const)
+      for (const [w, options] of WIDTHS) {
+        const { ctx, page } = await host.open(options, uid, theme, SHORT);
+        await box(page).waitFor({ timeout: 20_000 });
+        await box(page).fill('Look at the failing test, then');
+        await page.getByRole('button', { name: 'Dictate' }).click();
+        await page.waitForTimeout(SPOKEN);
+        await page.getByRole('button', { name: 'Stop dictation' }).first().click();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(shots!, `writing-${w}-${theme}.png`) });
+        const waiting = page.locator('.send-btn.waiting');
+        if (await waiting.count()) {
+          await waiting.click();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(shots!, `writing-armed-${w}-${theme}.png`) });
+        }
+        await ctx.close();
+      }
+  } finally {
+    host.provider.slow(0);
+  }
 });
