@@ -77,3 +77,19 @@ import Testing
     #expect(app.folderOpeners.map(\.title) == ["Terminal", "Zed"])
     #expect(services.preferences.device().lastFolderApp == "Terminal", "kept on this device")
 }
+
+@MainActor
+@Test func aDroppedFolderStartsNothingWithoutAHostOnThisDevice() throws {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let scene = SceneModel(sceneID: "folders", app: AppModel(services: services))
+    let folder = FileManager.default.temporaryDirectory
+    #expect(scene.startingFolder(dropped: folder) == nil, "no way to open folders here")
+    scene.app.openFolder = { _, _ in }
+    #expect(scene.startingFolder(dropped: folder) == nil, "no host on this device")
+    scene.beginNewSession(dropped: folder)
+    #expect(scene.newSession == nil, "New Session didn't open")
+}

@@ -66,6 +66,25 @@ extension SceneModel {
         app.openFolder?(folder, .app(opener.name))
     }
 
+    /// A folder dropped from this device's disk (Finder), as the folder a new session on this
+    /// window's host starts in: only when that host is this device, where the path means the
+    /// same folder, and only a folder.
+    func startingFolder(dropped url: URL) -> String? {
+        guard app.openFolder != nil, let origin = account?.origin, Self.isThisDevice(origin), url.isFileURL else { return nil }
+        var directory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue else { return nil }
+        return url.standardizedFileURL.path
+    }
+
+    /// A folder dropped on the sidebar: New Session, set to start there.
+    func beginNewSession(dropped url: URL) {
+        guard let folder = startingFolder(dropped: url) else {
+            toast("Drop a folder on this Mac to start a session there")
+            return
+        }
+        beginNewSession(NewSessionContext(cwd: folder))
+    }
+
     /// A host reached over loopback runs on this very device.
     nonisolated static func isThisDevice(_ origin: String) -> Bool {
         (try? HostEndpoint(origin, allowLoopback: true))?.isLoopback == true

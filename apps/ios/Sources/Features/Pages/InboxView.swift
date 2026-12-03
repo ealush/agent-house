@@ -1073,6 +1073,8 @@ struct SessionListView: View {
             }
         }
         .listStyle(.sidebar)
+        // A folder from Finder starts a session there (a host on this Mac).
+        .macFolderDrop { scene.beginNewSession(dropped: $0) }
         // A session that starts, ends or changes project goes to its place, as the Inbox's
         // do, instead of the list cutting to its new order.
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: sections.map { $0.rows.map(\.key) })
