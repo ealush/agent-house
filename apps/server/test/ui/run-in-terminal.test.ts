@@ -114,3 +114,27 @@ test('phone: Send opens the attached terminal within its owner, and Session retu
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: Send to Chat puts the terminal’s last command and what it printed into the box, as a chip', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  const sh = page.locator('.code-snippet', { has: page.locator('code.language-sh') });
+  await sh.hover();
+  await sh.getByRole('button', { name: 'Send to terminal' }).click();
+  const shell = await until(terminal, 15_000, 'the attached shell');
+  await until(() => capture(shell.id).includes('\nsnippets-ran'), 15_000, 'snippet output');
+  await until(async () => !(await terminal())?.busy, 10_000, 'shell ready');
+  await page.getByLabel('Attached terminal', { exact: true }).getByRole('button', { name: 'Send to Chat' }).click();
+  const menu = page.getByRole('menu', { name: 'Send to Chat' });
+  await menu.waitFor();
+  const lastItem = menu.getByRole('group', { name: 'Send to Chat' }).getByRole('menuitem', { name: /Last Command and Its Output/ });
+  await until(async () => /snippets-ran|echo/.test(await lastItem.innerText()), 5000, 'the command under its name');
+  await lastItem.click();
+  await page.locator('.toast', { hasText: 'Added the last command to your message' }).waitFor();
+  const chip = page.locator('.composer .snippet.pill', { hasText: 'Last command' });
+  await chip.waitFor();
+  await chip.getByRole('button', { name: /^Last command, \d+ characters/ }).click();
+  const editor = page.getByRole('dialog', { name: 'Last command' });
+  assert.match(await editor.getByRole('textbox').inputValue(), /^```console\n[\s\S]*snippets-ran[\s\S]*\n```$/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

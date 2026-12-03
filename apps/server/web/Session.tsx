@@ -810,7 +810,19 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const panelView = (p: Panel) => <Suspense fallback={<div className="panel-body" />}>{panelOf(p)}</Suspense>;
   const panelOf = (p: Panel) =>
     p === 'terminal' ? (
-      <AttachedTerminalPanel key={w.key} w={w} client={client} refresh={refresh} showKeys={keysEnabled} focusOnOpen={active && !touch} />
+      <AttachedTerminalPanel
+        key={w.key}
+        w={w}
+        client={client}
+        refresh={refresh}
+        showKeys={keysEnabled}
+        focusOnOpen={active && !touch}
+        // Something from it went into the box: the conversation, where the box is (a phone's panel steps aside).
+        onChat={() => {
+          setViewPref('gui');
+          if (latest.current.narrow) setTab('main');
+        }}
+      />
     ) : p === 'queue' ? (
       <QueuePanel client={client} uid={w.uid} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
     ) : p === 'snapshots' ? (
