@@ -11,7 +11,7 @@ import { ComposerOptions } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
-import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
+import { addOutgoing, flights, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { useDraftSync } from './useDraftSync.ts';
@@ -481,7 +481,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
     const again = cameBack.get(target);
     cameBack.delete(target);
+    // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
+    // 3 lines, no files or chips, not while the agent works, never under Reduce Motion).
+    const field = area.current?.getBoundingClientRect();
+    const flies = !!field && !resend && !isShell && !working && !landing && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
     const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', again?.text === draft ? again.id : undefined);
+    if (flies && field) flights.set(id, { left: field.left, bottom: field.bottom, at: performance.now() });
     const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
     let at = Date.now();
     // The host names the message by our id (`sendId`): asking again with it never types it twice.

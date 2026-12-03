@@ -879,3 +879,40 @@ test('desktop: while the agent works, a light runs round the box and Working sho
     await ctx.close();
   }
 });
+
+test('desktop: a short message flies from the box to its place, and the host’s copy lands there without moving; Reduce Motion: no flight', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Flights');
+  for (const motion of ['no-preference', 'reduce'] as const) {
+    // Idle again: a message to a working agent is queued, not drawn in the conversation.
+    await until(async () => ['idle', 'attention'].includes((await windowOf(uid))?.status), 20_000, 'idle');
+    const { ctx, page, errors } = await open(desktop, uid);
+    await page.emulateMedia({ reducedMotion: motion });
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const words = `Fly ${motion}`;
+    // Whether the host's copy ever came up from the bubble's dimness.
+    await page.evaluate((words) => {
+      const w = window as unknown as { __landed: boolean };
+      w.__landed = false;
+      new MutationObserver(() => {
+        if ([...document.querySelectorAll('.gui-feed > .msg.user.landed')].some((m) => m.textContent?.includes(words))) w.__landed = true;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    }, words);
+    await box.fill(words);
+    await box.press('Enter');
+    const pending = page.locator('.gui-feed .msg.user.pending', { hasText: words });
+    await pending.waitFor();
+    const flight = await pending.evaluate((el) => ({ flown: el.classList.contains('flown'), moving: el.querySelector('.bubble')!.getAnimations().length }));
+    if (motion === 'reduce') assert.deepEqual(flight, { flown: false, moving: 0 }, 'no flight');
+    else assert.ok(flight.flown && flight.moving >= 2, `it flies: ${JSON.stringify(flight)}`);
+    await page.waitForTimeout(700);
+    // Its place in the conversation (the feed scrolls as the reply comes; places within it don't move).
+    const place = (el: Element) => (el as HTMLElement).offsetTop + (el.querySelector('.bubble') as HTMLElement).offsetTop;
+    const at = await pending.evaluate(place).catch(() => undefined);
+    const mine = page.locator('.gui-feed > .msg.user:not(.pending)', { hasText: words });
+    await mine.waitFor({ timeout: 15_000 });
+    if (at !== undefined) assert.ok(Math.abs((await mine.evaluate(place)) - at) <= 1, 'the host’s copy is where the bubble was');
+    if (motion === 'no-preference') assert.ok(await page.evaluate(() => (window as unknown as { __landed: boolean }).__landed), 'it came up from the bubble’s dimness');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
