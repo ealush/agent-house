@@ -2,7 +2,7 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } fr
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { removeOutgoing, useOutbox } from './outbox.ts';
+import { removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
@@ -267,7 +267,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         <li key={o.id} className="queue-row pending">
           <span className="queue-grip-slot" />
           <span className="queue-text" title={o.text}>{uploadSummary(o.text)}</span>
-          <span className="queue-state">Queuing…</span>
+          <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
         </li>
       ))}
     </ul>

@@ -5,7 +5,7 @@ import { findMentions, type Mention } from './mentions.ts';
 
 /** A file on its way into the message. `path` is set once it is on the host; `token` is its
  *  name in the text ("@<token>"), where it has one. */
-export type Attachment = { id: number; name: string; image: boolean; src?: string; path?: string; token?: string };
+export type Attachment = { id: number; name: string; image: boolean; src?: string; path?: string; token?: string; /** How far its upload is, 0–1, while it runs. */ progress?: number };
 
 /** Where each attachment's chip is in the text, by attachment. */
 export function attachmentChips(files: Attachment[], text: string): Array<Mention & { file: Attachment }> {

@@ -17,6 +17,28 @@ export type EditAttachments = (edit: (list: Attachment[]) => Attachment[]) => vo
 
 let attachmentId = 0;
 
+/** Each running upload, by attachment: a send that waits on it (Send pressed mid-upload). */
+const running = new Map<number, Promise<string>>();
+/** How far each running upload is, and who's watching. */
+const progress = new Map<number, number>();
+const watchers = new Set<() => void>();
+
+/** The upload of a tile still on its way: its path once it lands, or its failure. */
+export const uploadOf = (id: number) => running.get(id);
+
+/** Told the mean of these uploads' progress as it moves (whole percents); returns the stop. */
+export function watchUploads(ids: number[], told: (fraction: number) => void): () => void {
+  let last = -1;
+  const check = () => {
+    const mean = ids.reduce((n, id) => n + (progress.get(id) ?? 1), 0) / Math.max(1, ids.length);
+    const pct = Math.floor(mean * 100);
+    if (pct !== last) told((last = pct) / 100);
+  };
+  watchers.add(check);
+  check();
+  return () => void watchers.delete(check);
+}
+
 /** A small data: URL of an image, for its tile. The CSP allows data: images but not blob:. */
 export async function thumbnail(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -43,11 +65,28 @@ export async function uploadAttachments(client: Pick<HostApi, 'upload'>, files: 
     files.map(async (f, i) => {
       const { id, image } = added[i];
       if (image) thumbnail(f).then((src) => set(id, { src }), () => {});
+      progress.set(id, 0);
+      let shown = 0;
+      const upload = client.upload(f, (fraction) => {
+        progress.set(id, fraction);
+        for (const w of watchers) w();
+        // Its tile's ring, a whole percent at a time.
+        const pct = Math.floor(fraction * 100);
+        if (pct !== shown) set(id, { progress: (shown = pct) / 100 });
+      });
+      running.set(id, upload);
+      // A send waiting on it hears of a failure through its own copy of the promise.
+      upload.catch(() => {});
       try {
-        set(id, { path: await client.upload(f) });
+        set(id, { path: await upload });
       } catch (e) {
         edit((l) => l.filter((x) => x.id !== id));
         showError(e, `Couldn't attach ${added[i].name}`);
+      } finally {
+        running.delete(id);
+        progress.set(id, 1);
+        for (const w of watchers) w();
+        progress.delete(id);
       }
     }),
   );
@@ -73,6 +112,7 @@ export const AttachmentTiles = memo(function AttachmentTiles({ files, onRemove }
               <span className="composer-file-name">{f.name}</span>
             </>
           )}
+          {!f.path && <span className="upload-ring composer-file-ring" style={{ '--upload': f.progress ?? 0 } as React.CSSProperties} role="progressbar" aria-label={`Uploading ${f.name}`} aria-valuenow={Math.round((f.progress ?? 0) * 100)} />}
           <button type="button" className="composer-file-remove" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => onRemove(f.id)}>
             <Icon name="close" size={12} />
           </button>

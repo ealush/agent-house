@@ -1826,3 +1826,14 @@
 .gallery .gallery-dots {
   opacity: var(--fade);
 }
+
+/* A message sent before its files were up (CMP-03): a ring that fills with their progress and
+   turns while it does (the app's RadialTransferRing, a turn every 1.6 s), and its words. */
+.gui .msg-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-12);
+  color: var(--muted);
+}
+
