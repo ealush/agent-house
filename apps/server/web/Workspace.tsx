@@ -1,15 +1,25 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HistoryItem, HostApi, SendResult, Win } from './api.ts';
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { HistoryItem, HostApi, SendResult, State, Win } from './api.ts';
+import { lazyRetry } from './hostReach.ts';
+import { noteTitle } from './notes.ts';
+import { useNotes } from './useNotes.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
-import { closeLeaf, dockLeaf, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
+import { closeLeaf, dockLeaf, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
 import { glide, popIn } from './motion.ts';
-import { PanePicker } from './PanePicker.tsx';
 import { ShortcutHint } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { foldLayout, type Fold, type ScreenBox } from './fold.ts';
+
+// A note in a pane: the Notes page's editor, loaded with that page's code when one is shown.
+const NotePane = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotePane })));
+// What a new pane shows, chosen in it: not with the page, but fetched as soon as the page is idle,
+// so it's here before a split asks (and its filter takes the first keystroke).
+const loadPicker = () => import('./PanePicker.tsx');
+const PanePicker = lazyRetry(() => loadPicker().then((m) => ({ default: m.PanePicker })));
+if (typeof window !== 'undefined') (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 2000)))(() => void loadPicker().catch(() => {}));
 
 type Props = {
   layout: LayoutNode;
@@ -46,6 +56,9 @@ type Props = {
   endedFor: (key: string) => HistoryItem | null;
   feedFor: (host: string, harness: string) => string | null;
   onResume: (item: HistoryItem) => Promise<void>;
+  /** For a note's pane: what the host has (its sessions, to hand the note to), and a session started from it. */
+  state: State;
+  onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
 };
 
 /**
@@ -66,6 +79,9 @@ export function Workspace(props: Props) {
   const orderedWindows = sidebarOrder(windows, props.multiHost, savedGroups);
   const byKey = new Map(windows.map((w) => [w.key, w]));
   const panes = paneLeaves(layout);
+  // Notes a chooser pane offers (this host's book), newest first.
+  const book = useNotes();
+  const notes = book.list().map((n) => ({ key: `note:${n.id}`, title: noteTitle(n) }));
   const [tab, setTab] = useState('');
   // Directional shortcuts only update focusPath. Prefer that over the tab last
   // clicked, so a narrow split follows the keyboard.
@@ -142,9 +158,11 @@ export function Workspace(props: Props) {
           {newIn === paneId ? (
             props.renderNew(path, () => setNewIn(null))
           ) : (
+            <Suspense fallback={null}>
             <PanePicker
               windows={orderedWindows}
               onScreen={panes.map((p) => p.sessionKey)}
+              notes={notes}
               replacing={(previous && byKey.get(previous)) || null}
               focus={keyboardId === paneId}
               onChoose={(key) => {
@@ -155,7 +173,32 @@ export function Workspace(props: Props) {
               onNewSession={() => setNewIn(paneId)}
               onCancel={cancel}
             />
+            </Suspense>
           )}
+        </div>
+      );
+    }
+    if (isNoteKey(sessionKey)) {
+      const show = (key: string) => {
+        // Already in a pane: that one takes the focus; otherwise it opens beside the note.
+        const hit = panes.find((p) => p.sessionKey === key);
+        if (hit) props.onFocus(hit.path);
+        else props.onLayout(splitLeaf(layout, path, 'horizontal', key));
+      };
+      return (
+        <div {...frame} className={`pane note-pane ${focused ? 'focused' : ''} ${frame.className ?? ''}`} onClick={() => props.onFocus(path)}>
+          <Suspense fallback={null}>
+            <NotePane
+              id={sessionKey.slice('note:'.length)}
+              state={props.state}
+              client={props.clientFor(undefined)}
+              onNewSession={props.onNoteSession}
+              onOpenSession={show}
+              onShow={(id) => props.onLayout(replaceLeaf(layout, path, `note:${id}`))}
+              onReplace={() => props.onLayout(replaceLeaf(layout, path, pickKey(sessionKey)))}
+              onClose={() => props.onLayout(closeLeaf(layout, path))}
+            />
+          </Suspense>
         </div>
       );
     }

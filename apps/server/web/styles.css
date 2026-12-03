@@ -11439,6 +11439,25 @@ label:has(> input[type='checkbox'][switch]) {
   box-shadow: var(--elev-0);
   overflow: hidden;
 }
+/* A note in a pane beside sessions (Workspace.tsx): it fills the pane, which is its frame. */
+.pane.note-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.note-pane .note-editor {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pane-note-gone {
+  display: grid;
+  place-content: center;
+  gap: 10px;
+  height: 100%;
+}
 .narrow .note-editor {
   min-height: calc(100dvh - 120px);
 }
