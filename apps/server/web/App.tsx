@@ -1305,7 +1305,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       ) : shown === 'settings' ? (
         <Suspense fallback={<div className="page" />}>
-          <Settings onLocked={onLock} onNotifyChange={(on) => (pushActive.current = on)} />
+          <Settings onLocked={onLock} onNotifyChange={(on) => (pushActive.current = on)} features={state?.features} />
         </Suspense>
       ) : (
         <Inbox
@@ -1651,7 +1651,7 @@ export function App({ onLock }: { onLock: () => void }) {
           backLabel="Settings"
         >
           <Suspense fallback={<div className="page" />}>
-            <Settings phone onLocked={onLock} onNotifyChange={(on) => (pushActive.current = on)} />
+            <Settings phone onLocked={onLock} onNotifyChange={(on) => (pushActive.current = on)} features={state?.features} />
           </Suspense>
         </Sheet>
       )}

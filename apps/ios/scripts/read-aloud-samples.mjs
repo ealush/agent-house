@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// Makes the Read Aloud samples the app ships (App/ReadAloudSamples): one sentence in each of
-// Groq's English Orpheus voices and each narration the host offers for it, so Settings plays a
-// voice the moment it's picked, without asking the host or spending the provider's quota.
+// Makes the Read Aloud samples the app ships (App/ReadAloudSamples), and the web page serves the
+// same (apps/server/web/public/voice-samples): one sentence in each of Groq's English Orpheus
+// voices and each narration the host offers for it, so Settings plays a voice the moment it's
+// picked, without asking the host or spending the provider's quota.
 //
 //   GROQ_API_KEY=gsk-… node scripts/read-aloud-samples.mjs
 //
 // Needs ffmpeg (or macOS's afconvert) to turn the provider's WAV into AAC. Run it again when the
-// sentence, a voice or a narration changes: ReadAloudSamples.swift names them too.
+// sentence, a voice or a narration changes: ReadAloudSamples.swift and web/voice.ts name them too.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MODEL = 'canopylabs/orpheus-v1-english';
@@ -24,7 +25,9 @@ if (!key) {
 }
 const base = process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1';
 const out = join(import.meta.dirname, '..', 'App', 'ReadAloudSamples');
+const web = join(import.meta.dirname, '..', '..', 'server', 'web', 'public', 'voice-samples');
 mkdirSync(out, { recursive: true });
+mkdirSync(web, { recursive: true });
 
 const encode = (wav, m4a) => {
   const ffmpeg = ['-hide_banner', '-loglevel', 'error', '-y', '-i', wav, '-c:a', 'aac', '-b:a', '48k', m4a];
@@ -39,7 +42,10 @@ for (const narration of NARRATIONS) {
   for (const voice of VOICES) {
     const name = `${voice}-${narration ?? 'plain'}`;
     const m4a = join(out, `${name}.m4a`);
-    if (existsSync(m4a) && !process.argv.includes('--again')) continue;
+    if (existsSync(m4a) && !process.argv.includes('--again')) {
+      copyFileSync(m4a, join(web, `${name}.m4a`));
+      continue;
+    }
     const input = `${narration ? `[${narration}] ` : ''}${SENTENCE}`;
     for (;;) {
       const res = await fetch(`${base}/audio/speech`, {
@@ -60,6 +66,7 @@ for (const narration of NARRATIONS) {
       writeFileSync(wav, body);
       encode(wav, m4a);
       rmSync(wav);
+      copyFileSync(m4a, join(web, `${name}.m4a`));
       console.log(name);
       break;
     }

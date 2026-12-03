@@ -5,6 +5,7 @@ import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } fro
 import { clientLog, messageDetail } from './clientLog.ts';
 import { reachText } from './errors.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
+import type { VoiceChange, VoiceSettings } from './voice.ts';
 
 export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult };
 
@@ -566,20 +567,31 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   });
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
-  if (!res.ok) {
-    let msg = text;
-    let code: string | null = null;
-    let body: Record<string, unknown> | null = null;
-    try {
-      const j = JSON.parse(text);
-      msg = j.error ?? text;
-      code = typeof j.code === 'string' ? j.code : null;
-      body = j && typeof j === 'object' ? j : null;
-    } catch {}
-    throw new ApiError(msg || res.statusText, res.status, code, body);
-  }
+  if (!res.ok) throw refusal(res, text);
   const type = res.headers.get('content-type') ?? '';
   return (type.includes('json') ? JSON.parse(text) : text) as T;
+}
+
+/** The host's no, as an ApiError with its words and code. */
+function refusal(res: Response, text: string): ApiError {
+  let msg = text;
+  let code: string | null = null;
+  let body: Record<string, unknown> | null = null;
+  try {
+    const j = JSON.parse(text);
+    msg = j.error ?? text;
+    code = typeof j.code === 'string' ? j.code : null;
+    body = j && typeof j === 'object' ? j : null;
+  } catch {}
+  return new ApiError(msg || res.statusText, res.status, code, body);
+}
+
+/** A POST whose answer is a file (Read Aloud's audio): its bytes, or the host's refusal as `request`'s. */
+export async function requestBlob(path: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body), signal });
+  if (res.status === 401) onUnauthorized();
+  if (!res.ok) throw refusal(res, await res.text());
+  return res.blob();
 }
 
 const enc = encodeURIComponent;
@@ -792,6 +804,14 @@ export function hostApi(base: string) {
     subscriptionModels: (body: { baseUrl: string; apiKey?: string; id?: string }) => r<{ models: string[] }>('POST', '/api/subscriptions/models', body),
     removeSubscription: (id: string) => r('DELETE', `/api/subscriptions/${enc(id)}`),
     defaultSubscription: (id: string) => r('POST', '/api/subscriptions/default', { id }),
+    /** Who hears you, who tidies, who reads aloud (Settings → Voice); the host's `voice` feature says which it has. */
+    voice: () => r<VoiceSettings>('GET', '/api/voice'),
+    saveVoice: (change: VoiceChange) => r<VoiceSettings>('PUT', '/api/voice', change),
+    /** A subscription's speech models, or with `reading` its text-to-speech ones and each one's voices. */
+    voiceModels: (subscriptionId: string, kind: 'speech' | 'reading' = 'speech') =>
+      r<{ models: string[]; voices?: Record<string, string[]> }>('POST', '/api/voice/models', kind === 'speech' ? { subscriptionId } : { subscriptionId, kind }),
+    /** A piece of a message read aloud by the host's reading subscription (at most its `maxChars`): audio. */
+    speak: (text: string, signal?: AbortSignal) => requestBlob(base + '/api/voice/speak', { text }, signal),
     /** One-shot handoff brief from a chat subscription. Not stored as side chat. */
     summarize: (text: string, subscriptionId?: string) =>
       r<{ summary: string }>('POST', '/api/summarize', subscriptionId ? { text, subscriptionId } : { text }),
