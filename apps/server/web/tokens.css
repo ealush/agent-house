@@ -102,12 +102,13 @@
   --ui: 'Rubik Variable', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'JetBrainsMono Nerd Font', 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* shape: radius-xs 4 · sm 6 · md 10 · lg 12 · xl 16 · full 999 */
+  /* shape: radius-xs 4 · sm 6 · md 10 · lg 12 · xl 16 · field 22 · full 999 */
   --radius-xs: 4px; /* keycaps, inline code */
   --radius-sm: 6px; /* code blocks inside cards */
   --radius: 10px; /* buttons, fields, rows, options (radius-md) */
-  --radius-lg: 12px; /* cards, tool rows, the composer, menus */
+  --radius-lg: 12px; /* cards, tool rows, menus */
   --radius-xl: 16px; /* panels, dialogs, sheets */
+  --radius-field: 22px; /* the composer's one field of glass (the app's ComposerBox corner) */
   --radius-full: 999px; /* pills, chips, segmented controls, glass buttons */
 
   /* motion (web/motion.ts has the same values for script): a curve and two speeds for

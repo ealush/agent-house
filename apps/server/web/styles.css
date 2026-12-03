@@ -5290,7 +5290,7 @@ ul.queue-items {
   min-height: 52px;
   margin: 10px 14px 14px;
   padding: 4px;
-  border-radius: 22px;
+  border-radius: var(--radius-field);
   border: 0;
   background: none;
   box-shadow: var(--elev-1);
@@ -5399,7 +5399,7 @@ ul.queue-items {
 .composer-grabber > span {
   width: 18px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-full);
   background: var(--muted);
   transition: width var(--dur-1) var(--ease), background-color var(--dur-1);
 }
@@ -5440,7 +5440,7 @@ ul.queue-items {
   transform: translateY(8px) scale(0.98);
   transform-origin: 50% 100%;
   pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2);
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), visibility var(--dur-none) linear var(--dur-2);
 }
 
 .composer-tray[data-open],
@@ -5449,13 +5449,13 @@ ul.queue-items {
   opacity: 1;
   transform: none;
   pointer-events: auto;
-  transition-delay: 0s;
+  transition-delay: var(--dur-none);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .composer-tray {
     transform: none;
-    transition: opacity var(--dur-fade), visibility 0s linear var(--dur-fade);
+    transition: opacity var(--dur-fade), visibility var(--dur-none) linear var(--dur-fade);
   }
 }
 
