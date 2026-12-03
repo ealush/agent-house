@@ -201,6 +201,32 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     snippetsBy.set(uid, next);
     if (uid === current.current) setSnippets(next);
   }
+  // A finger swiping down on the box puts the keyboard away (CMP-10, the app's): 16 px, or a flick.
+  // Not while the words themselves scroll back up under it.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const el = form.current;
+    if (!el || !touchOnly) return;
+    let start: { y: number; t: number; scrolled: boolean } | null = null;
+    const down = (e: TouchEvent) => {
+      const a = area.current;
+      start = e.touches.length === 1 ? { y: e.touches[0].clientY, t: e.timeStamp, scrolled: !!a && e.target === a && a.scrollTop > 0 } : null;
+    };
+    const move = (e: TouchEvent) => {
+      if (!start || start.scrolled || document.activeElement !== area.current) return;
+      const dy = e.touches[0].clientY - start.y;
+      if (dy > 16 || (dy > 6 && dy / Math.max(1, e.timeStamp - start.t) > 0.5)) {
+        start = null;
+        area.current?.blur();
+      }
+    };
+    el.addEventListener('touchstart', down, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchmove', move);
+    };
+  }, [touchOnly]);
   // Send Again from a message's menu: sent as it was, when the box is empty; else a chip beside what's there.
   useEffect(() => {
     const onAgain = (e: Event) => {
@@ -680,6 +706,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </Suspense>
     )}
     <form
+      ref={form}
       className={`composer ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${listening ? 'listening' : ''}`}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
