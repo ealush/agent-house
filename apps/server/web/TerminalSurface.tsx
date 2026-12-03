@@ -30,6 +30,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     },
     focus: () => term.current?.focus(),
     focusAsk: () => askRef.current?.focus() ?? false,
+    selection: () => term.current?.selection() ?? '',
   }));
 
   const transform = useCallback(

@@ -20,6 +20,8 @@ export type SurfaceHandle = {
   jumpLatest?: () => void;
   /** Put the keyboard on the newest message, to walk the conversation (GUI). */
   browse?: () => boolean;
+  /** The words selected on a terminal's screen (TerminalSurface). */
+  selection?: () => string;
 };
 
 export type SurfaceProps = {

@@ -22,6 +22,8 @@ export type TerminalHandle = {
   send: (data: string) => void;
   paste: (data: string) => void;
   focus: () => void;
+  /** The words selected on its screen, if any. */
+  selection: () => string;
 };
 
 type Props = {
@@ -315,6 +317,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       try { l.t.paste(data); } finally { l.pasting = false; }
     },
     focus: () => live.current?.t.focus(),
+    selection: () => live.current?.t.getSelection() ?? '',
   }), []);
 
   // The window's live terminal: the one parked for it if it was just shown, else a new one.

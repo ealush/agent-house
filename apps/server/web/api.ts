@@ -803,6 +803,9 @@ export function hostApi(base: string) {
       if (p.to) qs.set('to', String(p.to));
       return r<SearchResponse>('GET', `/api/search${all ? '/all' : ''}?${qs}`);
     },
+    /** An attached terminal's text for the chat (feature attachedTerminal 2): its newest command with what it printed, and the screen. */
+    terminalText: (uid: string) =>
+      r<{ terminal: AttachedTerminal | null; last: { command: string; line: string; output: string; running: boolean; truncated: boolean } | null; screen: string | null }>('GET', `/api/sessions/${enc(uid)}/terminal/text`),
     searchStatus: () => r<SearchStatus>('GET', '/api/search/status'),
     searchRebuild: () => r<SearchStatus>('POST', '/api/search/rebuild', {}),
     searchSetEnabled: (enabled: boolean) => r<SearchStatus>('POST', '/api/search/enabled', { enabled }),
