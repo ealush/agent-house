@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { startAh, cleanup, http, until, sleep } from './helpers.ts';
+import { atPrompt, startAh, cleanup, http, until, sleep } from './helpers.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/agent.js', import.meta.url));
 
@@ -158,23 +158,13 @@ test('send-now steers a hookless agent that left a background task running (agy)
     assert.equal(created.status, 201, created.body);
     const { id, uid } = created.json();
     const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-    const atPrompt = async () => ['idle', 'attention'].includes((await window())?.status);
-    // Up means idle with its prompt drawn. `node` is the agent from the moment it runs, and the
-    // still screen before it draws anything (the command line) reads idle after idleAfter, 1 s
-    // here: a slow start passed for "at its prompt". Idle is read from a state made after the
-    // prompt drew (its last output, in tmux's seconds): the state is the last pass's, and one
-    // from before the draw still says idle while the next one says busy.
-    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('? for shortcuts'), 15000, 'its prompt drawn');
-    const drewAt = Number(ah.tmux('display-message', '-p', '-t', id, '#{window_activity}'));
-    await until(async () => {
-      const w = await window();
-      return w?.agent === 'test-agent' && w.activity >= drewAt && ['idle', 'attention'].includes(w.status);
-    }, 15000, 'root agent at its prompt');
+    const idle = async () => ['idle', 'attention'].includes((await window())?.status);
+    assert.equal((await atPrompt(ah, uid, /\? for shortcuts/)).agent, 'test-agent');
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'TASK' } })).json().outcome, 'delivered');
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('started'), 5000, 'background task started');
     // Past the submit grace, its shell still under it: the footer says it's at its prompt.
     await sleep(5500);
-    await until(atPrompt, 8000, 'at its prompt with a background task running');
+    await until(idle, 8000, 'at its prompt with a background task running');
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'routine' } })).json().outcome, 'delivered');
     await sleep(3000);
     assert.equal((await window()).status, 'busy');
