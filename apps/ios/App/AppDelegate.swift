@@ -54,6 +54,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         #if targetEnvironment(macCatalyst)
         app.openFolder = { MacFolders.open($0, in: $1) }
         app.installedFolderApps = { MacFolders.installed() }
+        MacBridgeClient.shared.install(app: app)
         #endif
         app.didShowSessions = { [weak app] keys in
             guard let app else { return }
