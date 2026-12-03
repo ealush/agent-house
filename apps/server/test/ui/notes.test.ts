@@ -526,3 +526,62 @@ test("desktop: the list doesn't reorder while you write; each note opens with it
   assert.deepEqual(await text.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]), [8, 13]);
   await ctx.close();
 });
+
+test("desktop: Send to… offers ended sessions too; a send the host can't vouch for is the same hand-off when asked again later; Put in Box goes Above", { skip, timeout: 120_000 }, async () => {
+  const live = await launch(ah, 'claude', ah.project, 'Still here');
+  const gone = await launch(ah, 'claude', ah.project, 'Long gone');
+  await http(ah, 'POST', `/api/sessions/${gone.uid}/terminate`);
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().history.some((h: { title: string; kind: string }) => h.title === 'Long gone' && h.kind === 'ended'), 15_000, 'ended');
+  const id = randomUUID();
+  await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Hand me', markdown: 'Do the thing.', project: null } });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  const posted: Array<{ id: string; target: string; resend?: boolean }> = [];
+  await page.route('**/api/notes/handoffs**', async (route) => {
+    const r = route.request();
+    if (r.method() === 'POST') {
+      const body = r.postDataJSON();
+      posted.push(body);
+      return route.fulfill({ json: { id: body.id, noteId: id, revision: 1, target: body.target, outcome: body.resend ? 'delivered' : 'uncertain', queueId: null, resumed: false, error: null, replay: false, at: Date.now() / 1000 } });
+    }
+    // Asked by its id later: still not sure.
+    const hid = r.url().split('/').pop()!;
+    return route.fulfill({ json: { id: hid, noteId: id, revision: 1, target: posted.at(-1)?.target, outcome: 'uncertain', queueId: null, resumed: false, error: null, replay: false, at: Date.now() / 1000 } });
+  });
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
+  await page.locator('.note-bar').getByRole('button', { name: 'Send to an agent' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send to an agent' });
+  const select = dialog.getByLabel('Session');
+  const ended = await select.locator('option', { hasText: 'Long gone' }).getAttribute('value');
+  assert.ok(ended, 'an ended session is offered');
+  assert.match(await select.locator('option', { hasText: 'Long gone' }).innerText(), /ended, resumed to take it/);
+  await select.selectOption(ended!);
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await dialog.getByText('Not sure it arrived.').waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'detached' });
+
+  // Later, and after a reload: the same session, said to be unsure, and Send It Again is the same hand-off.
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.note-bar').getByRole('button', { name: 'Send to an agent' }).click();
+  await dialog.getByText('Not sure it arrived.').waitFor();
+  assert.equal(await select.inputValue(), ended);
+  await dialog.getByRole('button', { name: 'Send It Again' }).click();
+  await page.locator('.toast', { hasText: 'Sent to Long gone' }).waitFor();
+  assert.equal(posted.length, 2);
+  assert.deepEqual([posted[1].id, posted[1].target, posted[1].resend], [posted[0].id, ended, true], 'the same hand-off, sent again on purpose');
+
+  // Put in a session's box, with a draft there: Above, Below or Replace.
+  await http(ah, 'PUT', `/api/sessions/${live.uid}/draft`, { body: { text: 'My draft.', device: 'test', client: 'test' } });
+  await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: "Put in a Session's Box…" }).click();
+  const box = page.getByRole('dialog', { name: "Put in a session's box" });
+  await box.getByLabel('Session').selectOption(live.uid);
+  await box.getByRole('button', { name: 'Put in Box' }).click();
+  await box.getByRole('button', { name: 'Add Above' }).click();
+  await until(async () => (await http(ah, 'GET', `/api/sessions/${live.uid}/draft`)).json()?.draft?.text === 'Do the thing.\n\nMy draft.', 5000, 'the note above the draft');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
