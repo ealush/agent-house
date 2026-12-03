@@ -1,0 +1,14 @@
+? Which fruits?
+? Which drink?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 2/2: Which drink?
+
+> 1. Tea
+  2. Coffee
+  3. Write-in...
+
+  ↑/↓ Navigate · ← Back · enter Submit All · esc Skip
+esc to cancel                                                             auto · Gemini 4 Neon · low

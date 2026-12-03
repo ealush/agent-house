@@ -16,7 +16,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
-import { parsePicker, parseQuestionDialog, pickerAtStart, type Question, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
@@ -206,7 +206,7 @@ const isQuestionReview = (tail: string[]) => {
 };
 export const isQuestionDialog = (tail: string[]) => {
   const text = tail.join('\n');
-  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail);
+  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail) || !!parseAgyQuestion(tail);
 };
 /**
  * The dialog's own bottom rows: its numbered "Chat about this" under the options, and the footer
@@ -790,7 +790,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           // Answered from the questions, never by its first row's digit. The hook's
           // full set answers in one go while the dialog is untouched; otherwise the
           // question on screen is answered on its own, and the next one follows.
-          const dialog = parseQuestionDialog(tail);
+          const dialog = parseQuestionDialog(tail) ?? parseAgyQuestion(tail);
           const whole = ask.kind === 'choice' && ask.questions?.length && pickerAtStart(tail.join('\n'), ask.questions) ? ask.questions : undefined;
           ask = { kind: 'choice', text: dialog?.question ?? (ask.kind === 'choice' ? ask.text : 'Asked a question'), ...(whole ? { questions: whole } : {}), ...(dialog ? { dialog } : {}) };
         } else if (agent) {

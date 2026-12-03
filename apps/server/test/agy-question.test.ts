@@ -1,0 +1,87 @@
+// agy's question dialog answered from the GUI, in real tmux, against a stand-in that takes keys
+// the way agy 1.5.23 does (test/fixtures/agy-question.js). A multiple-choice question is a
+// question with boxes, answered whole (ticks, a write-in, then Enter), not a picker whose row's
+// digit only ticks a box and leaves agy waiting.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startAh, cleanup, http, until } from './helpers.ts';
+
+const fixture = fileURLToPath(new URL('./fixtures/agy-question.js', import.meta.url));
+const keys = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))) : []);
+
+async function agySession() {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const log = `${dir}/keys.log`;
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    // agy's own rules and question keys (server/config.ts), on the stand-in.
+    presets: [{ id: 'test-agy', name: 'Test agy', command: `exec ${process.execPath} ${fixture} ${log}`, match: '^node$', waitingPatterns: ['^\\s*Requesting permission for:', '^\\s*Run this command\\?'], turnFooter: '^esc to cancel\\b', questions: 'agy' }],
+  }, dir);
+  const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-agy', cwd: `${ah.dir}/files` } });
+  assert.equal(created.status, 201, created.body);
+  const { id, uid } = created.json();
+  const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+  const asking = (question: string) =>
+    until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' && w.ask?.kind === 'choice' && w.ask.dialog?.question === question ? w.ask : null;
+    }, 15000, `asks "${question}"`);
+  const answer = (question: string, a: object) => http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { current: { question, answer: a } } });
+  return { ah, id, uid, log, asking, answer };
+}
+
+test("agy's questions are answered from the GUI: ticks and a write-in, then a single pick", async () => {
+  const { ah, id, log, asking, answer } = await agySession();
+  try {
+    const first = await asking('Which fruits?');
+    assert.equal(first.dialog.multiSelect, true);
+    assert.deepEqual(first.dialog.options.map((o: any) => o.label), ['Apple', 'Pear', 'Plum']);
+    assert.deepEqual([first.dialog.answered, first.dialog.total], [0, 2]);
+    assert.equal(first.options, undefined, 'no rows to tap one by one');
+
+    const one = await answer('Which fruits?', { picked: [0, 2], text: 'Fig' });
+    assert.equal(one.status, 200, one.body);
+    const second = await asking('Which drink?');
+    assert.equal(second.dialog.multiSelect, false);
+    assert.deepEqual([second.dialog.answered, second.dialog.total], [1, 2]);
+
+    // Asked about the first question again: it's gone, so nothing is typed.
+    assert.equal((await answer('Which fruits?', { picked: [1] })).status, 409);
+    assert.equal((await answer('Which drink?', { picked: [1] })).status, 200);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
+    assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test("an answer that doesn't fit agy's question types nothing", async () => {
+  const { ah, log, asking, answer } = await agySession();
+  try {
+    await asking('Which fruits?');
+    const none = await answer('Which fruits?', { picked: [] });
+    assert.equal(none.status, 400, none.body);
+    assert.match(none.body, /pick at least one/);
+    assert.deepEqual(keys(log), []);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('"Chat about this" skips the question agy asks, its Esc', async () => {
+  const { ah, uid, log, asking } = await agySession();
+  try {
+    await asking('Which fruits?');
+    const r = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { chat: true, question: 'Which fruits?' } });
+    assert.equal(r.status, 200, r.body);
+    await asking('Which drink?');
+    assert.deepEqual(keys(log), ['\x1b']);
+  } finally {
+    await cleanup(ah);
+  }
+});

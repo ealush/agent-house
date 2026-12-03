@@ -129,7 +129,7 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 |---|---|---|
 | `command` | Bash permission (hook or screen) | the command, then the picker's options |
 | `tool` | another tool's permission | the tool in words, then options |
-| `choice` | Claude's AskUserQuestion | a form: questions, options, free text |
+| `choice` | Claude's AskUserQuestion, agy's question | a form: questions, options, free text |
 | `question` | an elicitation | the question, Reply |
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 

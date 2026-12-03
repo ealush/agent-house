@@ -1,0 +1,17 @@
+
+? Which Macification pillars should we build first?
+
+Question
+──────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which Macification pillars should we build first?
+
+> 1. [ ] (Recommended) Native unified titlebar/toolbar, single-row session header &
+dedicated Settings window
+  2. [ ] (Recommended) Menu bar companion (live agent status + Approve/Deny) & Open in
+Finder/Editor/Terminal
+  3. [ ] Keyboard-first desktop polish
+  4. Write-in...
+
+  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip
+esc to cancel                                                   auto · Gemini 4 Neon · low
