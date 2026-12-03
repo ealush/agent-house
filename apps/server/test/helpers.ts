@@ -176,6 +176,24 @@ export async function signIn(ah: Ah, label = 'test device'): Promise<string> {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * A hookless agent at its prompt: `drawn` on its screen, then idle in a state made after that draw
+ * (the window's last output, in tmux's seconds, at the draw or later). Its process is the agent
+ * from the moment it runs, and the still screen before it draws anything reads idle after
+ * idleAfter; and /api/state is the last pass's, so one from before the draw can still say idle
+ * while the next says busy. Under load either passed for "at its prompt". Returns the window.
+ */
+export async function atPrompt(ah: Ah, uid: string, drawn: RegExp, ms = 15000): Promise<any> {
+  const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+  const { id } = await until(window, ms, `${uid}'s window`);
+  await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', id)), ms, `${uid}'s prompt drawn`);
+  const drewAt = Number(ah.tmux('display-message', '-p', '-t', id, '#{window_activity}'));
+  return until(async () => {
+    const w = await window();
+    return w?.agent && w.activity >= drewAt && ['idle', 'attention'].includes(w.status) && w;
+  }, ms, `${uid} at its prompt`);
+}
+
 /** Polls until `fn` returns truthy, or fails with the last value. */
 export async function until<T>(fn: () => Promise<T> | T, ms = 8000, what = 'condition'): Promise<T> {
   const end = Date.now() + ms;

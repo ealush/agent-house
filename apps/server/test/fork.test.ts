@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAh, cleanup, http, until } from './helpers.ts';
+import { atPrompt, startAh, cleanup, http, until } from './helpers.ts';
 import { conversationId } from '../server/portable/extract.ts';
 import { launch, say, startBed, transcriptFile, transcriptOf, windows as windowsOf } from './fake-agents.ts';
 
@@ -193,10 +193,8 @@ test("a Muse fork follows the conversation Muse makes of the copy, not the copy"
     assert.equal(resumed.status, 201, resumed.body);
     const parentUid = resumed.json().uid as string;
     // Its own session: resumed under its id, not recovered into another.
-    const parent = await until(async () => {
-      const w = (await windows()).find((w) => w.uid === parentUid);
-      return w?.agent === 'muse' && ['idle', 'attention'].includes(w.status) && w;
-    }, 15000, 'the parent up');
+    const parent = await atPrompt(ah, parentUid, /READY muse/);
+    assert.equal(parent.agent, 'muse');
     assert.equal(parent.harnessId, parentId);
     assert.match(ah.tmux('capture-pane', '-p', '-J', '-t', parent.id), /READY muse 01a2b3c4-0000-7000-8000-000000000001\s*$/m);
 
@@ -283,10 +281,9 @@ async function museBed(o: { claude?: boolean } = {}) {
   const resumed = await http(ah, 'POST', `/api/sessions/muse:${parentId}/resume`);
   assert.equal(resumed.status, 201, resumed.body);
   const parentUid = resumed.json().uid as string;
-  await until(async () => {
-    const w = (await windows()).find((w) => w.uid === parentUid);
-    return w?.agent === 'muse' && w.harnessId === parentId && ['idle', 'attention'].includes(w.status);
-  }, 15000, 'the parent up');
+  const parent = await atPrompt(ah, parentUid, /READY muse/);
+  assert.equal(parent.agent, 'muse');
+  assert.equal(parent.harnessId, parentId);
   return { ah, parentId, parentUid, windows };
 }
 
