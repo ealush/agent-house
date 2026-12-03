@@ -475,6 +475,11 @@
   visibility: hidden;
 }
 
+/* A menu open on a message keeps its ··· in sight. */
+.gui .msg-more[aria-expanded='true'] {
+  visibility: visible;
+}
+
 :where(:root:not([data-touch])) .gui .msg:hover .msg-meta .msg-copy,
 :where(:root:not([data-touch])) .gui .msg:hover .msg-snap,
 .gui .msg-meta :focus-visible {
@@ -1837,3 +1842,25 @@
   color: var(--muted);
 }
 
+
+/* Words selected in a reply: Quote them into the box (the app's Quote in Reply on a selection). Under
+   the selection, clear of the browser's own menu above it. */
+.gui-quote-pill {
+  position: fixed;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--elev-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-13);
+  font-weight: 600;
+  transform: translateX(-50%);
+  cursor: pointer;
+}

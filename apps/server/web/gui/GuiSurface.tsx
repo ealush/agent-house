@@ -23,6 +23,8 @@ import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { haptic } from '../haptic.ts';
+import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
+import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
 import { MESSAGES, room } from './room.ts';
 import './gui.css';
@@ -115,18 +117,51 @@ function MsgCopy({ text, bare = false }: { text: string; bare?: boolean }) {
   return bare ? button : <div className="msg-actions">{button}</div>;
 }
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number };
+/** The ··· under a message: its menu (SES-04). Laid out always, shown on hover, focus or touch, as Copy is. */
+const MsgMore = forwardRef<HTMLButtonElement, { onOpen: () => void }>(function MsgMore({ onOpen }, ref) {
+  return (
+    <button ref={ref} className="msg-copy msg-more" aria-label="More for this message" title="More" aria-haspopup="menu" onClick={onOpen}>
+      <Icon name="more" size={13} />
+    </button>
+  );
+});
+
+/** How the last press on a message began: a finger's tap opens its menu, as the app's does; a mouse's click doesn't. */
+let lastPointer = '';
+/** What a press on a message's words may be instead: a link, a control, a code block, a picture. */
+const NOT_THE_MESSAGE = 'a, button, input, textarea, select, summary, pre, code, img, video, audio, [role=button], [role=menuitem], .tool-row, .ask-panel';
+
+/** A message's menu by a right click (unless words are selected: that's the browser's) or a finger's tap. */
+function menuPress(open: () => void) {
+  const selected = () => !!window.getSelection()?.toString().trim();
+  return {
+    onPointerDown: (e: React.PointerEvent) => void (lastPointer = e.pointerType),
+    onContextMenu: (e: React.MouseEvent) => {
+      if (selected() || (e.target as Element).closest(NOT_THE_MESSAGE)) return;
+      e.preventDefault();
+      open();
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (lastPointer !== 'touch' || selected() || (e.target as Element).closest(NOT_THE_MESSAGE)) return;
+      open();
+    },
+  };
+}
+
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
+  const more = useRef<HTMLButtonElement>(null);
+  const openMenu = () => onMenu?.(block, more.current);
   if (block.kind === 'notice')
     return (
       <div data-seq={seq} style={{ display: 'contents' }}>
@@ -136,7 +171,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: B
   if (block.kind === 'from') return <FromView block={block} seq={seq} />;
   if (block.kind === 'user') {
     return (
-      <div className="msg user" data-seq={seq} tabIndex={-1}>
+      <div className="msg user" data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
         <div className="bubble">
           <UserParts parts={block.parts} />
         </div>
@@ -147,13 +182,14 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: B
             </button>
           )}
           <MsgCopy text={blockText(block)} bare />
+          {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
           <span className="msg-time">{time(block.at)}</span>
         </div>
       </div>
     );
   }
   return (
-    <div className="msg agent" data-seq={seq} tabIndex={-1}>
+    <div className="msg agent" data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
       <span className="chip sm" style={{ '--agent': look(agent).color } as React.CSSProperties}>
         <AgentLogo id={agent} size={13} />
       </span>
@@ -161,7 +197,10 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter }: B
         {block.items.map((item) => (
           <div key={item.key} data-seq={parseInt(item.key, 10)} className={parseInt(item.key, 10) > freshAfter ? 'fresh' : undefined}><ItemView item={item} results={results} /></div>
         ))}
-        <MsgCopy text={blockText(block)} />
+        <div className="msg-actions">
+          <MsgCopy text={blockText(block)} bare />
+          {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
+        </div>
       </div>
     </div>
   );
@@ -328,6 +367,38 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const restoreRef = useRef(restoreSnapNow);
   restoreRef.current = restoreSnapNow;
   const restoreSnap = useCallback((snap: SnapshotInfo) => restoreRef.current(snap), []);
+  // A message's menu (SES-04, the app's MessageActions): one open at a time, against its ··· button.
+  const [menu, setMenu] = useState<{ block: Block; anchor: HTMLElement | null } | null>(null);
+  const menuAnchor = useRef<HTMLElement | null>(null);
+  // Words selected in a reply: a Quote pill under them (the app's Quote in Reply on a selection).
+  const [pill, setPill] = useState<{ x: number; y: number; text: string } | null>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const sel = window.getSelection();
+        const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
+        const node = sel?.anchorNode;
+        const el = node instanceof Element ? node : node?.parentElement;
+        if (!text || !el?.closest('.gui-feed .msg.agent, .gui-feed .msg.from') || !scroller.current?.contains(el)) return setPill(null);
+        const r = sel!.getRangeAt(0).getBoundingClientRect();
+        setPill({ x: Math.min(innerWidth - 60, Math.max(60, r.left + r.width / 2)), y: Math.min(innerHeight - 48, r.bottom + 8), text });
+      }, 150);
+    };
+    document.addEventListener('selectionchange', look);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('selectionchange', look);
+    };
+  }, []);
+  const openMenu = useCallback((block: Block, anchor: HTMLElement | null) => {
+    menuAnchor.current?.setAttribute('aria-expanded', 'false');
+    menuAnchor.current = anchor;
+    anchor?.setAttribute('aria-expanded', 'true');
+    haptic('rigid');
+    setMenu({ block, anchor });
+  }, []);
   // A new message makes one new block: the others stay the same objects, which BlockView skips.
   const [projectBlocks] = useState(projector);
   const blocks = useMemo(() => projectBlocks(state.entries), [state.entries]);
@@ -735,6 +806,29 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     return null;
   }, [waiting, w.ask?.kind, blocks, state.results]);
 
+  /** Into the box as a chip (snippets.ts), the box taking the keyboard. */
+  const chip = (kind: 'quote' | 'reuse', body: string) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: w.uid, kind, body } }));
+  const quote = (body: string) => chip('quote', body);
+  /** A link to the message, as the app copies it: this page, the session, the message (`#<key>?m=<seq>`). */
+  const linkTo = (b: Block) => `${location.origin}${location.pathname}#${w.key}?m=${parseInt(b.key, 10)}`;
+  const messageMenu = (b: Block): MenuEntry[] => {
+    const text = blockText(b);
+    const link = linkTo(b);
+    const mine = b.kind === 'user';
+    const snap = mine ? snapFor.get(b) : undefined;
+    const items: MenuEntry[] = [];
+    if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
+    if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
+    if (text && mine) {
+      items.push({ id: 'edit', label: 'Edit & Send Again', icon: <Icon name="edit" size={15} />, onAction: () => chip('reuse', text) });
+      items.push({ id: 'again', label: 'Send Again', icon: <Icon name="recall" size={15} />, onAction: () => window.dispatchEvent(new CustomEvent('ah:send-again', { detail: { uid: w.uid, text } })) });
+    }
+    items.push({ id: 'link', label: 'Copy Link', icon: <Glyph name="link" size={15} />, onAction: () => void copyText(link).then((ok) => toast(ok ? 'Copied a link to the message' : "Couldn't copy")) });
+    if (typeof navigator.share === 'function') items.push({ id: 'share', label: 'Share Link…', icon: <Icon name="share" size={15} />, onAction: () => void navigator.share({ url: link, title: w.title }).catch(() => {}) });
+    if (snap) items.push({ separator: true }, { id: 'restore', label: 'Restore Files from Before This…', icon: <Icon name="history" size={15} />, onAction: () => restoreSnap(snap) });
+    return items;
+  };
+
   return (
     <GuiContext.Provider value={actions}>
       <AwaitingTool.Provider value={awaitingCall}>
@@ -766,6 +860,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               else if (key === 'Home') go(0);
               else if (key === 'End') go(msgs.length - 1);
               else if (key === 'c') at.querySelector<HTMLElement>('.msg-copy')?.click();
+              else if (key === 'm' || key === 'ContextMenu') at.querySelector<HTMLElement>('.msg-more')?.click();
               else if (key === 'r') at.querySelector<HTMLElement>('.msg-snap')?.click();
               else if (key === 'Escape') onReply();
               else return;
@@ -792,7 +887,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             )}
 
             {shown.map((b) => (
-              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} />
+              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} />
             ))}
 
             {outgoing.map((o) => (
@@ -848,6 +943,35 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         {state.status === 'connecting' && blocks.length > 0 && <div className="gui-conn">Reconnecting…</div>}
       </div>
       {preview && <FilePreview fs={client.fs} path={preview} media={streams} onClose={() => setPreview(null)} />}
+      {menu && (
+        <AhMenu
+          label={menu.block.kind === 'user' ? 'Your message' : 'The agent’s message'}
+          trigger={menuAnchor}
+          open
+          onOpenChange={(open) => {
+            if (open) return;
+            menuAnchor.current?.setAttribute('aria-expanded', 'false');
+            setMenu(null);
+          }}
+          sheet={!!scroller.current?.closest('.mobile-chat')}
+          items={messageMenu(menu.block)}
+        />
+      )}
+      {pill && (
+        <button
+          className="gui-quote-pill"
+          style={{ left: pill.x, top: pill.y }}
+          // The selection stays while this is pressed.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            quote(pill.text);
+            window.getSelection()?.removeAllRanges();
+            setPill(null);
+          }}
+        >
+          <Icon name="reply" size={13} /> Quote
+        </button>
+      )}
       </TurnLive.Provider>
       </AwaitingTool.Provider>
     </GuiContext.Provider>

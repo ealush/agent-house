@@ -201,6 +201,21 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     snippetsBy.set(uid, next);
     if (uid === current.current) setSnippets(next);
   }
+  // Send Again from a message's menu: sent as it was, when the box is empty; else a chip beside what's there.
+  useEffect(() => {
+    const onAgain = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; text: string }>).detail;
+      if (d.uid !== target) return;
+      const l = latest.current;
+      if (l.boxEmpty()) l.submit(false, d.text);
+      else {
+        editSnippets(target, (list) => addSnippet(list, 'reuse', d.text));
+        showToast('Added to your message: send it with what you were writing');
+      }
+    };
+    window.addEventListener('ah:send-again', onAgain);
+    return () => window.removeEventListener('ah:send-again', onAgain);
+  }, [target]);
   // A quote, a reused prompt or a long paste added from elsewhere (a message's menu, a swipe): a chip here.
   useEffect(() => {
     const onSnippet = (e: Event) => {
@@ -390,10 +405,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }
 
   /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
-  function submit(now = false) {
-    const typed = text;
-    const sentFiles = files;
-    const sentSnippets = snippets;
+  function submit(now = false, resend?: string) {
+    // `resend`: a message sent again as it was (Send Again), from an empty box.
+    const typed = resend ?? text;
+    const sentFiles = resend === undefined ? files : [];
+    const sentSnippets = resend === undefined ? snippets : [];
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     haptic('tap');
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
@@ -560,8 +576,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched });
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall };
+  const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty };
   const onTrayEdit = useCallback((text: string, before?: string) => latest.current.compose(text, before), []);
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
