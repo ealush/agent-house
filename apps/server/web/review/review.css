@@ -5658,3 +5658,54 @@ button.findings-label {
 .layer-strip .ls-line {
   font-size: var(--type-12);
 }
+
+/* The session's commits (SessionStack, the app's Commits): by branch, newest first; each opens its review. */
+.ss-commits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ss-branch ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ss-commit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ss-commit-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ss-commit-open:disabled {
+  cursor: default;
+}
+
+:where(:root:not([data-touch])) .ss-commit-open:not(:disabled):hover {
+  background: var(--line);
+}
+
+.ss-commit-subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

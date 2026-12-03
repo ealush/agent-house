@@ -10,6 +10,10 @@ import { Dot } from './Spine.tsx';
 import { GitHubLink, PullAnchor } from '../PullAnchor.tsx';
 import './review.css';
 import { every } from '../poll.ts';
+import { age } from '../agents.ts';
+import { copyText } from '../selection.ts';
+import { toast } from '../toast.tsx';
+import { Icon } from '../icons.tsx';
 
 const api = reviewApi();
 const SHORT: Record<string, string> = { unreviewed: 'To review', changes: 'To send', fixing: 'Agent fixing', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
@@ -40,16 +44,20 @@ function checks(r: Row): { text: string; cls: string } | null {
 export default function SessionStackPanel({ uid }: { uid: string }) {
   const ctx = useContext(ReviewContext);
   const [data, setData] = useState<SessionStack | null>(null);
+  // What this session committed (the app's Commits): newest first, each on its branch.
+  const [commits, setCommits] = useState<Awaited<ReturnType<typeof api.sessionCommits>>['commits']>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
-    const load = () =>
-      api.sessionStack(uid).then(
+    const load = () => {
+      void api.sessionCommits(uid).then((c) => live && setCommits(c.commits), () => {});
+      return api.sessionStack(uid).then(
         (d) => live && (setData(d), setError(null)),
         (e) => live && setError(e.message),
       );
+    };
     load();
     // PRs appear as the agent opens them.
     const stop = every(10_000, load);
@@ -88,7 +96,7 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
   if (error) return <div className="panel-body"><p className="panel-msg">{error}</p></div>;
   if (!data) return <div className="panel-body"><p className="panel-msg">Looking…</p></div>;
   if (!data.repo) return <div className="panel-body"><p className="panel-msg">Not a GitHub repository, or gh isn't signed in here.</p></div>;
-  if (!data.branches.length)
+  if (!data.branches.length && !commits.length)
     return (
       <div className="panel-body">
         <p className="panel-msg">No stack here yet. When the agent stacks branches with gh stack, or opens PRs based on each other, they show here as they're made.</p>
@@ -156,6 +164,43 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
           );
         })}
       </ol>
+      {commits.length > 0 && (
+        <section className="ss-commits" aria-label="Commits">
+          <span className="section-label">Commits · {commits.length}</span>
+          {[...new Set(commits.map((c) => c.branch))].map((branch) => {
+            const row = data.branches.find((b) => b.branch === branch);
+            // A commit opens its layer's review, or starts the review; with no PR there's none to open.
+            const go = row?.layer && data.review ? () => ctx?.open(data.review!.id, row.pr?.number ?? null) : data.start && row?.pr ? () => void start() : null;
+            return (
+              <div key={branch} className="ss-branch">
+                <span className="mono faint">{branch}{row?.pr ? ` · #${row.pr.number}` : ' · No pull request yet'}</span>
+                <ul>
+                  {commits
+                    .filter((c) => c.branch === branch)
+                    .map((c) => (
+                      <li key={c.sha} className="ss-commit">
+                        <button className="ss-commit-open" disabled={!go || busy} onClick={() => go?.()} title={go ? 'Open its review' : 'No pull request to review yet'}>
+                          <span className="ss-commit-subject">{c.subject}</span>
+                          <span className="ss-sub">
+                            <span className="mono">{c.short}</span>
+                            <span className="mono">
+                              <span className="add-n">+{c.additions}</span> <span className="del-n">−{c.deletions}</span>
+                            </span>
+                            <span>{age(c.at * 1000)}</span>
+                          </span>
+                        </button>
+                        <button className="icon-btn small" aria-label={`Copy commit hash ${c.short}`} title="Copy Commit Hash" onClick={() => void copyText(c.sha).then((ok) => toast(ok ? 'Copied the commit hash' : "Couldn't copy"))}>
+                          <Icon name="copy" size={13} />
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            );
+          })}
+          <p className="hint">Committed since this session started, on its branches and not yet on {data.trunk}.</p>
+        </section>
+      )}
       <footer className="ss-foot">
         {data.review ? (
           <button className="btn" onClick={() => ctx?.open(data.review!.id, null)}>

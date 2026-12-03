@@ -1,4 +1,4 @@
-import { forwardRef, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
@@ -22,6 +22,7 @@ import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
+import { reviewApi } from './reviewApi.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { appendSaid } from './dictation.ts';
 import { toast as showToast } from './toast.tsx';
@@ -54,6 +55,31 @@ function fitting(parts: string[], width: number): string {
 const SHAKE = Array.from({ length: 19 }, (_, i) => {
   const f = i / 18;
   return { transform: `translateX(${(Math.sin(f * Math.PI * 6) * 7 * (1 - f)).toFixed(2)}px)` };
+});
+
+/**
+ * "Commits 3" beside the session's settings once it has committed (SES-06, the app's Commits chip):
+ * it opens the Stack panel, where they're listed. Asked for on open and each time a turn ends.
+ */
+const CommitsChip = memo(function CommitsChip({ client, uid, working }: { client: HostApi; uid: string; working: boolean }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (working) return;
+    let live = true;
+    reviewApi(client.base)
+      .sessionCommits(uid)
+      .then((c) => live && setCount(c.commits.length), () => live && setCount(0));
+    return () => {
+      live = false;
+    };
+  }, [client, uid, working]);
+  if (!count) return null;
+  return (
+    <button type="button" className="tool-chip commits-chip" title="The commits this session made" onClick={() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid, panel: 'stack' } }))}>
+      <Icon name="branch" size={14} />
+      <span>Commits {count}</span>
+    </button>
+  );
 });
 
 /** The browser grows a text box to its text (CSS field-sizing). */
@@ -794,6 +820,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       <div className="composer-tools">
         {addMenu}
         {!chief && <ComposerOptions launch={launch} compact={compact} active={active} />}
+        {!chief && !isShell && w && review && <CommitsChip client={client} uid={w.uid} working={working} />}
 
         <div className="composer-actions">
           {!compact && <button type="button" className="icon-btn" title="Previous messages (↑)" aria-label="Previous message" onClick={() => recall(1)}>
