@@ -118,6 +118,17 @@ else
   )
 fi
 
+# Your hosts' push on the Mac (MAC-RELEASE.md, "Push notifications"): only once the Developer ID
+# profile has the Push Notifications capability; signing with it fails otherwise.
+if [[ "${MAC_PUSH:-}" == 1 ]]; then
+  if [[ "$unsigned" -eq 1 ]]; then
+    echo "MAC_PUSH=1 needs a signed build: push can't be had unsigned." >&2
+    exit 1
+  fi
+  archive_args+=("CODE_SIGN_ENTITLEMENTS=Config/AgentHubNative-macOS-push.entitlements")
+  echo "With push (Config/AgentHubNative-macOS-push.entitlements)."
+fi
+
 echo "Archiving Agent House (Release, Mac Catalyst)..."
 xcodebuild "${archive_args[@]}"
 

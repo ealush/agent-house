@@ -101,6 +101,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAC_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
           MAC_PROVISIONING_PROFILE_SPECIFIER: ${{ steps.signing.outputs.profile }}
+          # "1" (a repository variable) once the profile has Push Notifications: MAC-RELEASE.md.
+          MAC_PUSH: ${{ vars.MAC_PUSH }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ steps.signing.outputs.key_file }}
