@@ -16,7 +16,7 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { statusClass, statusCounts, statusWord, unseen } from './status.ts';
-import { sessionLine } from './sessionLine.tsx';
+import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
 import { Swipe } from './Swipe.tsx';
@@ -667,6 +667,8 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
     ? [multiHost ? w.host : null, w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
     : where(w, multiHost);
   const pill = <span className={`pill ${statusClass(w) === 'idle' ? '' : statusClass(w)}`}>{statusWord(w)}</span>;
+  // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
+  const said = narrow ? null : snippet(w);
   return (
     <li data-flip={w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -687,15 +689,18 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
                 </span>
               </span>
               <span className="when">
-                <ScmMark scm={w.scm} />
-                {pill}
+                <span className="age">{age(lastActive(w), now)}</span>
+                <span className="marks">
+                  <ScmMark scm={w.scm} />
+                  {pill}
+                </span>
               </span>
             </>
           ) : (
             <>
               {/* With nothing to say in Detail, the title takes its column. */}
-              <span className={`name ${w.detail ? '' : 'solo'}`}>{w.title}</span>
-              {w.detail && <span className="detail">{w.detail}</span>}
+              <span className={`name ${said === null ? 'solo' : ''}`}>{w.title}</span>
+              {said !== null && <span className="detail">{said}</span>}
               <span className="meta">
                 {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
                 {manager && <span className="worker-pill" title={`Supervised by ${manager.title || manager.name}`}>↳ {manager.title || manager.name}</span>}

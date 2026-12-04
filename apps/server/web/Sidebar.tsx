@@ -20,6 +20,7 @@ import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
 import { unseen } from './status.ts';
 import { StatusDot } from './states.tsx';
+import { snippet } from './sessionLine.tsx';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
 
@@ -420,6 +421,8 @@ type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; ac
 
 /** A session in the sidebar: drawn again when it, or how it's shown (open, its menu, a drag over it), changed. */
 const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, api }: SideRowProps) {
+  // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
+  const said = snippet(w, active || seen);
   const { color } = look(w.agent);
   const modelLabel = shortModel(w.model);
   // Its ··· menu, from a secondary click or a finger held on the row too.
@@ -503,9 +506,13 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           <AgentLogo id={w.agent} size={13} />
         </span>
         <StatusDot key={w.status} w={w} pop={pop} />
-        <span className="name">
-          {w.pinned ? '★ ' : ''}
-          {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
+        <span className="side-text">
+          <span className="name">
+            {w.pinned ? '★ ' : ''}
+            {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
+          </span>
+          {/* Under the title, what it last said (sessionLine.tsx); its draft only once it's not the one open. */}
+          {said !== null && <span className="side-snippet">{said}</span>}
         </span>
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>

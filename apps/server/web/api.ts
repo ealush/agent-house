@@ -73,6 +73,8 @@ export type Win = {
   activity: number;
   /** The last thing said in its conversation; `at` in milliseconds. Absent until read, and for agents without a transcript. */
   reply?: { role: 'assistant' | 'user'; text: string; at: number } | null;
+  /** Text left in its box (server/drafts.ts), as lists show it: "Draft: …". Absent from older hosts. */
+  draft?: { text: string; at: number } | null;
   createdAt: number;
   panes: number;
   pinned: boolean;

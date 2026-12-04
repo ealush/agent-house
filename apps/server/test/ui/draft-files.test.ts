@@ -71,7 +71,7 @@ test('a draft left with a picture comes back with it, as a tile and its chip, an
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('Ready when you are.').waitFor({ timeout: 20_000 });
+  await page.locator('main').getByText('Ready when you are.').waitFor({ timeout: 20_000 });
   const box = page.locator('.composer textarea');
   await until(async () => (await box.inputValue()) === 'after I answered @photo.png nothing showed', 20_000, 'the draft in the box, its chip in its place');
   assert.equal(await page.locator('.composer-file').count(), 1, 'the picture is a tile again');

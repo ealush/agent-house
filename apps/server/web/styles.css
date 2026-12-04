@@ -596,12 +596,33 @@ kbd {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.side-session .name {
+.side-session .side-text {
   flex: 1;
   min-width: min(4.5em, 100%);
+  display: flex;
+  flex-direction: column;
+}
+
+.side-session .name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Under the title, what it last said (NAV-02, NAV-14): two lines, as the app's sidebar rows. */
+.side-session .side-snippet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+
+.side-session.on .side-snippet,
+.side-session.visible .side-snippet {
+  color: var(--muted);
 }
 
 
@@ -1107,9 +1128,9 @@ button.pill {
   grid-template-columns: 24px minmax(0, 1fr) auto auto;
 }
 
+/* What it last said, asks or has in its box (sessionLine.tsx snippet): words, with a command in it as code. */
 .row .detail {
-  font: var(--type-13) var(--mono);
-  font-variant-ligatures: none;
+  font-size: var(--type-13);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1188,6 +1209,24 @@ button.pill {
 .narrow .row .chip {
   width: 30px;
   height: 30px;
+}
+
+/* A phone's row: its age over its status, as the app's rows have it (NAV-14). */
+.narrow .row .when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.narrow .row .when .marks {
+  display: flex;
+  align-items: center;
+}
+
+/* Text left in a session's box, as a chat list shows a draft (sessionLine.tsx): the word in the accent. */
+.draft-label {
+  color: var(--accent);
 }
 
 .narrow .row:last-child {
@@ -9159,6 +9198,8 @@ ul.queue-items {
 
 /* A session's line in any list (sessionLine.tsx): words in the UI face, a command as code. */
 .row .sub .mono,
+.row .detail .mono,
+.side-snippet .mono,
 .switch-item .sub .mono,
 .pane-picker-text .hint .mono {
   font-family: var(--mono);
