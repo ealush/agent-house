@@ -262,4 +262,14 @@ asking the host or spending its provider's quota; Hear a Sample plays the same, 
 the host only for a voice or model the app has no sample of.
 
 Reading isn't kept going in the background yet: the app has no background audio mode.
-The web app doesn't read aloud.
+The web app reads aloud too, on a host with `voice` 2: Read Aloud (Stop Reading while it reads) in an
+agent's message menu says it by the host's reading subscription as the app's MessageReader does
+(`web/readAloud.ts`, with the session's surface): the app's passages and pieces (`web/spoken.ts`, a
+line-based reading of the Markdown with the app's rules), a piece and the next asked for at a time, the
+provider's limit waited out up to 20 s three times, this device's speed (Settings → Voice: slower,
+normal, faster, fastest; pitch kept), the app's pill (Getting Audio…, Reading Aloud, Waiting for …,
+Stop) with the toasts. The browser has no language recognizer: a passage is left out when its letters
+are another script than the voice reads (Hebrew, Arabic, Cyrillic, CJK, Hangul, Devanagari). Unlike the
+app, it keeps reading in the background and on the lock screen: Media Session plays, pauses, skips and
+stops it. The screen stays on while it reads (Screen Wake Lock), and dictation and reading keep out of
+each other's way.

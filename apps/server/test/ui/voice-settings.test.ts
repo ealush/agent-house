@@ -99,7 +99,7 @@ test('desktop: Settings → Voice: a subscription hears you, tidies, and reads a
   await page.getByRole('button', { name: 'Hear a Sample' }).click();
   await until(async () => (await played(page)).filter((p) => p === 'voice-samples/hannah-calm.m4a').length === 2, 5000, 'again');
   assert.equal(host.provider.spoken().length, 0, 'a shipped sample costs the provider nothing');
-  await page.getByText('In the app, tap or long-press an agent’s message, then Read Aloud.', { exact: false }).waitFor();
+  await page.getByText('Open an agent’s message menu (its ⋯, or a long press), then Read Aloud.', { exact: false }).waitFor();
 
   // A voice with no shipped sample is read by the host, the sample sentence.
   await host.use({ reading: { subscriptionId: host.groq, model: 'canopylabs/orpheus-v1-english', voice: 'troy', narration: null } });

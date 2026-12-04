@@ -3114,6 +3114,61 @@ a.btn {
 }
 
 /* None of the browser's popover box, just the toasts. */
+/* Read Aloud's pill (readAloud.ts), as the app's ReadingPill: what it's doing, and Stop, at the top where
+   the toasts are; they make room below it while it reads. */
+.reading-pill {
+  position: fixed;
+  z-index: 49;
+  left: 50%;
+  top: calc(14px + var(--safe-top));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 5px 5px 14px;
+  border-radius: var(--radius-full);
+  background: var(--material-chrome);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  box-shadow: var(--material-depth), var(--elev-1);
+  color: var(--text);
+  font-size: var(--type-14);
+  white-space: nowrap;
+  transition: opacity var(--dur-fade);
+}
+
+.reading-pill.out {
+  opacity: 0;
+}
+
+.reading-pill-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.reading-pill-icon .spinner {
+  width: 14px;
+  height: 14px;
+}
+
+.reading-pill-stop {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent-strong, var(--accent));
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:root:has(.reading-pill:not(.out)) .toast-stack {
+  top: calc(62px + var(--safe-top));
+}
+
 .toast-stack[popover] {
   right: auto;
   bottom: auto;
