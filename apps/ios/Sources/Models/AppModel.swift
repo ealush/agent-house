@@ -284,6 +284,14 @@ final class AppModel {
     /// Which of `FolderOpener.known` this device has, by name; nil where it has none of them.
     @ObservationIgnored var installedFolderApps: (() -> Set<String>)?
 
+    /// The modifier keys held as a click lands (the Mac), for `SceneModel.openClicked`.
+    struct ClickModifiers: OptionSet, Sendable {
+        let rawValue: Int
+        static let command = ClickModifiers(rawValue: 1)
+        static let option = ClickModifiers(rawValue: 2)
+    }
+    @ObservationIgnored var clickModifiers: (() -> ClickModifiers)?
+
     /// What this device is called without a name of its own: the system's.
     let systemName: String
 

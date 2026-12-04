@@ -985,6 +985,20 @@ final class SceneModel {
         open(key)
     }
 
+    /// A session clicked in a list. On the Mac, ⌘-click opens it in a window of its own and
+    /// ⌥-click beside the focused pane, as Claude's app does; a plain click (and anything that
+    /// can't: a note in a window, a pane on a narrow screen) opens it here.
+    func openClicked(_ key: String) {
+        let held = app.clickModifiers?() ?? []
+        if held.contains(.command), openWindow != nil, hub?.row(key) != nil {
+            openInNewWindow(key)
+        } else if held.contains(.option), !narrow {
+            run(.openAsPane(key))
+        } else {
+            open(key)
+        }
+    }
+
     /// A session in a window of its own, beside this one.
     func openInNewWindow(_ key: String) {
         guard let row = hub?.row(key) else { return }
