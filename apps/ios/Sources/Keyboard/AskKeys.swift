@@ -41,3 +41,24 @@ enum AskKey: Equatable, Sendable {
         }
     }
 }
+
+/// A key pressed in a message box while its session waits on a prompt and the box is empty
+/// (decision L): Return approves, Esc denies, a digit picks that numbered choice. Only for a
+/// permission prompt or a numbered picker the host can answer; a question dialog, a gate or a
+/// trust screen keeps its own keys, and with words in the box every key is the box's.
+enum PlainAnswer: Equatable {
+    case approve
+    case deny
+    case choose(AskDTO.ScreenOption)
+
+    init?(key: String, modifiers: KeyPress.Modifiers, ask: AskDTO?, answerable: Bool, boxEmpty: Bool) {
+        guard boxEmpty, modifiers.isEmpty, let ask, (ask.questions ?? []).isEmpty, ask.dialog == nil, ask.gate == nil, ask.trust == nil else { return nil }
+        switch key {
+        case "Enter" where answerable: self = .approve
+        case "Escape" where answerable: self = .deny
+        default:
+            guard let option = ask.options?.first(where: { $0.key == key }) else { return nil }
+            self = .choose(option)
+        }
+    }
+}
