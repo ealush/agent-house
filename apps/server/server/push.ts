@@ -15,8 +15,12 @@ import { shouldMuteAlert } from './supervision.ts';
 import { Finishes } from './finishes.ts';
 
 export type PushEvents = { waiting: boolean; done: boolean };
+/** What an alert says on this device: everything, or (private) only that a session needs you or finished, as the app's lock-screen setting. */
+export type PushPreview = 'full' | 'private';
 type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
-type Device = { subscription: Subscription; events: PushEvents; label: string; at: number };
+type Device = { subscription: Subscription; events: PushEvents; label: string; at: number; preview?: PushPreview };
+/** A private alert's title: no session's name or question on a lock screen (apns.ts apnsPayload). */
+const PRIVATE_TITLE = { waiting: 'A session needs you', done: 'A session finished' };
 
 const DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 const KEYS_FILE = join(DIR, 'vapid.json');
@@ -62,22 +66,22 @@ export class Push {
     return this.keys.publicKey;
   }
 
-  subscribe(subscription: Subscription, events: PushEvents, label: string) {
+  subscribe(subscription: Subscription, events: PushEvents, label: string, preview: PushPreview = 'full') {
     if (!subscription?.endpoint?.startsWith('https://') || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       throw new Error('invalid push subscription');
     }
-    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now() });
+    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview });
     this.persist();
   }
 
   /**
    * The browser replaced a subscription (its push service rotated it; sw.js `pushsubscriptionchange`,
-   * or the page finding the host had forgotten it): the new one keeps the old one's events and name,
-   * and the old one goes. One the host never had starts as a new device does, needs-you only.
+   * or the page finding the host had forgotten it): the new one keeps the old one's events, name and
+   * preview, and the old one goes. One the host never had starts as a new device does, needs-you only.
    */
   renew(replaces: string, subscription: Subscription, label = '') {
     const was = this.devices.get(replaces);
-    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview);
     if (replaces !== subscription.endpoint) this.unsubscribe(replaces);
   }
 
@@ -87,6 +91,11 @@ export class Push {
 
   settings(endpoint: string): PushEvents | null {
     return this.devices.get(endpoint)?.events ?? null;
+  }
+
+  /** What this device's alerts say (`full` for one the host doesn't know). */
+  preview(endpoint: string): PushPreview {
+    return this.devices.get(endpoint)?.preview ?? 'full';
   }
 
   /** Called every tick: notify on transitions into needs-you / done. */
@@ -200,10 +209,13 @@ export class Push {
     }
     // For sw.js: which event it is (a needs-you alert closes once the session moves on), and for a
     // prompt Deny can answer, its session and the ask it was about (a stale Deny never answers a newer one).
-    const web = JSON.stringify({ ...payload, event, ...(answerable && prompt ? { uid: payload.tag, ask: prompt } : {}) });
+    // `at`: when it happened, for the alert's time (a phone offline a while gets it late).
+    const full = { ...payload, event, at: Date.now(), ...(answerable && prompt ? { uid: payload.tag, ask: prompt } : {}) };
+    const web = JSON.stringify(full);
+    const quiet = JSON.stringify({ ...full, title: PRIVATE_TITLE[event], body: '' });
     for (const [endpoint, d] of this.devices) {
       if (!d.events[event]) continue;
-      webpush.sendNotification(d.subscription, web, { TTL: 600, urgency: event === 'waiting' ? 'high' : 'normal' }).catch((err) => {
+      webpush.sendNotification(d.subscription, d.preview === 'private' ? quiet : web, { TTL: 600, urgency: event === 'waiting' ? 'high' : 'normal' }).catch((err) => {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);

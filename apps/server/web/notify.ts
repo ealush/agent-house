@@ -2,6 +2,10 @@
 // the app installed to the home screen; elsewhere we fall back to in-page notifications.
 
 export type PushEvents = { waiting: boolean; done: boolean };
+/** What alerts say on this device: everything, or only that a session needs you or finished (server/push.ts). */
+export type Preview = 'full' | 'private';
+/** A device's choice: which alerts, and what they say. */
+export type PushChoice = PushEvents & { preview?: Preview };
 
 export function pushSupport(): 'ok' | 'insecure' | 'unsupported' {
   if (!window.isSecureContext) return 'insecure';
@@ -34,6 +38,11 @@ export function registerWorker() {
  * that can't be shown is no reason for the page to break. Returns the page's own, to close.
  */
 export function notifyFromPage(title: string, o: { body: string; tag: string; url: string; event: 'waiting' | 'done' }, onClick: () => void): Notification | undefined {
+  // What it says stays off a lock screen when this device asked for that (Settings → Notifications).
+  if (chosen()?.preview === 'private') {
+    title = o.event === 'waiting' ? 'A session needs you' : 'A session finished';
+    o = { ...o, body: '' };
+  }
   try {
     const n = new Notification(title, { body: o.body, tag: o.tag, icon: '/icon-512.png' });
     n.onclick = () => {
@@ -64,33 +73,39 @@ function keyBytes(base64url: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-/** This device's current opt-in, or null when it isn't subscribed. */
-export async function pushStatus(): Promise<PushEvents | null> {
+/** This device's current opt-in as the host has it, or null when it isn't subscribed. */
+export async function pushState(): Promise<{ events: PushEvents; preview: Preview } | null> {
   const reg = await registerWorker();
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return null;
-  const { events } = await post<{ events: PushEvents | null }>('/api/push/status', { endpoint: sub.endpoint });
-  return events;
+  const { events, preview } = await post<{ events: PushEvents | null; preview?: Preview }>('/api/push/status', { endpoint: sub.endpoint });
+  return events ? { events, preview: preview ?? 'full' } : null;
+}
+
+export async function pushStatus(): Promise<PushEvents | null> {
+  return (await pushState())?.events ?? null;
 }
 
 /** This device's choice, kept so a subscription the browser or the host lost is made again with it. */
 const CHOSEN = 'ah.pushEvents';
-export function chosen(): PushEvents | null {
+export function chosen(): PushChoice | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHOSEN) ?? 'null');
-    return v && (v.waiting || v.done) ? { waiting: !!v.waiting, done: !!v.done } : null;
+    return v && (v.waiting || v.done) ? { waiting: !!v.waiting, done: !!v.done, preview: v.preview === 'private' ? 'private' : 'full' } : null;
   } catch {
     return null;
   }
 }
-function choose(events: PushEvents | null) {
+function choose(events: PushChoice | null) {
   try {
     if (events) localStorage.setItem(CHOSEN, JSON.stringify(events));
     else localStorage.removeItem(CHOSEN);
   } catch {}
 }
 
-export async function enablePush(events: PushEvents): Promise<void> {
+export async function enablePush(choice: PushChoice): Promise<void> {
+  const events = { waiting: choice.waiting, done: choice.done };
+  const preview = choice.preview ?? 'full';
   const reg = registerWorker();
   if (!reg) throw new Error('Push needs HTTPS (pnpm serve) and, on iPhone/iPad, the home-screen app.');
   // Asked first, while the tap that asked is still the browser's to honour (WebKit drops it across an await).
@@ -100,8 +115,8 @@ export async function enablePush(events: PushEvents): Promise<void> {
   const sub =
     (await worker.pushManager.getSubscription()) ??
     (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
-  await post('/api/push/subscribe', { subscription: sub.toJSON(), events, label: deviceLabel() });
-  choose(events);
+  await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+  choose({ ...events, preview });
 }
 
 export async function disablePush(): Promise<void> {

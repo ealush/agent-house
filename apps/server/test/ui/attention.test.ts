@@ -234,6 +234,7 @@ async function withWorker(hash: string) {
     const real = reg.showNotification.bind(reg);
     reg.showNotification = async (title: string, o: any = {}) => {
       g.shownLog.push({ title, tag: o.tag ?? '', silent: !!o.silent });
+      g.options = { ...(g.options ?? {}), [o.tag]: { requireInteraction: !!o.requireInteraction, timestamp: o.timestamp ?? null } };
       await real(title, o);
     };
   });
@@ -255,6 +256,100 @@ test('a push about the session on screen shows no banner; one about another show
     await pushed(sw, { title: 'elsewhere needs you', body: '', tag: 'someone-else', url: '/#someone-else', event: 'waiting', badge: '1' });
     await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
     assert.deepEqual(await shownBy(sw), [{ title: 'elsewhere needs you', tag: 'someone-else', silent: true }], 'quiet: the page nudges it');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a needs-you alert stays until it’s seen, and says when it happened; finished goes as alerts do', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, sw } = await withWorker('');
+  try {
+    // No page of ah in front (one in front makes alerts quiet: it nudges instead).
+    await page.goto('about:blank');
+    await pushed(sw, { title: 'a needs you', body: '', tag: 'n-1', url: '/', event: 'waiting', at: 1_700_000_000_000 });
+    await pushed(sw, { title: 'b finished', body: '', tag: 'n-2', url: '/', event: 'done', at: 1_700_000_100_000 });
+    await until(async () => (await shownBy(sw)).length === 2, 5000, 'both alerts');
+    assert.deepEqual(await sw.evaluate(() => (self as any).options), {
+      'n-1': { requireInteraction: true, timestamp: 1_700_000_000_000 },
+      'n-2': { requireInteraction: false, timestamp: 1_700_000_100_000 },
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+const toggle = (page: Page, name: string) => page.locator('label.check', { hasText: new RegExp(`^${name}`) }).locator('input');
+
+/** Settings → Notifications, with the browser's push stood in for (a headless one can't subscribe). */
+async function notifications(o: { permission?: NotificationPermission; chosen?: object; subscribes?: boolean } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  if (o.permission !== 'denied') await ctx.grantPermissions(['notifications']);
+  const endpoint = `https://push.example/settings-${++n}`;
+  await ctx.addInitScript(
+    ({ endpoint, o }) => {
+      if (o.permission) Object.defineProperty(Notification, 'permission', { get: () => o.permission, configurable: true });
+      if (o.chosen) localStorage.setItem('ah.pushEvents', JSON.stringify(o.chosen));
+      const w = window as any;
+      w.canSubscribe = o.subscribes !== false;
+      w.subscribed = null;
+      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => ((w.subscribed = null), true) };
+      PushManager.prototype.getSubscription = async () => w.subscribed;
+      PushManager.prototype.subscribe = async () => {
+        if (!w.canSubscribe) throw new DOMException('push service unavailable', 'AbortError');
+        return (w.subscribed = sub) as any;
+      };
+    },
+    { endpoint, o },
+  );
+  const page = await ctx.newPage();
+  await page.goto(`${url}#settings/notifications`, { waitUntil: 'domcontentloaded' });
+  await page.getByText('Needs you', { exact: true }).waitFor();
+  const host = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json();
+  return { ctx, page, endpoint, host };
+}
+
+test('Settings says when the browser blocks ah’s notifications, and the switches wait for it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await notifications({ permission: 'denied' });
+  try {
+    await page.locator('.notify-off', { hasText: 'blocked for ah in this browser' }).waitFor();
+    assert.equal(await toggle(page, 'Needs you').isDisabled(), true);
+    await shot(page, 'notify-blocked.png');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a subscription lost says so; Turn On Again subscribes with what was chosen, its contents hidden too', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, endpoint, host } = await notifications({ chosen: { waiting: true, done: true, preview: 'private' }, subscribes: false });
+  try {
+    const off = page.locator('.notify-off', { hasText: 'subscription was lost' });
+    await off.waitFor();
+    await shot(page, 'notify-lost.png');
+    await page.evaluate(() => ((window as any).canSubscribe = true));
+    await off.getByRole('button', { name: 'Turn On Again' }).click();
+    await off.waitFor({ state: 'detached' });
+    assert.deepEqual(await host(), { events: { waiting: true, done: true }, preview: 'private' });
+    await toggle(page, 'Hide what they say').click();
+    await until(async () => (await host()).preview === 'full', 5000, 'shown again');
+    assert.equal(await toggle(page, 'Hide what they say').isChecked(), false);
+  } finally {
+    await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
+    await ctx.close();
+  }
+});
+
+test('the page’s own notification keeps what it says off the lock screen when that was chosen', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await open();
+  try {
+    await page.evaluate(() => {
+      localStorage.setItem('ah.pushEvents', JSON.stringify({ waiting: true, done: false, preview: 'private' }));
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await asking();
+    await until(async () => (await made(page)).length > 0, 30_000, 'the notification');
+    assert.deepEqual(await made(page), ['A session needs you']);
   } finally {
     await ctx.close();
   }
