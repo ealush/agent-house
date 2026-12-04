@@ -1334,3 +1334,113 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
   }
   assert.deepEqual(found, []);
 });
+
+test('desktop: Escape in the palette steps back one level: the search, then out of a category, then closed', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row').first().waitFor();
+  await page.keyboard.press('Control+Shift+P');
+  const dialog = page.locator('dialog.palette-tree[open]');
+  const input = dialog.locator('input');
+  const crumbs = () => dialog.locator('.palette-crumbs button').allInnerTexts();
+  await input.fill('go to');
+  await dialog.locator('.cmd-row.on', { hasText: 'Go to' }).waitFor();
+  await page.keyboard.press('Enter');
+  await until(async () => (await crumbs()).join(' › ') === 'Commands › Go to', 3000, 'into Go to');
+  await input.fill('inb');
+  await page.keyboard.press('Escape');
+  assert.equal(await input.inputValue(), '', 'the first Escape clears the search');
+  assert.deepEqual(await crumbs(), ['Commands', 'Go to']);
+  await page.keyboard.press('Escape');
+  await until(async () => (await crumbs()).length === 1, 3000, 'the second steps out of Go to');
+  assert.equal(await dialog.count(), 1, 'still open at the top');
+  await page.keyboard.press('Escape');
+  await page.locator('.palette-tree').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a shortcut doesn't run behind an open menu; once it's closed, it does", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.side-session', { hasText: 'zz-idle' }).first().click();
+  await page.locator('.session-body').first().waitFor();
+  await page.keyboard.press('Control+Alt+.');
+  const menu = page.locator('[role="menu"]');
+  await menu.first().waitFor();
+  await page.keyboard.press('Control+Shift+1');
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('h1.page-title', { hasText: 'Inbox' }).count(), 0, 'Inbox opened behind the menu');
+  assert.ok(await menu.first().isVisible(), 'the menu is still there');
+  await page.keyboard.press('Escape');
+  await menu.first().waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+1');
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: Escape on a question's choice hands the keyboard back to the box", { skip, timeout: 90_000 }, async () => {
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-agent-esc', 'claude');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const { page, errors } = await open(ctx);
+  await page.locator('.card-needs', { hasText: 'zz-agent-esc' }).waitFor({ timeout: 30_000 });
+  await page.locator('.side-session', { hasText: 'zz-agent-esc' }).first().click();
+  const panel = page.locator('.approval .ask-panel');
+  await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1600);
+  await page.keyboard.press('ArrowDown');
+  assert.match(await focused(page), /button\.ask-option/);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  assert.match(await focused(page), /textarea/, 'Escape put the keyboard back in the box');
+  // The stand-in has no transcript: its conversation's prompts are a 404.
+  assert.deepEqual(errors.filter((e) => !/404/.test(e)), []);
+  await ctx.close();
+  ah.tmux('kill-window', '-t', 'it:zz-agent-esc');
+});
+
+test("desktop: the shortcut table dims what can't run here", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row').first().waitFor();
+  await page.keyboard.press('Control+Shift+/');
+  const row = (name: string) => page.locator('.keymap tr', { has: page.locator('.keymap-name', { hasText: new RegExp(`^${name}$`) }) });
+  await row('Approve').waitFor();
+  // From the Inbox: no session to approve, no split to close a pane of.
+  assert.match(String(await row('Approve').getAttribute('class')), /unavailable/);
+  assert.match(String(await row('Close pane').getAttribute('class')), /unavailable/);
+  assert.doesNotMatch(String(await row('New session').getAttribute('class')), /unavailable/);
+  assert.match(await row('Approve').locator('.keymap-when').innerText(), /Not available here/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a two-key chord, recorded in the table (⌃K then ⌃S), runs its command; the first key alone, or Escape between, runs nothing', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row').first().waitFor();
+  await page.keyboard.press('Control+Shift+/');
+  const row = page.locator('.keymap tr', { has: page.locator('.keymap-name', { hasText: /^Toggle sidebar$/ }) });
+  await row.locator('.keymap-bind').click();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+s');
+  await page.keyboard.press('Enter');
+  assert.equal((await row.locator('.keymap-bind').innerText()).replace(/\s+/g, ''), 'CtrlKCtrlS');
+  await page.keyboard.press('Escape');
+  await page.locator('.keymap').waitFor({ state: 'detached' });
+  const sidebar = page.locator('.sidebar');
+  assert.ok(await sidebar.isVisible());
+  // ⌃K, then Escape: nothing waits for a second key any more.
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+s');
+  await page.waitForTimeout(400);
+  assert.ok(await sidebar.isVisible(), 'Escape cancelled the chord');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+s');
+  await sidebar.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

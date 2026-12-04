@@ -18,13 +18,17 @@ export type Chord = {
   ctrl?: boolean;
   alt?: boolean;
   shift?: boolean;
+  /** A second key pressed after this one, like VS Code's ⌃K ⌃S (the app's two-key chords). One step at most. */
+  then?: Chord;
 };
 
-/** A chord as the keymap writes it: "ctrl+shift+p", "alt+meta+n", "ctrl+shift+Space". */
+/** A chord as the keymap writes it: "ctrl+shift+p", "alt+meta+n", "ctrl+shift+Space"; a two-key one "ctrl+k ctrl+s". */
 export function chordFromText(text: string): Chord {
-  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(text)!;
+  const [step, next] = text.split(' ');
+  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(step)!;
   const chord: Chord = { key: key === 'Space' ? ' ' : key };
   for (const mod of mods.split('+')) if (mod) chord[mod as 'ctrl'] = true;
+  if (next) chord.then = chordFromText(next);
   return chord;
 }
 
@@ -779,13 +783,18 @@ export function chordFromEvent(e: {
   };
 }
 
+/** The first key needs Ctrl, Alt or Super (a bare key is text); a second key may be bare, but never Escape, which cancels. */
 export function chordUsable(c: Chord): boolean {
-  return !!(c.meta || c.ctrl || c.alt);
+  return !!(c.meta || c.ctrl || c.alt) && (!c.then || (!!c.then.key && c.then.key !== 'Escape' && !c.then.then));
 }
 
 export function chordsEqual(a: Chord, b: Chord): boolean {
-  return a.key === b.key && !!a.meta === !!b.meta && !!a.ctrl === !!b.ctrl && !!a.alt === !!b.alt && !!a.shift === !!b.shift;
+  const same = a.key === b.key && !!a.meta === !!b.meta && !!a.ctrl === !!b.ctrl && !!a.alt === !!b.alt && !!a.shift === !!b.shift;
+  return same && (a.then && b.then ? chordsEqual(a.then, b.then) : !a.then && !b.then);
 }
+
+/** The first key of a chord alone. */
+const leadOf = (c: Chord): Chord => ({ key: c.key, meta: c.meta, ctrl: c.ctrl, alt: c.alt, shift: c.shift });
 
 export type Overrides = Partial<Record<CommandId, Chord[] | null>>;
 
@@ -798,6 +807,8 @@ function parseChord(value: unknown): Chord | null {
   if (v.ctrl === true) chord.ctrl = true;
   if (v.alt === true) chord.alt = true;
   if (v.shift === true) chord.shift = true;
+  const next = v.then ? parseChord(v.then) : null;
+  if (next && !next.then) chord.then = next;
   return chord;
 }
 
@@ -847,6 +858,18 @@ export function matchShortcut(
   return null;
 }
 
+/** This key starts a two-key chord here: the next key finishes it (or Escape drops it). */
+export function startsSequence(chord: Chord, scope: Scope, overrides: Overrides = {}): boolean {
+  if (scope === 'ask' || !chordUsable(chord)) return false;
+  return COMMANDS.some((cmd) => cmd.scopes.includes(scope) && resolveChords(cmd.id, overrides).some((c) => c.then && chordsEqual(leadOf(c), chord)));
+}
+
+/** The command `lead` then `next` runs here, or null. */
+export function completeSequence(lead: Chord, next: Chord, scope: Scope, overrides: Overrides = {}): CommandId | null {
+  const full = { ...leadOf(lead), then: next };
+  return COMMANDS.find((cmd) => cmd.scopes.includes(scope as Exclude<Scope, 'ask'>) && resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, full)))?.id ?? null;
+}
+
 const FIELD_WHEN: Record<FieldEdge, string> = {
   start: 'only from the start of the text',
   end: 'only from the end of the text',
@@ -888,6 +911,7 @@ const MAC_KEY: Record<string, string> = { Enter: '↩', Backspace: '⌫', Tab: '
 export const returnKey = (mac = isMac()) => (mac ? '↩' : '↵');
 
 export function formatChord(c: Chord, mac: boolean): string {
+  if (c.then) return `${formatChord(leadOf(c), mac)} ${formatChord(c.then, mac)}`;
   const key = (mac && MAC_KEY[c.key]) || KEY_LABEL[c.key] || (c.key.length === 1 ? c.key.toUpperCase() : c.key);
   // Apple's order: ⌃ ⌥ ⇧ ⌘.
   if (mac) return `${c.ctrl ? '⌃' : ''}${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.meta ? '⌘' : ''}${key}`;
@@ -922,10 +946,14 @@ export function chordParts(c: Chord, mac = isMac()): string[] {
 }
 
 export function bindingError(id: CommandId, chord: Chord, overrides: Overrides, mac = false): string | null {
-  if (!chordUsable(chord)) return 'Use Ctrl, Alt, or Super together with another key.';
+  if (!chordUsable(chord)) return chord.then && chordUsable(leadOf(chord)) ? "The second key can't be Escape." : 'Use Ctrl, Alt, or Super together with another key.';
   for (const cmd of COMMANDS) {
     if (cmd.id === id) continue;
-    if (resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, chord))) return `${formatChord(chord, mac)} is already ${cmd.label}.`;
+    for (const c of resolveChords(cmd.id, overrides)) {
+      // Taken outright, or a key one of them would run before the other's second key came.
+      if (chordsEqual(c, chord)) return `${formatChord(chord, mac)} is already ${cmd.label}.`;
+      if (!!c.then !== !!chord.then && chordsEqual(leadOf(c), leadOf(chord))) return `${formatChord(leadOf(chord), mac)} already starts ${cmd.label} (${formatChord(c, mac)}).`;
+    }
   }
   return null;
 }
@@ -1005,7 +1033,8 @@ export function isOverridden(id: CommandId, overrides: Overrides = loadOverrides
 
 export function shortcutContext(target: EventTarget | null, root: { querySelector(sel: string): unknown } | null = typeof document === 'undefined' ? null : document): Scope {
   if (root?.querySelector('dialog.ask[open]')) return 'ask';
-  if (root?.querySelector('dialog[open]')) return 'dialog';
+  // An open menu (React Aria's, a popover's) keeps the keys to itself, as a dialog does.
+  if (root?.querySelector('dialog[open]') || root?.querySelector('[role="menu"]')) return 'dialog';
   const candidate = target as unknown as { closest?: (sel: string) => unknown } | null;
   if (candidate && typeof candidate.closest === 'function') {
     if (candidate.closest('.xterm')) return 'terminal';
@@ -1095,7 +1124,7 @@ export function chordsFor(mods: Mods, mac: boolean, overrides: Overrides = {}): 
   const out: Array<{ id: CommandId; label: string; key: string }> = [];
   for (const cmd of COMMANDS) {
     if (!handlers.get(cmd.id)?.size) continue;
-    const c = resolveChords(cmd.id, overrides).find((c) => (mac ? true : !c.meta) && !!c.ctrl === mods.ctrl && !!c.alt === mods.alt && !!c.shift === mods.shift && !!c.meta === mods.meta);
+    const c = resolveChords(cmd.id, overrides).find((c) => !c.then && (mac ? true : !c.meta) && !!c.ctrl === mods.ctrl && !!c.alt === mods.alt && !!c.shift === mods.shift && !!c.meta === mods.meta);
     if (c) out.push({ id: cmd.id, label: cmd.label, key: chordParts(c).at(-1)! });
   }
   return out.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
@@ -1130,6 +1159,15 @@ export function setShortcutCapture(fn: ((e: KeyboardEvent) => void) | null) {
   capture = fn;
 }
 
+/** The first key of a two-key chord, while the second is awaited. */
+let lead: Chord | null = null;
+
+function setLead(next: Chord | null) {
+  lead = next;
+  // WhichKey lists what the second key can be.
+  globalThis.dispatchEvent?.(new CustomEvent('ah:chord-lead', { detail: next }));
+}
+
 export function handleShortcutKey(e: KeyboardEvent) {
   if (e.repeat || e.isComposing) return;
   // AltGr reports as Ctrl+Alt on some systems; it types characters, never commands.
@@ -1141,10 +1179,37 @@ export function handleShortcutKey(e: KeyboardEvent) {
     return;
   }
   const scope = shortcutContext(e.target);
-  const id = matchShortcut(e, scope, loadOverrides(), scope === 'field' ? fieldState(e.target) : {});
-  if (!id || !runCommand(id)) return;
+  const overrides = loadOverrides();
+  if (lead) {
+    // A modifier on its own is the second key on its way.
+    const next = chordFromEvent(e);
+    if (!next) return;
+    const first = lead;
+    setLead(null);
+    // The second key is the chord's either way, Escape (which only cancels) included.
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.key === 'Escape' ? null : completeSequence(first, next, scope, overrides);
+    if (id) runCommand(id);
+    return;
+  }
+  const id = matchShortcut(e, scope, overrides, scope === 'field' ? fieldState(e.target) : {});
+  if (!id) {
+    const chord = chordFromEvent(e);
+    if (!chord || !startsSequence(chord, scope, overrides)) return;
+    setLead(chord);
+  } else if (!runCommand(id)) return;
   e.preventDefault();
   e.stopPropagation();
+}
+
+/** What can follow `first` in a two-key chord right now: WhichKey's list while one is awaited. */
+export function continuations(first: Chord, mac: boolean, overrides: Overrides = loadOverrides()): Array<{ id: CommandId; label: string; key: string }> {
+  return COMMANDS.flatMap((cmd) => {
+    if (!handlers.get(cmd.id)?.size) return [];
+    const c = resolveChords(cmd.id, overrides).find((c) => c.then && chordsEqual(leadOf(c), first));
+    return c?.then ? [{ id: cmd.id, label: cmd.label, key: formatChord(c.then, mac) }] : [];
+  });
 }
 
 /** A command's label, the same words wherever it is offered: menus, the palette, the shortcut table. */

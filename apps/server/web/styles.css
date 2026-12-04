@@ -8583,6 +8583,26 @@ ul.queue-items {
   font-weight: 600;
 }
 
+/* What can't run here right now, in the shortcut table: greyed, as the app's list (still rebindable). */
+.keymap-table tr.unavailable .keymap-name,
+.keymap-table tr.unavailable .keymap-bind kbd {
+  color: var(--muted);
+}
+
+.keymap-table tr.unavailable .keymap-bind kbd {
+  background: transparent;
+}
+
+.keymap-off {
+  color: var(--muted);
+}
+
+/* The gap between the two keys of a two-key chord (⌃K ⌃S). */
+.keycaps-then {
+  display: inline-block;
+  width: 6px;
+}
+
 /* Recent, then All commands, at the palette's top (as the app's palette). */
 .palette-section {
   padding: 10px 10px 4px;

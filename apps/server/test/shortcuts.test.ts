@@ -275,3 +275,28 @@ test('which-key lists only mounted commands answering the held modifiers', async
     off.forEach((f) => f());
   }
 });
+
+test('a two-key chord: its first key alone runs nothing and starts it; the second finishes it; it round-trips through storage', async () => {
+  const { startsSequence, completeSequence, readOverrides, formatChord, bindingError, chordUsable } = await import('../web/shortcuts.ts');
+  const seq: Chord = { key: 'k', ctrl: true, then: { key: 's', ctrl: true } };
+  const overrides = { 'toggle-sidebar': [seq] } as const;
+  assert.equal(press('k', { ctrlKey: true }, 'app', overrides), null, 'the first key alone runs nothing');
+  assert.ok(startsSequence({ key: 'k', ctrl: true }, 'app', overrides));
+  assert.ok(!startsSequence({ key: 'k', ctrl: true }, 'ask', overrides), 'an ask owns the keyboard');
+  assert.equal(completeSequence({ key: 'k', ctrl: true }, { key: 's', ctrl: true }, 'app', overrides), 'toggle-sidebar');
+  assert.equal(completeSequence({ key: 'k', ctrl: true }, { key: 's' }, 'app', overrides), null);
+  assert.equal(formatChord(seq, true), '⌃K ⌃S');
+  assert.equal(formatChord(seq, false), 'Ctrl+K Ctrl+S');
+  assert.deepEqual(readOverrides(JSON.stringify(overrides)), overrides, 'kept with its second key');
+  // A bare second key is fine; Escape can't be one (it cancels).
+  assert.ok(chordUsable({ key: 'k', ctrl: true, then: { key: 's' } }));
+  assert.ok(!chordUsable({ key: 'k', ctrl: true, then: { key: 'Escape' } }));
+  // Its first key can't also be a chord of its own: one would run before the other's second key came.
+  assert.match(String(bindingError('toggle-sidebar', { key: 'x', ctrl: true, alt: true, then: { key: 's' } }, {})), /already starts|Stop the turn/);
+});
+
+test('an open menu keeps the keys to itself, as a dialog does', () => {
+  const root = (open: string) => ({ querySelector: (sel: string) => (sel.split(', ').includes(open) ? {} : null) });
+  assert.equal(shortcutContext(null, root('[role="menu"]')), 'dialog');
+  assert.equal(shortcutContext(null, root('none')), 'app');
+});

@@ -9,12 +9,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { COMMANDS, type Chord } from '../web/shortcuts.ts';
 
-/** A chord as the keymap writes it: modifiers in Apple's order (⌃ ⌥ ⇧ ⌘), then the key ("Space" for " "). */
-const chordText = (c: Chord) => [c.ctrl && 'ctrl', c.alt && 'alt', c.shift && 'shift', c.meta && 'meta', c.key === ' ' ? 'Space' : c.key].filter(Boolean).join('+');
+/** A chord as the keymap writes it: modifiers in Apple's order (⌃ ⌥ ⇧ ⌘), then the key ("Space" for " "); a two-key chord's steps spaced. */
+const chordText = (c: Chord): string =>
+  [c.ctrl && 'ctrl', c.alt && 'alt', c.shift && 'shift', c.meta && 'meta', c.key === ' ' ? 'Space' : c.key].filter(Boolean).join('+') + (c.then ? ` ${chordText(c.then)}` : '');
 function chordFromText(text: string): Chord {
-  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(text)!;
+  const [step, next] = text.split(' ');
+  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(step)!;
   const chord: Chord = { key: key === 'Space' ? ' ' : key };
   for (const mod of mods.split('+').filter(Boolean)) chord[mod as 'ctrl' | 'alt' | 'shift' | 'meta'] = true;
+  if (next) chord.then = chordFromText(next);
   return chord;
 }
 

@@ -5,6 +5,7 @@ import {
   chordParts,
   modLabel,
   chordsFor,
+  continuations,
   formatChord,
   handleShortcutKey,
   hintChord,
@@ -64,6 +65,15 @@ export function Keycaps({ chord, keys }: { chord?: Chord; keys?: string[] }) {
       {parts.map((part, i) => (
         <kbd key={i}>{part}</kbd>
       ))}
+      {/* A two-key chord: its second key after a gap ("⌃K ⌃S"). */}
+      {chord?.then && (
+        <>
+          <span className="keycaps-then" aria-hidden />
+          {chordParts(chord.then).map((part, i) => (
+            <kbd key={`then${i}`}>{part}</kbd>
+          ))}
+        </>
+      )}
     </span>
   );
 }
@@ -125,16 +135,26 @@ export function ConfirmKeys() {
  */
 // Memoized, as Shortcuts: no props, its own state; the app's redraws pass it by.
 export const WhichKey = memo(function WhichKey() {
-  const [shown, setShown] = useState<{ mods: string[]; items: ReturnType<typeof chordsFor> } | null>(null);
+  const [shown, setShown] = useState<{ mods: string[]; items: ReturnType<typeof chordsFor>; then?: boolean } | null>(null);
   useEffect(() => {
     let timer: number | undefined;
+    // The first key of a two-key chord is down: its list stays until the second key comes.
+    let waiting = false;
     const reset = () => {
       window.clearTimeout(timer);
       timer = undefined;
       setShown(null);
     };
+    const lead = (e: Event) => {
+      const first = (e as CustomEvent<Chord | null>).detail;
+      waiting = !!first;
+      reset();
+      if (first) timer = window.setTimeout(() => setShown({ mods: chordParts(first), items: continuations(first, isMac()), then: true }));
+    };
+    const up = () => !waiting && reset();
     const down = (e: KeyboardEvent) => {
       const modOnly = ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key);
+      if (waiting) return;
       if (!modOnly || e.repeat) {
         if (!modOnly) reset();
         return;
@@ -150,20 +170,22 @@ export const WhichKey = memo(function WhichKey() {
       }, 650);
     };
     window.addEventListener('keydown', down, true);
-    window.addEventListener('keyup', reset, true);
+    window.addEventListener('keyup', up, true);
     window.addEventListener('blur', reset);
+    window.addEventListener('ah:chord-lead', lead);
     return () => {
       window.removeEventListener('keydown', down, true);
-      window.removeEventListener('keyup', reset, true);
+      window.removeEventListener('keyup', up, true);
       window.removeEventListener('blur', reset);
+      window.removeEventListener('ah:chord-lead', lead);
       window.clearTimeout(timer);
     };
   }, []);
   if (!shown) return null;
   return (
-    <div className="whichkey" role="status" aria-label="Shortcuts for these keys">
+    <div className="whichkey" role="status" aria-label={shown.then ? 'Waiting for the second key' : 'Shortcuts for these keys'}>
       <div className="whichkey-head">
-        <Keycaps keys={shown.mods} /> <span>+</span>
+        <Keycaps keys={shown.mods} /> <span>{shown.then ? '…' : '+'}</span>
       </div>
       <ul>
         {shown.items.map((it) => (
