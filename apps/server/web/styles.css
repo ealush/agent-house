@@ -302,7 +302,7 @@ html {
 }
 
 /* Secondary labels need stronger ink when their ground can change under them. */
-:where(.sidebar, .nav-group, .icon-btn.round, .tabbar, .tabdock-cmd, .menu, .popover, .toast, .whichkey, .seg-tabs, .sheet-bar, .sheet-cancel, .press-list, .composer-options) {
+:where(.sidebar, .nav-group, .icon-btn.round, .tabbar, .tabdock-round, .menu, .popover, .toast, .whichkey, .seg-tabs, .sheet-bar, .sheet-cancel, .press-list, .composer-options) {
   --muted: var(--glass-secondary);
   --faint: var(--glass-secondary);
 }
@@ -2004,7 +2004,7 @@ a.side-session {
 }
 
 /* As tall as the bar it sits beside, and round. */
-.tabdock-cmd {
+.tabdock-round {
   flex: none;
   width: 60px;
   display: grid;
@@ -2020,9 +2020,29 @@ a.side-session {
   transition: transform var(--dur-1) var(--ease), color var(--dur-1);
 }
 
-.tabdock-cmd:active {
+.tabdock-round:active {
   transform: scale(0.94);
   color: var(--text);
+}
+
+/* Search is the tab you're on. */
+.tabdock-round.on {
+  color: var(--accent);
+}
+
+/* The field Search's tap focuses inside the tap (App.tsx searchProxy), so iOS raises the keyboard
+   then; the search field takes it over once it's on the page. Never seen, never zoomed into. */
+.search-proxy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: max(16px, 1em);
+  pointer-events: none;
 }
 
 /* ---------- key bar */
@@ -9759,19 +9779,24 @@ li:first-child > .palette-section {
   view-transition-name: ah-tabbar;
 }
 
-.narrow .main > .tabdock > .tabdock-cmd {
-  view-transition-name: ah-tabcmd;
+.narrow .main > .tabdock > .tabdock-round {
+  view-transition-name: ah-tabround;
+}
+
+/* Search's tab on the Inbox: the title's word turns from Inbox to Search in place (App.tsx). */
+:root[data-vt-search] .narrow .main > .page .page-title {
+  view-transition-name: ah-title;
 }
 
 ::view-transition-old(ah-tabbar),
-::view-transition-old(ah-tabcmd) {
+::view-transition-old(ah-tabround) {
   display: none;
 }
 
 ::view-transition-new(ah-tabbar),
 ::view-transition-group(ah-tabbar),
-::view-transition-new(ah-tabcmd),
-::view-transition-group(ah-tabcmd) {
+::view-transition-new(ah-tabround),
+::view-transition-group(ah-tabround) {
   animation: none;
 }
 
@@ -9781,7 +9806,7 @@ li:first-child > .palette-section {
   clip-path: inset(0 round 999px);
 }
 
-::view-transition-group(ah-tabcmd) {
+::view-transition-group(ah-tabround) {
   clip-path: inset(0 round 50%);
 }
 

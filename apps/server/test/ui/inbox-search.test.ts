@@ -65,13 +65,15 @@ test("phone: the Inbox's search lists sessions and History, filters, opens a row
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
-  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Review']);
+  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
   // Not searching yet: the Inbox's own sections, and no History.
   assert.equal(await page.locator('.history-row').count(), 0);
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
 
+  // Search is a tab apart at the bar's end (phone-tabs.test.ts), its field the Inbox's search.
+  const searchTab = page.locator('.tabdock').getByRole('button', { name: 'Search', exact: true });
   const field = page.getByLabel('Search sessions and conversations');
-  await field.tap();
+  await searchTab.tap();
   const lists = page.locator('.search-lists');
   await lists.locator('.section-label', { hasText: 'Sessions' }).waitFor();
   await lists.locator('.section-label', { hasText: 'History' }).waitFor();
@@ -91,7 +93,7 @@ test("phone: the Inbox's search lists sessions and History, filters, opens a row
   await row.tap();
   await page.waitForFunction(() => location.hash.length > 1);
   await page.getByRole('button', { name: /back/i }).first().tap();
-  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.locator('h1.page-title', { hasText: 'Search' }).waitFor();
   assert.equal(await field.inputValue(), 'login');
   await lists.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
   assert.equal(await lists.locator('.rows .row', { hasText: 'Write the release notes' }).count(), 0);
@@ -100,21 +102,27 @@ test("phone: the Inbox's search lists sessions and History, filters, opens a row
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
   await page.getByRole('button', { name: 'Cancel' }).tap();
   await page.locator('.search-lists').waitFor({ state: 'detached' });
-  assert.equal(await field.inputValue(), '');
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.locator('.rows .row', { hasText: 'Write the release notes' }).waitFor();
   assert.equal(await page.locator('.history-row').count(), 0);
+  await page.waitForFunction(() => !document.documentElement.dataset.vt);
+  await searchTab.tap();
+  assert.equal(await field.inputValue(), '', 'Cancel let the words go');
 
-  // An empty field let go of leaves search too, but a press on a row still opens it.
-  await field.tap();
+  // With nothing typed, a press on a row still opens it, and Back comes back to Search.
   await lists.waitFor();
   await lists.locator('.rows .row', { hasText: 'Write the release notes' }).tap();
   await page.waitForFunction(() => location.hash.length > 1);
   await page.getByRole('button', { name: /back/i }).first().tap();
-  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await page.locator('h1.page-title', { hasText: 'Search' }).waitFor();
   await lists.waitFor();
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
+  // A tab, not a field: letting the field go leaves Search up, as the app's Search tab is, until Cancel.
   await field.tap();
   await page.locator('h1.page-title').tap();
+  await page.waitForTimeout(300);
+  assert.equal(await lists.isVisible(), true, 'still searching');
+  await page.getByRole('button', { name: 'Cancel' }).tap();
   await lists.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
