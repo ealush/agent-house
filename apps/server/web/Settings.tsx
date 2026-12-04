@@ -13,7 +13,7 @@ import { SearchSettingsPanel } from './SearchSettings.tsx';
 import { AppearancePanel } from './Appearance.tsx';
 import { SystemPanel } from './System.tsx';
 import { AgentsPanel } from './AgentsSettings.tsx';
-import { ShortcutsPanel } from './shortcuts.tsx';
+import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
 import { openSection, placeSettingsScroll, SECTIONS, sectionHash, useSectionPart, type Section } from './settingsMenu.ts';

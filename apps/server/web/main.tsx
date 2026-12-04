@@ -71,6 +71,7 @@ import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
 import { isNetworkError } from './errors.ts';
 import { loadMenus } from './AhMenu.tsx';
+import { loadCommandViews } from './shortcuts.tsx';
 
 /** A crash shows what happened and a way out, never a blank screen. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -147,6 +148,8 @@ whenIdle(() => void installWorker()?.catch(() => {}));
 whenIdle(() => void loadMenus().catch(() => {}));
 // New session (App.tsx), so it opens at once.
 whenIdle(() => void import('./NewDialog.tsx').catch(() => {}));
+// The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
+whenIdle(() => void loadCommandViews().catch(() => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>

@@ -35,10 +35,13 @@ test('the critical path stays under its budget, and the font is preloaded', { ti
     const kib = scripts.reduce((n, f) => n + brotliCompressSync(readFileSync(join(dist!, f))).length, 0) / 1024;
     console.log(`critical path: ${scripts.length} scripts, ${kib.toFixed(1)} KiB brotli (budget ${ENTRY_BUDGET})`);
     assert.ok(kib <= ENTRY_BUDGET, `${kib.toFixed(1)} KiB of script before the page runs, over ${ENTRY_BUDGET}`);
-    assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|TerminalSurface|GuiSurface|NewDialog/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
+    assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|TerminalSurface|GuiSurface|NewDialog|CommandPalette/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
     // New session is fetched once the page is idle, or when it opens: not part of the entry (its own words aren't there).
     const critical = scripts.map((f) => readFileSync(join(dist!, f), 'utf8')).join('\n');
     assert.ok(!critical.includes('Session started. The first message did not send.'), 'New session is in the entry');
+    // What each command does is read in the palette and the shortcut table, which load it themselves.
+    const described = scripts.filter((f) => readFileSync(join(dist!, f), 'utf8').includes('Search the actions you can run right now'));
+    assert.deepEqual(described, [], "the commands' sentences load with the palette, not the page");
     assert.match(html, /<link rel="preload" as="font" type="font\/woff2" crossorigin(="")? href="\/assets\/rubik-latin-wght-normal-[\w-]+\.woff2">/);
   } finally {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
