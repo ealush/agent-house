@@ -7107,6 +7107,81 @@ ul.queue-items {
   overflow: hidden;
 }
 
+/* Hold to dictate (micHold.ts): the mic is held, not scrolled or long-pressed for a callout; it swells under
+   the finger; two hints float over it: slide up to lock, left to cancel. */
+.mic-btn {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.mic-btn.held {
+  transform: scale(1.12);
+}
+
+.mic-hold {
+  position: fixed;
+  z-index: 60;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.mic-hold-lock,
+.mic-hold-cancel {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--elev-2);
+  color: var(--muted);
+  font-size: var(--type-13);
+  white-space: nowrap;
+  transition: color var(--dur-1), border-color var(--dur-1);
+}
+
+/* The app's: a narrow capsule, the lock over a chevron, its centre 64 above the mic's. */
+.mic-hold-lock {
+  left: 0;
+  bottom: 8px;
+  flex-direction: column;
+  gap: 4px;
+  width: 36px;
+  padding: 9px 0;
+  justify-content: center;
+  transform: translate(-50%, 0);
+}
+
+.mic-hold-lock svg:last-of-type {
+  order: -1;
+}
+
+.mic-hold-lock.locked,
+.mic-hold.locked .mic-hold-lock {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.mic-hold.locked .mic-hold-cancel {
+  display: none;
+}
+
+/* Beside it, toward the side you slide to cancel. */
+.mic-hold-cancel {
+  right: 34px;
+  top: -12px;
+}
+
+.mic-hold-cancel.near {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 /* The host writing down what was said: the mic waits, breathing, until the words are in. */
 .icon-btn.writing {
   color: var(--accent);

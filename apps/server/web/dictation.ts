@@ -223,16 +223,23 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     );
   }
 
+  /** Done speaking (✓, the mic again, a held mic let go): the words go in. */
+  function finish() {
+    if (phase !== 'listening') return;
+    // ✓ in a box that was empty: what's said is the message, sent once it's written.
+    if (emptyAtStart.current && !whenWritten.current) whenWritten.current = { pressed: false };
+    if (dictation.current) dictation.current.finish();
+    else if (recognition.current) recognition.current.stop();
+    else soon.current = 'finish';
+  }
+
   function toggle() {
-    if (phase === 'writing') return;
-    if (phase === 'listening') {
-      // ✓ in a box that was empty: what's said is the message, sent once it's written.
-      if (emptyAtStart.current && !whenWritten.current) whenWritten.current = { pressed: false };
-      if (dictation.current) dictation.current.finish();
-      else if (recognition.current) recognition.current.stop();
-      else soon.current = 'finish';
-      return;
-    }
+    if (phase === 'listening') finish();
+    else start();
+  }
+
+  function start() {
+    if (phase !== 'idle') return;
     const settings = heardBy(host);
     emptyAtStart.current = latest.current.empty?.() ?? !latest.current.text.trim();
     disarm();
@@ -264,5 +271,5 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     setPhase('idle');
   }
 
-  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', armed, heard, levels: levels as Levels, toggle, cancel, arm };
+  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', armed, heard, levels: levels as Levels, toggle, start, finish, cancel, arm };
 }

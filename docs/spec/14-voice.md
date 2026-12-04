@@ -203,7 +203,11 @@ recording may take four minutes to arrive.
   the words are in; pressed again, they stay. ✓ in a box that was empty sends what's said once it's
   written (#243). A failure, nothing heard, ✕, or an edit to the live words (unless Send was
   pressed) drops it. The first press after the page loads asks the host's settings (3 s at most)
-  rather than guessing the browser hears it.
+  rather than guessing the browser hears it. The mic held 220 ms listens until let go (the words go
+  in); slid up 52 px it locks hands-free, left 76 px it cancels, with the app's two hints over it
+  (`web/micHold.ts`, loaded at the press, drawn without React); a tap still toggles. The app's preview
+  of what you're saying now (its device's partials) isn't on the web's host route: the browser's own
+  hearing isn't run beside it.
 
 
 ## VOX-5 Read aloud
