@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { blockingMoves } from './touchMoves.ts';
-import { EDGE } from './edges.ts';
+import { backOwns, claimEdge, EDGE } from './edges.ts';
 import { Drag, settle as settleTo } from './gesture.ts';
 import { calm } from './motion.ts';
 
@@ -84,8 +84,9 @@ export function useSideSwipe(
       const t = e.touches[0];
       const target = e.target as Element | null;
       if (target?.closest('input, textarea, select, [contenteditable]')) return;
-      // Closed: only from the left edge. Open: anywhere on the sidebar or the dimmed page.
-      if (!open && t.clientX > EDGE) return;
+      // Closed: only from the left edge, unless the screen there has a Back (that swipe is its
+      // way back, as in an iPad app's pushed view). Open: anywhere on the sidebar or the dimmed page.
+      if (!open && (t.clientX > EDGE || (target && backOwns(target)))) return;
       if (open && sheet.current && !sheet.current.contains(target) && !target?.closest('.side-scrim')) return;
       start = new Drag(t.clientX, t.clientY, e.timeStamp);
       moves.arm();
@@ -172,7 +173,10 @@ export function useSideSwipe(
     window.addEventListener('touchend', onEnd, true);
     window.addEventListener('touchcancel', onEnd, true);
     window.addEventListener('keydown', onKey);
+    // The left edge slides the sidebar in, not the browser's own swipe (edges.ts).
+    const unclaim = claimEdge(() => true);
     return () => {
+      unclaim();
       window.removeEventListener('touchstart', onStart, true);
       moves.disarm();
       window.removeEventListener('touchend', onEnd, true);

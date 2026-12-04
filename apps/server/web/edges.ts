@@ -1,7 +1,7 @@
 // The screen's side edges are ah's, not the browser's. iOS (Safari, and an app on
 // the home screen) answers a drag in from an edge with its own Back/Forward: a
 // snapshot of the last page slides in under a moving copy of this one, and then
-// ah's own transition plays on the popstate. With ah's swipe back (useSwipeBack)
+// ah's own transition plays on the popstate. With ah's swipe back (backSwipe.ts)
 // both ran at once: two pages under the session, and a landing that played twice.
 //
 // iOS only lets a page keep that gesture by cancelling the touchstart itself
@@ -9,8 +9,12 @@
 // touch that starts in an edge strip gets it back here: a tap clicks what's under
 // it, and a drag scrolls what it's on (a list, a strip of tabs), with momentum after a flick.
 // Swipes, the terminal and sheets handle their touches themselves, as before.
+//
+// Only where ah has a swipe of its own from the left edge (a screen with a Back, backSwipe.ts;
+// the sidebar that slides over an iPad's page, useSideSwipe.ts): everywhere else, and at the
+// right edge always, the browser keeps its own Back and Forward swipe (NAV-10).
 
-/** How far in from either side the browser's own swipe is kept off (and useSwipeBack starts). */
+/** How far in from either side the browser's own swipe is kept off (and a swipe back from it is ah's). */
 export const EDGE = 28;
 
 /** A tap moves less than this and lifts within TAP_MS. */
@@ -22,6 +26,33 @@ const TAP_MS = 500;
 let edgeAt = -Infinity;
 let down = false;
 let fromEdge: { x: number; y: number } | null = null;
+
+/** Who takes a touch from the left edge, when it would be theirs (registered while they can). */
+const claims = new Set<(target: Element) => boolean>();
+/** Take touches from the left edge that `claim` says are yours, off the browser's own swipe; returns the release. */
+export function claimEdge(claim: (target: Element) => boolean): () => void {
+  claims.add(claim);
+  return () => void claims.delete(claim);
+}
+
+/** The swipe back a screen with a Back takes from the left edge (backSwipe.ts), set once it has loaded. */
+let backAt: ((target: Element) => boolean) | null = null;
+export function setBackClaim(claim: ((target: Element) => boolean) | null) {
+  backAt = claim;
+}
+/** Whether a touch on `target` would be ah's swipe back: then the sidebar's own swipe yields to it. */
+export const backOwns = (target: Element) => !!backAt?.(target);
+
+/** A swipe of ours has just shown the way back: the step it lands on doesn't animate again. */
+export function landSwipe() {
+  edgeAt = performance.now();
+}
+
+/** The view a swipe uncovers: shown (`show(true)`) when a drag starts, moved by the finger. */
+export type Underlay = { ref: { current: HTMLElement | null }; show: (on: boolean) => void };
+/** A screen whose Back is its own (a phone's session): what it goes back with, and what's under it. */
+export type OwnBack = { back: () => void; under: Underlay };
+export const ownBacks = new WeakMap<Element, () => OwnBack | null>();
 
 /**
  * A finger from a screen edge is down, or dragged and lifted a moment ago. If the browser's
@@ -68,6 +99,8 @@ export function installEdges() {
       fromEdge = target && (t.clientX <= EDGE || t.clientX >= window.innerWidth - EDGE) ? { x: t.clientX, y: t.clientY } : null;
       if (!target || !fromEdge) return void (touch = null);
       down = true;
+      // No swipe of ah's starts here: the browser's own Back or Forward swipe can.
+      if (t.clientX > EDGE || !(backAt?.(target) || [...claims].some((c) => c(target)))) return void (touch = null);
       // A text field keeps its caret and selection; the browser's swipe can have that strip.
       if (target.closest(typing) || !e.cancelable) return void (touch = null);
       e.preventDefault();
@@ -140,7 +173,7 @@ export function installEdges() {
     // The click the cancelled touchstart took away, on what was pressed.
     s.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
   };
-  // Bubble phase too: a swipe back that took the touch (useSwipeBack) has ended it by then.
+  // Bubble phase too: a swipe back that took the touch (backSwipe.ts) has ended it by then.
   window.addEventListener('touchend', end);
   window.addEventListener('touchcancel', end);
 }

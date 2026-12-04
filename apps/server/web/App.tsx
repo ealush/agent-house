@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { lazyRetry } from './hostReach.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { ResumeContext } from './recent.ts';
@@ -56,13 +57,15 @@ import { hostBehind } from './hostBehind.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
-import { useSwipeBack } from './useSwipeBack.ts';
-import { edgeGesture } from './edges.ts';
+import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
+import { Drag, project, settle } from './gesture.ts';
+import { blockingMoves } from './touchMoves.ts';
+import { SLIDERS } from './slide.ts';
 import { useSideSwipe } from './useSideSwipe.ts';
 import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
 import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
-import { glide, transition, type Heading } from './motion.ts';
+import { calm, glide, SPRINGS, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
@@ -410,6 +413,8 @@ export function App({ onLock }: { onLock: () => void }) {
    */
   function goBack(to: { page?: Page; selected?: string | null }, how: { still?: boolean } = {}) {
     const target = { page: to.page ?? page, selected: to.selected === undefined ? selected : to.selected };
+    // A Back a swipe has already carried off (backSwipe.ts) lands without a second animation.
+    if (edgeGesture()) how = { ...how, still: true };
     const prev = history.state?.back as { page: Page; selected: string | null } | undefined;
     if (prev && sameRoute(prev, target)) {
       // A still step (a swipe that has already carried the view off) lands now: the
@@ -1101,7 +1106,19 @@ export function App({ onLock }: { onLock: () => void }) {
   const mainRef = useRef<HTMLElement>(null);
   const underRef = useRef<HTMLDivElement>(null);
   const [peek, setPeek] = useState(false);
-  useSwipeBack(mainRef, narrow && !!selected && !layout && !creating, () => goBack({ selected: null }, { still: true }), { ref: underRef, show: setPeek });
+  // A phone's session goes back to the page it lies on, which shows under it as a finger takes it
+  // away (backSwipe.ts); every other screen with a Back goes back by the same swipe.
+  const sessionBack = useRef<(() => void) | null>(null);
+  sessionBack.current = narrow && !!selected && !layout && !creating ? () => goBack({ selected: null }, { still: true }) : null;
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    ownBacks.set(main, () => (sessionBack.current ? { back: sessionBack.current, under: { ref: underRef, show: setPeek } } : null));
+    // Only a touch screen swipes: loaded once the page is up.
+    if (matchMedia('(pointer: coarse), (any-pointer: coarse)').matches || navigator.maxTouchPoints > 0)
+      void import('./backSwipe.ts').then((m) => m.installBackSwipe({ flushSync, motion: { calm, SPRINGS }, gesture: { Drag, project, settle }, edges: { EDGE, landSwipe, ownBacks, setBackClaim }, blockingMoves, sliders: SLIDERS })).catch(() => {});
+    return () => void ownBacks.delete(main);
+  }, []);
   const ended = current ? null : endedFor(selected);
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
@@ -1286,7 +1303,7 @@ export function App({ onLock }: { onLock: () => void }) {
   }, [shown, !!selected, peek, !!state]);
 
   // The top-level page (and, on a phone, its tab bar). On a phone it also lies under a
-  // session while a swipe from the edge pulls the session away (useSwipeBack).
+  // session while a swipe pulls the session away (backSwipe.ts).
   const pages = state && (
     <>
       {shown === 'review' ? (
@@ -1491,7 +1508,7 @@ export function App({ onLock }: { onLock: () => void }) {
           {pages}
         </div>
       )}
-      <main className="main" ref={mainRef}>
+      <main className="main" ref={mainRef} data-screen>
         {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features).length > 0) && (
           <div className="stale-banner">
             <span className="grow">This page is newer than the running ah server. Restart the server to finish updating; sessions keep running.</span>
