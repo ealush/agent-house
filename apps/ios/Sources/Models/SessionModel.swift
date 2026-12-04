@@ -37,6 +37,8 @@ final class SessionModel: Identifiable {
     /// A message a link asked for (its transcript seq): the transcript brings it into sight once
     /// it has loaded, then clears it.
     var pendingMessage: Int?
+    /// Find in this conversation, while its bar is open (⌘F on the Mac).
+    var find: ConversationFind?
     /// A message to restore the files to before: Snapshots finds its turn and asks.
     var restoreRequest: String?
     /// A rename in progress (⌃⌥N): Return saves, Escape cancels.

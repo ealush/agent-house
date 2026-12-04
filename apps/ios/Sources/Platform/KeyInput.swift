@@ -110,6 +110,7 @@ enum MenuCommands {
             .section(["reply", "approve", "deny", "interrupt"]),
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in"]),
+            .section(["find", "find-next", "find-prev"]),
             .section(["jump-latest", "browse-messages", "copy-last"]),
             .submenu("Terminal", "terminal", ["toggle-keys", "scrollback", "copy-attach"]),
             .openIn,
