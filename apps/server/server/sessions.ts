@@ -16,7 +16,8 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
-import { parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { isAgyQuestion, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { agyAsking } from './feed/adapters/agy.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
@@ -206,7 +207,7 @@ const isQuestionReview = (tail: string[]) => {
 };
 export const isQuestionDialog = (tail: string[]) => {
   const text = tail.join('\n');
-  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail) || !!parseAgyQuestion(tail);
+  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail) || isAgyQuestion(tail);
 };
 /**
  * The dialog's own bottom rows: its numbered "Chat about this" under the options, and the footer
@@ -218,6 +219,17 @@ const dialogBottom = (tail: string[]) => {
   const rows = tail.filter((l) => l.trim()).slice(-4);
   return /^\s*Enter to select\b.*Esc to cancel/.test(rows.at(-1) ?? '') && rows.slice(0, -1).some((l) => /^\s*(?:❯\s*)?\d{1,2}\.\s+Chat about this\s*$/.test(l));
 };
+
+/**
+ * The questions agy's dialog is asking, from its conversation: what names the question once a
+ * short pane has cut the dialog's header off (parseAgyQuestion).
+ */
+export async function agyAskingFor(config: Config, agent: string, harnessId: string | null | undefined): Promise<AgyAsked[] | null> {
+  const feed = config.presets.find((p) => p.id === agent)?.feed;
+  if (!harnessId || feed !== 'gemini') return null;
+  const file = (await discover().catch(() => [])).find((t) => t.harness === feed && t.harnessId === harnessId)?.file;
+  return file ? agyAsking(file) : null;
+}
 
 export type HistoryItem = {
   /** Registry id for sessions ah ran, `harness:harnessId` for discovered ones. */
@@ -790,7 +802,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           // Answered from the questions, never by its first row's digit. The hook's
           // full set answers in one go while the dialog is untouched; otherwise the
           // question on screen is answered on its own, and the next one follows.
-          const dialog = parseQuestionDialog(tail) ?? parseAgyQuestion(tail);
+          const dialog = parseQuestionDialog(tail) ?? parseAgyQuestion(tail) ?? (isAgyQuestion(tail) ? parseAgyQuestion(tail, await agyAskingFor(config, agent, rec.harnessId)) : null);
           const whole = ask.kind === 'choice' && ask.questions?.length && pickerAtStart(tail.join('\n'), ask.questions) ? ask.questions : undefined;
           ask = { kind: 'choice', text: dialog?.question ?? (ask.kind === 'choice' ? ask.text : 'Asked a question'), ...(whole ? { questions: whole } : {}), ...(dialog ? { dialog } : {}) };
         } else if (agent) {

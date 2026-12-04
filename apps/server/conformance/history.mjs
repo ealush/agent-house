@@ -526,6 +526,36 @@ sc("agy's question: at phone width, a multiple choice reads as one, its question
   }
 });
 
+sc("agy's question: in a pane too short for its dialog, its header cut off, a multiple choice still reaches agy", '9e200a4c fd43884f 5e144729', ['gemini'], async (agent) => {
+  const s = await start(agent);
+  try {
+    await ready(s.uid);
+    // A phone's terminal with the keyboard up: the dialog's options and footer fit, its header doesn't.
+    tmux('resize-window', '-t', s.id, '-x', '49', '-y', '8');
+    const t = tag();
+    await send(s.uid, `Use your tool for asking the user questions to ask me exactly one multiple-choice question that allows several answers: "Which of these colors should we paint the short hallway ${t}?" with the options Red, Green and Blue, in that order. Once I've answered, reply with exactly the colors I picked joined by "+" (like Red+Green) and nothing else.`);
+    const w = await until(async () => {
+      const x = await view(s.uid);
+      return x?.status === 'waiting' && x.ask?.kind === 'choice' && x.ask.dialog && x;
+    }, 120_000, 'the question, read as one');
+    const shown = tmux('capture-pane', '-p', '-t', s.id);
+    check(!/Question \d+\/\d+:/.test(shown), `the header cut off: ${JSON.stringify(shown)}`);
+    const q = w.ask.dialog;
+    check(q.multiSelect, `multiple choice: ${JSON.stringify(q).slice(0, 300)}`);
+    check(q.question.includes(`paint the short hallway ${t}?`), `the question, from agy's call: ${JSON.stringify(q.question)}`);
+    const picked = ['Red', 'Blue'].map((l) => q.options.findIndex((o) => o.label === l));
+    check(!picked.includes(-1), `the options: ${JSON.stringify(q.options)}`);
+    const a = await api('POST', `/api/sessions/${s.uid}/questions`, { current: { question: q.question, answer: { picked } } });
+    check(a.status === 200, `answer ${a.status} ${a.text.slice(0, 200)}`);
+    await until(() => said(s.uid, 'Red+Blue'), 120_000, 'Red+Blue');
+  } finally {
+    try {
+      tmux('resize-window', '-t', s.id, '-A');
+    } catch {}
+    await close(s.uid);
+  }
+});
+
 sc('fork refusals: an invalid fork leaves no worktree; a valid one recalls what the parent was told', '7a43829b 14a0a682 b0cacc1b 502c6e1a', ['claude', 'codex', 'muse'], async (agent) => {
   const s = await start(agent);
   let child = null;

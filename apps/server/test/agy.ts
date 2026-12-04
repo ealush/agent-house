@@ -64,6 +64,15 @@ export function agyErrorStep(idx: number, text: string, at: number, shown = true
   return { idx, type: 17, status: 3, payload: b64([...int(1, 17), ...int(4, 3), ...bytes(5, stamp(1, at)), ...bytes(24, error)]) };
 }
 
+/**
+ * Its question dialog's call (agy 1.5.23's ask_question, a tool step): WAITING (9) while the
+ * dialog is up, DONE (3) once answered. `questions` as its arguments carry them.
+ */
+export function agyAskQuestionStep(idx: number, callId: string, questions: Array<{ question: string; options: string[]; is_multi_select: boolean }>, at: number, status = 9): AgyStep {
+  const call = [...bytes(1, callId), ...bytes(2, 'ask_question'), ...bytes(3, JSON.stringify({ questions }))];
+  return { idx, type: 132, status, payload: b64([...int(1, 132), ...int(4, status), ...bytes(5, [...stamp(1, at), ...bytes(4, call)])]) };
+}
+
 /** Trajectory metadata: the conversation's folder and when it started. */
 export function agyMetaBlob(cwd: string, at: number): string {
   return b64([...bytes(1, bytes(1, `file://${cwd}`)), ...stamp(2, at), ...bytes(7, `file://${cwd}`)]);

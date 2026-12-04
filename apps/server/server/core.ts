@@ -16,7 +16,7 @@ import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
-import { buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, uidOfRef, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -2012,13 +2012,15 @@ export class Core {
     this.assertControl(actorUid, uid, 'questions');
     const w = await this.askingWindow(uid);
     const agy = this.preset(w.agent!).questions === 'agy';
+    // What names agy's question when a short pane has cut off its header.
+    const asked = agy ? await agyAskingFor(this.config, w.agent!, w.harnessId) : null;
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
         steps: () => steps,
         ready: (screen: string) => {
           const lines = screen.split('\n').map((l) => l.trimEnd());
-          const dialog = agy ? parseAgyQuestion(lines) : parseQuestionDialog(lines);
+          const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || dialog.question !== question) return false;
           steps = this.stepsOr400(() => (agy ? agyDialogSteps : dialogSteps)(dialog, answer));
           return true;
@@ -2037,13 +2039,15 @@ export class Core {
     this.assertControl(actorUid, uid, 'questions');
     const w = await this.askingWindow(uid);
     const agy = this.preset(w.agent!).questions === 'agy';
+    // What names agy's question when a short pane has cut off its header.
+    const asked = agy ? await agyAskingFor(this.config, w.agent!, w.harnessId) : null;
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
         steps: () => steps,
         ready: (screen: string) => {
           const lines = screen.split('\n').map((l) => l.trimEnd());
-          const dialog = agy ? parseAgyQuestion(lines) : parseQuestionDialog(lines);
+          const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || (question !== undefined && dialog.question !== question)) return false;
           // agy has no chat row: Esc skips the question, and its turn goes on.
           steps = agy ? [{ keys: ['Escape'] }] : chatSteps(dialog, dialog.cursor);

@@ -29,6 +29,7 @@ import { stat } from 'node:fs/promises';
 import type { Entry, Part } from '../schema.ts';
 import { parseArgs, textParts, toolResult } from '../parts.ts';
 import { picked, type Picked } from '../picked.ts';
+import type { AgyAsked } from '../../choices.ts';
 
 // ---------- a protobuf reader: just enough of the wire format to walk messages
 
@@ -86,7 +87,7 @@ const int = (b: Uint8Array | null | undefined, n: number) => fields(b).find((f) 
 /** CortexStepType values this reader renders. */
 export const STEP = { userInput: 14, plannerResponse: 15, errorMessage: 17, systemMessage: 101 } as const;
 /** CortexStepStatus values. */
-const STATUS = { error: 7, canceled: 6, interrupted: 12 } as const;
+const STATUS = { done: 3, error: 7, canceled: 6, interrupted: 12 } as const;
 
 /** Timestamp → ms. */
 function time(b: Uint8Array | null): number {
@@ -287,6 +288,55 @@ export async function loadAgy(file: string, picks: Picked[] = picked.for(file)):
       db.close();
     } catch {}
   }
+}
+
+// ---------- the question it's asking
+
+const asking = new Map<string, { sig: string; asked: AgyAsked[] | null }>();
+
+/**
+ * The questions agy's question dialog is asking: its ask_question call, the conversation's last
+ * step, while it waits for you (`{"questions":[{"question","options","is_multi_select"}]}`).
+ * Null when the last step is anything else, or the call is over.
+ */
+export async function agyAsking(file: string): Promise<AgyAsked[] | null> {
+  const sig = await signature(file);
+  if (!sig) return null;
+  const hit = asking.get(file);
+  if (hit?.sig === sig) return hit.asked;
+  const { DatabaseSync } = (await import('node:sqlite')) as any;
+  let db: any;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+  } catch {
+    return null;
+  }
+  let asked: AgyAsked[] | null = null;
+  try {
+    const last = db.prepare('SELECT status, step_payload FROM steps ORDER BY idx DESC LIMIT 1').get() as { status: number; step_payload: Uint8Array | null } | undefined;
+    const call = msg(msg(last?.step_payload, 5), 4);
+    const over = [STATUS.done, STATUS.error, STATUS.canceled, STATUS.interrupted] as number[];
+    if (last && str(call, 2) === 'ask_question' && !over.includes(Number(last.status))) {
+      // Whole, not clipped for display as a tool call's arguments are: labels must match the screen's.
+      const questions = JSON.parse(str(call, 3) || '{}').questions;
+      if (Array.isArray(questions)) {
+        asked = questions.flatMap((q: any) =>
+          typeof q?.question === 'string' && Array.isArray(q.options)
+            ? [{ question: q.question, multiSelect: q.is_multi_select === true, options: q.options.map((o: unknown) => (typeof o === 'string' ? o : String((o as any)?.label ?? ''))) }]
+            : [],
+        );
+      }
+    }
+  } catch {
+    return null;
+  } finally {
+    try {
+      db.close();
+    } catch {}
+  }
+  asking.set(file, { sig, asked });
+  if (asking.size > 16) asking.delete(asking.keys().next().value!);
+  return asked;
 }
 
 // ---------- discovery: what a conversation is, without reading its steps
