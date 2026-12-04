@@ -12,6 +12,7 @@ import { Reveal } from './Handoff.tsx';
 import { age, look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { useSavedGroups } from './groupOrder.ts';
+import { usePullRefresh } from './pull.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
@@ -149,6 +150,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   const running = pinsFirst(state.windows.filter((w) => w.status === 'busy'));
   const rest = byRecency(state.windows.filter((w) => w.status === 'attention' || w.status === 'idle'));
   const flip = useFlip<HTMLDivElement>([by, waiting, running, rest, reviews.map((r) => ({ key: `${r.stackId}:${r.pr}:${r.kind}` }))].map((l) => (typeof l === 'string' ? l : l.map((w) => w.key).join(','))).join('|'));
+  // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
+  usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
   const online = state.hosts.filter((h) => h.online).length;
   const seg = (
     <div className={`seg ${narrow ? 'inbox-seg' : ''}`} role="tablist" aria-label="Group by">

@@ -8,6 +8,7 @@ import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './NoteText.tsx';
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
+import { usePullRefresh } from './pull.ts';
 import { useNotes } from './useNotes.ts';
 import { canShare, shareLink } from './share.ts';
 import { holdKeyboard } from './keepKeyboard.ts';
@@ -155,6 +156,9 @@ type Props = {
 /** Scratchpads (docs/spec/15-scratchpads.md): Markdown notes with no agent behind them. */
 export function NotesView({ state, narrow, client, onNewSession, onOpenSession, onOpenAsPane }: Props) {
   const book = useNotes();
+  // Pulled down from its top on a phone: what changed on the host, then what changed here (pull.ts).
+  const pageRef = useRef<HTMLDivElement>(null);
+  usePullRefresh(pageRef, () => book.sync());
   const [openId, go] = useOpenNote();
   const notes = book.list();
   const open = openId ? book.get(book.current(openId)) : null;
@@ -224,7 +228,7 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession, 
   );
 
   return (
-    <div className={`page notes-page ${open ? 'has-note' : ''}`} data-title="Notes">
+    <div className={`page notes-page ${open ? 'has-note' : ''}`} data-title="Notes" ref={pageRef}>
       {menu}
       {(!narrow || !open) && (
         <header className="page-head">

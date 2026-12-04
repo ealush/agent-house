@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePullRefresh } from '../pull.ts';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
 import { parsePullLink, parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Candidates, type Finding, type Layer, type OwnerSuggestion, type Stack, type StackSummary } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
@@ -181,6 +182,9 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
     void Promise.all([listError.stacks ? readStacks() : null, listError.repos ? readRepos() : null]).finally(() => setRetrying(false));
   };
   const listFailed = listError.stacks ?? listError.repos;
+  // Pulled down from its top on a phone: the stacks and repositories, asked again (pull.ts).
+  const listRef = useRef<HTMLDivElement>(null);
+  usePullRefresh(listRef, () => Promise.all([readStacks(), readRepos()]));
   const removeStack = async (s: StackSummary) => {
     if (removing.has(s.id)) return;
     const ok = await askConfirm({
@@ -222,7 +226,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
   // No stacks and no GitHub repository to start one from.
   const nothing = !listFailed && stacks !== null && repos?.length === 0 && open.length === 0 && done.length === 0;
   return (
-    <div className="page review-list" data-title="Review" data-rove="button.stack-card, button.project-card">
+    <div className="page review-list" data-title="Review" data-rove="button.stack-card, button.project-card" ref={listRef}>
       <header className="page-head">
         <div className="grow">
           <h1 className="page-title">
