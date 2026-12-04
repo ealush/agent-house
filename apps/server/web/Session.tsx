@@ -260,6 +260,18 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const [keysPref, setKeysPref] = stored<'auto' | 'on' | 'off'>('ah.keys', 'auto');
   const [viewPref, setViewPref] = stored<View>('ah.view', defaultView());
   const [menu, setMenu] = useState(false);
+  // "Open in Agent House" (openInApp.ts): asked once the menu first opens, on its own small chunk.
+  const [inApp, setInApp] = useState<((hash: string) => void) | null>(null);
+  useEffect(() => {
+    if (!menu || inApp) return;
+    let live = true;
+    void import('./openInApp.ts').then(async (m) => {
+      if ((await m.appOffered()) && live) setInApp(() => m.openInApp);
+    });
+    return () => {
+      live = false;
+    };
+  }, [menu, inApp]);
   const menuBtn = useRef<HTMLButtonElement>(null);
   const [forking, setForking] = useState(false);
   /** Continue in (server/portable): the agent chosen, while its dialog is open. */
@@ -972,6 +984,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     ...(view === 'terminal' || panel === 'terminal' || tab === 'terminal'
       ? [{ id: 'toggle-keys', label: `${keysEnabled ? 'Hide' : 'Show'} on-screen keys`, onAction: go(() => setKeysPref(keysEnabled ? 'off' : 'on')), end: <ShortcutHint id="toggle-keys" /> }]
       : []),
+    ...(inApp ? [{ id: 'open-in-app', label: 'Open in Agent House', onAction: go(() => inApp(`${w.key}?view=${view}`)) }] : []),
     {
       id: 'copy-attach',
       label: L('copy-attach'),

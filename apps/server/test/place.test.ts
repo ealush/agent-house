@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isSessionKey, readHash } from '../web/place.ts';
+import { appLink } from '../web/appLink.ts';
 
 test("a session's view, panel and message ride after a ?", () => {
   assert.deepEqual(readHash('#a1b2c3?m=42'), { path: 'a1b2c3', place: { message: 42 } });
@@ -28,4 +29,11 @@ test('a path without options reads as before', () => {
 test('only a session key opens a session', () => {
   for (const key of ['a1b2c3', 'laptop/zz9y8x', 'ah-1234', 'desk.tail1234.ts.net/a1b2c3', '@12']) assert.ok(isSessionKey(key), key);
   for (const path of ['../etc/passwd', 'a/b/c1234', 'bad host!/abcd1', 'abc', '']) assert.ok(!isSessionKey(path), path);
+});
+
+test("the app's link names the host and carries the place as its path and query (AppLink.appURL)", () => {
+  assert.equal(appLink('desk.tail1234.ts.net', 'a1b2c3?m=42'), 'agenthub://desk.tail1234.ts.net/a1b2c3?m=42');
+  assert.equal(appLink('desk.tail1234.ts.net', '#laptop/zz9y8x?view=terminal'), 'agenthub://desk.tail1234.ts.net/laptop/zz9y8x?view=terminal');
+  assert.equal(appLink('desk.tail1234.ts.net', 'a1b2c3'), 'agenthub://desk.tail1234.ts.net/a1b2c3');
+  assert.equal(appLink('desk.tail1234.ts.net', ''), 'agenthub://desk.tail1234.ts.net/');
 });
