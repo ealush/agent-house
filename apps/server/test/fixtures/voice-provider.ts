@@ -82,6 +82,8 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
     calls,
+    /** How many recordings it has heard (answered with words): the next is `part <this + 1>`. */
+    recorded: () => recordings,
     /** The next `n` recordings are answered 503. */
     fail: (n: number) => void (failing = n),
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,

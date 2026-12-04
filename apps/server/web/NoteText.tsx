@@ -18,7 +18,6 @@ import { noteMarkdown, shownText, tokenPaths } from './noteText.ts';
 import { continueList, type Note, type NotesBook } from './notes.ts';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
-import { appendSaid } from './dictation.ts';
 import { uploadToken } from './uploads.ts';
 import { useFileDrop } from './useFileDrop.ts';
 
@@ -204,7 +203,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
   const [place, setPlace] = useState<{ top: number; above: boolean } | null>(null);
   useLayoutEffect(() => setPlace(suggesting && trigger && area.current ? caretPlace(area.current, trigger.start) : null), [suggesting, trigger?.start, text]);
   // Dictation goes in at the end, as in a session's box.
-  const mic = useComposerMic('note', (said) => set({ text: appendSaid(text, said), caret: appendSaid(text, said).length }), { client });
+  const mic = useComposerMic('note', { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => set({ text: t, caret: at }) }, { client });
 
   // Chips: the files the text names that are there, and what it carries; not the one being completed.
   const typing = completion.raw?.start;

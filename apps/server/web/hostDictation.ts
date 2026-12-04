@@ -4,6 +4,8 @@
 // was heard before it as context, tried twice), and once you're done the words are joined and
 // tidied once in the host's style. Loaded only when a dictation starts: never in the entry.
 import { ApiError, type HostApi } from './api.ts';
+import type { BoxAccess } from './dictation.ts';
+import { LiveSpan } from './liveWords.ts';
 import { BatchCutter, downsample, LEAST_SPEECH, LONGEST_DICTATION, loudness, rmsOf, SHORTEST_LAST, wav } from './voiceBatches.ts';
 import type { VoiceSettings } from './voice.ts';
 
@@ -19,8 +21,6 @@ export type HostDictationEvents = {
   phase(p: Phase): void;
   /** Loudness, about thirty times a second (0…1). */
   level?(l: number): void;
-  /** What was said, written down and tidied: into the box. */
-  words(text: string): void;
   /** Something to tell (a toast); `retry` when the words can still be written down. */
   notice(text: string, tone?: 'error', retry?: () => void): void;
 };
@@ -94,9 +94,14 @@ function record(ctx: AudioContext, stream: MediaStream, on: { level(l: number): 
   };
 }
 
-export function hostDictation({ client, settings, ctx, stream, on }: { client: HostApi; settings: VoiceSettings; ctx: AudioContext; stream: MediaStream; on: HostDictationEvents }) {
+/**
+ * `box`: where the words go. `live` (Words as You Speak): each batch into it as soon as it's heard,
+ * the tidied words in their place once you're done; else everything at the caret then.
+ */
+export function hostDictation({ client, settings, ctx, stream, box, live, on }: { client: HostApi; settings: VoiceSettings; ctx: AudioContext; stream: MediaStream; box: BoxAccess; live: boolean; on: HostDictationEvents }) {
   const speech = settings.speech?.name ?? 'The speech subscription';
   const batches: Batch[] = [];
+  const span = new LiveSpan();
   let hearing: Promise<void> = Promise.resolve();
   let cancelled = false;
   let done = false;
@@ -118,6 +123,7 @@ export function hostDictation({ client, settings, ctx, stream, on }: { client: H
         if (e instanceof ApiError && e.status < 500 && e.status !== 429) break;
       }
     }
+    if (live && b.text && !cancelled) box.set(span.place(box.get(), b.text));
   }
   /** Every batch not yet heard, each after the one before it. */
   const queue = () => {
@@ -149,6 +155,11 @@ export function hostDictation({ client, settings, ctx, stream, on }: { client: H
       on.phase('idle');
       return on.notice('Didn’t catch anything.');
     }
+    if (span.placed && !span.finish(box.get(), span.placed)) {
+      // What went in as you spoke was edited: it stays as you left it, untidied.
+      on.phase('idle');
+      return on.notice('Kept your edits; the rest went in as said.');
+    }
     let text = raw;
     let note: string | null = null;
     if (settings.cleanup && settings.style !== 'verbatim') {
@@ -159,9 +170,12 @@ export function hostDictation({ client, settings, ctx, stream, on }: { client: H
       }
     }
     if (cancelled) return;
-    on.words(text);
+    const after = span.finish(box.get(), text);
+    if (after) box.set(after);
     on.phase('idle');
-    if (note) on.notice(note);
+    // Edited while it was being tidied: yours stays.
+    if (!after) on.notice('Kept your edits; the rest went in as said.');
+    else if (note) on.notice(note);
   }
 
   /** Done speaking: the last batch, then the words. */
@@ -175,15 +189,19 @@ export function hostDictation({ client, settings, ctx, stream, on }: { client: H
 
   return {
     finish,
-    /** Nothing goes into the box. */
+    /** Nothing of it stays in the box: what went in as you spoke goes, unless it's yours now. */
     cancel() {
       cancelled = true;
       if (!done) {
         done = true;
         capture.stop();
       }
+      const gone = span.placed ? span.finish(box.get(), '') : null;
+      if (gone) box.set(gone);
       on.phase('idle');
     },
+    /** A change to the box that wasn't dictation's. */
+    follow: (before: string, after: string) => span.follow(before, after),
   };
 }
 export type HostDictation = ReturnType<typeof hostDictation>;

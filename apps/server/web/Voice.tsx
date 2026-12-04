@@ -237,6 +237,11 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
 
       <section className="sec-card">
         <h2>On This Device</h2>
+        <WordsAsYouSpeak />
+        <p className="hint">
+          A long dictation is heard in parts of about ten seconds while you speak. On, each goes into the box as soon as it’s heard, and everything is tidied once you’re done; off,
+          the words go in when you’re done.
+        </p>
         <Microphone />
         <p className="hint">{s.speech ? `This browser writes it down when ${s.speech.name} can’t be reached.` : 'Dictation is written down by this browser’s own speech recognition.'}</p>
       </section>
@@ -407,5 +412,34 @@ function Microphone() {
         </button>
       )}
     </div>
+  );
+}
+
+// dictation.ts reads it (WORDS_AS_YOU_SPEAK); not imported, so this page keeps clear of the entry's modules.
+const LIVE_KEY = 'ah.wordsAsYouSpeak';
+/** Words as You Speak: this device's, on unless turned off. */
+function WordsAsYouSpeak() {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(LIVE_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  return (
+    <label className="search-toggle voice-toggle">
+      <input
+        type="checkbox"
+        switch=""
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked);
+          try {
+            localStorage.setItem(LIVE_KEY, e.target.checked ? 'on' : 'off');
+          } catch {}
+        }}
+      />
+      <span>Words as You Speak</span>
+    </label>
   );
 }

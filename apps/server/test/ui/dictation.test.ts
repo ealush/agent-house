@@ -10,9 +10,11 @@ import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
 import { until } from '../helpers.ts';
 import { tidy } from '../fixtures/voice-provider.ts';
-import { chrome, desktop, voiceHost, type VoiceHost } from './voiceHost.ts';
+import { join } from 'node:path';
+import { chrome, desktop, voiceHost, WIDTHS, type VoiceHost } from './voiceHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
+const shots = process.env.AH_VOICE_SHOTS;
 let host: VoiceHost;
 let uid: string;
 // Each begins as speech does, after a moment of the room's quiet: the cutter hears speech over that floor.
@@ -53,30 +55,29 @@ async function openSession(says = SHORT, init?: (page: Page) => Promise<void>) {
   await box(opened.page).fill('');
   return opened;
 }
-const transcriptions = () => host.provider.heardCalls().length;
+const transcriptions = () => host.provider.recorded();
 
 test('desktop: the host hears it: batches cut at a pause while you speak, joined, tidied once, into the box', { skip, timeout: 120_000 }, async () => {
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
   const before = transcriptions();
+  const asked = host.provider.heardCalls().length;
   const chats = host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length;
   const { ctx, page, errors } = await openSession(LONG);
   await page.getByRole('button', { name: 'Dictate' }).click();
   await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
   // The first batch goes while you're still speaking: cut at the pause past ten seconds.
   await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard while you speak');
-  assert.equal(await box(page).inputValue(), '', 'nothing in the box until you’re done');
   await page.waitForTimeout(AFTER_FIRST);
   await page.getByRole('button', { name: 'Stop dictation' }).click();
-  const heard = host.provider.heardCalls().slice(before);
-  await until(async () => (await box(page).inputValue()) !== '', 20_000, 'the words in the box');
-  const calls = host.provider.heardCalls().slice(before);
+  await until(() => transcriptions() === before + 2, 20_000, 'the second batch heard');
+  const calls = host.provider.heardCalls().slice(asked);
   assert.equal(calls.length, 2, 'two batches');
   for (const c of calls) assert.match(c.body.toString('latin1'), /filename="speech\.wav"/, 'each a WAV');
   assert.match(calls[1].body.toString('latin1'), /part 1 of what you said/, 'the second heard with the first as its context');
-  assert.ok(heard[0].bytes > 300_000, `the first batch holds its ten seconds and more (${heard[0].bytes} bytes)`);
+  assert.ok(calls[0].bytes > 300_000, `the first batch holds its ten seconds and more (${calls[0].bytes} bytes)`);
+  await until(async () => (await box(page).inputValue()) === tidy(`part ${before + 1} of what you said part ${before + 2} of what you said`), 10_000, 'tidied, in the box');
+  // Counted once it's in: the live words fill the box before the tidy is asked for.
   assert.equal(host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length, chats + 1, 'tidied once, at the end');
-  const n = host.provider.heardCalls().length;
-  assert.equal(await box(page).inputValue(), tidy(`part ${n - 1} of what you said part ${n} of what you said`));
   await page.getByRole('button', { name: 'Dictate' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -131,4 +132,145 @@ test('desktop: a browser that can’t write speech down itself (Firefox) dictate
   await until(async () => /^part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'the host wrote it down');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+/** Dictation started with the caret after `head` in `head + tail`. */
+async function dictateInto(page: Page, head: string, tail: string) {
+  await box(page).fill(head + tail);
+  await box(page).evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), head.length);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+}
+const inked = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+
+test('desktop: Words as You Speak: each batch goes in at the caret as it’s heard, the tidied words take its place; the foot is ✕, the waves, ✓', { skip, timeout: 120_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
+  const before = transcriptions();
+  const { ctx, page, errors } = await openSession(LONG);
+  await dictateInto(page, 'Start.', ' End.');
+  // While it listens: ✕, the waves (drawn from what the microphone hears), ✓ with its halo; the corners' own controls step aside.
+  await page.getByRole('button', { name: 'Cancel Dictation' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Dictate' }).count(), 0);
+  await until(async () => (await inked(page, 'canvas.dictation-waves')) > 50, 5000, 'the waves drawn');
+  await until(async () => (await inked(page, 'canvas.dictation-halo')) > 50, 5000, 'the halo drawn');
+  // The first batch, in as soon as it's heard, at the caret.
+  await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard');
+  const first = `part ${before + 1} of what you said`;
+  await until(async () => (await box(page).inputValue()) === `Start. ${first} End.`, 5000, 'in at the caret as it’s heard');
+  await page.waitForTimeout(AFTER_FIRST);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  const second = `part ${before + 2} of what you said`;
+  await until(async () => (await box(page).inputValue()) === `Start. ${tidy(`${first} ${second}`)} End.`, 20_000, 'the tidied words in its place');
+  assert.equal(await page.locator('.dictation-foot').count(), 0, 'the foot goes');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: what went in as you spoke, edited, is yours: kept as you left it; ✕ takes back only what’s still dictation’s', { skip, timeout: 120_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
+  let before = transcriptions();
+  const opened = await openSession(LONG);
+  await dictateInto(opened.page, '', '');
+  await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard');
+  await until(async () => (await box(opened.page).inputValue()).startsWith('part '), 5000, 'in the box');
+  // An edit inside it: yours now.
+  await box(opened.page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 4));
+  await box(opened.page).pressSequentially('X');
+  await box(opened.page).press('End');
+  const edited = await box(opened.page).inputValue();
+  await opened.page.waitForTimeout(AFTER_FIRST);
+  await opened.page.getByRole('button', { name: 'Stop dictation' }).click();
+  await opened.page.locator('.toast').filter({ hasText: 'Kept your edits; the rest went in as said.' }).waitFor({ timeout: 20_000 });
+  // The next batch went in at the caret, after your edit; nothing was tidied over either.
+  assert.equal(await box(opened.page).inputValue(), `${edited} part ${before + 2} of what you said`);
+  await opened.ctx.close();
+
+  // ✕: nothing of it stays.
+  before = transcriptions();
+  const again = await openSession(LONG);
+  await dictateInto(again.page, 'Keep this.', '');
+  await until(() => transcriptions() === before + 1, 20_000, 'a batch heard');
+  await until(async () => (await box(again.page).inputValue()).startsWith('Keep this. part '), 5000, 'in the box');
+  await again.page.getByRole('button', { name: 'Cancel Dictation' }).click();
+  await until(async () => (await box(again.page).inputValue()) === 'Keep this.', 5000, 'what you had, only');
+  await again.page.getByRole('button', { name: 'Dictate' }).waitFor();
+  assert.deepEqual([...opened.errors, ...again.errors], []);
+  await again.ctx.close();
+});
+
+test('desktop: with Words as You Speak off, nothing goes in until you’re done, then all of it at the caret', { skip, timeout: 120_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const before = transcriptions();
+  const { ctx, page, errors } = await openSession(LONG, (p) => p.addInitScript(() => localStorage.setItem('ah.wordsAsYouSpeak', 'off')));
+  await dictateInto(page, 'A ', 'Z');
+  await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard');
+  await page.waitForTimeout(1000);
+  assert.equal(await box(page).inputValue(), 'A Z', 'nothing yet');
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await until(async () => (await box(page).inputValue()) === `A part ${before + 1} of what you said part ${before + 2} of what you saidZ`, 20_000, 'all of it at the caret');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the browser’s own hearing, without a speech subscription: what it isn’t sure of yet shows above the box, what it is goes in at the caret', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  // A stand-in for the browser's recognizer: half a phrase heard, then all of it settled.
+  const fake = (page: Page) =>
+    page.addInitScript(() => {
+      class FakeRecognition {
+        onresult: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        continuous = false;
+        interimResults = false;
+        lang = '';
+        start() {
+          const result = (transcript: string, isFinal: boolean) => ({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal })] });
+          setTimeout(() => this.onresult?.(result('hello wor', false)), 200);
+          setTimeout(() => this.onresult?.(result('hello world', true)), 1500);
+        }
+        stop() {
+          setTimeout(() => this.onend?.(), 50);
+        }
+        abort() {
+          this.stop();
+        }
+      }
+      (window as unknown as { webkitSpeechRecognition: unknown }).webkitSpeechRecognition = FakeRecognition;
+      (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition = FakeRecognition;
+    });
+  const { ctx, page, errors } = await openSession(SHORT, fake);
+  await dictateInto(page, 'Say', ' now');
+  await page.locator('.dictation-heard').filter({ hasText: 'hello wor' }).waitFor({ timeout: 5000 });
+  await until(async () => (await box(page).inputValue()) === 'Say hello world now', 5000, 'the settled words at the caret');
+  await page.getByRole('button', { name: 'Cancel Dictation' }).click();
+  await until(async () => (await box(page).inputValue()) === 'Say now', 5000, 'taken back');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('screenshots for the PR: dictating', { skip: skip || (!shots && 'set AH_VOICE_SHOTS'), timeout: 300_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const talking = [
+    { talk: 0, pause: 1 },
+    { talk: 8, pause: 30 },
+  ];
+  for (const theme of ['light', 'dark'] as const)
+    for (const [w, options] of WIDTHS) {
+      const { ctx, page } = await host.open(options, uid, theme, talking);
+      await box(page).waitFor({ timeout: 20_000 });
+      await box(page).fill('Look at the failing test, then');
+      await page.getByRole('button', { name: 'Dictate' }).click();
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: join(shots!, `dictating-${w}-${theme}.png`) });
+      await page.getByRole('button', { name: 'Stop dictation' }).first().click();
+      await ctx.close();
+    }
 });

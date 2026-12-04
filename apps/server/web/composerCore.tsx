@@ -1,9 +1,10 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { triggerAt, type Trigger } from './Suggest.tsx';
 import { clipboardFiles } from './clipboard.ts';
-import { useDictation, type VoiceHost } from './dictation.ts';
+import { useDictation, type MicBox, type VoiceHost } from './dictation.ts';
 import { Icon } from './icons.tsx';
 import { haptic } from './haptic.ts';
+import { lazyRetry } from './hostReach.ts';
 import { isLargePaste } from './snippets.ts';
 
 // The one composer core (CMP-05), as the app's ComposerBox has roles: every box you write
@@ -121,17 +122,20 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
 }
 
 /**
- * Dictation into a box: what's said goes in at the end. `host`: the box's host, whose speech
- * subscription hears it when Settings → Voice picked one; else the browser does. Shown where
- * one of them can listen and the role takes a mic.
+ * Dictation into a box: what's said goes in at the caret, as you say it (Words as You Speak) or once
+ * you're done. `host`: the box's host, whose speech subscription hears it when Settings → Voice
+ * picked one; else the browser does. Shown where one of them can listen and the role takes a mic.
  */
-export function useComposerMic(role: ComposerRole, onSaid: (said: string) => void, host?: VoiceHost) {
-  const { available, listening, writing, toggle } = useDictation(onSaid, host);
+export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost) {
+  const { available, listening, writing, heard, levels, toggle, cancel } = useDictation(box, host);
   // One object while listening doesn't change: the mic doesn't draw again with each key.
-  const latest = useRef(toggle);
-  latest.current = toggle;
+  const latest = useRef({ toggle, cancel });
+  latest.current = { toggle, cancel };
   const shown = available && ROLES[role].mic;
-  return useMemo(() => ({ shown, listening, writing, toggle: () => latest.current() }), [shown, listening, writing]);
+  return useMemo(
+    () => ({ shown, listening, writing, heard, levels, toggle: () => latest.current.toggle(), cancel: () => latest.current.cancel() }),
+    [shown, listening, writing, heard, levels],
+  );
 }
 
 /** The mic button, the same in every box. While the host writes down what was said, it waits. */
@@ -143,4 +147,43 @@ export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-bt
       <Icon name="mic" />
     </button>
   );
+});
+
+// The waves and the halo are drawn from the microphone's loudness (voiceWaves.tsx): loaded when a dictation starts.
+const Waves = lazyRetry(() => import('./voiceWaves.tsx').then((m) => ({ default: m.Waves })));
+const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m) => ({ default: m.Halo })));
+
+/**
+ * The box's foot while it listens, as the app's (ComposerBox's dictation row): ✕ (nothing goes in),
+ * the waves of what the microphone hears, and ✓ (done: the words go in), a halo breathing behind it.
+ */
+export const DictationFoot = memo(function DictationFoot({ mic }: { mic: ReturnType<typeof useComposerMic> }) {
+  return (
+    <div className="dictation-foot">
+      <button type="button" className="icon-btn dictation-cancel" aria-label="Cancel Dictation" title="Cancel dictation: nothing goes into the box" onClick={mic.cancel}>
+        <Icon name="close" />
+      </button>
+      <Suspense fallback={<span className="dictation-waves" />}>
+        <Waves levels={mic.levels} />
+      </Suspense>
+      <button type="button" className="dictation-done" aria-label="Stop dictation" title="Done: the words go into the box" onClick={mic.toggle}>
+        <Suspense fallback={null}>
+          <Halo levels={mic.levels} />
+        </Suspense>
+        <span className="disc">
+          <Icon name="check" size={18} />
+        </span>
+      </button>
+    </div>
+  );
+});
+
+/** What the browser is hearing but hasn't settled on yet: above the box, muted, its end (three lines at most). */
+// Memoized: the box it sits under draws on every key; this only when what's heard changes.
+export const DictationHeard = memo(function DictationHeard({ heard }: { heard: string }) {
+  return heard ? (
+    <p className="dictation-heard" aria-live="polite">
+      {heard.length > 240 ? `…${heard.slice(-240)}` : heard}
+    </p>
+  ) : null;
 });
