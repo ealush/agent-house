@@ -36,7 +36,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
@@ -130,7 +130,7 @@ jobs:
           apps/ios/scripts/mac-release.sh "${args[@]}"
 
       - name: Upload DMG artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-house-macos-dmg
           path: |
