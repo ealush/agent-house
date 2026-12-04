@@ -14,7 +14,7 @@ import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { addOutgoing, flights, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
-import { useDraftSync } from './useDraftSync.ts';
+import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
@@ -301,7 +301,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const draftSync = useDraftSync(client, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined);
+  const draftSync = useDraftSync(client, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area);
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1]) {
     const { snippets: chips, words } = fromDraft(draft, parts);
@@ -422,7 +422,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
   }, [target, text, files, snippets]);
   useEffect(() => {
-    if (focusKey) area.current?.focus();
+    if (focusKey) offerFocus(area.current);
   }, [focusKey]);
   useEffect(() => {
     client
@@ -625,7 +625,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   useImperativeHandle(ref, () => ({
     attach: (f) => void attach(f),
-    focus: () => area.current?.focus(),
+    // The session's opening (or Reply) puts you here: a draft on its way still fills the box until you act in it.
+    focus: () => offerFocus(area.current),
     insert: (snippet: string) => {
       const at = area.current?.selectionStart;
       setText((t) => {

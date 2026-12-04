@@ -111,3 +111,94 @@ test("a draft the host couldn't save stays in the box, over the host's older one
   assert.equal(await box.inputValue(), 'my own words');
   assert.deepEqual(errors, []);
 });
+
+/** A page whose reads of the host's draft wait until `release()`; `answered()` resolves once one has been answered. */
+async function holdingDrafts(page: import('playwright-core').Page) {
+  let held: (() => void)[] = [];
+  let holding = true;
+  await page.route('**/api/sessions/*/draft', (route) => {
+    if (route.request().method() !== 'GET' || !holding) return route.continue();
+    held.push(() => void route.continue());
+  });
+  return {
+    waiting: () => held.length > 0,
+    release: async () => {
+      holding = false;
+      const answered = page.waitForResponse((r) => r.request().method() === 'GET' && /\/draft$/.test(r.url()));
+      for (const go of held) go();
+      held = [];
+      await answered;
+      // Its answer handled: a restore is a render away.
+      await page.waitForTimeout(400);
+    },
+    hold: () => void (holding = true),
+  };
+}
+
+test("the host's draft never lands in a box you're in: tapped into, typing, or selecting what you'll type over", { skip, timeout: 60_000 }, async () => {
+  const devices = (await import('playwright-core')).devices;
+  const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
+  const leave = (text: string) => http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'iPhone', client: 'another-device' } });
+
+  // A phone (nothing focuses the box for you): tapped into while the host's draft is on its way, then typed in.
+  assert.equal((await leave('Held:')).status, 200);
+  const phone = await (await browser.newContext({ ...devices['iPhone 15 Pro'], serviceWorkers: 'block' })).newPage();
+  const errors: string[] = [];
+  phone.on('pageerror', (e) => errors.push(e.message));
+  await phone.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const held = await holdingDrafts(phone);
+  await phone.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box = phone.locator('.composer textarea');
+  await box.waitFor();
+  await until(async () => held.waiting(), 20_000, "the page asking for the host's draft");
+  await box.tap();
+  await held.release();
+  assert.equal(await box.inputValue(), '', 'not restored into a box you tapped into');
+  await phone.keyboard.insertText('Cancelled:');
+  assert.equal(await box.inputValue(), 'Cancelled:', 'what you type is all there is');
+  await until(async () => (await draft()) === 'Cancelled:', 5_000, 'your words saved over the old draft');
+  await phone.context().close();
+
+  // The same with a keystroke that leaves the box as it was (typed and taken back) before the draft came.
+  assert.equal((await leave('Held:')).status, 200);
+  const again = await (await browser.newContext({ ...devices['iPhone 15 Pro'], serviceWorkers: 'block' })).newPage();
+  again.on('pageerror', (e) => errors.push(e.message));
+  await again.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const held2 = await holdingDrafts(again);
+  await again.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box2 = again.locator('.composer textarea');
+  await box2.waitFor();
+  await until(async () => held2.waiting(), 20_000, "the page asking for the host's draft");
+  await box2.evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'x' }));
+    el.blur();
+  });
+  await held2.release();
+  assert.equal(await box2.inputValue(), '', 'not restored once typed in since the page opened');
+  await again.context().close();
+
+  // A desktop: the page puts the box in focus as the session opens, and the host's draft still fills it.
+  assert.equal((await leave('Held:')).status, 200);
+  const desk = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' })).newPage();
+  desk.on('pageerror', (e) => errors.push(e.message));
+  await desk.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const held3 = await holdingDrafts(desk);
+  await desk.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box3 = desk.locator('.composer textarea');
+  await box3.waitFor();
+  await until(async () => held3.waiting() && (await box3.evaluate((el) => el === document.activeElement)), 20_000, 'the box in focus, the draft on its way');
+  await held3.release();
+  assert.equal(await box3.inputValue(), 'Held:', "the page's own focus doesn't keep the draft out");
+  // Left elsewhere again; coming back to the page reads it while you select what you'll type over.
+  assert.equal((await leave('Elsewhere')).status, 200);
+  held3.hold();
+  await desk.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await until(async () => held3.waiting(), 5_000, "the page asking for the host's draft again");
+  await box3.selectText();
+  await held3.release();
+  await desk.keyboard.insertText('Cancelled:');
+  assert.equal(await box3.inputValue(), 'Cancelled:', 'typed over the selection, not after a draft that landed under it');
+  assert.deepEqual(errors, []);
+  await desk.context().close();
+});
