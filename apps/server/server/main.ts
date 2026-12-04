@@ -873,12 +873,16 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
+  // Read Aloud's shipped samples (web/public/voice-samples): Safari won't play octet-stream under nosniff.
+  '.m4a': 'audio/mp4',
 };
 
 const cspFor = () => [
   "default-src 'self'",
   "connect-src 'self'",
   "img-src 'self' data:",
+  // Audio the page made of the host's answer (Read Aloud, a voice's sample): a blob of it.
+  "media-src 'self' blob:",
   // Inline style attributes only (React); no third-party origins anywhere.
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",

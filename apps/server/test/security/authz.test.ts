@@ -246,6 +246,11 @@ test('static files are read-only', async () => {
   assert.equal(page.headers['x-frame-options'], 'DENY');
 });
 
+test("audio plays from this host and from what the page made of its answers (Read Aloud's blobs), nowhere else", async () => {
+  const csp = String((await http(ah, 'GET', '/')).headers['content-security-policy']);
+  assert.match(csp, /(^|; )media-src 'self' blob:(;|$)/);
+});
+
 test("the page may use its own microphone (dictation), and nothing else's, nor the camera", async () => {
   const policy = String((await http(ah, 'GET', '/')).headers['permissions-policy']);
   assert.match(policy, /(^|, )microphone=\(self\)(,|$)/);

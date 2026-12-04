@@ -3827,6 +3827,61 @@ a.btn {
   width: 100%;
 }
 
+/* Settings → Voice: each card's pickers side by side where there's room, one under another on a phone. */
+.voice-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  align-self: stretch;
+}
+
+.voice-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+/* Words to spell right: each a chip with its ✕. */
+.voice-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voice-words li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  font-size: var(--type-14);
+}
+
+.voice-words .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.voice-word {
+  align-self: stretch;
+  max-width: 320px;
+}
+
+.voice-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  min-height: 36px;
+}
+
 .system-actions {
   display: flex;
   flex-wrap: wrap;

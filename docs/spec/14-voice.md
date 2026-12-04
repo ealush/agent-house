@@ -17,6 +17,8 @@ The routes follow the conductor's contract rules ([13](13-conductor.md#contract-
 | Feature | Version | Routes |
 |---|---|---|
 | `voice` | 1 | `GET`/`PUT /api/voice`, `POST /api/voice/models`, `POST /api/voice/dictate`, `POST /api/voice/refine` |
+| `voice` | 2 | `reading` in the settings, `POST /api/voice/speak`, `POST /api/voice/models` with `kind: 'reading'` |
+| `voice` | 3 | `reading.narration` and `narrations`; `maxChars` leaves room for the narration |
 
 ## VOX-1 Where the speech is turned into text
 
@@ -180,8 +182,12 @@ recording may take four minutes to arrive.
   the conversation. What goes in is the cleanup's words; if the cleanup fails, the
   words as the speech subscription heard them; if that fails too, the device's own
   hearing. A toast says when it fell back. There's no undo for a cleanup.
-- **Web app**: unchanged. The composer's microphone uses the browser's own speech
-  recognition (`web/Composer.tsx`); Settings has no Voice page yet.
+- **Web app**: Settings → Voice (`web/Voice.tsx`) sets the same host settings as the app's
+  page: Hears You, Tidy Up and Style, Language, Words to Spell Right, the microphone, and
+  Read Aloud (Read By, Model, Voice, Narration, Hear a Sample, playing the app's shipped
+  samples from `web/public/voice-samples`). A host without `voice` gets a line saying the
+  browser writes dictation down. The composer's microphone still uses the browser's own
+  speech recognition (`web/dictation.ts`).
 
 
 ## VOX-5 Read aloud

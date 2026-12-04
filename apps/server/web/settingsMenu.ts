@@ -17,6 +17,7 @@ export const SECTIONS = [
   { id: 'notifications', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
   { id: 'agents', label: 'Agents', icon: 'model', detail: 'Which agents New session offers, kept current with their CLIs' },
   { id: 'subscriptions', label: 'Subscriptions', icon: 'chat', detail: 'Chat providers for side chats' },
+  { id: 'voice', label: 'Voice', icon: 'mic', detail: 'Who hears your dictation, tidies it, and reads messages aloud' },
   { id: 'environment', label: 'Environment', icon: 'terminal', detail: 'Variables every session starts with' },
   { id: 'spaces', label: 'Spaces', icon: 'files', detail: 'The Spaces folder, and removed Spaces to restore' },
   { id: 'search', label: 'Search', icon: 'search', detail: 'Content search and its index' },
