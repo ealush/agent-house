@@ -128,6 +128,15 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
     if (d.subtype === 'compact_boundary') return { seq, id, role: 'system', step: 'observation', at, parts: [{ type: 'notice', kind: 'compacted', text: 'Conversation compacted' }] };
     return null;
   }
+  // A message typed while it worked: Claude Code hands it to the model after its next tool call
+  // and keeps it as an attachment, not a message of its own. Yours (`origin.kind` "human", none
+  // before Claude Code said), not a subagent's report or a task's notice.
+  if (d.type === 'attachment') {
+    const a = d.attachment;
+    if (a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.isMeta || (a.origin?.kind ?? 'human') !== 'human' || typeof a.prompt !== 'string') return null;
+    const p = userText(a.prompt);
+    return p ? { seq, id, role: 'user', step: 'message', at, parts: [p] } : null;
+  }
   if (d.type !== 'user' && d.type !== 'assistant') return null;
   if (d.isMeta || d.isCompactSummary) return null;
   const content = d.message?.content;

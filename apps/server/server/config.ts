@@ -72,6 +72,12 @@ export type Preset = {
    */
   turnFooter?: string;
   /**
+   * The agent takes a message typed while it works into that turn, at its next step (Claude
+   * Code queues it and hands it to the model after its next tool call). A queued message that
+   * has waited `queue.maxWait` goes in then rather than wait for the turn to end.
+   */
+  midTurnInput?: boolean;
+  /**
    * The agent's startup folder-trust prompt ("Do you trust this folder?"): `pattern`
    * (multiline regex) tells it is on screen, `accept` matches the label of the
    * picker row that trusts the folder. While it is up the session waits for you
@@ -272,6 +278,7 @@ export const DEFAULT_PRESETS: Preset[] = [
     id: 'claude',
     name: 'Claude Code',
     command: 'claude',
+    midTurnInput: true,
     modes: [
       { id: 'default', name: 'Ask' },
       { id: 'plan', name: 'Plan', args: ['--permission-mode', 'plan'], description: 'Reads and plans; changes nothing until you approve the plan.' },

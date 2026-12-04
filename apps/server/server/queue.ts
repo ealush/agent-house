@@ -80,6 +80,10 @@ export type QueueRuntime = {
   paste(windowId: string, text: string, enter: boolean, w?: WindowView, id?: string): Promise<void>;
   /** Its agent isn't in its window any more, its shell left behind (Core.agentGone): nothing is typed there. */
   agentGone?: (w: WindowView) => boolean;
+  /** Its agent takes a message typed during a turn into that turn, at its next step (Preset.midTurnInput). */
+  midTurn?: (w: WindowView) => boolean;
+  /** Seconds the oldest queued message waits for the turn to end before it goes in mid-turn (`queue.maxWait`; 0: never). */
+  maxWait?: () => number;
   /** Apply a validated model/effort switch alongside the delivery. */
   applyLaunchChange(uid: string, change: LaunchChange): void;
   /** Where the window's conversation ends now, or null when its agent has none ah reads. */
@@ -500,6 +504,9 @@ export class QueueManager {
       };
       if (w.status === 'busy') {
         hold('working');
+        // Waited long enough for a turn that may run for hours: into the turn, for an agent that
+        // takes it at its next step (Claude Code folds it in after its next tool call).
+        if (this.dueMidTurn(w, t0)) await this.rt.withInput(w.uid, () => this.midTurn(w, hold));
         continue;
       }
       if (w.status === 'waiting') {
@@ -524,37 +531,79 @@ export class QueueManager {
         if (await this.rt.writing(w).catch(() => false)) return hold('working');
         // The one before it isn't confirmed yet: settle that first, in order.
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
-        const first = this.items(w.uid)[0];
-        if (!first) return;
-        const mark = await this.markFor(w, first);
-        // The turn's snapshot first (it can take seconds), with the follow-up still in
-        // the queue on disk: a restart meanwhile delivers it after, rather than lose it.
-        if (first.enter) await this.rt.captureTurnStart(w.uid, first.text);
-        const taken = this.take(w.uid, first.id);
-        if (!taken) return;
-        const { next, rest } = taken;
-        this.rt.markSent(w.uid);
-        try {
-          await this.rt.paste(w.id, next.text, next.enter, w, next.id);
-          this.delivered(w.uid, next, mark);
-          devlog.event('queue', { action: 'delivered', uid: w.uid, item: next.id, window: w.id, chars: next.text.length, left: rest.length, watched: !!mark });
-          if (next.launchChange) this.rt.applyLaunchChange(w.uid, next.launchChange);
-        } catch (err) {
-          console.error(`queue delivery to ${w.id} failed:`, err);
-          devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
-          // Nothing reached the window: the follow-up is still owed, so it goes
-          // back first in line. Once any text landed it stays delivered (never twice).
-          if ((err as { typed?: boolean }).typed === false) {
-            this.requeue(w.uid, next);
-            w.queued = rest.length + 1;
-            return;
-          }
-          if (next.named) this.noteDelivered(w.uid, next.id);
-        }
-        w.queued = rest.length;
-        w.status = 'busy';
-        if (rest.length) hold('working');
+        if (await this.typeFirst(w, false)) w.status = 'busy';
+        if (w.queued) hold('working');
       });
     }
+  }
+
+  /** The session's oldest message has waited past `maxWait` behind a turn its agent takes messages into. */
+  private dueMidTurn(w: WindowView, t0: number): boolean {
+    const wait = this.rt.maxWait?.() ?? 0;
+    const oldest = this.oldest(w.uid);
+    return wait > 0 && oldest !== null && t0 - oldest >= wait && !!this.rt.midTurn?.(w) && !starting(w, t0) && !this.rt.agentGone?.(w);
+  }
+
+  /**
+   * Into a running turn: only where its prompt box shows and is empty. Text there is yours
+   * (half typed in the terminal) and isn't ah's to send; no box is a dialog in front of it,
+   * which typed text would answer. The one before it not in the conversation yet, it waits for that.
+   */
+  private async midTurn(w: WindowView, hold: (reason: QueueHold) => void): Promise<void> {
+    if (this.rt.justSent(w.uid)) return;
+    // The message that started this turn is still watched (deliveries are settled once a turn
+    // ends): in its conversation by now, it's done, read once rather than at the turn's end.
+    const pending = this.unconfirmed.get(w.uid);
+    if (pending) {
+      if (!(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
+      this.unconfirmed.delete(w.uid);
+      this.stuck.delete(pending.item.id);
+      devlog.event('queue', { action: 'confirmed', uid: w.uid, item: pending.item.id, afterMs: Date.now() - pending.at, midTurn: true });
+    }
+    // Only what can be watched for in its conversation, and nothing that switches its model:
+    // a slash command or a switch is the next turn's.
+    const first = this.items(w.uid)[0];
+    if (!first || !confirmable(first) || first.launchChange) return;
+    if ((await this.rt.inputBox(w.id).catch(() => null)) !== '') return;
+    const waited = now() - (this.oldest(w.uid) ?? now());
+    if (await this.typeFirst(w, true)) devlog.event('queue', { action: 'mid-turn', uid: w.uid, waited });
+    if (w.queued) hold('working');
+  }
+
+  /**
+   * Types the session's first queued message, and watches for it in its conversation.
+   * `midTurn`: into a running turn, which isn't a new one (no turn snapshot). Whether
+   * anything reached the window.
+   */
+  private async typeFirst(w: WindowView, midTurn: boolean): Promise<boolean> {
+    const first = this.items(w.uid)[0];
+    if (!first) return false;
+    const mark = await this.markFor(w, first);
+    // The turn's snapshot first (it can take seconds), with the follow-up still in
+    // the queue on disk: a restart meanwhile delivers it after, rather than lose it.
+    if (first.enter && !midTurn) await this.rt.captureTurnStart(w.uid, first.text);
+    const taken = this.take(w.uid, first.id);
+    if (!taken) return false;
+    const { next, rest } = taken;
+    this.rt.markSent(w.uid);
+    try {
+      await this.rt.paste(w.id, next.text, next.enter, w, next.id);
+      this.delivered(w.uid, next, mark);
+      devlog.event('queue', { action: 'delivered', uid: w.uid, ...(midTurn ? { midTurn } : {}), item: next.id, window: w.id, chars: next.text.length, left: rest.length, watched: !!mark });
+      if (next.launchChange) this.rt.applyLaunchChange(w.uid, next.launchChange);
+    } catch (err) {
+      console.error(`queue delivery to ${w.id} failed:`, err);
+      devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
+      // Nothing reached the window: the follow-up is still owed, so it goes
+      // back first in line. Once any text landed it stays delivered (never twice).
+      if ((err as { typed?: boolean }).typed === false) {
+        this.requeue(w.uid, next);
+        w.queued = rest.length + 1;
+        return false;
+      }
+      if (next.named) this.noteDelivered(w.uid, next.id);
+    }
+    w.queued = rest.length;
+    return true;
   }
 }

@@ -54,7 +54,7 @@ mkdirSync(join(HOST, 'config', 'ah'), { recursive: true });
 mkdirSync(join(HOST, 't'), { recursive: true, mode: 0o700 });
 writeFileSync(
   join(HOST, 'config', 'ah', 'config.json'),
-  JSON.stringify({ port, auth: { mode: 'off' }, defaultSession: 'conformance', projectRoots: [WORK], files: { roots: [WORK] }, spaces: { root: join(HOST, 'spaces') }, checkouts: { autoIsolate: false, gcEnabled: false }, idleAfter: 4, conformance: { onUpdate: false } }, null, 2),
+  JSON.stringify({ port, auth: { mode: 'off' }, defaultSession: 'conformance', projectRoots: [WORK], files: { roots: [WORK] }, spaces: { root: join(HOST, 'spaces') }, checkouts: { autoIsolate: false, gcEnabled: false }, idleAfter: 4, conformance: { onUpdate: false }, queue: { maxWait: 45 } }, null, 2),
 );
 const SOCKET = join(HOST, 't', `tmux-${process.getuid()}`, 'default');
 // Your environment (the agents' keys and sign-ins), without this session's ah and tmux.

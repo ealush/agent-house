@@ -88,6 +88,11 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", and behind a
   running turn only after six times as long.
+- Past `queue.maxWait`, for an agent that takes a message into its running turn
+  (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in
+  then: only into an empty prompt box (never over your typing, never into a
+  dialog), never a slash command or a model switch, watched like any delivery.
+  Claude Code keeps it as a `queued_command` attachment, read as your message.
 - Per item: **Send now** (stops the turn, delivers this; a prompt the stop
   hands back unanswered, as Claude Code does stopped before its first word,
   goes in again ahead of it, a blank line between, pictures and all; a message typed in the
