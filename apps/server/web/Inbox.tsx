@@ -13,6 +13,7 @@ import { age, look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { useSavedGroups } from './groupOrder.ts';
 import { usePullRefresh } from './pull.ts';
+import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
@@ -252,7 +253,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             // The on-screen keyboard's Search key puts it away, to show what was found.
             if (e.key === 'Enter' && document.documentElement.dataset.keyboard !== undefined) return e.currentTarget.blur();
             // Down from the field lands on the first row; Enter opens it.
-            const first = e.currentTarget.closest('.page')?.querySelector<HTMLElement>('.search-lists button.row, .search-lists button.resume, button.search-hit-head');
+            const first = e.currentTarget.closest('.page')?.querySelector<HTMLElement>('.search-lists .row, .search-lists button.resume, button.search-hit-head');
             if (first && (e.key === 'ArrowDown' || e.key === 'Enter')) {
               e.preventDefault();
               if (e.key === 'Enter') first.click();
@@ -275,7 +276,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   );
 
   return (
-    <div className="page" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'button.row, button.resume, button.search-hit-head' : 'button.card-title, button.row, button.empty-recent-row'}>
+    <div className="page" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : 'button.card-title, a.row, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
           <h1 className="page-title">
@@ -675,7 +676,20 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
   return (
     <li data-flip={w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
-        <button className={`row ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`} style={{ '--agent': color } as React.CSSProperties} onClick={() => api.open(w)} {...(acts ? api.bind(() => sessionItems(w, api.actions)) : {})}>
+        {/* A link to the session: a click opens it here, ⌘/Ctrl or a middle click in a new tab (NAV-11). */}
+        <a
+          href={sessionLink(w.key, location.origin)}
+          onAuxClick={(e) => void opensElsewhere(e)}
+          draggable={false}
+          className={`row ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`}
+          style={{ '--agent': color } as React.CSSProperties}
+          onClick={(e) => {
+            if (opensElsewhere(e)) return;
+            e.preventDefault();
+            api.open(w);
+          }}
+          {...(acts ? api.bind(() => sessionItems(w, api.actions)) : {})}
+        >
           <span className="chip">
             <AgentLogo id={w.agent} />
           </span>
@@ -715,7 +729,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
               <span className="when">{age(lastActive(w), now)}</span>
             </>
           )}
-        </button>
+        </a>
       </Swipe>
     </li>
   );

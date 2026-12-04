@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { commandLabel, runCommandSoon } from './shortcuts.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { copySessionLink } from './selection.ts';
+import { elsewhere } from './sessionKeys.ts';
 import { canShare, shareLink } from './share.ts';
 import { sessionLink } from './sessionKeys.ts';
 import type { SwipeAction } from './Swipe.tsx';
@@ -171,6 +172,7 @@ export const SessionActionsContext = createContext<SessionActions | null>(null);
 
 /** A session row's menu: the desktop sidebar row's choices, in its words (Sidebar.tsx). */
 export function sessionItems(w: Win, a: SessionActions): PressItem[] {
+  const away = elsewhere();
   const thenRun = (id: Parameters<typeof runCommandSoon>[0]) => () => {
     a.open(w);
     runCommandSoon(id);
@@ -180,6 +182,7 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
     { label: 'Terminal', icon: 'terminal', run: thenRun('panel-terminal') },
     { label: commandLabel('rename'), icon: 'edit', run: thenRun('rename') },
     { label: w.pinned ? 'Unpin' : commandLabel('pin'), icon: 'pin', run: () => a.pin(w) },
+    ...(away ? [{ label: away.label, icon: 'external' as const, run: () => away.open(w.key) }] : []),
     // To paste into another session's box.
     { label: 'Copy Link', icon: 'copy', run: () => copySessionLink(w.key) },
     // To another device or person: the device's share sheet, where it has one.
