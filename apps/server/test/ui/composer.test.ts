@@ -152,6 +152,28 @@ test('phone: Return makes a paragraph; Send reaches the host once and keeps edit
   await ctx.close();
 });
 
+test("iPhone Safari: Send's haptic (a hidden switch flipped through its label) leaves the writing focus in the box", { skip, timeout: 60_000 }, async () => {
+  // As iOS Safari: no vibrate(), so a tap's haptic flips the switch; a label's click focuses its control.
+  const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', (page) =>
+    page.addInitScript(() => {
+      delete (Navigator.prototype as unknown as { vibrate?: unknown }).vibrate;
+      const click = HTMLLabelElement.prototype.click;
+      HTMLLabelElement.prototype.click = function (this: HTMLLabelElement) {
+        click.call(this);
+        (this.control as HTMLElement | null)?.focus();
+      };
+    }),
+  );
+  await input.tap();
+  await input.fill('A message with a haptic');
+  await composer.getByRole('button', { name: 'Send', exact: true }).tap();
+  await until(async () => (await input.inputValue()) === '', 5000, 'sent');
+  assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'Send keeps the writing focus');
+  assert.equal(await page.locator('label[aria-hidden="true"] input[switch]').count(), 1, 'the haptic was given');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('touch: settings are a sheet with Back on phones, landscape and iPad; drafts stay intact', { skip, timeout: 60_000 }, async () => {
   for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['landscape', devices['iPhone 15 Pro landscape']], ['ipad', devices['iPad Pro 11']]] as const) {
     const { ctx, page, composer, input, errors } = await open(options);

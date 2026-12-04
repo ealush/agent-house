@@ -55,5 +55,9 @@ export function haptic(kind: HapticKind = 'tap'): void {
     label.addEventListener('click', (e) => e.stopPropagation());
     document.body.append(label);
   }
+  // WebKit focuses a label's control as it clicks it: the switch took the keyboard from the box being
+  // written in (Send). Given straight back, in the same task, iOS keeps the keyboard up.
+  const writing = document.activeElement;
   label.click();
+  if (writing instanceof HTMLElement && writing !== document.activeElement && writing.matches('textarea, input, [contenteditable="true"]')) writing.focus({ preventScroll: true });
 }
