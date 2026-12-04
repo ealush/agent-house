@@ -431,8 +431,10 @@ const tapped = (sw: import('playwright-core').Worker, tag: string, action = '') 
 const ASK = { title: 'PWA test needs you', body: 'files · Wants to run rm -rf build', tag: '', url: '', badge: '1', event: 'waiting', uid: '', ask: 'ask-1' };
 
 test('an alert Deny can answer has Deny and Approve…, and Android’s monochrome badge', { skip, timeout: 60_000 }, async () => {
-  const { ctx } = await installed();
+  const { ctx, page } = await installed();
   try {
+    // Elsewhere than the session: an alert about the one on screen shows no banner (sw.js).
+    await page.evaluate(() => (location.hash = ''));
     await ctx.grantPermissions(['notifications']);
     const sw = await worker(ctx);
     await record(sw);
@@ -454,8 +456,10 @@ test('an alert Deny can answer has Deny and Approve…, and Android’s monochro
 });
 
 test('Deny answers on the host for the prompt the alert was about, and says so when it didn’t take', { skip, timeout: 60_000 }, async () => {
-  const { ctx } = await installed();
+  const { ctx, page } = await installed();
   try {
+    // Elsewhere than the session: an alert about the one on screen shows no banner (sw.js).
+    await page.evaluate(() => (location.hash = ''));
     await ctx.grantPermissions(['notifications']);
     const sw = await worker(ctx);
     await record(sw);

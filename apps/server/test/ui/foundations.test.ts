@@ -214,8 +214,13 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
   await asking('ask-haptic');
   const card = page.locator('.ask-options').first();
   await card.waitFor({ timeout: 20_000 });
+  // Its turning to needs-you, seen from the Inbox, may also be a nudge, felt as a warning as the app's is
+  // (the same state change that draws the card); nothing else comes between the lift and the pick.
+  await still(page);
+  const before = await felt(page);
+  assert.ok([0, 1].includes(before.length - 3) && before.slice(3).every((p) => JSON.stringify(p) === '[12,60,12]'), `only a nudge's warning before the pick: ${JSON.stringify(before.slice(3))}`);
   await card.getByRole('button', { name: /Yes/ }).tap();
-  assert.deepEqual((await felt(page)).slice(3), [6], 'a choice picked is a selection');
+  assert.deepEqual((await felt(page)).slice(before.length), [6], 'a choice picked is a selection');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

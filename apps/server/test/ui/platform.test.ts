@@ -115,6 +115,9 @@ test("a browser that makes no notification from a page (Android Chrome) gets it 
       }
     }
     (window as any).Notification = PageNotification;
+    // In the background: a page in front nudges instead of notifying (attention.ts).
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     const shown: Array<{ title: string; url: string }> = [];
     (window as any).shown = shown;
     navigator.serviceWorker.getRegistration = async () => ({ showNotification: async (title: string, o: { data?: { url?: string } }) => void shown.push({ title, url: o.data?.url ?? '' }) }) as any;
