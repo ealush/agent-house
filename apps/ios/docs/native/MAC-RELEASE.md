@@ -22,6 +22,27 @@ Run this directly in Terminal on your Mac (with your Apple Account signed in to 
 3. **Notarization credentials**:
    - Reuses the same App Store Connect API key configured for `scripts/testflight.mjs` at `~/.config/ah-native/app-store-connect.json` (`{ "keyId": "…", "issuerId": "…", "keyPath": "~/.config/ah-native/AuthKey_….p8" }`), or env vars `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`.
 
+### Push notifications (optional)
+
+A Mac build signed without the Push Notifications capability gets no device token: it alerts
+on its own while it runs, and Settings ▸ Notifications says so. To get your hosts' push on the
+Mac as on iPhone and iPad (the same bundle ID, so the hosts' APNs key and topic already cover it):
+
+1. On developer.apple.com → Identifiers → `dev.ealush.ah.native` → turn on **Push Notifications**
+   (it may already be on for iPhone and iPad) and save.
+2. Profiles → the Mac Catalyst **Developer ID** profile from step 2 above → **Edit** → **Save**
+   (or make a new one), so it carries Push Notifications; download the new `.provisionprofile`.
+3. For a release from your Mac: double-click the profile, then
+   `MAC_PUSH=1 ./scripts/mac-release.sh --publish`. For CI: replace the `MAC_PROVISIONING_PROFILE`
+   secret with the new profile (base64), and add a repository **variable** `MAC_PUSH` = `1`
+   (Settings → Secrets and variables → Actions → Variables).
+4. Install the new DMG, open Settings ▸ Notifications and turn on **Notify this device**: the
+   host lists the Mac among its devices with push.
+
+`MAC_PUSH=1` signs with `Config/AgentHubNative-macOS-push.entitlements`
+(`com.apple.developer.aps-environment` = `production`, as a Developer ID build talks to
+production APNs). Without it every build signs as before.
+
 ## 3. Releasing from your Mac
 
 ```bash
