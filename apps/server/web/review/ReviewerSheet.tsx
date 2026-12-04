@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { calm } from '../motion.ts';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { calm, DUR, EASE_SHEET } from '../motion.ts';
 import { Drag, project } from '../gesture.ts';
+import { useSheet } from '../sheet.tsx';
 
 type Detent = 'half' | 'full';
 
@@ -18,14 +19,17 @@ type Detent = 'half' | 'full';
 export function ReviewerSheet({ onClose, opener, children }: { onClose: () => void; opener?: HTMLElement | null; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const ref = useRef<HTMLElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
   const [detent, setDetent] = useState<Detent>('half');
-  const [leaving, setLeaving] = useState(false);
   const drag = useRef<Drag | null>(null);
-
+  // Every sheet's exit (sheet.tsx): down and away at the sheet's curve, or a fade under Reduce
+  // Motion, then onClose. Its own drags stay (two detents), so the sheet's drag-to-close is off
+  // (.no-sheet-drag); the dim fades over the same time.
+  const { dismiss } = useSheet(ref, onClose);
   const close = () => {
-    if (calm()) return onClose();
-    setLeaving(true);
-    setTimeout(onClose, 220);
+    const s = scrim.current;
+    if (s) s.animate([{ opacity: getComputedStyle(s).opacity }, { opacity: 0 }], { duration: calm() ? DUR.fade : DUR.tile, easing: EASE_SHEET, fill: 'forwards' });
+    dismiss();
   };
 
   useLayoutEffect(() => {
@@ -90,10 +94,10 @@ export function ReviewerSheet({ onClose, opener, children }: { onClose: () => vo
         close();
       }}
     >
-      <div className={`rs-scrim ${detent} ${leaving ? 'leaving' : ''}`} aria-hidden onClick={close} />
+      <div ref={scrim} className={`rs-scrim ${detent}`} aria-hidden onClick={close} />
       <section
         ref={ref}
-        className={`reviewer-sheet ${detent} ${leaving ? 'leaving' : ''}`}
+        className={`reviewer-sheet no-sheet-drag ${detent}`}
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}

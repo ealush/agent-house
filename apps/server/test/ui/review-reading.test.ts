@@ -146,14 +146,20 @@ test('phone: a stack that stops refreshing keeps what it read and says so', { sk
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
   await page.locator('.layer.phone').waitFor({ timeout: 20_000 });
   await page.route(`**/api/review/stacks/${host.stackId}`, fail);
-  // The next refresh (every 15 s, or the host's watcher) fails: what was read stays, marked old.
-  const stale = page.getByRole('alert').filter({ hasText: "Couldn't refresh the stack" });
-  await stale.waitFor({ timeout: 30_000 });
+  // The next refresh (every 15 s, or the host's watcher) fails: a toast says so with Try again (as the
+  // page's other failures do), and what was read stays, marked old where it is.
+  const told = page.locator('.toast', { hasText: "Couldn't refresh the stack" });
+  await told.waitFor({ timeout: 30_000 });
+  const stale = page.locator('.read-stale', { hasText: 'Showing what was read before' });
+  await stale.waitFor();
+  // Said once, through the toast (announce()'s region), not again by an alert of its own on the page.
+  assert.equal(await page.locator('[role=alert]:not([data-announce])', { hasText: "Couldn't refresh the stack" }).count(), 0, 'no second alert');
   assert.equal(await page.locator('.layer.phone header.layer-head h2').innerText(), 'Document c', 'the layer is still there');
   if (shots) await page.screenshot({ path: join(shots, 'phone-stack-stale.png') });
   await page.unroute(`**/api/review/stacks/${host.stackId}`);
-  await stale.getByRole('button', { name: 'Try again' }).tap();
+  await told.getByRole('button', { name: 'Try again' }).tap();
   await stale.waitFor({ state: 'detached', timeout: 20_000 });
+  await told.waitFor({ state: 'detached', timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -251,6 +257,40 @@ test('phone: resolving a GitHub thread asks what to reply, and a failed reply ke
   await dialog.getByRole('button', { name: 'Reply and resolve' }).tap();
   await dialog.waitFor({ state: 'detached', timeout: 20_000 });
   await until(async () => /addPullRequestReviewThreadReply.*-f id=PRRT_doc1 -f body=It returns 1; the guide says so now\./.test(host.ghLog()) && /resolveReviewThread.*-f id=PRRT_doc1/.test(host.ghLog()), 20_000, 'replied and resolved on GitHub');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: reply and resolve keeps your words when a selection is dragged out over its backdrop, and leaves as it came", { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  host.gh((st) => {
+    st.threads = [{ id: 'PRRT_doc2', isResolved: false, isOutdated: false, path: 'README.md', line: 1, startLine: null, comments: { nodes: [{ author: { login: 'sam' }, body: 'Name the default.', url: 'https://github.com/me/proj/pull/3#discussion_r2', createdAt: '2026-11-27T10:00:00Z' }] } }];
+  });
+  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/3/threads`)).status, 200);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/3`);
+  const card = page.locator('li.finding', { hasText: 'Name the default.' });
+  await card.locator('.finding-title').click();
+  const resolve = card.getByRole('button', { name: 'Resolve on GitHub' });
+  await resolve.click();
+  const dialog = page.getByRole('dialog', { name: /Reply and resolve/ });
+  await dialog.waitFor();
+  const reply = dialog.getByRole('textbox', { name: 'Your reply' });
+  await reply.fill('The default is 1, named in the guide.');
+  // Selecting the words and letting go past the dialog's edge, over the backdrop, isn't a click on it.
+  const box = (await reply.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 10, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, box.y + 12, { steps: 4 });
+  await page.mouse.move(8, 8, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  assert.ok(await dialog.isVisible(), 'still open');
+  assert.equal(await reply.inputValue(), 'The default is 1, named in the guide.');
+  // Escape: it fades out as every dialog does, then focus is back where it was.
+  await reply.press('Escape');
+  await until(async () => (await dialog.evaluate((d) => d.getAnimations().length).catch(() => 0)) > 0 || !(await dialog.count()), 2000, 'an exit');
+  await dialog.waitFor({ state: 'detached', timeout: 5000 });
+  assert.equal(await resolve.evaluate((b) => b === document.activeElement), true, 'focus back on Resolve on GitHub');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

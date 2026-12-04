@@ -16,6 +16,7 @@ import { Icon } from '../icons.tsx';
 import { clipboardFiles } from '../clipboard.ts';
 import { AttachmentTiles, uploadAttachments, type Attachment } from '../attachments.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, useComposerMic } from '../composerCore.tsx';
+import { toast } from '../toast.tsx';
 
 /**
  * Whether what you send also goes on the PR: off until you turn it on, then remembered on this
@@ -29,7 +30,6 @@ const postDefault = () => {
     return false;
   }
 };
-const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 
 const STATUS: Record<string, string> = { waiting: 'needs you', busy: 'working', attention: 'done', idle: 'idle', ended: 'ended; sending resumes it' };
 

@@ -9,11 +9,11 @@ import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
 import { mergeUpTo, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
+import { toast } from '../toast.tsx';
 
 const METHOD: Record<Method, string> = { merge: 'Merge commits', squash: 'Squash', rebase: 'Rebase' };
 /** The switch's words: short enough for three across a phone. */
 const SHORT_METHOD: Record<Method, string> = { merge: 'Merge', squash: 'Squash', rebase: 'Rebase' };
-const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 
 /** How each layer lands, where the repo allows more than one way. The agent's merge message has it too. */
 export function MethodSwitch({ methods, method, onChange }: { methods: Method[]; method: Method; onChange: (m: Method) => void }) {
