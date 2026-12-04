@@ -11,7 +11,7 @@ import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
-import { addOutgoing, flights, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
+import { addOutgoing, flights, landed, removeOutgoing, sendAgain, unsent, updateOutgoing, useOutbox } from './outbox.ts';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
@@ -418,6 +418,20 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     drafts.set(target, text);
   }, [target, text]);
+  // New session's first message, which couldn't go: back here as one of ours would be (now, or as the box
+  // opens: after the box has taken this session's own words above), or beside what's been typed since as a chip.
+  useEffect(() => {
+    const onUnsent = () => {
+      const back = unsent.get(target);
+      if (back === undefined) return;
+      unsent.delete(target);
+      if (latest.current.boxEmpty()) compose(back);
+      else editSnippets(target, (list) => addSnippet(list, 'reuse', back));
+    };
+    onUnsent();
+    window.addEventListener('ah:unsent', onUnsent);
+    return () => window.removeEventListener('ah:unsent', onUnsent);
+  }, [target]);
   useEffect(() => {
     if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
   }, [target, text, files, snippets]);

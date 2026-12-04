@@ -883,6 +883,74 @@ test('desktop: New session takes files for its first message, uploaded before th
   await ctx.close();
 });
 
+/** New session, up to Start: a file attached (its upload held until `releaseUpload`), and the first message. */
+async function startWithFile(page: import('playwright-core').Page, words: string) {
+  let releaseUpload = () => {};
+  const uploadHeld = new Promise<void>((r) => (releaseUpload = r));
+  await page.route('**/api/upload?*', async (route) => {
+    await uploadHeld;
+    await route.continue();
+  });
+  await page.keyboard.press('Control+Shift+Enter');
+  const dialog = page.locator('.new-session');
+  await dialog.locator('#ns-prompt').waitFor();
+  await dialog.getByRole('button', { name: 'Attach files', exact: true }).waitFor();
+  await dialog.locator('.ns-prompt input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes.') });
+  await dialog.locator('.composer-file.uploading').waitFor();
+  await dialog.locator('#ns-prompt').fill(words);
+  const from = await page.evaluate(() => location.hash);
+  await dialog.getByRole('button', { name: /^Start/ }).click();
+  return { dialog, from, releaseUpload };
+}
+
+test('desktop: New session goes to the session at once; its first message and its file follow it there', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  let releaseSend = () => {};
+  const sendHeld = new Promise<void>((r) => (releaseSend = r));
+  const sends: string[] = [];
+  await page.route('**/api/sessions/*/send', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sends.push(route.request().postDataJSON().text);
+    await sendHeld;
+    await route.continue();
+  });
+  const { dialog, from, releaseUpload } = await startWithFile(page, 'Begin with @notes.txt please');
+  // There at once: the file still uploading, nothing sent yet.
+  await dialog.waitFor({ state: 'detached', timeout: 10_000 });
+  await until(async () => (await page.evaluate(() => location.hash)) !== from, 5000, 'the new session open');
+  const bubble = page.locator('.msg.user.pending').filter({ hasText: 'Begin with' });
+  await bubble.waitFor({ timeout: 5000 });
+  if (shots) await page.screenshot({ path: join(shots, 'new-session-at-once.png') });
+  assert.deepEqual(sends, [], 'nothing sent while its file uploads');
+  // The file lands: the message goes, its path where its chip was.
+  releaseUpload();
+  await until(() => sends.length === 1, 10_000, 'the first message sent');
+  assert.match(sends[0], /^Begin with \/\S*\/ah\/uploads\/\S*notes\.txt please$/);
+  releaseSend();
+  // Typed into the new session (New session's default here, Starter, shows what it's given).
+  const fresh = (await page.evaluate(() => location.hash)).slice(1);
+  const win = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === fresh);
+  await until(() => ah.tmux('capture-pane', '-p', '-J', '-t', win.id).includes('Begin with /'), 15_000, 'the message in the new session');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: New session's first message that couldn't go waits in the new session's box, with its file", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  await page.route('**/api/sessions/*/send', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Host trouble' }) }) : route.continue()));
+  const { dialog, from, releaseUpload } = await startWithFile(page, 'Plan from @notes.txt');
+  await dialog.waitFor({ state: 'detached', timeout: 10_000 });
+  await until(async () => (await page.evaluate(() => location.hash)) !== from, 5000, 'the new session open');
+  releaseUpload();
+  const box = page.getByRole('form', { name: 'Message composer' });
+  const input = box.getByRole('textbox', { name: 'Message', exact: true });
+  await until(async () => (await input.inputValue()) === 'Plan from @notes.txt', 10_000, 'the message back in the box');
+  assert.equal(await box.locator('.composer-file').count(), 1, 'with its file');
+  assert.equal(await page.locator('.msg.user.pending').count(), 0, 'no bubble left behind');
+  assert.ok(errors.length === 0, errors.join('\n'));
+  await ctx.close();
+});
+
 test('desktop, an older host: a queued send whose answer was lost is found in its queue, and queued once', { skip, timeout: 60_000 }, async () => {
   // After the queue test above, the fixture works for good: what's sent now is queued.
   const queue = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>;
