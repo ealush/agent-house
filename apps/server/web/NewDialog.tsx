@@ -3,7 +3,7 @@ import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
-import type { DirState, HostApi, Preset, SendResult, SpaceView, State, Supervision, Win } from './api.ts';
+import { ApiError, type DirState, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { showError } from './ask.tsx';
@@ -14,7 +14,8 @@ import { EffortPicker, ModelPicker, Popover, effectiveModel, effortsFor, type Pi
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { addOutgoing, landed, removeOutgoing, sendAgain, unsent, updateOutgoing } from './outbox.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
@@ -72,6 +73,65 @@ function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => At
   const files = edit(draft.files);
   kept.set(key, { ...draft, files });
   showing.get(key)?.(files);
+}
+
+/**
+ * A new session's first message, sent once the session is open (the app sends it from the session's
+ * own box): a bubble in its conversation while its files upload and it goes, asked again under its id
+ * if the answer is lost. One that can't go comes back to the session's box (`unsent`), and waits on
+ * the host as its draft: never lost.
+ */
+async function sendFirst(client: HostApi, uid: string, words: string, files: Attachment[], named: boolean, onSent?: (r: SendResult) => void) {
+  const waitFor = files.filter((f) => !f.path);
+  let text = waitFor.length ? words : withAttachments(files, words);
+  const id = addOutgoing(uid, text, 'sending');
+  // Asked for now, in the task that took the list: an upload landing later still answers its own promise.
+  const uploads = waitFor.map((f) => uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)));
+  const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
+  const back = (e: unknown, made: Attachment[]) => {
+    removeOutgoing([id]);
+    const message = withAttachments(made, words);
+    // Kept on the host too, for the box on another device (or after a reload).
+    unsent.set(uid, message);
+    window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid } }));
+    void client.saveDraft(uid, message).catch(() => {});
+    showError(e, 'Session started. The first message did not send.');
+  };
+  let at = Date.now();
+  if (waitFor.length) {
+    const landedPaths = await Promise.allSettled(uploads);
+    stopWatching();
+    const made = files.map((f) => {
+      const i = waitFor.indexOf(f);
+      const r = i < 0 ? null : landedPaths[i];
+      return r?.status === 'fulfilled' ? { ...f, path: r.value } : f;
+    });
+    const failed = landedPaths.find((r) => r.status === 'rejected');
+    if (failed) return back(failed.reason, made.filter((f) => f.path));
+    text = withAttachments(made, words);
+    files = made;
+    at = Date.now();
+    updateOutgoing(id, { text, upload: undefined });
+  }
+  try {
+    let result: SendResult | null = null;
+    try {
+      result = await client.send(uid, text, true, named ? id : undefined);
+    } catch (e) {
+      // No answer isn't no (Composer's submit): asked again under its id, or looked for where it lands.
+      if (e instanceof ApiError) throw e;
+      if (named) result = await sendAgain(client, uid, text, id);
+      else {
+        const there = await landed(client, uid, { text, at });
+        if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
+      }
+      if (!result) throw e;
+    }
+    updateOutgoing(id, { state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
+    onSent?.(result);
+  } catch (e) {
+    back(e, files);
+  }
 }
 
 /** Why the typed path can't be used; a new folder gets its own row instead. */
@@ -508,25 +568,15 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             : {}),
         ...(supervision ? { supervision } : {}),
       });
-      // With the files, once those still uploading are up (a failed one leaves the list).
-      if (!isShell) for (let i = 0; i < 1200 && filesNow.current.some((f) => !f.path); i++) await sleep(100);
-      const attached = isShell ? [] : filesNow.current.filter((f) => f.path);
-      const first = attached.length ? withAttachments(attached, prompt.trim()) : prompt.trim();
-      let sent: SendResult | null = null;
-      let sendError: unknown = null;
-      if (first) {
-        try {
-          sent = await client.send(uid, first, true);
-        } catch (err) {
-          sendError = err;
-        }
-      }
-      // Started: the next one opens empty.
+      // Started: the session opens now, as the app's does, and the next New session opens empty. The
+      // first message follows it there (sendFirst), its files as they were at Start: those still
+      // uploading go once they're up.
+      const files = isShell ? [] : (kept.get(draftKey)?.files ?? filesNow.current);
+      const words = prompt.trim();
       started.current = true;
       kept.delete(draftKey);
       onCreated(host, id, uid);
-      if (sent) onSent?.(sent);
-      if (sendError) showError(sendError, 'Session started. The first message did not send.');
+      if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, onSent);
     } catch (err) {
       setError(errorText(err));
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);

@@ -45,6 +45,12 @@ export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state'
   set(items.map((o) => (o.id === id ? { ...o, ...patch } : o)));
 }
 
+/**
+ * Messages that couldn't go, for a session's box to take back (New session's first, sent once the
+ * session was open): taken as the box opens, or at once by one already open (`ah:unsent`, Composer).
+ */
+export const unsent = new Map<string, string>();
+
 export function removeOutgoing(ids: string[]) {
   if (!ids.length) return;
   const drop = new Set(ids);
