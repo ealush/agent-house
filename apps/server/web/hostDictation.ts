@@ -21,6 +21,8 @@ export type HostDictationEvents = {
   phase(p: Phase): void;
   /** Loudness, about thirty times a second (0…1). */
   level?(l: number): void;
+  /** The words are in the box; `edited`: what went in as you spoke was yours by then, and stays as you left it. */
+  written?(edited: boolean): void;
   /** Something to tell (a toast); `retry` when the words can still be written down. */
   notice(text: string, tone?: 'error', retry?: () => void): void;
 };
@@ -157,6 +159,7 @@ export function hostDictation({ client, settings, ctx, stream, box, live, on }: 
     }
     if (span.placed && !span.finish(box.get(), span.placed)) {
       // What went in as you spoke was edited: it stays as you left it, untidied.
+      on.written?.(true);
       on.phase('idle');
       return on.notice('Kept your edits; the rest went in as said.');
     }
@@ -172,6 +175,7 @@ export function hostDictation({ client, settings, ctx, stream, box, live, on }: 
     if (cancelled) return;
     const after = span.finish(box.get(), text);
     if (after) box.set(after);
+    on.written?.(!after);
     on.phase('idle');
     // Edited while it was being tidied: yours stays.
     if (!after) on.notice('Kept your edits; the rest went in as said.');

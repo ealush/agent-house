@@ -646,7 +646,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   /** Voice input, heard by the host's speech subscription or the browser; text lands in the box for review. */
   const mic = useComposerMic(
     isShell ? 'shell' : 'session',
-    { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))) },
+    {
+      text,
+      caret: () => area.current?.selectionStart ?? text.length,
+      set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))),
+      empty: () => !text.trim() && !files.length && !snippets.length,
+      send: () => void (!busy && (text.trim() || files.length || snippets.length) && submit()),
+    },
     { client, voice: (w && features(w.host)?.voice) ?? 0 },
   );
   const { listening } = mic;
@@ -759,6 +765,21 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={onStop}>
           <span className="stop-square" />
         </Pressable>
+      ) : mic.writing ? (
+        // The app's WaitingSend: faded with a ring while what was said is written down; pressed, it
+        // goes once it's in (full strength, the ring still turning); pressed again, it won't.
+        <Pressable
+          type="submit"
+          className={`send-btn waiting ${mic.armed ? 'armed' : ''}`}
+          aria-label="Send"
+          aria-pressed={mic.armed}
+          aria-description={mic.armed ? 'Sends once what you said is written down' : 'Writing down what you said'}
+          title={mic.armed ? 'Sends once what you said is written down: press again to keep it in the box' : 'Writing down what you said: press to send it once it’s in'}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <span className="writing-ring" aria-hidden="true" />
+          <Icon name="up" size={18} />
+        </Pressable>
       ) : empty && !busy ? null : (
         // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
         // Pressable as ever when there's nothing to send: pressed then, it says why (refused).
@@ -773,7 +794,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           )}
         </Pressable>
       ),
-    [showStop, canSend, actionLabel, queues, empty, busy, isShell, chief, onStop],
+    [showStop, canSend, actionLabel, queues, empty, busy, isShell, chief, onStop, mic.writing, mic.armed],
   );
 
   return (
@@ -797,7 +818,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
-        if (empty || busy) refused();
+        // Still writing down what was said: Send goes once it's in (pressed again, it won't).
+        if (mic.writing) mic.arm();
+        else if (empty || busy) refused();
         else submit();
       }}
     >
@@ -867,7 +890,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 // An empty box steers the next queued message, like its Steer button; with none, it says why.
-                if (empty) {
+                if (mic.writing) mic.arm();
+                else if (empty) {
                   if (!tray.current?.steerFirst()) refused();
                 } else submit();
               } else if (e.key === 'ArrowUp' && (!text || cursor.current >= 0)) {

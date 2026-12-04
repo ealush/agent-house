@@ -49,6 +49,7 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
   const calls: VoiceCall[] = [];
   let recordings = 0;
   let failing = failFirst;
+  let slow = 0;
   const server = createServer(async (req, res) => {
     const body = await read(req);
     calls.push({ path: req.url ?? '', type: req.headers['content-type'], bytes: body.length, body });
@@ -57,6 +58,7 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
     if (req.url === '/v1/models')
       return res.end(JSON.stringify({ data: ['whisper-large-v3-turbo', 'whisper-large-v3', 'llama-3.3-70b-versatile', 'canopylabs/orpheus-v1-english'].map((id) => ({ id })) }));
     if (req.url === '/v1/audio/transcriptions') {
+      if (slow) await new Promise((r) => setTimeout(r, slow));
       if (failing > 0) {
         failing--;
         res.statusCode = 503;
@@ -84,6 +86,8 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
     calls,
     /** How many recordings it has heard (answered with words): the next is `part <this + 1>`. */
     recorded: () => recordings,
+    /** Each recording heard `ms` late (0: at once), as a provider under load. */
+    slow: (ms: number) => void (slow = ms),
     /** The next `n` recordings are answered 503. */
     fail: (n: number) => void (failing = n),
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,

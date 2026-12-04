@@ -198,7 +198,12 @@ recording may take four minutes to arrive.
   its place at the end, unless you edited it (`web/liveWords.ts`, the app's rules); off, it all
   goes in at the caret once you're done. While it listens the session box's foot is the app's
   row: ✕ (nothing stays), the waves, ✓ with its halo (`web/voiceWaves.tsx`, canvases fed the
-  loudness directly, loaded at the first dictation).
+  loudness directly, loaded at the first dictation). While the host writes what was said down,
+  Send is the app's WaitingSend (faded, a ring turning round it): pressed, or Return, it goes once
+  the words are in; pressed again, they stay. ✓ in a box that was empty sends what's said once it's
+  written (#243). A failure, nothing heard, ✕, or an edit to the live words (unless Send was
+  pressed) drops it. The first press after the page loads asks the host's settings (3 s at most)
+  rather than guessing the browser hears it.
 
 
 ## VOX-5 Read aloud

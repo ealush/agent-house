@@ -131,6 +131,7 @@
   --delay-hand: 50ms; /* the next view, after the last has started to go */
   --delay-step: 150ms; /* one of a row of dots after the one before */
   --dur-spin: 0.8s; /* a spinner's turn */
+  --dur-writing: 0.9s; /* the ring round Send while what was said is written down (the app's WritingRing) */
   --dur-beat: 1.2s; /* something thinking, breathing */
   --dur-pulse: 1.4s; /* the working dot's ring (the app's PulseRing) */
   --dur-breathe: 1.6s; /* a placeholder's shimmer, a slow pulse */
