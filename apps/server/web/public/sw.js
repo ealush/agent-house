@@ -190,20 +190,7 @@ const ASK_MS = 400;
 async function whereShown(tag) {
   const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => c.visibilityState === 'visible' && new URL(c.url).origin === self.location.origin);
   if (!open.length) return null;
-  const answers = await Promise.all(
-    open.map(
-      (client) =>
-        new Promise((resolve) => {
-          const channel = new MessageChannel();
-          const timer = setTimeout(() => resolve(false), ASK_MS);
-          channel.port1.onmessage = (e) => {
-            clearTimeout(timer);
-            resolve(!!e.data?.shows);
-          };
-          client.postMessage({ type: 'ah:shows', tag }, [channel.port2]);
-        }),
-    ),
-  );
+  const answers = await Promise.all(open.map((client) => ask(client, { type: 'ah:shows', tag }, 'shows')));
   return answers.some(Boolean) ? 'here' : 'front';
 }
 
@@ -240,16 +227,33 @@ async function deny(data, n) {
   });
 }
 
-/** The page at `url`: the open one if there is one (moved there, then brought forward), else a new one. */
+/**
+ * The page at `url`. An open page goes there itself (attention.ts), as a tap in it would: nothing
+ * reloads, so its terminals and splits stay as they were; then it's brought forward. A page that
+ * doesn't answer in time is moved there (a reload), then brought forward; with none open, a new one.
+ */
 async function openAt(url) {
-  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  for (const client of open) {
-    if (new URL(client.url).origin !== self.location.origin) continue;
-    const moved = await client.navigate(url).catch(() => client);
-    await (moved || client).focus().catch(() => {});
-    return;
-  }
-  return self.clients.openWindow(url);
+  const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => new URL(c.url).origin === self.location.origin);
+  // The one in front first: a tap means the window you were last in.
+  const rank = (c) => (c.focused ? 2 : c.visibilityState === 'visible' ? 1 : 0);
+  const client = open.sort((a, b) => rank(b) - rank(a))[0];
+  if (!client) return self.clients.openWindow(url);
+  if (await ask(client, { type: 'ah:open', url }, 'ok')) return void (await client.focus().catch(() => {}));
+  const moved = await client.navigate(url).catch(() => client);
+  await (moved || client).focus().catch(() => {});
+}
+
+/** A question for a page, answered on its own channel within ASK_MS, or false. */
+function ask(client, message, answer) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), ASK_MS);
+    channel.port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(!!e.data?.[answer]);
+    };
+    client.postMessage(message, [channel.port2]);
+  });
 }
 
 /**
