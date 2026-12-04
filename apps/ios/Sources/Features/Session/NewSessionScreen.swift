@@ -725,6 +725,12 @@ struct NewSessionScreen: View {
             .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
+        // A Mac's pull-down drew only the label's first words and picture ("in" and the
+        // folder): the label as written, as the header's menus have it.
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
         .tint(.primary)
         .accessibilityLabel("Folder, \(draft.folderName)")
     }
