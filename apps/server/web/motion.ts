@@ -45,6 +45,14 @@ export const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 /** An iPhone sheet's curve: what slides in and out from an edge (a sheet, a pushed view, a row's actions). */
 export const EASE_SHEET = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const DUR = { quick: 120, fade: 150, move: 200, tile: 240 } as const;
+/**
+ * The iOS keyboard's own motion (iOS 27, measured in Simulator Safari), for what rides it (keyboardRide.ts):
+ * up, an ease-out-cubic of ~200 ms; down it starts slowly, and Safari's bar comes back under the box.
+ */
+export const KEYBOARD = {
+  up: { duration: 200, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
+  down: { duration: 260, easing: 'cubic-bezier(0.4, 0, 0.6, 1)' },
+} as const;
 /** Reduce Motion: nothing moves across the screen. Fades and colour changes stay (motionMode). */
 export const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** How things may change: 'full' motion, or under Reduce Motion a 'fade' in place of every move, as iOS substitutes. */
