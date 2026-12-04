@@ -18,7 +18,6 @@ struct SessionScreen: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var panelWidth: CGFloat = 380
     @State private var previewURL: URL?
     /// What Quick Look swipes through: the message's pictures and videos, or the one file opened.
     @State private var previewItems: [URL] = []
@@ -58,7 +57,7 @@ struct SessionScreen: View {
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
             }
             if !narrow, let panel = session.panel {
-                Divider()
+                PanelEdge(scene: scene)
                 // Its comment box and fields stay above the keyboard, as the conversation's does.
                 AboveKeyboard {
                     NavigationStack {
@@ -67,7 +66,7 @@ struct SessionScreen: View {
                     }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
-                .frame(width: max(280, min(640, panelWidth - CGFloat(scene.panelWidthDelta))))
+                .frame(width: scene.workspace.panelWidth)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
@@ -91,7 +90,7 @@ struct SessionScreen: View {
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
         .onChange(of: session.panel != nil) { _, open in
             guard !narrow, pane == nil else { return }
-            if open, scene.workspace.sidebarVisible, screenWidth - max(280, min(640, panelWidth - CGFloat(scene.panelWidthDelta))) < Self.roomBesidePanel {
+            if open, scene.workspace.sidebarVisible, screenWidth - scene.workspace.panelWidth < Self.roomBesidePanel {
                 scene.workspace.sidebarVisible = false
                 hidSidebarForPanel = true
             } else if !open, hidSidebarForPanel {
@@ -1121,5 +1120,38 @@ private struct ChiefSubSessionsBar: View {
         case .done: theme.done
         default: theme.faint
         }
+    }
+}
+
+/// The side panel's edge: a hairline, which on the Mac drags to make the panel wider or
+/// narrower (kept with the window) and shows the resize pointer, as a Mac split view's does.
+/// Double-clicking it puts the panel back to its standard width.
+private struct PanelEdge: View {
+    let scene: SceneModel
+    @State private var from: Double?
+
+    var body: some View {
+        #if targetEnvironment(macCatalyst)
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .macResizeCursor(horizontal: true)
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { value in
+                            let start = from ?? scene.workspace.panelWidth
+                            from = start
+                            // The edge is the panel's left: dragging it left widens the panel.
+                            scene.workspace.panelWidth = SidePanel.clamped(start - value.translation.width)
+                        }
+                        .onEnded { _ in from = nil })
+                    .onTapGesture(count: 2) { scene.workspace.panelWidth = SidePanel.standard }
+                    .accessibilityHidden(true)
+            }
+            .zIndex(1)
+        #else
+        Divider()
+        #endif
     }
 }

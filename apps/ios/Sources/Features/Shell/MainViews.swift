@@ -924,6 +924,7 @@ private struct SeamHandle: View {
             .contentShape(Rectangle())
             .offset(x: x, y: y)
             .ahHover()
+            .macResizeCursor(horizontal: seam.row)
             .gesture(DragGesture(coordinateSpace: .named("workspace")).onChanged { value in
                 if !dragging {
                     dragging = true

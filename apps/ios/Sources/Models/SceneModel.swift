@@ -1135,7 +1135,8 @@ final class SceneModel {
             sceneID: sceneID, hostOrigin: accountOrigin, route: route, session: placement, workspaces: workspace.journalSpaces,
             focusedPane: workspace.focusPath, maximized: workspace.zoom, sidebarVisible: workspace.sidebarVisible,
             // Words left in a search put away (a phone's other tab chosen) don't bring it back on launch.
-            scratchpadVisible: workspace.scratchVisible, search: searchOpen ? search : search.map { var put = $0; put.q = ""; return put }, inboxProject: inboxProject
+            scratchpadVisible: workspace.scratchVisible, search: searchOpen ? search : search.map { var put = $0; put.q = ""; return put }, inboxProject: inboxProject,
+            panelWidth: workspace.panelWidth == SidePanel.standard ? nil : workspace.panelWidth
         )
     }
 
@@ -1632,11 +1633,9 @@ final class SceneModel {
         if s.panel != nil { lastPanel[s.key] = panel }
     }
 
-    /// Resize the side panel by this much when there's no split (positive narrows it).
-    private(set) var panelWidthDelta: Double = 0
-
+    /// With no split, a nudge resizes the side panel (a positive delta narrows it).
     private func nudge(_ dir: LayoutNode.Move) {
-        if let delta = workspace.nudge(dir) { panelWidthDelta += delta }
+        if let delta = workspace.nudge(dir) { workspace.panelWidth = SidePanel.clamped(workspace.panelWidth - delta) }
     }
 
     /// What next and previous session go through: the sessions, then the notes (newest
