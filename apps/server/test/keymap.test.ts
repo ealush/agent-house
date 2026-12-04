@@ -1,0 +1,98 @@
+// One keymap for both clients (KEY-01). packages/protocol/keymap.json holds every command's
+// default chords; the web reads it (web/shortcuts.ts), and the app's CommandCatalog
+// (apps/ios/Sources/Keyboard/Commands.swift) must carry the same chords in the same order (the
+// app builds with Apple's tools alone, so it keeps its Swift and this holds it to the source,
+// as palettes.test.ts does for the palettes). A chord a browser keeps for itself (⌘N opens a
+// window, ⌘⌥I the inspector) is listed under `browserTakes`: the web leaves it out.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { COMMANDS, type Chord } from '../web/shortcuts.ts';
+
+/** A chord as the keymap writes it: modifiers in Apple's order (⌃ ⌥ ⇧ ⌘), then the key ("Space" for " "). */
+const chordText = (c: Chord) => [c.ctrl && 'ctrl', c.alt && 'alt', c.shift && 'shift', c.meta && 'meta', c.key === ' ' ? 'Space' : c.key].filter(Boolean).join('+');
+function chordFromText(text: string): Chord {
+  const [, mods, key] = /^((?:(?:ctrl|alt|shift|meta)\+)*)(.+)$/.exec(text)!;
+  const chord: Chord = { key: key === 'Space' ? ' ' : key };
+  for (const mod of mods.split('+').filter(Boolean)) chord[mod as 'ctrl' | 'alt' | 'shift' | 'meta'] = true;
+  return chord;
+}
+
+const repo = new URL('../../../', import.meta.url);
+type Entry = { chords: string[]; browserTakes?: string[]; only?: 'app' | 'web'; /** The Mac app's own (Catalyst builds only). */ mac?: boolean };
+const keymap = JSON.parse(readFileSync(new URL('packages/protocol/keymap.json', repo), 'utf8')) as { commands: Record<string, Entry> };
+const entries = Object.entries(keymap.commands);
+
+/** The app's catalog, read from its Swift: Command("id", .group, "Label", "Detail", chords: [c("p", meta: true, shift: true), …]…). */
+function appCommands(): Map<string, string[]> {
+  const swift = readFileSync(new URL('apps/ios/Sources/Keyboard/Commands.swift', repo), 'utf8');
+  const body = swift.slice(swift.indexOf('enum CommandCatalog'), swift.indexOf('static let all:'));
+  const out = new Map<string, string[]>();
+  for (const m of body.matchAll(/Command\("([\w-]+)", \.\w+, "(?:[^"\\]|\\.)*", "(?:[^"\\]|\\.)*"(.*)\),?\n/g)) {
+    const list = /chords: \[(.*?)\](?=, scopes|, field|, terms|$)/.exec(m[2])?.[1] ?? '';
+    const chords = [...list.matchAll(/c\("((?:[^"\\]|\\.)*)"((?:, (?:meta|ctrl|alt|shift): true)*)\)/g)].map(([, key, mods]) => {
+      const set = new Set([...mods.matchAll(/(\w+): true/g)].map((x) => x[1]));
+      return chordText({ key: key.replace(/\\\\/g, '\\'), meta: set.has('meta'), ctrl: set.has('ctrl'), alt: set.has('alt'), shift: set.has('shift') });
+    });
+    out.set(m[1], chords);
+  }
+  return out;
+}
+
+test('the keymap is well formed: usable chords, written one way, read back the same', () => {
+  assert.ok(entries.length > 100, `${entries.length} commands`);
+  for (const [id, e] of entries) {
+    assert.ok(/^[a-z0-9-]+$/.test(id), id);
+    assert.ok(e.only === undefined || e.only === 'app' || e.only === 'web', `${id}: only is app or web`);
+    for (const text of e.chords) {
+      const chord = chordFromText(text);
+      assert.ok(chord.ctrl || chord.alt || chord.meta, `${id}: ${text} needs Ctrl, Alt or ⌘ (a bare key is text)`);
+      assert.equal(chordText(chord), text, `${id}: ${text} is written in the keymap's order (ctrl, alt, shift, meta, key)`);
+    }
+    for (const text of e.browserTakes ?? []) assert.ok(e.chords.includes(text), `${id}: browserTakes ${text} is one of its chords`);
+  }
+});
+
+test("the web's default chords are the keymap's, less what a browser keeps", () => {
+  const drift: string[] = [];
+  for (const cmd of COMMANDS) {
+    const e = keymap.commands[cmd.id];
+    if (!e || e.only === 'app') {
+      drift.push(`${cmd.id}: not in the keymap for the web`);
+      continue;
+    }
+    const want = e.chords.filter((t) => !e.browserTakes?.includes(t));
+    const have = cmd.chords.map(chordText);
+    if (have.join(' ') !== want.join(' ')) drift.push(`${cmd.id}: web [${have.join(', ')}], keymap [${want.join(', ')}]`);
+  }
+  const web = new Set(COMMANDS.map((c) => c.id as string));
+  for (const [id, e] of entries) if (e.only !== 'app' && !web.has(id)) drift.push(`${id}: in the keymap for the web, which has no such command`);
+  assert.deepEqual(drift, []);
+});
+
+test("the app's default chords are the keymap's, in the same order", () => {
+  const app = appCommands();
+  assert.ok(app.size > 100, `read ${app.size} commands from Commands.swift`);
+  const drift: string[] = [];
+  for (const [id, chords] of app) {
+    const e = keymap.commands[id];
+    if (!e || e.only === 'web') drift.push(`${id}: not in the keymap for the app`);
+    else if (chords.join(' ') !== e.chords.join(' ')) drift.push(`${id}: app [${chords.join(', ')}], keymap [${e.chords.join(', ')}]`);
+  }
+  for (const [id, e] of entries) if (e.only !== 'web' && !app.has(id)) drift.push(`${id}: in the keymap for the app, which has no such command`);
+  assert.deepEqual(drift, []);
+});
+
+test('no chord runs two commands in the same client', () => {
+  for (const client of ['app', 'web'] as const) {
+    const seen = new Map<string, string>();
+    for (const [id, e] of entries) {
+      if (e.only && e.only !== client) continue;
+      for (const text of e.chords) {
+        if (client === 'web' && e.browserTakes?.includes(text)) continue;
+        assert.ok(!seen.has(text), `${client}: ${text} is both ${seen.get(text)} and ${id}`);
+        seen.set(text, id);
+      }
+    }
+  }
+});
