@@ -15,9 +15,19 @@ function clock(t: any, start = 1_700_000_000) {
   return (s: number) => t.mock.timers.setTime((start + s) * 1000);
 }
 
+/**
+ * A host with no saved browsers. A Push reads push.json as it starts, and an earlier test's last
+ * save (written, then renamed into place) can still be landing: its browsers would get this test's
+ * alerts too. Removed in the same turn as the Push is made, nothing lands between.
+ */
+function fresh() {
+  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push.json'), { force: true });
+  return new Push();
+}
+
 test('notifies on transitions only, never on startup, with per-event filtering', (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const sent: string[] = [];
   (push as any).send = (event: string, p: { title: string }) => sent.push(`${event}:${p.title}`);
 
@@ -41,7 +51,7 @@ test('notifies on transitions only, never on startup, with per-event filtering',
 
 test('a turn that pauses and goes back to work is not "finished", however often it does', (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const sent: string[] = [];
   (push as any).send = (event: string) => sent.push(event);
   push.observe([win('a', 'busy')]);
@@ -72,7 +82,7 @@ test('a turn that pauses and goes back to work is not "finished", however often 
 
 test('"finished" at most once every few minutes per session: the last one waits, it is not lost', (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const sent: string[] = [];
   (push as any).send = (event: string, p: { title: string }) => sent.push(`${event}:${p.title}`);
   const turn = (start: number) => {
@@ -104,7 +114,7 @@ test('"finished" at most once every few minutes per session: the last one waits,
 });
 
 test('idle → attention (output while away, not a finished turn) is not a "done" alert', () => {
-  const push = new Push();
+  const push = fresh();
   const sent: string[] = [];
   (push as any).send = (event: string) => sent.push(event);
   push.observe([win('c', 'idle')]);
@@ -113,14 +123,14 @@ test('idle → attention (output while away, not a finished turn) is not a "done
 });
 
 test('rejects malformed subscriptions', () => {
-  const push = new Push();
+  const push = fresh();
   assert.throws(() => push.subscribe({ endpoint: 'http://insecure', keys: { p256dh: 'x', auth: 'y' } }, { waiting: true, done: false }, ''));
   assert.throws(() => push.subscribe({} as any, { waiting: true, done: false }, ''));
 });
 
 test('alerts name the agent, and a turn that stopped on its limit says so', (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const sent: Array<{ title: string; body: string }> = [];
   (push as any).send = (_event: string, p: { title: string; body: string }) => sent.push(p);
   const name = (id: string) => (id === 'claude' ? 'Claude Code' : id);
@@ -135,7 +145,7 @@ test('alerts name the agent, and a turn that stopped on its limit says so', (t) 
 });
 
 test('alerts use the session title and say what a waiting session asks', () => {
-  const push = new Push();
+  const push = fresh();
   const sent: Array<{ title: string; body: string }> = [];
   (push as any).send = (_event: string, p: { title: string; body: string }) => sent.push(p);
   const w = { ...win('f', 'busy'), name: 'claude', title: 'Fix Safari login flash' };
@@ -147,7 +157,7 @@ test('alerts use the session title and say what a waiting session asks', () => {
 
 test('alerts say what was said last: the answer when it finished, not the tool it ran', (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const sent: Array<{ title: string; body: string }> = [];
   (push as any).send = (_event: string, p: { title: string; body: string }) => sent.push(p);
   const name = (id: string) => (id === 'claude' ? 'Claude Code' : id);
@@ -170,7 +180,7 @@ test('askLine reads a question and a hook-reported command', () => {
 test('supervised worker alerts are muted while supervisor is live and fail open when supervisor exits or escalates', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
   try {
-    const push = new Push();
+    const push = fresh();
     const sent: Array<{ event: string; title: string }> = [];
     (push as any).send = (event: string, p: { title: string }) => sent.push({ event, title: p.title });
 
@@ -225,7 +235,7 @@ async function carried(t: any, push: InstanceType<typeof Push>) {
 }
 
 test('a browser alert says which event it is, and an answerable prompt carries its session and ask id (Deny from the notification)', async (t) => {
-  const push = new Push();
+  const push = fresh();
   const out = await carried(t, push);
   push.subscribe(SUB(1), { waiting: true, done: true }, 'Pixel');
   const w = { ...win('g', 'busy'), title: 'Tidy logs' };
@@ -247,7 +257,7 @@ test('a browser alert says which event it is, and an answerable prompt carries i
 });
 
 test('a browser that renewed its subscription keeps its events and name, and the old one goes', async (t) => {
-  const push = new Push();
+  const push = fresh();
   push.subscribe(SUB(2), { waiting: true, done: true }, 'iPad · 1/12');
   push.renew(SUB(2).endpoint, SUB(3));
   assert.equal(push.settings(SUB(2).endpoint), null);
@@ -282,7 +292,7 @@ test('hosts starting while the keys are still being written all start, and the k
 
 test('a device that hides what alerts say gets only that a session needs you or finished; the choice survives a renewal', async (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const out = await carried(t, push);
   push.subscribe(SUB(5), { waiting: true, done: true }, 'iPhone', 'private');
   push.subscribe(SUB(6), { waiting: true, done: true }, 'Mac');
@@ -317,10 +327,7 @@ test('a device that hides what alerts say gets only that a session needs you or 
 
 test('a session no longer needing you is told to each browser that heard it did, and only those: answered, or ended', async (t) => {
   clock(t);
-  // From no saved browsers: an earlier test's last save can still be landing, and a Push reads
-  // push.json as it starts. Removed in the same turn as the Push is made, nothing lands between.
-  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push.json'), { force: true });
-  const push = new Push();
+  const push = fresh();
   const out = await carried(t, push);
   push.subscribe(SUB(8), { waiting: true, done: false }, 'iPhone');
   push.subscribe(SUB(9), { waiting: false, done: true }, 'Mac');
@@ -356,7 +363,7 @@ test('a session no longer needing you is told to each browser that heard it did,
 
 test('an alert older than its lifetime (the push service’s 600 s) is history: nothing is sent when it resolves', async (t) => {
   const at = clock(t);
-  const push = new Push();
+  const push = fresh();
   const out = await carried(t, push);
   push.subscribe(SUB(11), { waiting: true, done: false }, 'iPhone');
   const a = { ...win('old', 'busy'), title: 'Slow one' };
