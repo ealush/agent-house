@@ -199,7 +199,7 @@ test('opening a session takes its alerts down, needing you included', { skip, ti
   await ctx.addInitScript((uid) => {
     const closed: string[] = ((window as any).closedTags = []);
     const n = (tag: string, data: object) => ({ tag, data, close: () => closed.push(tag) });
-    const list = [n(uid, { event: 'waiting', uid, ask: 'ask-1' }), n('other', { event: 'done', uid: 'someone-else' })];
+    const list = [n(uid, { event: 'waiting', uid, ask: 'ask-1' }), n('other', { event: 'done', uid: 'someone-else' }), n('was', { event: 'resolved', uid: 'answered-elsewhere' })];
     navigator.serviceWorker.getRegistration = async () => ({ getNotifications: async () => list.filter((x) => !closed.includes(x.tag)) }) as any;
     localStorage.setItem('ah.view', 'gui');
   }, uid);
@@ -208,10 +208,12 @@ test('opening a session takes its alerts down, needing you included', { skip, ti
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.locator('.side-session', { hasText: name }).first().waitFor({ timeout: 20_000 });
     await page.waitForTimeout(1000);
-    assert.deepEqual(await page.evaluate(() => (window as any).closedTags), [], 'still needing you, and not on screen: it stays');
+    // One that said a session no longer needs you has done its job once you're back.
+    await until(async () => (await page.evaluate(() => (window as any).closedTags.join())) === 'was', 10_000, 'the resolved alert closed');
+    assert.deepEqual(await page.evaluate(() => (window as any).closedTags), ['was'], 'still needing you, and not on screen: it stays');
     await page.evaluate((uid) => (location.hash = uid), uid);
     await page.getByRole('form', { name: 'Message composer' }).waitFor();
-    await until(async () => (await page.evaluate(() => (window as any).closedTags.join())) === uid, 10_000, 'its needs-you alert closed once it was opened');
+    await until(async () => (await page.evaluate(() => (window as any).closedTags.join())) === `was,${uid}`, 10_000, 'its needs-you alert closed once it was opened');
   } finally {
     await ctx.close();
   }
@@ -233,9 +235,9 @@ async function withWorker(hash: string) {
     const reg = g.registration;
     const real = reg.showNotification.bind(reg);
     reg.showNotification = async (title: string, o: any = {}) => {
+      await real(title, o);
       g.shownLog.push({ title, tag: o.tag ?? '', silent: !!o.silent });
       g.options = { ...(g.options ?? {}), [o.tag]: { requireInteraction: !!o.requireInteraction, timestamp: o.timestamp ?? null } };
-      await real(title, o);
     };
   });
   return { ctx, page, sw };
@@ -350,6 +352,48 @@ test('the page’s own notification keeps what it says off the lock screen when 
     await asking();
     await until(async () => (await made(page)).length > 0, 30_000, 'the notification');
     assert.deepEqual(await made(page), ['A session needs you']);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a needs-you alert answered elsewhere is replaced in place, quietly; one already swiped away comes back for no time; the badge follows', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, sw } = await withWorker('');
+  try {
+    // No page of ah in front: the alert is what the device has.
+    await page.goto('about:blank');
+    // The device's tray, as a phone keeps it (a headless browser drops alerts on its own).
+    await sw.evaluate(() => {
+      const g = self as any;
+      g.closedLog = [];
+      g.badges = [];
+      const reg = g.registration;
+      const tray = new Map<string, object>();
+      const show = reg.showNotification;
+      reg.showNotification = async (title: string, o: any = {}) => {
+        await show(title, o);
+        tray.set(o.tag, { tag: o.tag, title, data: o.data, close: () => (tray.delete(o.tag), g.closedLog.push(o.tag)) });
+      };
+      reg.getNotifications = async ({ tag }: { tag?: string } = {}) => [...tray.values()].filter((n: any) => !tag || n.tag === tag);
+      Object.defineProperty(self.navigator, 'setAppBadge', { value: async (n: number) => void g.badges.push(n), configurable: true });
+      Object.defineProperty(self.navigator, 'clearAppBadge', { value: async () => void g.badges.push(0), configurable: true });
+    });
+    await pushed(sw, { title: 'Rename the tables needs you', body: 'p · Wants to run psql', tag: 'r-1', url: '/#r-1', event: 'waiting', badge: '2' });
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    await pushed(sw, { title: 'Rename the tables · answered elsewhere', body: '', tag: 'r-1', url: '/#r-1', event: 'resolved', badge: '1' });
+    await until(async () => (await shownBy(sw)).length === 2, 5000, 'the replacement');
+    assert.deepEqual(
+      (await shownBy(sw)).map((x) => [x.title, x.tag, x.silent]),
+      [
+        ['Rename the tables needs you', 'r-1', false],
+        ['Rename the tables · answered elsewhere', 'r-1', true],
+      ],
+    );
+    assert.deepEqual(await sw.evaluate(() => (self as any).closedLog), [], 'replaced in place, and kept');
+    // Nothing of it left in the tray: shown (every push has to) and gone at once.
+    await pushed(sw, { title: 'Bump the deps · ended', body: '', tag: 'r-2', url: '/#r-2', event: 'resolved', badge: '0' });
+    await until(async () => (await sw.evaluate(() => (self as any).closedLog)).includes('r-2'), 5000, 'taken down');
+    assert.deepEqual(await sw.evaluate(() => (self as any).badges), [2, 1, 0]);
   } finally {
     await ctx.close();
   }

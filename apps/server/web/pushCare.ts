@@ -17,14 +17,17 @@ export async function renewPush(): Promise<PushEvents | null> {
   return want;
 }
 
-/** Alerts that are done with: needing you once the session moved on, any about a session once it's on screen. */
+/**
+ * Alerts that are done with: needing you once the session moved on, one saying it no longer needs
+ * you (sw.js resolved) once you're back, any about a session once it's on screen.
+ */
 export async function tidyNotifications(waiting: ReadonlySet<string>, seen: ReadonlySet<string>) {
   // Never throws: a browser that lists no notifications has none to tidy.
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     for (const n of (await reg?.getNotifications?.()) ?? []) {
       const uid = n.data?.uid ?? n.tag;
-      if ((n.data?.event === 'waiting' && !waiting.has(uid)) || (n.data?.event && seen.has(uid))) n.close();
+      if ((n.data?.event === 'waiting' && !waiting.has(uid)) || n.data?.event === 'resolved' || (n.data?.event && seen.has(uid))) n.close();
     }
   } catch {}
 }
