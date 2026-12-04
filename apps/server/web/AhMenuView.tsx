@@ -15,9 +15,10 @@ function Item({ a, close }: { a: MenuAction; close: () => void }) {
       textValue={a.label}
       aria-label={a.ariaLabel}
       isDisabled={a.disabled}
+      shouldCloseOnSelect={!a.keepOpen}
       className={`ah-item ${a.danger ? 'danger' : ''} ${a.className ?? ''}`}
       onAction={() => {
-        close();
+        if (!a.keepOpen) close();
         a.onAction();
       }}
     >

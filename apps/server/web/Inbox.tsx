@@ -1,5 +1,6 @@
 import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
+import { whenIdle } from './idle.ts';
 import { DecisionCard } from './DecisionCard.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
@@ -22,7 +23,6 @@ import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
 import { Swipe } from './Swipe.tsx';
-import { SearchResults } from './SearchResults.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import { SpaceMenu, SpacePortal, spaceAbilities, type SpaceTool } from './SpacePortal.tsx';
@@ -32,6 +32,9 @@ import { plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 // Dialogs: loaded when one opens, not with the page.
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
+// Search's results: asked for once the Inbox is up, so the field's first tap doesn't wait on them.
+const loadSearch = () => import('./SearchResults.tsx');
+const SearchResults = lazyRetry(() => loadSearch().then((m) => ({ default: m.SearchResults })));
 
 export type InboxGroup = 'status' | 'host' | 'project';
 
@@ -82,6 +85,26 @@ type Props = {
 
 /** `open`: the Inbox shows search results instead of its sections, from the field's first focus until Cancel. */
 export type InboxSearch = { open: boolean; query: string };
+
+// The search is kept for this window, as the app keeps its scene's: a reload (or iOS bringing the
+// home-screen app back) comes back to the same words, and its chips (searchFilter.ts), until Cancel.
+// A search with neither is no work to come back to: the Inbox then.
+const SEARCH_KEY = 'ah.search';
+const FILTERS_KEY = 'ah.search.filters';
+export function keptSearch(): InboxSearch {
+  try {
+    const k = JSON.parse(sessionStorage.getItem(SEARCH_KEY) ?? 'null');
+    if (k && typeof k.query === 'string') return { open: !!k.open && (!!k.query || sessionStorage.getItem(FILTERS_KEY) !== null), query: k.query };
+  } catch {}
+  return { open: false, query: '' };
+}
+export function keepSearch(s: InboxSearch) {
+  try {
+    if (s.open || s.query) return sessionStorage.setItem(SEARCH_KEY, JSON.stringify(s));
+    sessionStorage.removeItem(SEARCH_KEY);
+    sessionStorage.removeItem(FILTERS_KEY);
+  } catch {}
+}
 
 // A press on a result blurs the field before its click lands: a blur this soon after a
 // press there is that press, and leaves search open for the row it opens.
@@ -202,6 +225,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
 
   const field = useRef<HTMLInputElement>(null);
   const pressed = useRef(0);
+  /** The keyboard put away by a scroll of the results: still searching, words or none. */
+  const scrolled = useRef(false);
   const bar = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const { open: searching, query } = search;
@@ -210,6 +235,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   useEffect(() => {
     if (focusSearch) field.current?.focus();
   }, [focusSearch]);
+  useEffect(() => whenIdle(() => void loadSearch().catch(() => {})), []);
   // "/" finds, as in most lists a power user knows (GitHub, Gmail), unless you are typing.
   useEffect(() => {
     const slash = (e: KeyboardEvent) => {
@@ -245,6 +271,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
           onBlur={(e) => {
             // An empty field let go of goes back to the Inbox; not for a press on a result
             // (the row it opens comes back to this search), the window losing focus, or Cancel.
+            if (scrolled.current) return void (scrolled.current = false);
             if (query || !document.hasFocus() || performance.now() - pressed.current < PRESS_MS) return;
             if (e.relatedTarget instanceof Node && (results.current?.contains(e.relatedTarget) || bar.current?.contains(e.relatedTarget))) return;
             setSearch({ open: false, query: '' });
@@ -356,8 +383,20 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
       </Suspense>
       {searchBar}
       {searching ? (
-        <div ref={results} onPointerDownCapture={() => (pressed.current = performance.now())} onPointerUpCapture={() => (pressed.current = performance.now())}>
-          <SearchResults query={query} project={chosen} client={clientFor(state.hostname)} onOpenHit={onOpenHit} state={state} narrow={narrow} touch={touch} onOpen={onOpen} onResume={(h) => onResume?.(h)} onForget={onForget} onFork={onFork} onMove={onMove} />
+        <div
+          ref={results}
+          onPointerDownCapture={() => (pressed.current = performance.now())}
+          onPointerUpCapture={() => (pressed.current = performance.now())}
+          // A thumb scrolling the results puts the keyboard away, to see them (iOS's scrollDismissesKeyboard).
+          onTouchMove={() => {
+            if (document.activeElement !== field.current) return;
+            scrolled.current = true;
+            field.current?.blur();
+          }}
+        >
+          <Suspense fallback={null}>
+            <SearchResults query={query} project={chosen} client={clientFor(state.hostname)} onOpenHit={onOpenHit} state={state} narrow={narrow} touch={touch} onOpen={onOpen} onResume={(h) => onResume?.(h)} onForget={onForget} onFork={onFork} onMove={onMove} onOpenNote={onOpenNote} />
+          </Suspense>
         </div>
       ) : (() => {
         const sessionContent = (

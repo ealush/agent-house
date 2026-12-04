@@ -13,6 +13,10 @@ import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';
+import { Icon } from './icons.tsx';
+import { noteTitle, type Note } from './notes.ts';
+import { useNotes } from './useNotes.ts';
+import { searchNotes } from './searchFilter.ts';
 
 type Props = {
   windows: Win[];
@@ -28,28 +32,15 @@ type Props = {
   onSplit?: (key: string) => void;
   /** Opened to pick a new pane (Open as a new pane, Pane mode o): plain Enter tiles too. */
   tile?: boolean;
+  /** Opens one of this device's notes, found by its words; absent where the host keeps none. */
+  onNote?: (id: string) => void;
   /** Open the full search page with the current query. */
   onShowAll: (q: string) => void;
   onClose: () => void;
 };
 
-// Subsequence match, scoring contiguous runs and word starts higher.
-export function score(query: string, text: string): number {
-  if (!query) return 1;
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
-  let s = 0;
-  let ti = 0;
-  let run = 0;
-  for (const ch of q) {
-    const found = t.indexOf(ch, ti);
-    if (found < 0) return 0;
-    run = found === ti ? run + 1 : 1;
-    s += run + (found === 0 || /[\s/·:_-]/.test(t[found - 1]) ? 3 : 0);
-    ti = found + 1;
-  }
-  return s;
-}
+export { score } from './fuzzy.ts';
+import { score } from './fuzzy.ts';
 
 export type Filters = { h?: string; s?: string; p?: string; m?: string; in?: string; role?: string };
 
@@ -69,7 +60,7 @@ export function parseQuery(q: string): { text: string; f: Filters } {
 
 const has = (v: string | null | undefined, want?: string) => !want || (v ?? '').toLowerCase().includes(want);
 
-type Row = { kind: 'win'; w: Win; s: number } | { kind: 'hist'; h: HistoryItem; s: number };
+type Row = { kind: 'win'; w: Win; s: number } | { kind: 'note'; n: Note; s: number } | { kind: 'hist'; h: HistoryItem; s: number };
 
 /** Renders a server snippet as plain prose, turning its highlight markers into <mark>. */
 export function Highlighted({ snippet }: { snippet: string }) {
@@ -98,7 +89,7 @@ export function Highlighted({ snippet }: { snippet: string }) {
 
 const hitDate = (at: number) => (at ? day(at) : '');
 
-export function Switcher({ windows, history, hosts, onSearchContent, onPick, onResume, onContent, onShowAll, onSplit, onClose, tile = false }: Props) {
+export function Switcher({ windows, history, hosts, onSearchContent, onPick, onResume, onContent, onShowAll, onSplit, onNote, onClose, tile = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [q, setQ] = useState('');
@@ -111,6 +102,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
 
   const savedGroups = useSavedGroups(hosts.length > 1);
   const sort = useSessionSort();
+  const book = useNotes();
   const results = useMemo(() => {
     const { text, f } = parseQuery(q);
     const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort).map((w, i) => [w.key, i]));
@@ -128,8 +120,10 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
             .filter((r) => r.s > 0)
             .sort((a, b) => b.s - a.s || b.h.at - a.h.at)
         : [];
-    return [...live, ...past].slice(0, 14);
-  }, [windows, history, hosts, q, savedGroups, sort]);
+    // Notes by their words, after the live sessions, as the app's switcher has them (never when tiling a pane).
+    const notes: Row[] = onNote && !tile ? searchNotes(book.list(), text, 4).map((n) => ({ kind: 'note' as const, n, s: 0 })) : [];
+    return [...live, ...notes, ...past].slice(0, 14);
+  }, [windows, history, hosts, q, savedGroups, book.version, onNote, tile, sort]);
 
   // Content search (issue #9): debounced, one query per host, merged below
   // the metadata results under their own heading.
@@ -168,9 +162,10 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     return () => { clearTimeout(timer); runId.current++; };
   }, [q, hosts, onSearchContent]);
 
-  const choose = (r: Row) => (r.kind === 'win' ? onPick(r.w.key) : onResume(r.h.host, r.h.ref));
+  const choose = (r: Row) => (r.kind === 'win' ? onPick(r.w.key) : r.kind === 'note' ? onNote?.(r.n.id) : onResume(r.h.host, r.h.ref));
   const navCount = results.length + content.length;
   const liveRows = results.filter((r) => r.kind === 'win');
+  const noteRows = results.filter((r) => r.kind === 'note');
   const histRows = results.filter((r) => r.kind === 'hist');
   const chooseNav = (n: number, split = false) => {
     const r = n < results.length ? results[n] : undefined;
@@ -213,7 +208,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       <div {...cb.list}>
       {liveRows.length > 0 && (
         <div {...cb.group('Sessions')}>
-          {histRows.length > 0 && <div className="switch-head" aria-hidden>Sessions</div>}
+          {histRows.length + noteRows.length > 0 && <div className="switch-head" aria-hidden>Sessions</div>}
           <ul role="presentation">
             {liveRows.map((r, j) => {
               if (r.kind !== 'win') return null;
@@ -239,13 +234,37 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
           </ul>
         </div>
       )}
+      {noteRows.length > 0 && (
+        <div {...cb.group('Notes')}>
+          <div className="switch-head" aria-hidden>Notes</div>
+          <ul role="presentation">
+            {noteRows.map((r, j) => {
+              if (r.kind !== 'note') return null;
+              const idx = liveRows.length + j;
+              return (
+                <li key={r.n.id} role="presentation">
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseEnter={() => setI(idx)} onClick={() => choose(r)}>
+                    <span className="chip">
+                      <Icon name="note" size={16} />
+                    </span>
+                    <span className="stack">
+                      <span className="name">{noteTitle(r.n)}</span>
+                      <span className="sub">{['Note', r.n.project?.path.split('/').pop(), ago(r.n.updatedAt)].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {histRows.length > 0 && (
         <div {...cb.group('History')}>
           <div className="switch-head" aria-hidden>History</div>
           <ul role="presentation">
             {histRows.map((r, j) => {
               if (r.kind !== 'hist') return null;
-              const idx = liveRows.length + j;
+              const idx = liveRows.length + noteRows.length + j;
               const { color } = look(r.h.harness);
               return (
                 <li key={`${r.h.host}:${r.h.ref}`} role="presentation">

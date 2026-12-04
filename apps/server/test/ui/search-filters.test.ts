@@ -1,0 +1,244 @@
+// Search's chips, its kept query and notes, in the real page (NAV-04, NAV-15), as the app has
+// them (apps/ios #213): a row of chips always in sight, a phone's too; the status chip ticks any
+// of Needs you, Working, Idle, Interrupted, Ended and stays open while you tick; a scroll of
+// the results puts the keyboard away; the query and chips are still there after a reload; notes
+// are found by their words, in Search and in the switcher. Stand-in agents (test/fake-agents.ts).
+// AH_UI_SHOTS=<dir> saves screenshots.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { cleanup, http, until } from '../helpers.ts';
+import { launch, say, startBed, windows } from '../fake-agents.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
+const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+const SHOTS = process.env.AH_UI_SHOTS;
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(SHOTS, name) });
+}
+
+let ah: Awaited<ReturnType<typeof startBed>>;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-ui-'));
+  let dist = process.env.AH_UI_DIST;
+  if (!dist) {
+    dist = join(scratch, 'dist');
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  ah = await startBed({}, { AH_DIST: dist });
+  browser = await chromium.launch({ executablePath: CHROME });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  // One past conversation, two live sessions, and a note whose words aren't in its title.
+  const ended = await launch(ah, 'claude', ah.project, 'Ship the parser');
+  await say(ah, ended.uid, 'Rewrite the parser');
+  await http(ah, 'POST', `/api/sessions/${ended.uid}/terminate`);
+  await until(async () => !(await windows(ah)).some((w) => w.uid === ended.uid), 8000, 'ended');
+  await launch(ah, 'claude', ah.project, 'Fix the login redirect');
+  await launch(ah, 'codex', ah.project, 'Write the release notes');
+  const put = await http(ah, 'PUT', `/api/notes/${randomUUID()}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Release plan', markdown: '- cut the branch\n- run the checklist', project: null } });
+  assert.ok(put.status < 300, put.body);
+});
+
+after(async () => {
+  if (skip) return;
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Ticks a status in the open status menu (it stays open). */
+const tick = (page: Page, name: string) => page.getByRole('menuitemcheckbox', { name }).click();
+
+test("phone: Search's chips are in sight; the status chip ticks any of five and stays open; nothing left says so, with Clear filters", { skip, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+
+  await page.getByLabel('Search sessions and conversations').tap();
+  const lists = page.locator('.search-lists');
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+  // The chips are there before anything is typed, a phone's too: no button to show them.
+  const chips = page.getByRole('group', { name: 'Filters' });
+  await chips.getByRole('button', { name: /Any status/ }).waitFor();
+  for (const name of ['Everything', 'Anyone', 'Any time']) assert.ok(await chips.getByRole('button', { name: new RegExp(name) }).isVisible(), `${name} chip`);
+  assert.equal(await page.locator('.search-filters-toggle').count(), 0, 'no "Filter what was said" button');
+  await shot(page, 'search-chips-phone.png');
+
+  await chips.getByRole('button', { name: /Any status/ }).tap();
+  await tick(page, 'Ended');
+  // Still open: the next one can be ticked straight away.
+  await tick(page, 'Idle');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  assert.ok(await chips.getByRole('button', { name: /Idle, Ended/ }).isVisible(), 'the chip says what is picked');
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+  await lists.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+
+  // Ended alone: the live sessions go.
+  await chips.getByRole('button', { name: /Idle, Ended/ }).tap();
+  await tick(page, 'Idle');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  await until(async () => (await lists.locator('.rows .row:not(.history-row)').count()) === 0, 5000, 'live sessions narrowed away');
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+
+  // Needs you alone: nobody does. It says so, and Clear filters puts every one back.
+  await chips.getByRole('button', { name: /Ended/ }).tap();
+  await page.getByRole('menuitem', { name: 'Any status' }).click();
+  await tick(page, 'Needs you');
+  await page.keyboard.press('Escape');
+  await page.getByText('No matching sessions').waitFor();
+  await shot(page, 'search-chips-none-phone.png');
+  await page.getByRole('button', { name: 'Clear filters' }).tap();
+  await lists.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+  assert.ok(await chips.getByRole('button', { name: /Any status/ }).isVisible());
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a scroll of the results puts the keyboard away and keeps the search; a reload keeps the words and the chips', { skip, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+  const field = page.getByLabel('Search sessions and conversations');
+  await field.tap();
+  const lists = page.locator('.search-lists');
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+  assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the keyboard is up');
+
+  // A drag on the results, as a thumb scrolls them.
+  const box = (await lists.boundingBox())!;
+  const cdp = await ctx.newCDPSession(page);
+  const x = box.x + box.width / 2;
+  const y = box.y + Math.min(box.height - 10, 120);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 12 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(async () => !(await field.evaluate((el) => el === document.activeElement)), 3000, 'the keyboard put away');
+  // Still searching (nothing typed yet, and the lists still up).
+  await lists.locator('.history-row', { hasText: 'Ship the parser' }).waitFor();
+
+  await field.tap();
+  await field.fill('login');
+  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /Any status/ }).tap();
+  await tick(page, 'Idle');
+  await page.keyboard.press('Escape');
+  await lists.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await lists.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+  assert.equal(await field.inputValue(), 'login', 'the words are kept');
+  assert.ok(await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Status: Idle' }).isVisible(), 'the chip is kept');
+  assert.equal(await lists.locator('.rows .row', { hasText: 'Write the release notes' }).count(), 0, 'and still narrows');
+
+  // Cancel puts both away.
+  await page.getByRole('button', { name: 'Cancel' }).tap();
+  await field.tap();
+  assert.equal(await field.inputValue(), '');
+  assert.ok(await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /Any status/ }).isVisible(), 'the chips start again');
+  await ctx.close();
+});
+
+test('notes are found by their words: in Search (opening the note) and in the switcher', { skip, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).first().waitFor();
+
+  const field = page.getByLabel('Search sessions and conversations');
+  await field.click();
+  await field.fill('checklist');
+  const notes = page.locator('.search-lists section', { has: page.locator('.section-label', { hasText: 'Notes' }) });
+  await notes.locator('.note-row', { hasText: 'Release plan' }).waitFor();
+  await shot(page, 'search-notes-desktop.png');
+  await notes.locator('.note-row', { hasText: 'Release plan' }).click();
+  await page.locator('.note-editor').waitFor();
+  assert.equal(await page.locator('.note-editor .note-title').inputValue(), 'Release plan');
+
+  // The switcher finds it by the same words, and Enter opens it.
+  await page.locator('.note-editor .note-title').blur();
+  await page.keyboard.press('Control+Shift+K');
+  const dialog = page.locator('dialog.switcher[open]');
+  await dialog.waitFor();
+  await dialog.getByLabel('Search or jump').fill('cut the branch');
+  await dialog.getByRole('option', { name: /Release plan/ }).waitFor();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'detached' });
+  await page.locator('.note-editor').waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: When's Custom range… asks for From and To; the range narrows the lists and what was said, and is still there after a session and a reload", { skip, timeout: 120_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).first().waitFor();
+  const field = page.getByLabel('Search sessions and conversations');
+  await field.click();
+  await field.fill('redirect');
+  const lists = page.locator('.search-lists');
+  const live = lists.locator('.rows .row:not(.history-row)', { hasText: 'Fix the login redirect' });
+  await live.waitFor();
+
+  const chips = page.getByRole('group', { name: 'Filters' });
+  await chips.getByRole('button', { name: /^When: Any time/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Custom range…' }).click();
+  const from = page.getByLabel('From', { exact: true });
+  const to = page.getByLabel('To', { exact: true });
+  await from.waitFor();
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+  // A range that starts tomorrow: nothing is in it, and the content search is asked with it.
+  const asked = page.waitForRequest((r) => r.url().includes('/api/search') && new URL(r.url()).searchParams.has('from'));
+  await from.fill(day(1));
+  await page.getByText('No matching sessions').waitFor();
+  const url = new URL((await asked).url());
+  assert.equal(Number(url.searchParams.get('from')), Date.parse(`${day(1)}T00:00:00Z`), "the range's first day, as the date fields always sent it");
+
+  // Yesterday to today: they're back, and the chip says the range.
+  await from.fill(day(-1));
+  await to.fill(day(0));
+  await live.waitFor();
+  assert.ok(await chips.getByRole('button', { name: `When: ${day(-1)} – ${day(0)}` }).isVisible(), 'the chip says the range');
+  await shot(page, 'search-range-desktop.png');
+
+  // Kept: a session opened from the results and back, then a reload.
+  await live.click();
+  await page.waitForFunction(() => location.hash.length > 1);
+  await page.goBack();
+  await from.waitFor();
+  assert.equal(await from.inputValue(), day(-1));
+  await page.reload({ waitUntil: 'networkidle' });
+  await from.waitFor();
+  assert.equal(await from.inputValue(), day(-1), 'the range survives a reload');
+  assert.equal(await to.inputValue(), day(0));
+  await live.waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+

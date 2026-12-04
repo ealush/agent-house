@@ -39,6 +39,8 @@ export type MenuAction = {
   disabled?: boolean;
   /** An on/off item (menuitemcheckbox): its state. */
   checked?: boolean;
+  /** The menu stays open once it's chosen (ticking several, as Search's status chip does). */
+  keepOpen?: boolean;
   className?: string;
 };
 
@@ -196,7 +198,7 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
       className={`${a.danger ? 'danger' : ''} ${a.className ?? ''}`}
       onClick={() => {
         if (a.disabled) return;
-        close(false);
+        if (!a.keepOpen) close(false);
         a.onAction();
       }}
     >

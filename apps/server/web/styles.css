@@ -3055,28 +3055,69 @@ a.btn {
   flex: none;
 }
 
-/* A phone's content filters open from a button under the heading (SearchView.tsx). */
-.search-filters-toggle {
-  margin: 0 0 14px;
+/* Search's chips (SearchResults.tsx): what each is set to, in the accent once it narrows. They keep
+   their words whole and scroll sideways when they run out of room, as the app's do. */
+.search-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Room inside the scroller for a chip's focus ring. */
+  margin: -12px -4px 14px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-/* The content filters, under "In conversations": they narrow what was said, not the lists. */
-.search-controls {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.search-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--hit);
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: var(--type-13);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+
+:where(:root:not([data-touch])) .filter-chip:hover {
+  border-color: var(--line-2);
+}
+
+.filter-chip.on {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+
+/* When's custom range: its first and last days, under the chips. */
+.search-range {
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  align-items: end;
-  margin-bottom: 16px;
+  margin: 0 0 18px;
 }
 
-.search-controls .field {
+.search-range .field {
   margin: 0;
+  flex: 1 1 140px;
+  max-width: 220px;
 }
 
-@media (max-width: 760px) {
-  .search-controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.spinner.search-busy {
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .search-results {
