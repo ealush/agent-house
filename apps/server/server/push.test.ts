@@ -317,6 +317,9 @@ test('a device that hides what alerts say gets only that a session needs you or 
 
 test('a session no longer needing you is told to each browser that heard it did, and only those: answered, or ended', async (t) => {
   clock(t);
+  // From no saved browsers: an earlier test's last save can still be landing, and a Push reads
+  // push.json as it starts. Removed in the same turn as the Push is made, nothing lands between.
+  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push.json'), { force: true });
   const push = new Push();
   const out = await carried(t, push);
   push.subscribe(SUB(8), { waiting: true, done: false }, 'iPhone');
