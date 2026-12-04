@@ -31,7 +31,10 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
 - **`seq` is the transcript line number**: the only ordering authority. The stream
   sends a `snapshot`, then `append`s; older entries are paged with
   `GET /api/sessions/:ref/feed?before=<seq>`. If the transcript is replaced (a
-  `/clear`) or truncated, a new snapshot rebuilds the view. Nothing is invented: a
+  `/clear`) or truncated, a new snapshot rebuilds the view. A document adapter's
+  entries are rewritten where they stand (agy streams a reply into one step): an
+  `append` re-sends each rewritten entry under its seq, replacing the viewer's copy;
+  only entries gone or replaced rebuild the view. Nothing is invented: a
   session with no transcript or no adapter gets an `unavailable` message that says
   which.
 - **Tool calls are objects** (`name`, `id`, `args`, and later a result folded in by

@@ -215,9 +215,13 @@ export class TranscriptFeed {
 /**
  * A feed over a whole-document transcript. Every poll reloads the document
  * (they are small compared to line transcripts, and two of the sources, a
- * rewritten JSON file and a SQLite store, have no cheaper cursor). Entries
- * keep their position while the document only grows; a document whose
- * entries change identity mid-list bumps `generation`, like a truncated
+ * rewritten JSON file and a SQLite store, have no cheaper cursor). Its
+ * entries are rewritten where they stand (agy streams a reply into the step
+ * it began as; a tool's result lands among entries already sent), so each
+ * entry carries the `revision` it last changed in, and a viewer is sent the
+ * entries changed since the revision it has (`changedSince`): both clients
+ * merge by seq, a re-sent one replacing their copy. Only a document whose
+ * entries went away or changed identity bumps `generation`, like a truncated
  * line transcript, so viewers rebuild from a snapshot.
  */
 export class DocumentFeed {
@@ -225,6 +229,10 @@ export class DocumentFeed {
   generation = 0;
   head = 0;
   floor = 0;
+  /** Bumped by every reload that added or rewrote an entry. */
+  revision = 0;
+  /** Each retained entry's revision, and its JSON (to tell a rewrite), by seq. */
+  private revs = new Map<number, { rev: number; json: string }>();
   private sig = '';
   private loading: Promise<void> | null = null;
 
@@ -262,18 +270,38 @@ export class DocumentFeed {
     const retained = next.slice(-MAX_ENTRIES);
     const floor = next.length > MAX_ENTRIES ? retained[0].seq : 0;
     const bySeq = new Map(next.map((e) => [e.seq, e]));
-    const had = new Set(this.entries.map((e) => e.seq));
-    // A stream can append new entries, but needs a fresh snapshot when an
-    // existing message is edited (tokens, tool results, same-length changes),
-    // or when one shows up among those already sent (agy writes a step that
-    // renders nothing until it's done, and parallel tools finish out of order).
-    const prefix = this.entries.every((e) => e.seq < floor || JSON.stringify(e) === JSON.stringify(bySeq.get(e.seq)));
-    const inserted = retained.some((e) => e.seq <= this.head && !had.has(e.seq));
-    if (this.entries.length && (!prefix || inserted)) this.generation++;
+    // An entry edited where it stands (tokens, tool results, same-length changes), or one showing
+    // up among those already sent (agy writes a step that renders nothing until it's done, and
+    // parallel tools finish out of order), goes to viewers again under its seq. One gone, or
+    // another in its place (opencode numbers by position), leaves their copy wrong: a snapshot.
+    const replaced = this.entries.some((e) => e.seq >= floor && bySeq.get(e.seq)?.id !== e.id);
+    if (this.entries.length && replaced) {
+      this.generation++;
+      this.revs.clear();
+    }
+    const rev = this.revision + 1;
+    const revs = new Map<number, { rev: number; json: string }>();
+    let changed = false;
+    for (const e of retained) {
+      const json = JSON.stringify(e);
+      const was = this.revs.get(e.seq);
+      if (was?.json === json) revs.set(e.seq, was);
+      else {
+        revs.set(e.seq, { rev, json });
+        changed = true;
+      }
+    }
+    if (changed) this.revision = rev;
+    this.revs = revs;
     this.entries = retained;
     this.sig = sig;
     this.head = next.length ? next[next.length - 1].seq : 0;
     this.floor = floor;
+  }
+
+  /** The entries added or rewritten after `revision`, in order. */
+  changedSince(revision: number): Entry[] {
+    return this.entries.filter((e) => (this.revs.get(e.seq)?.rev ?? 0) > revision);
   }
 }
 

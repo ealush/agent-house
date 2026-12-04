@@ -11,7 +11,8 @@ import { modelSwitch } from './launch.ts';
 import { DOC_ADAPTERS } from './feed/feed.ts';
 import { streamFeed } from './feed/stream.ts';
 import type { FeedMessage } from './feed/schema.ts';
-import { agyAskedCommandStep, agyErrorStep, agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../test/agy.ts';
+import { agyAskedCommandStep, agyErrorStep, agyFixture, agyReplyStep, agyUserStep, putAgySteps, writeAgyConversation, type AgyStep } from '../test/agy.ts';
+import { initialFeed, reduce } from '../web/gui/reducer.ts';
 
 const fixture = agyFixture;
 
@@ -112,6 +113,56 @@ test('agy: a device that saw a reply while it was only thinking gets the whole r
   } finally {
     await rm(dir, { recursive: true, force: true });
     await rm(earlier, { recursive: true, force: true });
+  }
+});
+
+test('agy: a reply streaming in reaches a viewer as appends of what changed, not the newest page again each time', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-agy-'));
+  try {
+    const at = Date.parse('2026-12-04T09:00:00Z');
+    // A long conversation before it, so the newest page is a lot to send again.
+    const history = Array.from({ length: 160 }, (_, i) => (i % 2 ? agyReplyStep(i, `Answer ${i}: ${'all of it, at length. '.repeat(12)}`, at + i) : agyUserStep(i, `Question ${i}`, at + i)));
+    const n = history.length;
+    const file = writeAgyConversation(dir, agyFixture, [...history, agyUserStep(n, 'Plan the release.', at + n)]);
+    const words = 'Ship a notarized DMG on GitHub, then tag it and tell the testers'.split(' ');
+    // What agy writes, a poll apart: the reply thinking, then its words one by one into the same step;
+    // then two tools at once, the second done first (the first's step renders nothing until it's done,
+    // so it turns up below the newest entry already sent); then a reply after them.
+    const writes: AgyStep[][] = [
+      [agyReplyStep(n + 1, '', at + n + 1, { thinking: 'Weighing the App Store against a DMG.', status: 8 })],
+      ...words.map((_, i) => [agyReplyStep(n + 1, words.slice(0, i + 1).join(' '), at + n + 1, { thinking: 'Weighing the App Store against a DMG.', status: 8 })]),
+      [agyReplyStep(n + 1, words.join(' '), at + n + 1, { thinking: 'Weighing the App Store against a DMG.' }), agyReplyStep(n + 2, '', at + n + 2, { status: 8 }), agyAskedCommandStep(n + 3, 'two', 'git tag mac/v1.2', 'Tag it', at + n + 3)],
+      [agyAskedCommandStep(n + 2, 'one', 'mise run mac:release', 'Build the DMG', at + n + 2)],
+      [agyReplyStep(n + 4, 'Both done.', at + n + 4)],
+    ];
+    const sent: FeedMessage[] = [];
+    let view = initialFeed;
+    const done = new AbortController();
+    const timeout = setTimeout(() => done.abort(), 60_000);
+    await streamFeed(async () => ({ adapter: 'gemini', harness: 'gemini', file }), (m) => {
+      sent.push(m);
+      view = reduce(view, m);
+      const next = writes[sent.length - 1];
+      if (next) putAgySteps(file, next);
+      else done.abort();
+    }, done.signal);
+    clearTimeout(timeout);
+
+    assert.deepEqual(sent.map((m) => m.type), ['snapshot', ...writes.map(() => 'append')], 'one snapshot, then an append for each write');
+    const bytes = sent.map((m) => JSON.stringify(m).length);
+    const [snapshot, ...appends] = bytes;
+    assert.ok(appends.every((b) => b * 20 < snapshot), `each append is a sliver of the page: ${snapshot} B, then ${appends.join(', ')} B`);
+    const appended = sent.slice(1).map((m) => (m.type === 'append' ? m.entries.map((e) => e.seq) : []));
+    assert.deepEqual(appended.slice(0, words.length + 1), Array(words.length + 1).fill([n + 2]), 'each rewrite of the reply re-sends its step alone');
+    assert.deepEqual(appended[words.length + 1], [n + 4], 'the tool that finished first (the reply, done, reads as its last draft did)');
+    assert.deepEqual(appended[words.length + 2], [n + 3], 'the tool that finished second, below the newest entry sent');
+    // The viewer (the web client's reducer; the app's merges by seq the same way) ends with the conversation as it is.
+    const now = (await DOC_ADAPTERS.gemini(file))!;
+    assert.deepEqual(view.entries, now.slice(-view.entries.length));
+    assert.equal(view.entries.length, now.length);
+    assert.deepEqual(view.entries.find((e) => e.seq === n + 2)!.parts.at(-1), { type: 'text', text: words.join(' ') });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

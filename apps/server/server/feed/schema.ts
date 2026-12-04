@@ -90,6 +90,8 @@ export type FeedMessage =
    *  (asked for with `?after=`) is the entries after the viewer's own copy instead: it
    *  appends to what the viewer holds rather than replacing it. */
   | { type: 'snapshot'; reason: 'initial' | 'rotated' | 'truncated' | 'resume'; harness: string; entries: Entry[]; floor: number; head: number; hasOlder: boolean }
+  /** Entries after the viewer's newest, and for a document feed (agy, opencode, hermes) any it rewrote or inserted
+   *  among those already sent: a seq the viewer holds replaces its copy (both clients merge by seq). */
   | { type: 'append'; entries: Entry[]; head: number }
   /** No transcript to read (yet): a fresh session, or a harness without an adapter. */
   | { type: 'unavailable'; reason: 'no-adapter' | 'no-transcript' | 'not-found' };
