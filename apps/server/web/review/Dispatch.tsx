@@ -15,7 +15,7 @@ import type { HostApi } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { clipboardFiles } from '../clipboard.ts';
 import { AttachmentTiles, uploadAttachments, type Attachment } from '../attachments.tsx';
-import { useDictation } from '../dictation.ts';
+import { ComposerMic, DictationFoot, DictationHeard, useComposerMic } from '../composerCore.tsx';
 
 /**
  * Whether what you send also goes on the PR: off until you turn it on, then remembered on this
@@ -86,7 +86,13 @@ export function DispatchDialog({
   const [post, setPost] = useState(postDefault);
   // A merge or a restack isn't a review of the code: nothing for the PR.
   const reviewing = !kind;
-  const dictation = useDictation({ text, caret: () => text.length, set: (t) => setText(t) });
+  // The session box's dictation (the app's dispatch sheet has its box's): heard by the host's speech subscription when it has one.
+  const area = useRef<HTMLTextAreaElement>(null);
+  const mic = useComposerMic(
+    'message',
+    { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))) },
+    client ? { client } : undefined,
+  );
   const fileInput = useRef<HTMLInputElement>(null);
   const attach = (list: FileList | File[] | null) => {
     if (!client || !list?.length) return;
@@ -207,7 +213,7 @@ export function DispatchDialog({
           <div className="field review-composer">
             <label htmlFor="review-message">Message</label>
             <div
-              className={`review-composer-box ${dictation.listening ? 'listening' : ''}`}
+              className={`review-composer-box ${mic.listening ? 'listening' : ''}`}
               onDragOver={(e) => client && e.dataTransfer.types.includes('Files') && e.preventDefault()}
               onDrop={(e) => {
                 if (!client || !e.dataTransfer.files.length) return;
@@ -217,6 +223,7 @@ export function DispatchDialog({
             >
               <AttachmentTiles files={files} onRemove={(id) => setFiles((l) => l.filter((f) => f.id !== id))} />
               <textarea
+                ref={area}
                 id="review-message"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -247,11 +254,7 @@ export function DispatchDialog({
                     />
                   </>
                 )}
-                {dictation.available && (
-                  <button type="button" className={`icon-btn ${dictation.listening ? 'live' : ''}`} title={dictation.listening ? 'Stop dictation' : 'Dictate'} aria-label={dictation.listening ? 'Stop dictation' : 'Dictate'} aria-pressed={dictation.listening} onClick={dictation.toggle}>
-                    <Icon name="mic" />
-                  </button>
-                )}
+                {!mic.listening && <ComposerMic mic={mic} />}
                 <span className="grow" />
                 {reviewing && (
                   <label className="review-post" title="One comment review on the PR, at the head you reviewed: each finding on its line, the rest and your own words in its body">
@@ -260,6 +263,8 @@ export function DispatchDialog({
                   </label>
                 )}
               </div>
+              <DictationHeard heard={mic.heard} />
+              {mic.listening && <DictationFoot mic={mic} />}
             </div>
           </div>
         )}
@@ -268,7 +273,7 @@ export function DispatchDialog({
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <ConfirmButton type="submit" className="btn primary" disabled={busy || loading || uploading || !text.trim() || !target}>
+          <ConfirmButton type="submit" className="btn primary" disabled={busy || loading || uploading || !text.trim() || !target || mic.listening || mic.writing}>
             {busy ? (fresh ? 'Starting…' : 'Sending…') : uploading ? 'Attaching…' : `${fresh ? 'Start and send' : 'Send'}${reviewing && post ? ' and post on GitHub' : ''}`}
           </ConfirmButton>
         </div>

@@ -41,8 +41,9 @@ export type ReviewHost = {
  * checkout (a stand-in that writes what it's sent to `agentInput()`), for sends to go to.
  * `says`: what that agent has said, a Claude Code-shaped transcript of one answer; "{stack}" in it
  * is the review's id and "{origin}" the host's address, for an answer that links the review.
+ * `args`: the browser's flags (a fake microphone, for dictation).
  */
-export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; viewer?: string } = {}): Promise<ReviewHost> {
+export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; viewer?: string; args?: string[] } = {}): Promise<ReviewHost> {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-review-ui-'));
   const heard = join(scratch, 'agent-input.txt');
   const agent = join(scratch, 'agent.mjs');
@@ -97,7 +98,7 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     if (made.status !== 201) throw new Error(`agent: ${made.status} ${made.body}`);
     agentUid = made.json().uid;
   }
-  const browser = await chromium.launch({ executablePath: chrome });
+  const browser = await chromium.launch({ executablePath: chrome, args: opts.args });
   return {
     agentInput: () => (existsSync(heard) ? readFileSync(heard, 'utf8') : ''),
     ah,

@@ -19,7 +19,7 @@ import { isLargePaste } from './snippets.ts';
 //   {pick.suggesting && <SuggestList {...pick.list} items={items} index={pick.index} onPick={pick.take} … />}
 //   <ComposerMic role="note" onSaid={…} />
 
-export type ComposerRole = 'session' | 'shell' | 'new-session' | 'note' | 'reviewer';
+export type ComposerRole = 'session' | 'shell' | 'new-session' | 'note' | 'reviewer' | 'message';
 
 /**
  * What a box of each role does. session: @ files, / commands, # sessions and reviews, and
@@ -33,6 +33,8 @@ export const ROLES: Record<ComposerRole, { completes: Trigger['kind'][]; mic: bo
   note: { completes: ['file'], mic: true },
   // Ask the reviewer (review/Thread.tsx): words only, dictated or typed, long pastes as chips (the app's .message role).
   reviewer: { completes: [], mic: true },
+  // A message from Review to an agent (review/Dispatch.tsx): the app's .message role too, files and the mic.
+  message: { completes: [], mic: true },
 };
 
 /** What's being completed at the caret (an @, a / or a #), unless Escape put it away. */
