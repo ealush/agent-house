@@ -21,6 +21,8 @@ private struct Keymap: Decodable {
         let only: String?
         /// The Mac's own (`CommandCatalog.mac`): in the Mac Catalyst build only.
         let mac: Bool?
+        /// The Mac Catalyst build's chords, where they aren't `chords`.
+        let macChords: [String]?
     }
     let commands: [String: Entry]
 }
@@ -41,6 +43,11 @@ private func chordText(_ chord: Chord) -> String {
 
 @Test func theAppsDefaultChordsAreTheSharedKeymaps() throws {
     let keymap = try JSONDecoder().decode(Keymap.self, from: Data(contentsOf: keymapURL))
+    #if targetEnvironment(macCatalyst)
+    let macBuild = true
+    #else
+    let macBuild = false
+    #endif
     var drift: [String] = []
     for command in CommandCatalog.all {
         let id = command.id.rawValue
@@ -49,14 +56,10 @@ private func chordText(_ chord: Chord) -> String {
             continue
         }
         let chords = command.chords.map(chordText)
-        if chords != entry.chords { drift.append("\(id): app \(chords), keymap \(entry.chords)") }
+        let want = macBuild ? entry.macChords ?? entry.chords : entry.chords
+        if chords != want { drift.append("\(id): app \(chords), keymap \(want)") }
     }
     let app = Set(CommandCatalog.all.map(\.id.rawValue))
-    #if targetEnvironment(macCatalyst)
-    let macBuild = true
-    #else
-    let macBuild = false
-    #endif
     for (id, entry) in keymap.commands where entry.only != "web" && (entry.mac != true || macBuild) && !app.contains(id) {
         drift.append("\(id): in the keymap for the app, which has no such command")
     }
