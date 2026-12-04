@@ -1,0 +1,8 @@
+
+> 1. [ ] Apple
+  2. [ ] Pear
+  3. [ ] Plum
+  4. Write-in...
+
+  ↑/↓ Navigate · → Next · space Toggle · enter Su
+esc to cancel          auto · Gemini 4 Neon · low

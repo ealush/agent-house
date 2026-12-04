@@ -3,7 +3,7 @@
 // drink?"). A digit puts the cursor on its row and ticks it (multiple) or answers (single);
 // Enter answers a multiple choice with what's ticked; Write-in's digit opens a line for text,
 // and Enter answers with it; Esc skips the question. Then "ANSWERED fruits=…; drink=…".
-// Every key is logged as one KEY:<json> line in the log file.
+// Every key is logged as one KEY:<json> line in the log file. Drawn to fit the pane, as agy is.
 import { appendFileSync } from 'node:fs';
 
 const [log] = process.argv.slice(2);
@@ -18,7 +18,9 @@ let ticked = new Set();
 let typing = null;
 
 process.stdin.setRawMode(true);
-const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}\r\n`);
+// As agy does, only what fits: a pane too short for the dialog shows its bottom, the header
+// with the question cut off, and keeps no scrollback.
+const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[3J\x1b[H${lines.slice(-(process.stdout.rows || 24)).join('\r\n')}`);
 
 function screen() {
   if (q >= QUESTIONS.length) return [...QUESTIONS.map((x, i) => `? ${x.question}\r\n> ${answers[i]}`), `ANSWERED ${answers.map((a, i) => `${i ? 'drink' : 'fruits'}=${a}`).join('; ')}`];
@@ -38,6 +40,7 @@ function answer(text) {
 }
 
 draw(screen());
+process.stdout.on('resize', () => draw(screen()));
 process.stdin.on('data', (buf) => {
   const s = buf.toString();
   if (log) appendFileSync(log, `KEY:${JSON.stringify(s)}\n`);

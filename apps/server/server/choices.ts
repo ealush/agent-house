@@ -544,38 +544,99 @@ export function dialogSteps(q: ScreenQuestion, a: Answer): Step[] {
 // and cuts the footer short ("↑/↓ Navigate · space Toggle").
 const AGY_HEADER = /^Question (\d+)\/(\d+): (.*)$/;
 const AGY_ROW = /^(>|\s)\s(\d{1,2})\.\s(?:\[([ x])\]\s)?(.*?)\s*$/;
+const AGY_FOOTER = /^\s*↑\/↓ Navigate\b/;
+const AGY_WRITE_IN = /^Write-in\.\.\.$/;
+
+/** A question as agy's ask_question call carries it (its conversation: server/feed/adapters/agy.ts). */
+export type AgyAsked = { question: string; multiSelect: boolean; options: string[] };
+
+type AgyRow = { n: number; label: string; checked?: boolean; cursor: boolean };
+
+/**
+ * agy's question dialog at the bottom of the screen: its rows, numbered from `from` to its last,
+ * "Write-in...", over the footer. Where its "Question n/m:" header still shows, the rows under
+ * it; where a short pane has scrolled the header off, the rows the footer keeps, from the
+ * lowest still on screen.
+ */
+function agyDialog(lines: string[]): { head: number; rows: AgyRow[] } | null {
+  const footer = lines.findLastIndex((l) => AGY_FOOTER.test(l));
+  if (footer < 0) return null;
+  const head = lines.findLastIndex((l, i) => i < footer && AGY_HEADER.test(l));
+  let first: number;
+  if (head >= 0) first = lines.findIndex((l, i) => i > head && i < footer && AGY_ROW.test(l));
+  else {
+    // Up from Write-in, the row before each: what's above the lowest one is cut off.
+    const last = lines.findLastIndex((l, i) => i < footer && l.trim());
+    const m = lines[last]?.match(AGY_ROW);
+    if (!m || !AGY_WRITE_IN.test(m[4])) return null;
+    first = last;
+    for (let n = Number(m[2]) - 1; n >= 1; n--) {
+      const at = lines.findLastIndex((l, i) => i < first && Number(l.match(AGY_ROW)?.[2]) === n);
+      if (at < 0) break;
+      first = at;
+    }
+  }
+  if (first < 0) return null;
+  const rows: AgyRow[] = [];
+  for (const line of lines.slice(first, footer)) {
+    const m = line.match(AGY_ROW);
+    if (m && (!rows.length || Number(m[2]) === rows.at(-1)!.n + 1)) rows.push({ n: Number(m[2]), label: m[4], cursor: m[1] === '>', ...(m[3] !== undefined ? { checked: m[3] === 'x' } : {}) });
+    else if (line.trim()) rows[rows.length - 1].label += ` ${line.trim()}`;
+  }
+  return { head, rows };
+}
+
+/**
+ * agy's question dialog is drawn, whether or not it's readable whole: its footer, under rows
+ * that end with Write-in. A pane too short for the dialog cuts it from the top.
+ */
+export const isAgyQuestion = (lines: string[]) => !!agyDialog(lines)?.rows.length;
 
 /**
  * agy's question on screen, read as Claude's is (ScreenQuestion), so it's answered the same
  * way. Null once its Write-in row is open for typing (its footer is "enter Submit · esc Back").
+ * A pane too short for the dialog cuts its header, and the question with it: `asked`, the
+ * questions agy's call carries, names it by its options. Its rows cut too, a single choice is
+ * still answered by its digit; a multiple one, whose hidden boxes can't be read, isn't.
  */
-export function parseAgyQuestion(lines: string[]): ScreenQuestion | null {
-  const footer = lines.findLastIndex((l) => /^\s*↑\/↓ Navigate\b/.test(l));
-  const head = lines.findLastIndex((l, i) => i < footer && AGY_HEADER.test(l));
-  if (head < 0) return null;
-  const [, at, of, asked] = lines[head].match(AGY_HEADER)!;
-  const body = lines.slice(head + 1, footer);
-  const first = body.findIndex((l) => AGY_ROW.test(l));
-  if (first < 0) return null;
-  const question = [asked, ...body.slice(0, first)].map((l) => l.trim()).filter(Boolean).join(' ');
-  const rows: Array<{ label: string; checked?: boolean; cursor: boolean }> = [];
-  for (const line of body.slice(first)) {
-    const m = line.match(AGY_ROW);
-    if (m && Number(m[2]) === rows.length + 1) rows.push({ label: m[4], cursor: m[1] === '>', ...(m[3] !== undefined ? { checked: m[3] === 'x' } : {}) });
-    else if (line.trim()) rows[rows.length - 1].label += ` ${line.trim()}`;
-  }
+export function parseAgyQuestion(lines: string[], asked?: AgyAsked[] | null): ScreenQuestion | null {
+  const dialog = agyDialog(lines);
+  if (!dialog) return null;
+  const { head, rows } = dialog;
   // The free-text row is the last; it's typed into, never picked.
-  if (/^Write-in\.\.\.$/.test(rows.at(-1)?.label ?? '')) rows.pop();
-  const cursor = rows.findIndex((r) => r.cursor) + 1;
-  if (!question || !rows.length) return null;
+  if (AGY_WRITE_IN.test(rows.at(-1)?.label ?? '')) rows.pop();
+  if (!rows.length) return null;
+  const multiSelect = rows.some((r) => r.checked !== undefined);
+  const cursor = rows.find((r) => r.cursor)?.n ?? 0;
+  if (head >= 0) {
+    const [, at, of, text] = lines[head].match(AGY_HEADER)!;
+    const below = lines.slice(head + 1).findIndex((l) => AGY_ROW.test(l));
+    const question = [text, ...lines.slice(head + 1, head + 1 + below)].map((l) => l.trim()).filter(Boolean).join(' ');
+    if (!question || rows[0].n !== 1) return null;
+    return {
+      question,
+      multiSelect,
+      options: rows.map(({ label, checked }) => ({ label, ...(checked !== undefined ? { checked } : {}) })),
+      // On Write-in when 0: it comes after the options, as "Type something" does.
+      cursor: cursor || rows.length + 1,
+      total: Number(of),
+      answered: Number(at) - 1,
+    };
+  }
+  // Wrapped where the pane ends, a label reads with spaces of its own: compared without any.
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  const from = rows[0].n;
+  const fits = (q: AgyAsked) => q.multiSelect === multiSelect && q.options.length === from - 1 + rows.length && rows.every((r) => bare(r.label) === bare(q.options[r.n - 1]));
+  const matches = (asked ?? []).flatMap((q, i) => (fits(q) ? [i] : []));
+  if (matches.length !== 1 || (multiSelect && from > 1)) return null;
+  const q = asked![matches[0]];
   return {
-    question,
-    multiSelect: rows.some((r) => r.checked !== undefined),
-    options: rows.map(({ label, checked }) => ({ label, ...(checked !== undefined ? { checked } : {}) })),
-    // On Write-in when 0: it comes after the options, as "Type something" does.
-    cursor: cursor || rows.length + 1,
-    total: Number(of),
-    answered: Number(at) - 1,
+    question: q.question,
+    multiSelect,
+    options: q.options.map((label, i) => ({ label, ...(multiSelect ? { checked: !!rows[i].checked } : {}) })),
+    cursor: cursor || q.options.length + 1,
+    total: asked!.length,
+    answered: matches[0],
   };
 }
 

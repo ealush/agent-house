@@ -4,9 +4,13 @@
 // own keys: a digit picks a single choice, toggles a multiple one; Enter answers that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { agyDialogSteps, parseAgyQuestion, parseQuestionDialog } from './choices.ts';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { agyDialogSteps, parseAgyQuestion, parseQuestionDialog, type AgyAsked } from './choices.ts';
+import { agyAsking } from './feed/adapters/agy.ts';
 import { isQuestionDialog } from './sessions.ts';
+import { agyAskQuestionStep, agyMetaBlob, agyReplyStep, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 
 const screen = (name: string) => readFileSync(new URL(`./fixtures/question-dialog/agy-1.5.23-${name}.txt`, import.meta.url), 'utf8').split('\n');
 const PILLARS = [
@@ -76,4 +80,77 @@ test('keys: a single choice is its digit; a multiple one toggles what differs, t
   assert.deepEqual(agyDialogSteps(toggled, { picked: [1], text: 'Teal' }), [{ keys: ['4'] }, { text: 'Teal' }, { keys: ['Enter'] }]);
   assert.throws(() => agyDialogSteps(single, { picked: [0, 1] }), /pick one option/);
   assert.throws(() => agyDialogSteps(toggled, { picked: [] }), /pick at least one/);
+});
+
+// A pane too short for the dialog (a phone's terminal, the keyboard up) scrolls its top off:
+// the header with the question goes, the rows and footer stay. agy's call still has the
+// questions; the rows on screen say which one is up.
+const FRUITS: AgyAsked[] = [
+  { question: 'Which fruits?', multiSelect: true, options: ['Apple', 'Pear', 'Plum'] },
+  { question: 'Which drink?', multiSelect: false, options: ['Tea', 'Coffee'] },
+];
+// As the status poll reads the screen: blank lines dropped.
+const polled = (name: string) => screen(name).filter((l) => l.trim());
+
+for (const size of ['100x8', '49x8']) {
+  test(`its header cut off at ${size}, the question is still a question, named by agy's call`, () => {
+    const lines = screen(`short-${size}`);
+    assert.equal(lines.some((l) => /Question \d\/\d|Which fruits/.test(l)), false, 'the header is off screen');
+    // Never a picker whose row's digit only ticks a box.
+    assert.equal(isQuestionDialog(polled(`short-${size}`)), true);
+    assert.equal(parseAgyQuestion(lines), null, 'nothing names it on screen alone');
+    assert.deepEqual(parseAgyQuestion(polled(`short-${size}`), FRUITS), {
+      question: 'Which fruits?',
+      multiSelect: true,
+      options: [{ label: 'Apple', checked: false }, { label: 'Pear', checked: false }, { label: 'Plum', checked: false }],
+      cursor: 1,
+      total: 2,
+      answered: 0,
+    });
+  });
+}
+
+test('cut off, what is ticked still reads, and only what differs is toggled before Enter', () => {
+  const q = parseAgyQuestion(screen('short-toggled-100x8'), FRUITS)!;
+  assert.deepEqual(q.options.map((o) => o.checked), [true, false, false]);
+  assert.deepEqual(agyDialogSteps(q, { picked: [0, 2] }), [{ keys: ['3'] }, { keys: ['Enter'] }]);
+});
+
+test('cut off and wrapped at 30 columns, long options still match the call', () => {
+  const asked = [{ question: 'Which Macification pillars should we build first?', multiSelect: true, options: PILLARS }];
+  assert.equal(isQuestionDialog(polled('short-wrapped-30x16')), true);
+  const q = parseAgyQuestion(polled('short-wrapped-30x16'), asked);
+  assert.equal(q?.question, 'Which Macification pillars should we build first?');
+  assert.deepEqual(q?.options.map((o) => o.label), PILLARS);
+});
+
+test('its options cut too: a single choice is answered by its digit, a multiple one is left to the terminal', () => {
+  const lines = screen('short-second-100x5');
+  assert.equal(isQuestionDialog(lines), true);
+  const q = parseAgyQuestion(lines, FRUITS)!;
+  assert.deepEqual([q.question, q.multiSelect, q.answered, q.total], ['Which drink?', false, 1, 2]);
+  assert.deepEqual(q.options, [{ label: 'Tea' }, { label: 'Coffee' }]);
+  assert.deepEqual(agyDialogSteps(q, { picked: [0] }), [{ keys: ['1'] }]);
+  // Apple's box off screen: what's ticked can't be read, so nothing is typed from the GUI.
+  const cut = screen('short-100x8').filter((l) => !/Apple/.test(l));
+  assert.equal(isQuestionDialog(cut), true);
+  assert.equal(parseAgyQuestion(cut, FRUITS), null);
+});
+
+test("cut off, rows that fit none of the call's questions, or two of them, name nothing", () => {
+  const lines = screen('short-100x8');
+  assert.equal(parseAgyQuestion(lines, [{ question: 'Which pets?', multiSelect: true, options: ['Cat', 'Dog'] }]), null);
+  assert.equal(parseAgyQuestion(lines, [FRUITS[0], { ...FRUITS[0], question: 'And again?' }]), null);
+  assert.equal(parseAgyQuestion(lines, [{ ...FRUITS[0], multiSelect: false }]), null);
+});
+
+test("agy's call is read from its conversation while its dialog waits, and only then", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-agyask-'));
+  const questions = FRUITS.map((q) => ({ question: q.question, options: q.options, is_multi_select: q.multiSelect }));
+  const conv = (id: string, steps: ReturnType<typeof agyUserStep>[]) => writeAgyConversation(dir, { id, meta: agyMetaBlob('/home/me/proj', 1_764_000_000_000), steps });
+  const user = agyUserStep(0, 'ask me', 1_764_000_000_000);
+  assert.deepEqual(await agyAsking(conv('waiting', [user, agyAskQuestionStep(1, 'call_1', questions, 1_764_000_001_000)])), FRUITS);
+  assert.equal(await agyAsking(conv('answered', [user, agyAskQuestionStep(1, 'call_1', questions, 1_764_000_001_000, 3)])), null);
+  assert.equal(await agyAsking(conv('moved-on', [user, agyAskQuestionStep(1, 'call_1', questions, 1_764_000_001_000, 3), agyReplyStep(2, 'Thanks', 1_764_000_002_000)])), null);
+  assert.equal(await agyAsking(join(dir, 'missing.db')), null);
 });
