@@ -554,6 +554,48 @@ kbd {
   pointer-events: auto;
 }
 
+/* A block's fold (Sidebar.tsx): a chevron down when open, along when folded, on a 32px target
+   that keeps the label row's height, as + does. */
+.side-fold {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -7px -10px -7px -9px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.side-fold svg {
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.side-fold.shut svg {
+  transform: rotate(-90deg);
+}
+
+:where(:root:not([data-touch])) .side-fold:hover {
+  color: var(--text);
+}
+
+/* A folded block says how many it holds; in the accent when one needs you. */
+.side-count {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.side-count.waiting {
+  color: var(--accent);
+}
+
 /* "New project" is the way in, not a shortcut: always shown. */
 .projects-label .label-add {
   opacity: 1;

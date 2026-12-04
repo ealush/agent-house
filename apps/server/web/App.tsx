@@ -6,7 +6,7 @@ import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type State, type Win } from './api.ts';
 import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
-import { useSavedGroups } from './groupOrder.ts';
+import { useSavedGroups, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -334,6 +334,8 @@ export function App({ onLock }: { onLock: () => void }) {
     if (notesOn) notesBook().heard(state?.notes);
   }, [notesOn, state?.notes?.cursor]);
   const savedGroups = useSavedGroups((state?.hosts.length ?? 0) > 1);
+  // The sidebar's order (Sort sessions): the next and previous session walk it as it's drawn.
+  const sessionSort = useSessionSort();
   // Sessions are keyed by their uid, which survives resume and tmux restarts (a window id does not).
   const keyFor = (host: string, uid: string) => (host === state?.hostname ? uid : `${host}/${uid}`);
   /** A session that ended, by key: it stays on screen with Resume instead of disappearing. */
@@ -438,7 +440,7 @@ export function App({ onLock }: { onLock: () => void }) {
   /** Where the next view sits relative to this one: further down the sidebar, or deeper on a phone. */
   function heading(to: { page: Page; selected: string | null }): Heading | null {
     if (narrow) return to.selected && !selected ? 'push' : !to.selected && selected ? 'pop' : null;
-    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups).map((w) => w.key);
+    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort).map((w) => w.key);
     const place = (r: { page: Page; selected: string | null }) => {
       if (r.selected) return keys.includes(r.selected) ? NAV_PAGES.length + keys.indexOf(r.selected) : -1;
       return NAV_PAGES.indexOf(r.page as (typeof NAV_PAGES)[number]);
@@ -463,7 +465,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   /** Alt+Up/Down steps through sessions in sidebar paint order, from any view. */
   const cycleSession = (dir: -1 | 1) => {
-    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups).map((w) => w.key);
+    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort).map((w) => w.key);
     const next = cycleKey(keys, focusKey ?? selected, dir);
     if (next) open(next);
   };
@@ -753,7 +755,7 @@ export function App({ onLock }: { onLock: () => void }) {
   usePaletteProvider(
     'tiles',
     () =>
-      sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups)
+      sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort)
         .filter((w) => !visibleKeys.includes(w.key))
         .map((w) => ({ key: `tile:${w.key}`, label: w.title, agent: w.agent, detail: [statusWord(w), w.project].join(' · '), run: () => openTile(w.key) })),
     !!selected || !!layout,
@@ -815,7 +817,7 @@ export function App({ onLock }: { onLock: () => void }) {
   // Palette → Go to: every live session, in sidebar order.
   usePaletteProvider('sessions', () => {
     const multi = (state?.hosts.length ?? 0) > 1;
-    return sidebarOrder(state?.windows ?? [], multi, savedGroups).map((w) => ({
+    return sidebarOrder(state?.windows ?? [], multi, savedGroups, sessionSort).map((w) => ({
       key: `session:${w.key}`,
       label: w.title,
       agent: w.agent,
@@ -1571,7 +1573,7 @@ export function App({ onLock }: { onLock: () => void }) {
             key={current.key}
             w={current}
             client={clientFor(current.host)}
-            windows={sidebarOrder(state.windows, state.hosts.length > 1, savedGroups)}
+            windows={sidebarOrder(state.windows, state.hosts.length > 1, savedGroups, sessionSort)}
             clientFor={clientFor}
             narrow={narrow}
             touch={touch}

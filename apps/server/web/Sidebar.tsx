@@ -8,8 +8,8 @@ import { ScmMark } from './scm.tsx';
 import { Reveal } from './Handoff.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
-import { useSavedGroups, setGroupList } from './groupOrder.ts';
-import { movedSessionOrders, saveGroupMove, sidebarSections } from './sessionOrder.ts';
+import { setGroupList, toggleFolded, useFoldedGroups, useSavedGroups, useSessionSort } from './groupOrder.ts';
+import { movedSessionOrders, RECENT_SECTION, saveGroupMove, sidebarSections } from './sessionOrder.ts';
 import { commandLabel, isMac, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
 import { ShortcutHint, shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
@@ -98,7 +98,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   const [overGroup, setOverGroup] = useState<string | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
 
-  const sections = sidebarSections(windows, multiHost, savedGroups);
+  const sort = useSessionSort();
+  const folded = useFoldedGroups();
+  const sections = sidebarSections(windows, multiHost, savedGroups, sort);
   const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'));
 
   function dropSession(group: Win[], target: Win, after: boolean) {
@@ -291,7 +293,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
           </>
         )}
         <div className="side-label projects-label">
-          <span className="grow">Spaces</span>
+          <span className="grow">{sort === 'recent' ? 'Recent' : 'Spaces'}</span>
           <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={onNewProject}>
             <Icon name="plus" size={12} />
           </button>
@@ -299,6 +301,10 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
         {sections.map((section) => {
           const group = section.id;
           const ws = section.windows;
+          // The latest-active list (Sort sessions → Recent activity) is one block with no header.
+          if (group === RECENT_SECTION) return <section key="recent" className="side-block">{ws.map((w) => row(w))}</section>;
+          const shut = folded.has(group);
+          const waiting = ws.filter((w) => w.status === 'waiting').length;
           const dragging = drag?.kind === 'group' && drag.id === group;
           const over = overGroup === group && !dragging;
           return (
@@ -335,6 +341,19 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                 <span className="grip" title="Drag to reorder" aria-hidden>
                   ⠿
                 </span>
+                {/* Folds the block to its header, as the app's (and Finder's) sidebar groups fold. */}
+                <button
+                  type="button"
+                  className={`side-fold${shut ? ' shut' : ''}`}
+                  aria-label={`Fold ${group}`}
+                  aria-expanded={!shut}
+                  title={shut ? `Show ${group}'s sessions` : `Fold ${group}`}
+                  draggable={false}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={() => toggleFolded(group)}
+                >
+                  <Icon name="chevron-down" size={12} />
+                </button>
                 {multiHost && <span className="dot online" />}
                 {!multiHost && onOpenSpace && ((state?.features?.spaces ?? 0) < 3 || ws.some((w) => w.space === group)) ? (
                   <button
@@ -374,8 +393,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                     <Icon name="plus" size={12} />
                   </button>
                 )}
+                {shut && (
+                  <span className={`side-count${waiting ? ' waiting' : ''}`} aria-label={`${ws.length} sessions${waiting ? `, ${waiting} need you` : ''}`}>
+                    {ws.length}
+                  </span>
+                )}
               </div>
-              {ws.map((w) => row(w))}
+              {!shut && ws.map((w) => row(w))}
             </section>
           );
         })}

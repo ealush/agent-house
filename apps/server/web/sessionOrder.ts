@@ -63,6 +63,11 @@ export function byRecency(windows: Win[]): Win[] {
 
 export type SideSection = { id: string; windows: Win[] };
 
+/** How the sidebar lists sessions (Settings → Appearance, as the app's Settings → Sessions): a block per Space, or one list by recent activity. */
+export type SessionSort = 'project' | 'recent';
+/** The one block of the latest-active list: it has no header. */
+export const RECENT_SECTION = '';
+
 function openedAt(ws: Win[]): number {
   let min = Number.POSITIVE_INFINITY;
   for (const w of ws) {
@@ -133,7 +138,9 @@ function weave(saved: string[], visibleNext: string[]): string[] {
  * machine is online. A block stays in the order its first session was opened,
  * unless `savedGroups` records a drag. Drag keys apply only inside the block.
  */
-export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = []): SideSection[] {
+export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project'): SideSection[] {
+  // The latest-active list is one block with no header: nothing to fold or move.
+  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, windows: byRecency(windows) }] : [];
   const groups = new Map<string, Win[]>();
   for (const w of windows) {
     const id = multiHost ? w.host : (w.space || w.project);
@@ -149,9 +156,9 @@ export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups:
   ).map((id) => ({ id, windows: sortWindows(byId.get(id)!) }));
 }
 
-/** Sessions in the order the sidebar draws them, top to bottom. */
-export function sidebarOrder(windows: Win[], multiHost: boolean, savedGroups: string[] = []): Win[] {
-  return sidebarSections(windows, multiHost, savedGroups).flatMap((section) => section.windows);
+/** Sessions in the order the sidebar draws them, top to bottom (what the next and previous session walk). */
+export function sidebarOrder(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project'): Win[] {
+  return sidebarSections(windows, multiHost, savedGroups, sort).flatMap((section) => section.windows);
 }
 
 /**
