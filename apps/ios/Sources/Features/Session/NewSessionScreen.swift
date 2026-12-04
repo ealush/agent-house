@@ -488,6 +488,10 @@ struct NewSessionScreen: View {
         .frame(maxWidth: .infinity)
         // The ground a session's screen has.
         .background(theme.surface)
+        // A folder from Finder is where it starts (a host on this Mac, and the hub's own).
+        .macFolderDrop { url in
+            if draft.host == nil, let folder = scene.startingFolder(dropped: url) { draft.choose(folder: folder) } else { scene.toast("Drop a folder on this Mac to start there") }
+        }
         .task { await draft.load() }
         // With a keyboard attached the box takes it as the screen comes in, and whenever the
         // scene sends it here (⌘N asks for this screen's composer). Asked only on appearing, it
