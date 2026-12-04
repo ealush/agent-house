@@ -6,7 +6,7 @@ import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { showError } from './ask.tsx';
 import { surfaceFor } from './surface.ts';
-import { useDraftSync } from './useDraftSync.ts';
+import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
 
@@ -42,9 +42,9 @@ function readOnlyWin(item: HistoryItem, feed: string): Win {
  */
 export function EndedSession({ item, client, feed, narrow, onResume, onClose, closeLabel = 'Close' }: Props) {
   const [text, setText] = useState('');
-  const draftSync = useDraftSync(client, item.ref, text, setText);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const draftSync = useDraftSync(client, item.ref, text, setText, undefined, box);
   const agent = item.harness === 'shell' ? null : item.harness;
   const name = look(agent).name;
   const Surface = feed ? surfaceFor('gui') : null;
@@ -52,7 +52,7 @@ export function EndedSession({ item, client, feed, narrow, onResume, onClose, cl
   const review = useReviewFor(item.host, item.ref, null, item.project);
 
   useEffect(() => {
-    if (!narrow) box.current?.focus({ preventScroll: true });
+    if (!narrow) offerFocus(box.current, { preventScroll: true });
   }, [item.ref]);
 
   async function go() {

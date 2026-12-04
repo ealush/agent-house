@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, CLIENT_ID, deviceName, type HostApi } from './api.ts';
 import type { DraftPart } from './snippets.ts';
 
@@ -58,6 +58,20 @@ function retrySaves(target?: string) {
 
 if (typeof window !== 'undefined') window.addEventListener('online', () => retrySaves());
 
+/**
+ * Boxes the page put in focus itself (a session opening on a desktop), not the person: a draft
+ * from the host may still fill one. Its first key, tap or word, or focus leaving it, makes it theirs.
+ */
+const offered = new WeakSet<HTMLElement>();
+
+/** Focuses a box for the person, who hasn't touched it yet (see `offered`). */
+export function offerFocus(el: HTMLElement | null | undefined, options?: FocusOptions) {
+  if (!el) return;
+  const theirs = document.activeElement === el && !offered.has(el);
+  el.focus(options);
+  if (!theirs && document.activeElement === el) offered.add(el);
+}
+
 /** Every open box's save that's still waiting for typing to stop. */
 const flushes = new Set<() => void>();
 
@@ -79,9 +93,38 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  * host's copy only fills a box nobody has typed in since the last sync: what
  * you are typing here always wins. Returns the device a draft came from (for
  * a quiet "from iPhone" note) and `saveNow` for moments that can't wait.
+ *
+ * `field`, the box: the host's copy never lands while you're in it (focused by you, a selection
+ * in it) or once you've typed, tapped or pressed a key in it since it was asked for. Landing
+ * between a selection and the typing that replaces it, it took the selection away, and the words
+ * went on after it ("Held:Cancelled:").
  */
-export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[]) => void, parts?: DraftPart[]) {
+export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>) {
   const [from, setFrom] = useState<string | null>(null);
+  // Each key, tap, word or selection in the box: a pull asked for before one of them doesn't land.
+  const acts = useRef(0);
+  useEffect(() => {
+    const el = field?.current;
+    if (!el) return;
+    const act = () => {
+      acts.current++;
+      offered.delete(el);
+    };
+    // Focus moved to something else (not the window put away): it comes back as the person's.
+    const left = () => setTimeout(() => document.activeElement !== el && offered.delete(el));
+    const kinds = ['pointerdown', 'keydown', 'input', 'select', 'compositionstart'] as const;
+    for (const k of kinds) el.addEventListener(k, act);
+    el.addEventListener('blur', left);
+    return () => {
+      for (const k of kinds) el.removeEventListener(k, act);
+      el.removeEventListener('blur', left);
+    };
+  }, [field]);
+  /** You're in the box: focused there yourself, or with words selected. */
+  const inBox = () => {
+    const el = field?.current;
+    return !!el && document.activeElement === el && (!offered.has(el) || el.selectionStart !== el.selectionEnd);
+  };
   const pending = useRef<Save | null>(null);
   const textRef = useRef(text);
   textRef.current = text;
@@ -104,11 +147,13 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
   useEffect(() => {
     let live = true;
     setFrom(null);
-    const pull = () =>
-      client
+    const pull = () => {
+      const since = acts.current;
+      return client
         .draft(target)
         .then((d) => {
           if (!live || pending.current || unsaved.has(target)) return;
+          if (acts.current !== since || inBox()) return;
           const here = textRef.current;
           if (here !== (synced.get(target) ?? '')) return;
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
@@ -119,6 +164,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           setFrom(d && d.device !== deviceName() ? d.device : null);
         })
         .catch(() => {});
+    };
     void pull();
     const onShow = () => {
       if (document.visibilityState !== 'visible') return flush(); // Put down here, picked up elsewhere: save what was typed.
