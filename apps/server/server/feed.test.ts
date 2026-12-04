@@ -374,33 +374,56 @@ test('feed: reads incrementally across partial lines, numbers by line, rebuilds 
 });
 
 
-test('DocumentFeed rebuilds on same-length edits and tool-result updates', async () => {
-  const doc = said(['before']);
+test('DocumentFeed re-sends an entry edited where it stands (same-length edits, tool results), without a rebuild', async () => {
+  const doc = said(['before', 'next']);
   const feed = new DocumentFeed('mem-edits', async () => structuredClone(doc));
   await feed.update();
+  const seen = feed.revision;
   doc[0].parts = [{ type: 'text', text: 'after!' }];
   await feed.update();
-  assert.equal(feed.generation, 1);
-  assert.equal((feed.entries[0].parts[0] as any).text, 'after!');
+  assert.equal(feed.generation, 0);
+  assert.deepEqual(feed.changedSince(seen).map((e) => (e.parts[0] as any).text), ['after!']);
+  const edited = feed.revision;
   doc[0].parts.push({ type: 'tool_call', call: { id: 'tool', name: 'run_command', args: {} } }, { type: 'tool_result', result: { callId: 'tool', text: 'done', isError: false } });
   await feed.update();
-  assert.equal(feed.generation, 2);
-  assert.ok(feed.entries[0].parts.some((p) => p.type === 'tool_result'));
+  assert.equal(feed.generation, 0);
+  assert.deepEqual(feed.changedSince(edited).map((e) => e.seq), [1]);
+  assert.ok(feed.changedSince(edited)[0].parts.some((p) => p.type === 'tool_result'));
+  assert.deepEqual(feed.changedSince(seen).map((e) => e.seq), [1], 'a viewer two edits behind gets the entry once, as it is now');
+  const settled = feed.revision;
+  await feed.update();
+  assert.equal(feed.revision, settled, 'nothing changed, nothing to send');
 });
 
-test('DocumentFeed rebuilds when an entry shows up among those already sent', async () => {
+test('DocumentFeed re-sends an entry that shows up among those already sent, without a rebuild', async () => {
   // agy's parallel tools: the second finishes first, and the first's result lands above it.
   const [call, first, second] = said(['call', 'first result', 'second result']);
   let doc = [call, second];
   const feed = new DocumentFeed('mem-insert', async () => doc);
   await feed.update();
+  const seen = feed.revision;
   doc = [call, first, second];
   await feed.update();
-  assert.equal(feed.generation, 1, 'an append from the head on would never carry it');
+  assert.equal(feed.generation, 0);
+  assert.deepEqual(feed.changedSince(seen).map((e) => e.seq), [2], 'an append from the head on would never carry it');
   assert.deepEqual(feed.entries.map((e) => e.seq), [1, 2, 3]);
+  const inserted = feed.revision;
   doc = [call, first, second, ...said(['', '', '', 'next']).slice(3)];
   await feed.update();
-  assert.equal(feed.generation, 1, 'growing at the end is an append');
+  assert.deepEqual(feed.changedSince(inserted).map((e) => e.seq), [4], 'growing at the end');
+});
+
+test('DocumentFeed rebuilds when an entry goes away or another takes its seq', async () => {
+  let doc = said(['a', 'b', 'c']);
+  const feed = new DocumentFeed('mem-gone', async () => doc);
+  await feed.update();
+  doc = said(['a', 'b']);
+  await feed.update();
+  assert.equal(feed.generation, 1, 'c went away');
+  doc = [doc[0], { ...doc[1], id: 'other' }];
+  await feed.update();
+  assert.equal(feed.generation, 2, 'another message where b was (opencode numbers by position)');
+  assert.deepEqual(feed.changedSince(0).map((e) => e.id), ['m1', 'other'], 'after a rebuild, all of it is new');
 });
 
 test('DocumentFeed retains its generation when a capped document grows and resets its floor on replacement', async () => {
@@ -416,6 +439,50 @@ test('DocumentFeed retains its generation when a capped document grows and reset
   await feed.update();
   assert.equal(feed.generation, 1);
   assert.equal(feed.floor, 0);
+});
+
+test('feed stream: a document rewritten within what a viewer was sent goes as appends; older, or gone, as a snapshot', async () => {
+  let doc: Entry[] = [];
+  DOC_ADAPTERS['test-doc'] = async () => structuredClone(doc);
+  // Each write lands a poll after the message before it; the stream's answer to each is checked.
+  const watch = async (file: string, writes: Array<() => void>) => {
+    const sent: FeedMessage[] = [];
+    const done = new AbortController();
+    await streamFeed(async () => ({ adapter: 'test-doc', harness: 'doc', file }), (m) => {
+      sent.push(m);
+      const next = writes[sent.length - 1];
+      if (next) next();
+      else done.abort();
+    }, done.signal);
+    return sent.map((m) => (m.type === 'append' ? ['append', m.entries.map((e) => e.seq)] : m.type === 'snapshot' ? [m.reason, m.entries.length] : [m.type]));
+  };
+  const edit = (seq: number, text: string) => () => {
+    doc = doc.map((e) => (e.seq === seq ? { ...e, parts: [{ type: 'text', text }] } : e));
+  };
+  try {
+    doc = said(Array.from({ length: SNAPSHOT + 50 }, (_, i) => `m${i + 1}`));
+    assert.deepEqual(await watch('page', [
+      edit(SNAPSHOT + 50, 'the newest, rewritten'),
+      edit(10, 'from before the page it was sent'),
+      edit(60, 'within the page'),
+      () => (doc = doc.slice(0, -1)),
+    ]), [
+      ['initial', SNAPSHOT],
+      ['append', [SNAPSHOT + 50]],
+      ['truncated', SNAPSHOT],
+      ['append', [60]],
+      ['truncated', SNAPSHOT],
+    ]);
+    // A viewer sent all of it holds every entry a rewrite can reach.
+    doc = said(['a', 'b', 'c']);
+    assert.deepEqual(await watch('whole', [edit(1, 'a, rewritten'), () => (doc = [...doc, ...said(['', '', '', 'd']).slice(3)])]), [
+      ['initial', 3],
+      ['append', [1]],
+      ['append', [4]],
+    ]);
+  } finally {
+    delete DOC_ADAPTERS['test-doc'];
+  }
 });
 
 test('feed stream: a viewer holding the transcript carries on from its own copy, or gets the newest page', async () => {

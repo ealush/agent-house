@@ -1,4 +1,5 @@
-// One GUI viewer's stream: a snapshot, then appends. The session's transcript is
+// One GUI viewer's stream: a snapshot, then appends (for a document, the entries rewritten too,
+// under their seq: both clients' reducers replace their copy). The session's transcript is
 // re-resolved every few seconds, so a fresh session whose transcript appears later,
 // or a /clear that starts a new one, turns into a new snapshot rather than a stall.
 import type { Entry, FeedMessage, FeedPage, FeedPrompt } from './schema.ts';
@@ -51,6 +52,10 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
   let harness = '';
   let generation = -1;
   let head = 0;
+  // A document's: the revision this viewer holds, and the oldest seq it was sent, so a rewrite of
+  // an entry it was never sent (older than its page) rebuilds rather than leaving a gap above.
+  let revision = 0;
+  let low = 0;
   let unavailable = '';
   let resolvedAt = 0;
   let shown = false;
@@ -80,14 +85,24 @@ export async function streamFeed(resolve: Resolve, send: (msg: FeedMessage) => v
           send({ type: 'snapshot', reason: 'resume', harness, entries: since, floor: feed.floor, head: feed.head, hasOlder: true });
           generation = feed.generation;
           head = feed.head;
+          if (feed instanceof DocumentFeed) [revision, low] = [feed.revision, since[0]?.seq ?? resume!.after];
           shown = true;
-        } else if (feed.generation !== generation) {
+        } else if (feed.generation !== generation || (feed instanceof DocumentFeed && feed.revision > revision && feed.changedSince(revision).some((e) => e.seq < low))) {
           const page = feed.page(Infinity, SNAPSHOT);
           const reason = !shown ? 'initial' : generation === -1 ? 'rotated' : 'truncated';
           send({ type: 'snapshot', reason, harness, entries: page.entries, floor: feed.floor, head: feed.head, hasOlder: page.hasOlder });
           generation = feed.generation;
           head = feed.head;
+          if (feed instanceof DocumentFeed) [revision, low] = [feed.revision, page.hasOlder ? page.entries[0].seq : 0];
           shown = true;
+        } else if (feed instanceof DocumentFeed) {
+          // What was added or rewritten since: a re-sent seq replaces the viewer's copy.
+          if (feed.revision > revision) {
+            const entries = feed.changedSince(revision);
+            revision = feed.revision;
+            head = feed.head;
+            if (entries.length) send({ type: 'append', entries, head });
+          }
         } else if (feed.head > head) {
           const entries = feed.after(head);
           head = feed.head;

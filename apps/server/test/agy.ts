@@ -24,6 +24,14 @@ export function writeAgyConversation(dir: string, conv: AgyConversation = agyFix
   return file;
 }
 
+/** agy writing to a conversation it has open: each step added, or rewritten where it stands. */
+export function putAgySteps(file: string, steps: AgyStep[]): void {
+  const db = new DatabaseSync(file);
+  const put = db.prepare('INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, ?, ?)');
+  for (const s of steps) put.run(s.idx, s.type, s.status, Buffer.from(s.payload, 'base64'));
+  db.close();
+}
+
 // ---------- a few steps made by hand
 
 const varint = (n: number): number[] => {
