@@ -292,6 +292,17 @@ final class AppModel {
     }
     @ObservationIgnored var clickModifiers: (() -> ClickModifiers)?
 
+    /// The sessions closed windows showed, latest last: Reopen (⇧⌘T) brings one back.
+    private(set) var closedWindows: [String] = []
+
+    func noteClosedWindow(showing key: String?) {
+        guard let key else { return }
+        closedWindows.append(key)
+        if closedWindows.count > 20 { closedWindows.removeFirst() }
+    }
+
+    func takeClosedWindow() -> String? { closedWindows.popLast() }
+
     /// What this device is called without a name of its own: the system's.
     let systemName: String
 

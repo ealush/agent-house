@@ -1,5 +1,6 @@
 #if targetEnvironment(macCatalyst)
 import Foundation
+import UIKit
 import OSLog
 
 private let log = Logger(subsystem: "dev.ealush.ah.native", category: "folders")
@@ -52,6 +53,29 @@ enum MacModifiers {
         if flags & (1 << 20) != 0 { held.insert(.command) }
         if flags & (1 << 19) != 0 { held.insert(.option) }
         return held
+    }
+}
+
+/// AppKit's windows, reached by name (Mac Catalyst has no NSWindow of its own).
+@MainActor
+enum MacWindows {
+    /// The NSWindow showing `window`, closed as its close button does.
+    static func close(_ window: UIWindow?) {
+        guard let window, let ns = nsWindow(for: window) else { return }
+        ns.perform(NSSelectorFromString("performClose:"), with: nil)
+    }
+
+    static func closeKeyWindow() {
+        let key = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+        close(key)
+    }
+
+    private static func nsWindow(for window: UIWindow) -> NSObject? {
+        guard let application = (NSClassFromString("NSApplication") as? NSObject.Type)?.value(forKey: "sharedApplication") as? NSObject,
+              let windows = application.value(forKey: "windows") as? [NSObject] else { return nil }
+        // Each NSWindow lists the UIKit windows it hosts (`uiWindows`); the key window otherwise.
+        return windows.first { (($0.value(forKey: "uiWindows") as? [UIWindow]) ?? []).contains(window) }
+            ?? windows.first { ($0.value(forKey: "isKeyWindow") as? Bool) == true }
     }
 }
 #endif

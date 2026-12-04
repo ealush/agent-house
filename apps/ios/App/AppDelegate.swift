@@ -125,6 +125,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     // MARK: Menu bar and ⌘-hold overlay
 
+    #if targetEnvironment(macCatalyst)
+    /// ⌘W where no window of sessions takes it (Settings): that window closes, as the system's
+    /// Close does.
+    @objc func closePaneOrWindow(_ sender: Any?) {
+        MacWindows.closeKeyWindow()
+    }
+    #endif
+
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main, let app else { return }
@@ -142,6 +150,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         if builder.menu(for: .newScene) != nil {
             builder.replace(menu: .newScene, with: MenuCommands.newWindow())
         }
+        #if targetEnvironment(macCatalyst)
+        // ⌘W closes the focused pane first, as an agent app's tab does, then the window.
+        if builder.menu(for: .close) != nil {
+            builder.replace(menu: .close, with: MenuCommands.close())
+        }
+        #endif
         // ⌘, opens the app's own Settings, not the system Settings app's page for it.
         if builder.menu(for: .preferences) != nil {
             builder.replace(menu: .preferences, with: MenuCommands.settings())

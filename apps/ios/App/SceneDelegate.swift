@@ -134,6 +134,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        // ⇧⌘T can bring back what it showed.
+        if let model { model.app.noteClosedWindow(showing: model.workspace.focusedKey ?? model.workspace.selected) }
         model?.notes.flush()
         model?.scheduleSave(now: true)
     }

@@ -89,6 +89,7 @@ enum MenuCommands {
         (.system(.file), [
             .section(["new-session", "new-note", "new-project"]),
             .section(["open-in-new-window", "open-link"]),
+            .section(["reopen-closed"]),
         ]),
         // The system's View ▸ Show Sidebar is Toggle Sidebar here (AppDelegate.buildMenu).
         (.system(.view), [
@@ -251,6 +252,14 @@ enum MenuCommands {
                 let apps = MainActor.assumeIsolated { openers() }
                 done(apps.map { UICommand(title: $0.title, image: UIImage(systemName: $0.symbol), action: openInAction, propertyList: $0.name) })
             },
+        ])
+    }
+
+    /// File ▸ Close (⌘W): the focused pane when the window is split, else the window, as the
+    /// system's Close does (`SceneRootController.closePaneOrWindow`).
+    static func close() -> UIMenu {
+        UIMenu(title: "", options: .displayInline, children: [
+            UIKeyCommand(title: "Close", image: nil, action: #selector(SceneRootController.closePaneOrWindow(_:)), input: "w", modifierFlags: .command, propertyList: nil, alternates: [], discoverabilityTitle: "Close the pane, or the window when it has one", attributes: [], state: .off),
         ])
     }
 

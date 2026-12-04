@@ -617,11 +617,22 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         scene.open(in: opener)
     }
 
+    /// File ▸ Close (⌘W, the Mac): the focused pane when the window is split, else the window.
+    @objc func closePaneOrWindow(_ sender: Any?) {
+        #if targetEnvironment(macCatalyst)
+        if !scene.closeFocusedPane() { MacWindows.close(view.window) }
+        #endif
+    }
+
     #if targetEnvironment(macCatalyst)
     /// What each menu item says as the menu opens: Show or Hide Sidebar as it is now, a
     /// checkmark on a setting that's on, ⌘1–⌘9 named after their sessions.
     override func validate(_ command: UICommand) {
         super.validate(command)
+        if command.action == #selector(closePaneOrWindow(_:)) {
+            command.title = scene.workspace.splitOpen && !scene.modalShown ? "Close Pane" : "Close Window"
+            return
+        }
         if command.action == #selector(openNumberedSession(_:)), let number = (command.propertyList as? String).flatMap(Int.init) {
             let rows = scene.numberedSessions
             command.title = rows.indices.contains(number - 1) ? rows[number - 1].title : "Session \(number)"

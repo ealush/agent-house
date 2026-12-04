@@ -1407,6 +1407,7 @@ final class SceneModel {
         case "command-palette", "switcher", "new-session", "new-project", "cycle-prev", "cycle-next", "go-inbox", "go-review",
              "go-search", "go-settings", "worktrees", "show-shortcuts", "reload-page", "focus-sidebar", "scratchpad":
             return true
+        case "reopen-closed": return canReopenClosed
         case "go-back": return history.canGoBack
         case "go-forward": return history.canGoForward
         case "go-jobs": return hub?.jobs != nil
@@ -1517,6 +1518,7 @@ final class SceneModel {
         case "go-inbox": show(.inbox)
         case "go-review": show(.review(ReviewRoute()))
         case "go-search": openSearch()
+        case "reopen-closed": reopenClosed()
         case "go-back": goBack()
         case "go-forward": goForward()
         case "go-settings": sheet = .settings(nil)
@@ -1843,6 +1845,32 @@ final class SceneModel {
         guard let url = link(to: place) else { return }
         share(url)
     }
+
+    /// The sessions of panes closed in this window, latest last, for Reopen (⇧⌘T).
+    private(set) var closedPanes: [String] = []
+
+    /// ⌘W on the Mac: the focused pane, when the window is split, as an agent app's tab closes
+    /// before its window. False when there's no pane to close: the window closes instead.
+    func closeFocusedPane() -> Bool {
+        guard workspace.splitOpen, let key = workspace.focusedKey else { return false }
+        closedPanes.append(key)
+        if closedPanes.count > 20 { closedPanes.removeFirst() }
+        workspace.closePane()
+        scheduleSave()
+        return true
+    }
+
+    /// Reopen (⇧⌘T): the pane closed here last, beside the others; else the session the last
+    /// closed window showed, in a window again.
+    func reopenClosed() {
+        if let key = closedPanes.popLast() {
+            if narrow { open(key) } else { run(.openAsPane(key)) }
+        } else if let key = app.takeClosedWindow() {
+            if openWindow != nil, hub?.row(key) != nil { openInNewWindow(key) } else { open(key) }
+        }
+    }
+
+    var canReopenClosed: Bool { !closedPanes.isEmpty || !app.closedWindows.isEmpty }
 
     /// Where this window has been, for Back and Forward.
     private(set) var history = NavigationHistory()
