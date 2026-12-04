@@ -14,6 +14,7 @@ import { canShare, shareLink } from './share.ts';
 import { holdKeyboard } from './keepKeyboard.ts';
 import { usePressMenu, type PressItem } from './PressMenu.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
+import { announce } from './announce.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -77,7 +78,7 @@ function wentTo(n: Note, state: State): { title: string; key: string | null; via
   return { title: live?.title || s.title || 'a session', key: live ? (s.host === state.hostname ? s.uid : `${s.host}/${s.uid}`) : null, via: s.via };
 }
 
-const SYNC_WORD = { synced: 'On the host', pending: 'Saved here', conflict: 'Changed elsewhere too', refused: 'Kept here only' } as const;
+const SYNC_WORD = { synced: 'Saved', saving: 'Saving…', offline: 'Offline', conflict: 'Changed elsewhere too', refused: 'Kept here only' } as const;
 
 /** What a row's menu asks of the note it opens: one of its sheets, or a session started from it. */
 export type NoteAsk = 'send' | 'box' | 'file' | 'project' | 'start';
@@ -310,6 +311,30 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
   const [preview, setPreview] = useState(false);
   const [sheet, setSheet] = useState<'send' | 'box' | 'file' | 'project' | null>(null);
   const word = book.syncWord(note);
+  // Left for another note or another page: what's typed goes now, not after the pause.
+  useEffect(() => () => void book.flush(), [book]);
+  // Saving… and Saved come and go with every pause, so they're only shown; a note that can't reach
+  // the host, or was refused, is said.
+  const said = useRef(word);
+  useEffect(() => {
+    if (word === said.current) return;
+    said.current = word;
+    if (word === 'offline') announce('Offline. The note is kept on this device until the host is back.');
+    if (word === 'refused') announce(`Not saved on the host: ${note.error ?? 'it was refused'}`);
+  }, [word, note.error]);
+  /** Back or Done on a phone: sent now, and a word that it's saved, as the app's Done says (iOS #52). */
+  const edited = useRef(note.version);
+  const leave = () => {
+    const changed = book.get(note.id)?.version !== edited.current;
+    // A host that's slow to answer: said once it has, or after a few seconds as kept here.
+    void Promise.race([book.flush(), new Promise((r) => setTimeout(r, 3000))]).then(() => {
+      if (!changed) return;
+      const now = book.get(note.id);
+      const where = now?.project ? ` to ${folder(now.project.path)}` : '';
+      toast(!now || book.syncWord(now) === 'synced' ? `Saved${where}` : "Saved on this device; it goes to the host once it's back");
+    });
+    onBack();
+  };
   const went = wentTo(note, state);
   // What it carries (SCR-7): its "@path"s are in its Space when it's filed under one here, else home.
   const files = useNoteFiles(note, book, client);
@@ -356,7 +381,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
     <article className="note-editor" aria-label={noteTitle(note)}>
       <div className="note-bar">
         {narrow && (
-          <button className="icon-btn" onClick={onBack} aria-label={history.state?.back && history.state.back.page !== 'notes' ? 'Back' : 'Notes'} data-back>
+          <button className="icon-btn" onClick={leave} aria-label={history.state?.back && history.state.back.page !== 'notes' ? 'Back' : 'Notes'} data-back>
             <Icon name="back" />
           </button>
         )}
@@ -411,6 +436,11 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             { label: 'Delete', icon: 'trash', danger: true, run: () => void remove() },
           ]}
         />
+        {narrow && (
+          <button className="btn small primary note-done" onClick={leave}>
+            Done
+          </button>
+        )}
       </div>
       {note.conflict && (
         <div className="note-conflict" role="alert">
@@ -440,8 +470,8 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
         <NoteText ref={text} files={files} client={client} dir={dir} absolute={!here} noteId={note.id} />
       )}
       <footer className="note-foot">
-        <span className={`note-sync ${word}`} role="status">
-          {word === 'refused' ? note.error : word === 'pending' && offline ? "Saved here; it goes to the host once it's back" : SYNC_WORD[word]}
+        <span className={`note-sync ${word}`} title={word === 'synced' ? `On ${state.hostname}` : word === 'offline' ? "Kept on this device; it goes to the host once it's back" : undefined}>
+          {word === 'refused' ? note.error : word === 'offline' ? 'Offline · kept on this device' : SYNC_WORD[word]}
         </span>
         <span className="grow" />
         {went &&

@@ -105,7 +105,7 @@ test('written here, it reaches the host; another device sees it on its next pull
   const h = host();
   const a = book(h.api);
   const n = a.create({ markdown: '# Idea' });
-  assert.equal(a.syncWord(a.get(n.id)!), 'pending');
+  assert.equal(a.syncWord(a.get(n.id)!), 'saving');
   await a.sync();
   assert.equal(h.rows.get(n.id)!.revision, 1);
   assert.equal(a.syncWord(a.get(n.id)!), 'synced');
@@ -127,6 +127,7 @@ test('offline, the edit stays on the device across a reload and goes once the ho
   const n = a.create({ markdown: 'typed on a train' });
   await a.sync();
   assert.equal(a.offline, true);
+  assert.equal(a.syncWord(a.get(n.id)!), 'offline');
   a.saveNow();
   const reloaded = book(h.api, storage);
   assert.equal(reloaded.get(n.id)!.markdown, 'typed on a train');
@@ -134,6 +135,22 @@ test('offline, the edit stays on the device across a reload and goes once the ho
   await reloaded.sync();
   assert.equal(reloaded.offline, false);
   assert.equal(h.rows.get(n.id)!.markdown, 'typed on a train');
+});
+
+test('flush sends now what would wait for the pause, and keeps it on the device first', async () => {
+  const h = host();
+  const storage = memory();
+  // The pause never ends here (syncDelay 2^30): only a flush sends.
+  const a = new NotesBook(h.api, { storage, saveDelay: 2 ** 30, syncDelay: 2 ** 30, retryDelay: 2 ** 30 });
+  const n = a.create({ markdown: 'first' });
+  await a.sync();
+  a.edit(n.id, { markdown: 'first, then Done' });
+  assert.equal(a.syncWord(a.get(n.id)!), 'saving');
+  const flushed = a.flush();
+  assert.match(storage.data.get('ah.notes') ?? '', /first, then Done/, 'kept on the device before anything is sent');
+  await flushed;
+  assert.equal(h.rows.get(n.id)!.markdown, 'first, then Done');
+  assert.equal(a.syncWord(a.get(n.id)!), 'synced');
 });
 
 test('a lost answer is retried as the same write, and edits made since go after it', async () => {

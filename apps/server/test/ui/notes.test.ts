@@ -78,7 +78,7 @@ test('desktop: a note written in the page is kept on the host; one from another 
     const n = await hostNotes();
     return n.length === 1 && n[0].markdown.endsWith('write the notes') ? n : null;
   }, 10_000, 'the note on the host');
-  await page.locator('.note-foot', { hasText: 'On the host' }).waitFor();
+  await page.locator('.note-foot', { hasText: 'Saved' }).waitFor();
   assert.match(page.url(), new RegExp(`#notes/${made.id}$`));
   await shot(page, 'notes-2-editor.png');
 
@@ -582,6 +582,51 @@ test("desktop: Send to… offers ended sessions too; a send the host can't vouch
   await box.getByRole('button', { name: 'Put in Box' }).click();
   await box.getByRole('button', { name: 'Add Above' }).click();
   await until(async () => (await http(ah, 'GET', `/api/sessions/${live.uid}/draft`)).json()?.draft?.text === 'Do the thing.\n\nMy draft.', 5000, 'the note above the draft');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a note says Saving… then Saved, Offline while the host is away, and Done sends it at once', { skip, timeout: 90_000 }, async () => {
+  const id = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Packing list', markdown: '- passport', project: null, createdAt: Math.floor(Date.now() / 1000) } });
+  assert.equal(put.status, 201, put.body);
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], defaultBrowserType: undefined } as Parameters<Browser['newContext']>[0]);
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.locator('.note-row', { hasText: 'Packing list' }).click();
+  const text = page.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  const word = page.locator('.note-foot .note-sync');
+  await word.filter({ hasText: /^Saved$/ }).waitFor();
+
+  // Typing: Saving… until the host has it, then Saved.
+  await text.press('End');
+  await text.pressSequentially('\nboarding pass');
+  await word.filter({ hasText: 'Saving…' }).waitFor({ timeout: 1000 });
+  await word.filter({ hasText: /^Saved$/ }).waitFor();
+  await shot(page, 'notes-8-phone-saved.png');
+
+  // The host away: the note says it's kept on this device, and Saved once the host is back.
+  await ctx.route('**/api/notes**', (r) => r.abort('connectionrefused'));
+  await text.pressSequentially('\ncharger');
+  await word.filter({ hasText: 'Offline' }).waitFor({ timeout: 10_000 });
+  await shot(page, 'notes-9-phone-offline.png');
+  await ctx.unroute('**/api/notes**');
+  await until(async () => (await hostNotes()).find((n) => n.id === id)?.markdown.endsWith('charger') ?? false, 15_000, 'the offline edit on the host');
+  await word.filter({ hasText: /^Saved$/ }).waitFor();
+
+  // Done straight after typing: the edit is on the host at once (not after the pause), and a toast says it's saved.
+  await text.pressSequentially('\numbrella');
+  const done = Date.now();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.toast', { hasText: 'Saved' }).waitFor({ timeout: 2000 });
+  await until(async () => (await hostNotes()).find((n) => n.id === id)?.markdown.endsWith('umbrella') ?? false, 5000, 'the edit on the host');
+  assert.ok(Date.now() - done < 1000, `on the host ${Date.now() - done} ms after Done, not after the pause`);
+  await page.locator('h1.page-title', { hasText: 'Notes' }).waitFor();
+  await shot(page, 'notes-10-phone-done.png');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
