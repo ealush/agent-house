@@ -1978,7 +1978,8 @@ a.side-session {
   position: relative;
   display: grid;
   place-items: center;
-  height: 24px;
+  /* Icons grow with the reader's text (Stack 3): the bar grows with them, never under its labels (NAV-07). */
+  min-height: 24px;
 }
 
 .tabbar .badge {
@@ -10837,6 +10838,66 @@ select:not([multiple]) {
 
   .app:not(.narrow) .page-head > .grow {
     flex-basis: 100%;
+  }
+}
+
+/* Large text (NAV-07): measured in em, these follow the reader's text size, so they change
+   nothing at the default size and stack a row once its words would be cut to a few letters, as
+   the app's rows do at accessibility sizes. A desktop row: its title (whole), what it last said,
+   then its status and Space, under one another; no column headings over them. */
+@container page (max-width: 46em) {
+  .app:not(.narrow) .rows a.row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: 'chip name when' '. detail detail' '. meta meta';
+    row-gap: 4px;
+  }
+
+  .app:not(.narrow) .rows a.row > .chip {
+    grid-area: chip;
+  }
+
+  .app:not(.narrow) .rows a.row > .name {
+    grid-area: name;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .app:not(.narrow) .rows a.row > .detail {
+    grid-area: detail;
+    display: block;
+  }
+
+  .app:not(.narrow) .rows a.row > .meta {
+    grid-area: meta;
+    flex-wrap: wrap;
+  }
+
+  .app:not(.narrow) .rows a.row > .when {
+    grid-area: when;
+  }
+
+  .app:not(.narrow) .list-head {
+    display: none;
+  }
+}
+
+/* A phone's session row: its age and status go under the words, and its title takes the lines it
+   needs. 20em stays above the narrowest phone's page at the default size (320 px wide). */
+@container page (max-width: 20em) {
+  .narrow .rows a.row {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .narrow .rows a.row > .when {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .narrow .rows a.row .stack .name {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
