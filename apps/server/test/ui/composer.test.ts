@@ -667,6 +667,151 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
   });
 }
 
+/**
+ * iOS Safari's keyboard, in Chromium: a visualViewport that says what Safari's would (`window.keyboard(h)`:
+ * the keyboard is up, `h` high; 0: it's gone), and a log of the page's scrolls.
+ */
+async function asIOSKeyboard(page: import('playwright-core').Page) {
+  await page.addInitScript(() => {
+    let k = 0;
+    const vv = new EventTarget();
+    Object.defineProperties(vv, {
+      height: { get: () => innerHeight - k },
+      width: { get: () => innerWidth },
+      offsetTop: { get: () => 0 },
+      offsetLeft: { get: () => 0 },
+      pageTop: { get: () => scrollY },
+      scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, 'visualViewport', { value: vv });
+    (window as unknown as { keyboard: (h: number) => void }).keyboard = (h) => {
+      k = h;
+      vv.dispatchEvent(new Event('resize'));
+    };
+  });
+}
+
+test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
+  await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
+  await page.locator('.gui-feed > *').first().waitFor();
+  await page.evaluate(() => localStorage.removeItem('ah.keyboardRide'));
+  const keyboard = (h: number) => page.evaluate((h) => (window as unknown as { keyboard: (h: number) => void }).keyboard(h), h);
+  // The slides: animations on .session-main's own parts (the box's, the conversation's).
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.slides = () => {
+      const main = document.querySelector('.session-main')!;
+      return main.getAnimations({ subtree: true }).filter((a) => (a.effect as KeyframeEffect).target?.parentElement === main);
+    };
+    w.look = () => {
+      const last = document.querySelector('.gui-feed')!.lastElementChild!;
+      return {
+        rides: document.documentElement.dataset.keyboardRide ?? null,
+        keyboard: document.documentElement.dataset.keyboard ?? null,
+        shell: document.querySelector('.app')!.clientHeight,
+        slides: (w.slides as () => Animation[])().map((a) => ({ delay: Number(a.effect!.getTiming().delay ?? 0) })),
+        box: Math.round(document.querySelector('.composer textarea')!.getBoundingClientRect().bottom),
+        header: Math.round(document.querySelector('.mobile-session-chrome')!.getBoundingClientRect().top),
+        last: Math.round(last.getBoundingClientRect().bottom),
+        focused: document.activeElement?.matches('.composer textarea') ?? false,
+      };
+    };
+  });
+  type Look = { rides: string | null; keyboard: string | null; shell: number; slides: { delay: number }[]; box: number; header: number; last: number; focused: boolean };
+  const look = () => page.evaluate(() => (window as unknown as { look: () => unknown }).look()) as Promise<Look>;
+  // A slide sent to its end and looked at before the page hears it ended (a promise, later): the real
+  // layout that takes over then must look the same.
+  // Two frames in first, as a 200 ms slide is by then: what the keyboard's styles change (the header's
+  // height, its room in the conversation) is told the next frame.
+  const atEnd = () =>
+    page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const w = window as unknown as { slides: () => Animation[]; look: () => unknown };
+      for (const a of w.slides()) a.finish();
+      return w.look();
+    }) as Promise<Look>;
+  // The first frame of the real layout: looked at as the ride hands over (its attribute goes then).
+  const handover = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const html = document.documentElement;
+          new MutationObserver((_, mo) => {
+            if (html.dataset.keyboardRide) return;
+            mo.disconnect();
+            resolve((window as unknown as { look: () => unknown }).look());
+          }).observe(html, { attributes: true, attributeFilter: ['data-keyboard-ride'] });
+        }),
+    ) as Promise<Look>;
+  const settled = () => page.waitForFunction(() => !document.documentElement.dataset.keyboardRide && (window as unknown as { slides: () => Animation[] }).slides().length === 0);
+  const H = await page.evaluate(() => innerHeight);
+  const K = 330;
+  const before = await look();
+  assert.equal(before.slides.length, 0);
+
+  // The first tap: focused, the shell held at its height; nothing slides until the keyboard's news.
+  await input.tap();
+  let now = await look();
+  assert.equal(now.focused, true, 'the tap focuses the box');
+  assert.equal(now.rides, 'up');
+  assert.deepEqual(now.slides, [], 'no slide before the keyboard is known');
+  assert.equal(now.shell, before.shell);
+  await keyboard(K);
+  now = await look();
+  assert.ok(now.slides.length >= 2, 'the box and the conversation slide up with the keyboard');
+  assert.equal(now.shell, before.shell, 'the shell keeps its height while they slide');
+  assert.equal(now.keyboard, '1', "the keyboard's own styles (the tab row aside) from the start");
+  const taken = handover();
+  const slid = await atEnd();
+  assert.ok(slid.box <= H - K && slid.box > H - K - 40, `the box slid to just above the keyboard (${slid.box} of ${H - K})`);
+  // Done: the shell over the keyboard, and nothing moved as the slide gave way to it.
+  now = await taken;
+  assert.equal(now.keyboard, '1');
+  assert.equal(now.shell, H - K);
+  assert.ok(Math.abs(now.box - slid.box) <= 1, `the box stays put as the shell takes over (${slid.box} → ${now.box})`);
+  assert.ok(Math.abs(now.last - slid.last) <= 1, `and the conversation (${slid.last} → ${now.last})`);
+  await settled();
+  now = await look();
+  assert.ok(now.box <= H - K && now.box > H - K - 40);
+  assert.equal(now.header, before.header, 'the header stays');
+  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem('ah.keyboardRide') ?? '{}'));
+  assert.deepEqual(Object.values(learned), [{ k: K }], "the keyboard's height learned, to lift the box by as it's focused next time");
+
+  // Left: the shell back to its height at once, the box and the conversation held where they were, and
+  // sliding down with the keyboard from that moment.
+  const up = now;
+  now = (await page.evaluate(() => {
+    (document.querySelector('.composer textarea') as HTMLTextAreaElement).blur();
+    return (window as unknown as { look: () => unknown }).look();
+  })) as Look;
+  assert.equal(now.keyboard, null);
+  assert.equal(now.shell, before.shell);
+  assert.ok(now.slides.length >= 2, 'down with the keyboard, from the moment it goes');
+  assert.ok(Math.abs(now.box - up.box) <= 1, `the box held where it was to start (${up.box} → ${now.box})`);
+  assert.ok(Math.abs(now.last - up.last) <= 1, `and the conversation (${up.last} → ${now.last})`);
+  await keyboard(0);
+  await settled();
+  now = await look();
+  assert.equal(now.box, before.box, 'back at the foot');
+  assert.ok(Math.abs(now.last - before.last) <= 1, 'the conversation back where it was');
+
+  // Again: never a slide before the keyboard's news (Safari would look at the box again, and scroll).
+  await input.tap();
+  now = await look();
+  assert.deepEqual(now.slides, []);
+  await keyboard(K);
+  await settled();
+  now = await look();
+  assert.equal(now.shell, H - K);
+  assert.ok(now.box <= H - K && now.box > H - K - 40);
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the page itself never scrolled');
+  await input.evaluate((el) => el.blur());
+  await keyboard(0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('mobile: real conversation scrolls behind glass; growing drafts and a keyboard keep messages reachable', { skip, timeout: 60_000 }, async () => {
   const text = 'Mobile glass scroll check. ' + 'Keep the conversation readable while the controls float above it. '.repeat(100);
   ah.tmux('send-keys', '-t', 'it:', '-l', text);

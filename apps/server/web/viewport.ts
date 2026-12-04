@@ -68,6 +68,9 @@ export function trackViewport(win: Window, doc: Document): () => void {
   const badge = mountVhBadge(win, doc);
   const update = () => {
     frame = null;
+    // The message box riding the keyboard up (keyboardRide.ts): the shell keeps its height until the
+    // slide is done, then takes the keyboard's at once (ah:viewport-sync).
+    if (root.dataset.keyboardRide === 'up') return;
     const active = doc.activeElement as HTMLElement | null;
     const editing = !!active && (active.isContentEditable || active.matches(
       'textarea, input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"])',
@@ -143,6 +146,12 @@ export function trackViewport(win: Window, doc: Document): () => void {
   win.addEventListener('pageshow', schedule);
   doc.addEventListener('focusin', schedule);
   doc.addEventListener('focusout', schedule);
+  // Now, in this frame, not the next (keyboardRide.ts swaps its slide for the real layout).
+  const sync = () => {
+    if (frame !== null) win.cancelAnimationFrame(frame);
+    update();
+  };
+  win.addEventListener('ah:viewport-sync', sync);
   return () => {
     if (frame !== null) win.cancelAnimationFrame(frame);
     if (guard !== undefined) {
@@ -155,6 +164,7 @@ export function trackViewport(win: Window, doc: Document): () => void {
     win.removeEventListener('pageshow', schedule);
     doc.removeEventListener('focusin', schedule);
     doc.removeEventListener('focusout', schedule);
+    win.removeEventListener('ah:viewport-sync', sync);
     badge?.remove();
     root.style.removeProperty('--vh');
     root.style.removeProperty('--keyboard-vh');

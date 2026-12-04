@@ -19,6 +19,7 @@ import { hostAnswers, lazyRetry } from './hostReach.ts';
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
 import { installTooltips } from './tooltip.ts';
+import { KEYBOARD } from './motion.ts';
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
 installClientLog();
@@ -150,6 +151,9 @@ whenIdle(() => void loadMenus().catch(() => {}));
 whenIdle(() => void import('./NewDialog.tsx').catch(() => {}));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
 whenIdle(() => void loadCommandViews().catch(() => {}));
+// iOS Safari: the message box rides the keyboard (keyboardRide.ts).
+if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+  whenIdle(() => void import('./keyboardRide.ts').then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
 
 createRoot(document.getElementById('root')!).render(
   <Boundary>
