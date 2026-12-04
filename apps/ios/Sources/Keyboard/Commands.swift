@@ -200,6 +200,12 @@ struct CommandID: RawRepresentable, Hashable, Codable, Sendable, ExpressibleBySt
 }
 
 enum CommandCatalog {
+    #if targetEnvironment(macCatalyst)
+    private static let onMac = true
+    #else
+    private static let onMac = false
+    #endif
+
     private static func c(_ key: String, meta: Bool = false, ctrl: Bool = false, alt: Bool = false, shift: Bool = false) -> Chord {
         Chord(key, meta: meta, ctrl: ctrl, alt: alt, shift: shift)
     }
@@ -211,8 +217,9 @@ enum CommandCatalog {
         var list: [Command] = [
             Command("command-palette", .navigate, "Command palette", "Search the actions you can run right now. The binding sits on the right of each one.", chords: [c("p", meta: true, shift: true), c("p", ctrl: true, shift: true)]),
             Command("switcher", .navigate, "Search or jump", "Open the switcher. Also works while a text field or another dialog is open.", chords: [c("k", meta: true), c("k", ctrl: true, shift: true)], scopes: [.app, .terminal, .field, .dialog]),
-            Command("cycle-prev", .navigate, "Previous session", "The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.", chords: [c("[", meta: true), c("ArrowUp", alt: true)]),
-            Command("cycle-next", .navigate, "Next session", "The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.", chords: [c("]", meta: true), c("ArrowDown", alt: true)]),
+            // On the Mac ⌘[ and ⌘] are Back and Forward (`mac`), as in a browser and Codex.
+            Command("cycle-prev", .navigate, "Previous session", "The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.", chords: [c("[", meta: true, shift: onMac), c("ArrowUp", alt: true)]),
+            Command("cycle-next", .navigate, "Next session", "The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.", chords: [c("]", meta: true, shift: onMac), c("ArrowDown", alt: true)]),
             Command("new-session", .navigate, "New session", "Open the new-session dialog.", chords: [c("n", meta: true), c("Enter", ctrl: true, shift: true)]),
             Command("new-project", .navigate, "New Space", "Create a folder and start a session in it."),
             Command("toggle-sidebar", .navigate, "Toggle sidebar", "Show or hide the sidebar.", chords: [c("s", meta: true, ctrl: true), c("e", ctrl: true, shift: true)]),
@@ -323,9 +330,12 @@ enum CommandCatalog {
         Command("note-delete", .session, "Delete note…", "Delete the note on every device it syncs to.", terms: ["remove", "trash"]),
     ]
 
-    /// The Mac's own: a session's folder, when its host is this Mac.
+    /// The Mac's own: Back and Forward through where the window has been, and a session's
+    /// folder, when its host is this Mac.
     #if targetEnvironment(macCatalyst)
     static let mac: [Command] = [
+        Command("go-back", .navigate, "Back", "Where this window was before: the session or page you came from.", chords: [c("[", meta: true)], terms: ["previous", "history"]),
+        Command("go-forward", .navigate, "Forward", "Where Back came from.", chords: [c("]", meta: true)], terms: ["next", "history"]),
         Command("reveal-in-finder", .session, "Show in Finder", "Show the session's folder in Finder. Sessions on this Mac.", terms: ["folder", "files", "reveal", "open"]),
         Command("open-in-terminal", .session, "Open in Terminal", "Open Terminal in the session's folder. Sessions on this Mac.", terms: ["folder", "shell", "cd"]),
     ]
@@ -375,7 +385,7 @@ enum CommandCatalog {
         "new-note": "square.and.pencil", "note-preview": "eye", "note-send": "paperplane", "note-insert": "text.insert",
         "note-new-session": "plus.square", "note-new-session-file": "doc.badge.plus", "note-save-file": "square.and.arrow.down",
         "note-project": "folder", "note-duplicate": "plus.square.on.square", "note-delete": "trash",
-        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal",
+        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "go-forward": "chevron.forward",
     ]
     static func label(_ id: CommandID) -> String { byID[id]?.label ?? id.rawValue }
 
