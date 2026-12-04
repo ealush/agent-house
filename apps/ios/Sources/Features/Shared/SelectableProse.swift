@@ -73,7 +73,7 @@ struct SelectableProse: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
-        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize)
+        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
         let key = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
         let view: ProseTextView
         if let cached = ProseViewCache.shared.take(for: key) {
@@ -95,7 +95,7 @@ struct SelectableProse: UIViewRepresentable {
         context.coordinator.messageTapped = messageTapped
         (view as? ProseTextView)?.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
         // Only new words or a new look replace the text: replacing it drops a selection.
-        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize)
+        let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
         guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
         context.coordinator.shown = (blocks, look, sources)
         context.coordinator.cacheKey = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
@@ -132,6 +132,8 @@ struct SelectableProse: UIViewRepresentable {
         let compact: Bool
         let scheme: ColorScheme
         let typeSize: DynamicTypeSize
+        /// The app's text size (⌘+ ⌘− on the Mac): read here, so a change lays the words out again.
+        let scale: CGFloat
     }
 
     @MainActor

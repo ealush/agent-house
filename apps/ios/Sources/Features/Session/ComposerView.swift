@@ -1272,6 +1272,9 @@ struct ComposerTextField: UIViewRepresentable {
 
     func updateUIView(_ view: ComposerTextView, context: Context) {
         context.coordinator.parent = self
+        // The app's text size changed (⌘+ ⌘− on the Mac): the box's words follow it.
+        let font = AhType.uiFont(.body)
+        if view.font != font { view.setFont(font) }
         // Room for + and Send changes the width the text wraps in, so the box is measured again:
         // a long draft's first line was cut off when Send came in beside it.
         if view.textContainerInset.left != 2 + leadingRoom || view.textContainerInset.right != 2 + trailingRoom {
@@ -2006,6 +2009,14 @@ class ComposerTextView: UITextView {
         }
         if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
         isHardwareReturn = false
+    }
+
+    /// A new size for the box's words and its placeholder (the app's text size), measured again.
+    func setFont(_ font: UIFont) {
+        self.font = font
+        placeholderLabel.font = font
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// What the box takes besides text: the types a paste (or a drop on the text) may bring.

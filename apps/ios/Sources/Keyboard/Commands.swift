@@ -306,9 +306,10 @@ enum CommandCatalog {
         Command("focus-pane-next", .workspace, "Next pane", "Move to the next pane in reading order, wrapping around.", chords: [c("Tab", ctrl: true)], terms: ["cycle"]),
         Command("focus-pane-prev", .workspace, "Previous pane", "Move to the previous pane in reading order, wrapping around.", chords: [c("Tab", ctrl: true, shift: true)], terms: ["cycle"]),
         Command("go-to-session", .navigate, "Go to session…", "Search every session in the palette and jump to it, or open it as a pane.", terms: ["switch", "find", "session"]),
-        Command("terminal-text-bigger", .session, "Bigger terminal text", "One point bigger, in every terminal on this device. Pinching does the same.", chords: [c("=", meta: true), c("+", meta: true, shift: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
-        Command("terminal-text-smaller", .session, "Smaller terminal text", "One point smaller, in every terminal on this device.", chords: [c("-", meta: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
-        Command("terminal-text-reset", .session, "Default terminal text size", "Back to the standard size.", chords: [c("0", meta: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size", "actual"]),
+        // On the Mac ⌘+ ⌘− ⌘0 size the whole app's text (`mac`); the terminal's take ⌥ too.
+        Command("terminal-text-bigger", .session, "Bigger terminal text", "One point bigger, in every terminal on this device. Pinching does the same.", chords: [c("=", meta: true, alt: onMac), c("+", meta: true, alt: onMac, shift: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
+        Command("terminal-text-smaller", .session, "Smaller terminal text", "One point smaller, in every terminal on this device.", chords: [c("-", meta: true, alt: onMac)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
+        Command("terminal-text-reset", .session, "Default terminal text size", "Back to the standard size.", chords: [c("0", meta: true, alt: onMac)], scopes: [.app, .terminal], terms: ["zoom", "font", "size", "actual"]),
         Command("new-window", .workspace, "New window", "Open another Agent House window, side by side or on its own (iPad and Mac).", terms: ["window", "scene", "stage manager"]),
         Command("open-in-new-window", .workspace, "Open session in new window", "Move the focused session into a window of its own (iPad and Mac).", terms: ["window", "tear off", "detach"]),
         Command("copy-link", .navigate, "Copy link", "A link to what's on screen: the session with its view and panel, a page, a review. It opens here and in the web app.", chords: [c("c", meta: true, alt: true)], terms: ["share", "url", "deep link"]),
@@ -340,6 +341,9 @@ enum CommandCatalog {
         Command("find", .session, "Find in Conversation", "Find words in the conversation in front; with none in front, Search everywhere.", chords: [c("f", meta: true)], terms: ["search", "words"]),
         Command("find-next", .session, "Find Next", "The next message with the words found.", chords: [c("g", meta: true)]),
         Command("find-prev", .session, "Find Previous", "The message before with the words found.", chords: [c("g", meta: true, shift: true)]),
+        Command("text-bigger", .navigate, "Bigger Text", "The whole app's text a size bigger: conversations, lists, the box. On this device.", chords: [c("=", meta: true), c("+", meta: true, shift: true)], terms: ["zoom", "font", "size", "larger"]),
+        Command("text-smaller", .navigate, "Smaller Text", "The whole app's text a size smaller.", chords: [c("-", meta: true)], terms: ["zoom", "font", "size"]),
+        Command("text-reset", .navigate, "Actual Size", "The app's text back to its standard size.", chords: [c("0", meta: true)], terms: ["zoom", "font", "size", "default", "reset"]),
         Command("reopen-closed", .workspace, "Reopen Closed Pane", "The pane ⌘W closed last, or the session a closed window showed.", chords: [c("t", meta: true, shift: true)], terms: ["undo", "close", "restore", "window"]),
         Command("reveal-in-finder", .session, "Show in Finder", "Show the session's folder in Finder. Sessions on this Mac.", terms: ["folder", "files", "reveal", "open"]),
         Command("open-in-terminal", .session, "Open in Terminal", "Open Terminal in the session's folder. Sessions on this Mac.", terms: ["folder", "shell", "cd"]),
@@ -390,7 +394,7 @@ enum CommandCatalog {
         "new-note": "square.and.pencil", "note-preview": "eye", "note-send": "paperplane", "note-insert": "text.insert",
         "note-new-session": "plus.square", "note-new-session-file": "doc.badge.plus", "note-save-file": "square.and.arrow.down",
         "note-project": "folder", "note-duplicate": "plus.square.on.square", "note-delete": "trash",
-        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "reopen-closed": "arrow.uturn.backward.square", "find": "text.magnifyingglass", "find-next": "chevron.down", "find-prev": "chevron.up", "go-forward": "chevron.forward",
+        "reveal-in-finder": "folder", "open-in-terminal": "apple.terminal", "go-back": "chevron.backward", "reopen-closed": "arrow.uturn.backward.square", "text-bigger": "textformat.size.larger", "text-smaller": "textformat.size.smaller", "text-reset": "textformat.size", "find": "text.magnifyingglass", "find-next": "chevron.down", "find-prev": "chevron.up", "go-forward": "chevron.forward",
     ]
     static func label(_ id: CommandID) -> String { byID[id]?.label ?? id.rawValue }
 

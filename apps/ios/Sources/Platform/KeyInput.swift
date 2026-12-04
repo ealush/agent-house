@@ -95,7 +95,8 @@ enum MenuCommands {
         (.system(.view), [
             .section(["toggle-view", "toggle-steps"]),
             .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "panel-terminal"]),
-            .section(["terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset"]),
+            .section(["text-bigger", "text-smaller", "text-reset"]),
+            .submenu("Terminal Text", "terminal", ["terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset"]),
         ]),
         (.own(.navigate, "Go"), [
             .section(["go-back", "go-forward"]),

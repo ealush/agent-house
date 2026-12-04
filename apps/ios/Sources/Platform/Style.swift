@@ -211,17 +211,20 @@ enum AhType {
         // The Mac's own sizes (body 13, as AppKit's): in the Mac idiom nothing scales a custom
         // font, so the phone's 17 drew every line a third larger than the Mac's controls and
         // menus beside it. Footnote and caption keep 11, a point over the Mac's, for Rubik.
+        let size: CGFloat
         switch style {
-        case .largeTitle: return 26
-        case .title: return 22
-        case .title2: return 17
-        case .title3: return 15
-        case .headline, .body: return 13
-        case .callout: return 12
-        case .subheadline, .footnote, .caption: return 11
-        case .caption2: return 10
-        default: return 13
+        case .largeTitle: size = 26
+        case .title: size = 22
+        case .title2: size = 17
+        case .title3: size = 15
+        case .headline, .body: size = 13
+        case .callout: size = 12
+        case .subheadline, .footnote, .caption: size = 11
+        case .caption2: size = 10
+        default: size = 13
         }
+        // ⌘+ ⌘− ⌘0: the whole app's text, a size at a time (`AppTextScale`).
+        return (size * AppTextScale.shared.factor).rounded()
         #else
         return phoneSize(style)
         #endif
@@ -298,7 +301,7 @@ enum AhType {
         }()
         let uiTextStyle = uiStyle(style)
         let category = UITraitCollection.current.preferredContentSizeCategory.rawValue
-        let key = FontCache.Key(style: uiTextStyle.rawValue, weight: w.rawValue, mono: mono, italic: italic, inlineMono: inlineMono, category: category)
+        let key = FontCache.Key(style: uiTextStyle.rawValue, weight: w.rawValue, mono: mono, italic: italic, inlineMono: inlineMono, category: category, scale: AppTextScale.shared.factor)
         return FontCache.shared.font(for: key) {
             let baseSize = size(style)
             let descriptor = UIFontDescriptor(fontAttributes: [.family: mono ? Self.mono : Self.ui])
@@ -323,6 +326,8 @@ private final class FontCache: @unchecked Sendable {
         let italic: Bool
         let inlineMono: Bool
         let category: String
+        /// The app's own text size (`AppTextScale`): a font made at another is another font.
+        let scale: CGFloat
     }
 
     static let shared = FontCache()
