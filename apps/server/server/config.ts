@@ -244,8 +244,15 @@ export type Config = {
    * branch's pull request and its checks (through `gh`). `false` reads none and shows none.
    */
   sourceControl: boolean;
+  /**
+   * Queued messages (server/queue.ts). `maxWait` (600): seconds the oldest may wait before ah
+   * stops waiting quietly: you're told, and it goes in anyway where that's safe. 0 waits for ever.
+   */
+  queue: QueueConfig;
   presets: Preset[];
 };
+
+export type QueueConfig = { maxWait: number };
 
 // Flags below are taken from each CLI's own --help; keep them that way.
 export const DEFAULT_PRESETS: Preset[] = [
@@ -689,6 +696,7 @@ export function loadConfig(): Config {
     spaces: spacesConfig(user.spaces),
     checkouts: checkoutsConfig(user.checkouts),
     sourceControl: user.sourceControl !== false,
+    queue: { maxWait: typeof user.queue?.maxWait === 'number' && Number.isFinite(user.queue.maxWait) && user.queue.maxWait >= 0 ? Math.floor(user.queue.maxWait) : 600 },
     migration: { pathMap: Array.isArray(user.migration?.pathMap) ? user.migration.pathMap.filter((r) => typeof r?.from === 'string' && typeof r?.to === 'string' && r.from.startsWith('/') && r.to.startsWith('/')) : [] },
     presets: keepCodexRoots(user.presets ?? DEFAULT_PRESETS, codexWritableRoots()),
   };

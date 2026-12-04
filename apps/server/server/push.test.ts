@@ -375,3 +375,38 @@ test('an alert older than its lifetime (the push service’s 600 s) is history: 
   assert.deepEqual(out, []);
   push.unsubscribe(SUB(11).endpoint);
 });
+
+test('a queue held past its wait is told once each time it sticks; never for a question that already alerted', (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const sent: string[] = [];
+  (push as any).send = (event: string, p: { title: string; body: string; tag: string }) => sent.push(`${event}:${p.tag}:${p.title}:${p.body}`);
+  const start = 1_700_000_000;
+  const held = (uid: string, reason: string, since: number, status = 'idle') => ({ ...win(uid, status), title: `T${uid}`, queued: 3, queueHeld: { reason, since: start + since } });
+  at(700);
+  push.observe([held('a', 'agent-gone', 0), held('b', 'prompt', 0, 'waiting')], undefined, 600); // learnt, not told
+  at(701);
+  push.observe([held('a', 'agent-gone', 0), held('b', 'prompt', 0, 'waiting')], undefined, 600);
+  assert.deepEqual(sent, [], 'restarting ah replays nothing');
+  // A new hold (its oldest message newer) that sticks past the wait is told, once.
+  push.observe([held('a', 'agent-gone', 650)], undefined, 600);
+  at(1200);
+  push.observe([held('a', 'agent-gone', 650)], undefined, 600);
+  assert.deepEqual(sent, []);
+  at(1300);
+  push.observe([held('a', 'agent-gone', 650)], undefined, 600);
+  push.observe([held('a', 'agent-gone', 650)], undefined, 600);
+  assert.deepEqual(sent, ["waiting:a:queue:3 messages have waited 11 min for Ta:p · Its agent isn't running in its window: resume it"]);
+  // Behind a running turn: only after six times as long.
+  sent.length = 0;
+  push.observe([held('c', 'working', 1300 - 3000, 'busy')], undefined, 600);
+  assert.deepEqual(sent, []);
+  at(1300 + 700);
+  push.observe([held('c', 'working', 1300 - 3000, 'busy')], undefined, 600);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^waiting:c:queue:3 messages have waited 1 h for Tc:p · Its turn is still going$/);
+  // A wait of 0 never tells.
+  sent.length = 0;
+  push.observe([held('d', 'agent-gone', -99_999)], undefined, 0);
+  assert.deepEqual(sent, []);
+});

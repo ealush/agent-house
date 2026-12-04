@@ -231,6 +231,8 @@ final class SessionModel: Identifiable {
         return ask.gate ?? ask.trust.map { _ in AskDTO.Gate(kind: "trust") }
     }
     var awaitingGate: Bool { gate != nil }
+    /// Why its queue isn't going in now, and since when (`queueHeld`); nil from an older host.
+    var queueHeld: SessionDTO.QueueHeld? { row?.dto.queueHeld }
     var turnLive: Bool { working || waiting }
     var launch: LaunchState { LaunchState(preset: slot.preset ?? heldPreset, session: row?.dto, preferChosen: modelReport.pickIsNewer) }
     /// The held agent's preset while a scan misses it, so its model and effort stay put.

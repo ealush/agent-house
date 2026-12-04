@@ -13,6 +13,7 @@ import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
+import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
@@ -76,6 +77,11 @@ export type WindowView = {
   queued: number;
   /** Messages typed in that its conversation never showed: listed with the queue, flagged `unsent`. */
   unsent: number;
+  /**
+   * Why what's queued isn't going in now (server/queue.ts, `queueHeld`), and since when the
+   * oldest of it has waited (epoch seconds). Null when nothing is queued, or it's going in.
+   */
+  queueHeld?: { reason: QueueHold; since: number } | null;
   /** Manual sidebar order (F43): sparse `ah.order` key, null when never arranged. */
   order: number | null;
   /** Launch summary (F42): "Opus · Skip permissions", from `ah.launch.*` meta. */
@@ -874,6 +880,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         pinned: !!rec.meta['ah.pinned'],
         queued: (rec.meta['ah.queue'] as unknown[] | undefined)?.length ?? 0,
         unsent: 0,
+        queueHeld: null,
         order: typeof rec.meta['ah.order'] === 'number' ? (rec.meta['ah.order'] as number) : null,
         launch,
         launchModel: typeof rec.meta['ah.launch.model'] === 'string' ? (rec.meta['ah.launch.model'] as string) : null,

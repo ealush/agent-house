@@ -19,6 +19,7 @@
     "migration": 1,
     "notes": 2,
     "portable": 1,
+    "queueHeld": 1,
     "recovery": 1,
     "relaunchInterrupt": 1,
     "resumeInPlace": 1,

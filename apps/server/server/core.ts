@@ -563,7 +563,7 @@ export class Core {
       }
       this.busyBefore = new Set(windows.filter((w) => w.status === 'busy').map((w) => w.uid));
       this.waitingBefore = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
-      this.push.observe(windows, (id) => this.config.presets.find((p) => p.id === id)?.name ?? id);
+      this.push.observe(windows, (id) => this.config.presets.find((p) => p.id === id)?.name ?? id, this.config.queue?.maxWait ?? 0);
       for (const w of windows) if (w.agent) w.recovery = this.views.recoveryOf(w);
       for (const w of windows) {
         const space = this.placeSpace(chosenSpace(this.registry.get(w.uid)?.meta), w.projectPath);

@@ -1,3 +1,4 @@
+import type { QueueHold } from './queueHeld.ts';
 import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { DraftPart } from './snippets.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
@@ -81,6 +82,8 @@ export type Win = {
   queued: number;
   /** Messages typed in that the agent never took (listed first in its queue). */
   unsent: number;
+  /** Why what's queued isn't going in now, and since when its oldest has waited (`queueHeld`). */
+  queueHeld?: QueueHold | null;
   order: number | null;
   launch: string | null;
   launchModel: string | null;
