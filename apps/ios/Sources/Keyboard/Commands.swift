@@ -200,6 +200,8 @@ struct CommandID: RawRepresentable, Hashable, Codable, Sendable, ExpressibleBySt
 }
 
 enum CommandCatalog {
+    /// A command whose chords differ on the Mac writes them `chords: onMac ? [the Mac's] : [the others']`,
+    /// the keymap's `macChords` and `chords` (`apps/server/test/keymap.test.ts` reads them that way).
     #if targetEnvironment(macCatalyst)
     private static let onMac = true
     #else
@@ -218,15 +220,15 @@ enum CommandCatalog {
             Command("command-palette", .navigate, "Command palette", "Search the actions you can run right now. The binding sits on the right of each one.", chords: [c("p", meta: true, shift: true), c("p", ctrl: true, shift: true)]),
             Command("switcher", .navigate, "Search or jump", "Open the switcher. Also works while a text field or another dialog is open.", chords: [c("k", meta: true), c("k", ctrl: true, shift: true)], scopes: [.app, .terminal, .field, .dialog]),
             // On the Mac ⌘[ and ⌘] are Back and Forward (`mac`), as in a browser and Codex.
-            Command("cycle-prev", .navigate, "Previous session", "The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.", chords: [c("[", meta: true, shift: onMac), c("ArrowUp", alt: true)]),
-            Command("cycle-next", .navigate, "Next session", "The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.", chords: [c("]", meta: true, shift: onMac), c("ArrowDown", alt: true)]),
+            Command("cycle-prev", .navigate, "Previous session", "The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.", chords: onMac ? [c("[", meta: true, shift: true), c("ArrowUp", alt: true)] : [c("[", meta: true), c("ArrowUp", alt: true)]),
+            Command("cycle-next", .navigate, "Next session", "The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.", chords: onMac ? [c("]", meta: true, shift: true), c("ArrowDown", alt: true)] : [c("]", meta: true), c("ArrowDown", alt: true)]),
             Command("new-session", .navigate, "New session", "Open the new-session dialog.", chords: [c("n", meta: true), c("Enter", ctrl: true, shift: true)]),
             Command("new-project", .navigate, "New Space", "Create a folder and start a session in it."),
             Command("toggle-sidebar", .navigate, "Toggle sidebar", "Show or hide the sidebar.", chords: [c("s", meta: true, ctrl: true), c("e", ctrl: true, shift: true)]),
             Command("go-inbox", .navigate, "Inbox", "Leave the session or split and show the inbox.", chords: [c("1", ctrl: true, shift: true)]),
             Command("go-review", .navigate, "Review", "Open Review: your pull request stacks, one layer at a time.", chords: [c("4", ctrl: true, shift: true)]),
             // On the Mac ⌘F finds in the conversation in front (`mac`'s Find); Search is ⇧⌘F.
-            Command("go-search", .navigate, "Search", "The Inbox's search: every session, running or past, and what was said in every conversation and side chat, on every host.", chords: (onMac ? [] : [c("f", meta: true)]) + [c("f", meta: true, shift: true), c("5", ctrl: true, shift: true)], terms: ["find", "full text", "transcripts", "history", "past"]),
+            Command("go-search", .navigate, "Search", "The Inbox's search: every session, running or past, and what was said in every conversation and side chat, on every host.", chords: onMac ? [c("f", meta: true, shift: true), c("5", ctrl: true, shift: true)] : [c("f", meta: true), c("f", meta: true, shift: true), c("5", ctrl: true, shift: true)], terms: ["find", "full text", "transcripts", "history", "past"]),
             Command("go-jobs", .navigate, "Jobs", "Scheduled agent work, and the decisions it waits on.", chords: [c("6", ctrl: true, shift: true)], terms: ["schedule", "cron", "workflow"]),
             Command("go-usage", .navigate, "Usage", "Tokens, limits and estimated cost, per model and conversation.", chords: [c("7", ctrl: true, shift: true)], terms: ["tokens", "cost", "quota"]),
             Command("worktrees", .navigate, "Worktrees", "Managed worktrees: dirty, ahead, orphaned, and their size; clean up.", terms: ["branches", "checkouts", "clean"]),
@@ -307,9 +309,9 @@ enum CommandCatalog {
         Command("focus-pane-prev", .workspace, "Previous pane", "Move to the previous pane in reading order, wrapping around.", chords: [c("Tab", ctrl: true, shift: true)], terms: ["cycle"]),
         Command("go-to-session", .navigate, "Go to session…", "Search every session in the palette and jump to it, or open it as a pane.", terms: ["switch", "find", "session"]),
         // On the Mac ⌘+ ⌘− ⌘0 size the whole app's text (`mac`); the terminal's take ⌥ too.
-        Command("terminal-text-bigger", .session, "Bigger terminal text", "One point bigger, in every terminal on this device. Pinching does the same.", chords: [c("=", meta: true, alt: onMac), c("+", meta: true, alt: onMac, shift: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
-        Command("terminal-text-smaller", .session, "Smaller terminal text", "One point smaller, in every terminal on this device.", chords: [c("-", meta: true, alt: onMac)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
-        Command("terminal-text-reset", .session, "Default terminal text size", "Back to the standard size.", chords: [c("0", meta: true, alt: onMac)], scopes: [.app, .terminal], terms: ["zoom", "font", "size", "actual"]),
+        Command("terminal-text-bigger", .session, "Bigger terminal text", "One point bigger, in every terminal on this device. Pinching does the same.", chords: onMac ? [c("=", meta: true, alt: true), c("+", meta: true, alt: true, shift: true)] : [c("=", meta: true), c("+", meta: true, shift: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
+        Command("terminal-text-smaller", .session, "Smaller terminal text", "One point smaller, in every terminal on this device.", chords: onMac ? [c("-", meta: true, alt: true)] : [c("-", meta: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size"]),
+        Command("terminal-text-reset", .session, "Default terminal text size", "Back to the standard size.", chords: onMac ? [c("0", meta: true, alt: true)] : [c("0", meta: true)], scopes: [.app, .terminal], terms: ["zoom", "font", "size", "actual"]),
         Command("new-window", .workspace, "New window", "Open another Agent House window, side by side or on its own (iPad and Mac).", terms: ["window", "scene", "stage manager"]),
         Command("open-in-new-window", .workspace, "Open session in new window", "Move the focused session into a window of its own (iPad and Mac).", terms: ["window", "tear off", "detach"]),
         Command("copy-link", .navigate, "Copy link", "A link to what's on screen: the session with its view and panel, a page, a review. It opens here and in the web app.", chords: [c("c", meta: true, alt: true)], terms: ["share", "url", "deep link"]),
