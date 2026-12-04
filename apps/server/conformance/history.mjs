@@ -193,6 +193,52 @@ sc('mid-turn: a message that waited past maxWait goes into the running turn at i
   }
 });
 
+// Another session's messages, as that session (its token, from its pane's environment): Linux's /proc.
+const as = (id) => {
+  const pid = tmux('display-message', '-p', '-t', id, '#{pane_pid}').trim();
+  const env = Object.fromEntries(execFileSync('cat', [`/proc/${pid}/environ`], { encoding: 'utf8' }).split('\0').filter((e) => e.includes('=')).map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+  return { 'x-ah-session': env.AH_SESSION_UID, 'x-ah-session-token': env.AH_SESSION_TOKEN };
+};
+
+sc("drain: another session's messages queued together go in together, each once, each as that session's", '', ['claude'], async (agent) => {
+  const s = await start(agent);
+  const from = await start(agent, { name: 'repro-sender' });
+  try {
+    await ready(s.uid);
+    await ready(from.uid);
+    const headers = as(from.id);
+    await send(s.uid, LONG);
+    await until(async () => (await view(s.uid))?.status === 'busy', 60_000, 'busy');
+    const words = [`DRAIN${tag()}`, `DRAIN${tag()}`, `DRAIN${tag()}`];
+    for (const w of words) {
+      const r = await fetch(`${BASE}/api/sessions/${s.uid}/send`, { method: 'POST', headers: { ...headers, 'x-ah': '1', origin: BASE, 'content-type': 'application/json' }, body: JSON.stringify({ text: `Reply with the word ${w} once you have read this.` }) });
+      const out = await r.json();
+      check(out.outcome === 'queued', `queued: ${JSON.stringify(out)}`);
+    }
+    // Out of the queue in one go, not one a turn: from the first leaving to the last, seconds.
+    let first = 0;
+    await until(async () => {
+      const n = ((await api('GET', `/api/sessions/${s.uid}/queue`)).json ?? []).length;
+      if (n < 3 && !first) first = Date.now();
+      log({ scenario: 'drain', queued: n, status: (await view(s.uid))?.status });
+      return n === 0;
+    }, 300_000, 'the queue drained');
+    const spread = Math.round((Date.now() - first) / 1000);
+    check(spread <= 15, `the three went in ${spread}s apart`);
+    for (const w of words) await until(() => said(s.uid, w), 240_000, `answered ${w}`);
+    await until(async () => idle(await view(s.uid)), 120_000, 'idle');
+    await sleep(15_000);
+    const theirs = (await feed(s.uid)).filter((e) => e.role === 'user' && e.from?.session === from.uid);
+    for (const w of words) check(theirs.filter((e) => texts([e]).some((t) => t.includes(w))).length === 1, `${w} once, as the sender's: ${theirs.length} of theirs`);
+    const v = await view(s.uid);
+    check((v.unsent ?? 0) === 0 && (v.queued ?? 0) === 0, `settled: ${JSON.stringify({ unsent: v.unsent, queued: v.queued })}`);
+    return `drained within ${spread}s`;
+  } finally {
+    await close(s.uid);
+    await close(from.uid);
+  }
+});
+
 sc('steer: Send Now during a long turn stops it and goes in once; a second Send Now is clean', '9968c67c 68ca21dd 063a190c', ['claude', 'codex', 'gemini', 'grok', 'muse', 'pi'], async (agent) => {
   const s = await start(agent);
   try {

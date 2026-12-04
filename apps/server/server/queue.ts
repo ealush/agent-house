@@ -104,7 +104,11 @@ export type QueueRuntime = {
 
 
 /** A delivery not yet seen in the transcript, and where to look for it. */
-type Unconfirmed = { item: QueueItem; mark: ConversationMark; at: number; nudged?: boolean };
+/**
+ * `after`: other sessions' messages typed in straight after `item`, into the turn it started
+ * (QueueManager.typeTheirs), looked for from the same mark.
+ */
+type Unconfirmed = { item: QueueItem; mark: ConversationMark; at: number; nudged?: boolean; after?: QueueItem[] };
 
 /** Claude Code's stand-ins for what it was given: a long paste, an image's path. */
 const PLACEHOLDER = /\[(?:Pasted text #\d+(?: \+\d+ lines?)?|Image #\d+)\]/g;
@@ -302,26 +306,50 @@ export class QueueManager {
     const pending = this.unconfirmed.get(uid);
     if (!pending) return null;
     this.unconfirmed.delete(uid);
+    const lost = await this.settleAfter(uid, pending);
     if (await this.rt.landed(uid, pending.mark, pending.item.text).catch(() => true)) {
       this.stuck.delete(pending.item.id);
-      return null;
+      return lost;
     }
-    // Typed again once already and still not seen: the conversation ah reads may not be the
-    // one the agent writes (an agent that couldn't resume its own started another), and
-    // typing it a third time would tell no more. It shows as not sent, to send again or let go.
-    // Counted on the item itself: it goes with the session's queue, and survives ah restarting.
-    const again = pending.item.retyped ?? 0;
+    return this.owe(uid, pending.item, pending.mark) ?? lost;
+  }
+
+  /**
+   * A delivery its conversation never showed: back first in line (returned), or, typed again
+   * once already, shown as not sent. Typed a third time it would tell no more: the
+   * conversation ah reads may not be the one the agent writes (an agent that couldn't resume
+   * its own started another). Counted on the item itself: it goes with the session's queue,
+   * and survives ah restarting.
+   */
+  private owe(uid: string, owed: QueueItem, mark: ConversationMark): QueueItem | null {
+    const again = owed.retyped ?? 0;
     if (again >= UNSEEN_RETRIES) {
       console.warn(`queue: ${uid}'s follow-up still isn't in its conversation after it was typed again; shown as not sent`);
-      devlog.event('queue', { action: 'not-sent', uid, item: pending.item.id, why: 'never reached the conversation, typed again' });
-      this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== pending.item.id), { item: pending.item, mark: pending.mark }]);
+      devlog.event('queue', { action: 'not-sent', uid, item: owed.id, why: 'never reached the conversation, typed again' });
+      this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== owed.id), { item: owed, mark }]);
       return null;
     }
-    const item = { ...pending.item, retyped: again + 1 };
+    const item = { ...owed, retyped: again + 1 };
     console.warn(`queue: ${uid}'s delivered follow-up never reached the conversation; it's queued again`);
     devlog.event('queue', { action: 'requeued', uid, item: item.id, why: 'never reached the conversation' });
     this.requeue(uid, item);
     return item;
+  }
+
+  /**
+   * The messages typed in after a watched delivery (`after`), once the agent has had them:
+   * each its conversation doesn't show goes back in line, in the order they went in, ahead of
+   * what was queued since (an interrupt threw away what the agent held). The first of those.
+   */
+  private async settleAfter(uid: string, pending: Unconfirmed): Promise<QueueItem | null> {
+    const after = pending.after ?? [];
+    pending.after = undefined;
+    let first: QueueItem | null = null;
+    for (const q of [...after].reverse()) {
+      if (await this.rt.landed(uid, pending.mark, q.text).catch(() => true)) continue;
+      first = this.owe(uid, q, pending.mark) ?? first;
+    }
+    return first;
   }
 
   /**
@@ -340,6 +368,13 @@ export class QueueManager {
       if (w.status === 'busy' || w.status === 'waiting') continue;
       await this.rt.withInput(w.uid, async () => {
         if (this.unconfirmed.get(w.uid) !== pending) return;
+        // What went in after it is settled first, once the agent has settled: by then it has
+        // taken every message it held (at its next tool call, or as its next turn).
+        if (pending.after?.length) {
+          if (Date.now() - pending.at < this.graceMs || (await this.rt.writing(w).catch(() => true))) return;
+          await this.settleAfter(w.uid, pending);
+          w.queued = this.items(w.uid).length;
+        }
         if (await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => true)) {
           this.unconfirmed.delete(w.uid);
           this.stuck.delete(pending.item.id);
@@ -399,7 +434,8 @@ export class QueueManager {
         // spinner: what it holds still goes in when that turn ends. Typed twice, it'd be
         // two turns.
         if (!(await this.rt.still(w.id).catch(() => false))) return;
-        if (await this.recover(w.uid)) w.queued += 1;
+        await this.recover(w.uid);
+        w.queued = this.items(w.uid).length;
         // Or not sent, when it had been typed again already.
         w.unsent = this.unsent(w.uid).length;
       });
@@ -555,7 +591,8 @@ export class QueueManager {
     // ends): in its conversation by now, it's done, read once rather than at the turn's end.
     const pending = this.unconfirmed.get(w.uid);
     if (pending) {
-      if (!(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
+      // Others typed in behind it are settled with it once the turn ends (confirmDeliveries).
+      if (pending.after?.length || !(await this.rt.landed(w.uid, pending.mark, pending.item.text).catch(() => false))) return;
       this.unconfirmed.delete(w.uid);
       this.stuck.delete(pending.item.id);
       devlog.event('queue', { action: 'confirmed', uid: w.uid, item: pending.item.id, afterMs: Date.now() - pending.at, midTurn: true });
@@ -591,6 +628,7 @@ export class QueueManager {
       this.delivered(w.uid, next, mark);
       devlog.event('queue', { action: 'delivered', uid: w.uid, ...(midTurn ? { midTurn } : {}), item: next.id, window: w.id, chars: next.text.length, left: rest.length, watched: !!mark });
       if (next.launchChange) this.rt.applyLaunchChange(w.uid, next.launchChange);
+      if (theirs(next) && this.rt.midTurn?.(w)) await this.typeTheirs(w);
     } catch (err) {
       console.error(`queue delivery to ${w.id} failed:`, err);
       devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
@@ -603,7 +641,46 @@ export class QueueManager {
       }
       if (next.named) this.noteDelivered(w.uid, next.id);
     }
-    w.queued = rest.length;
+    w.queued = this.items(w.uid).length;
     return true;
+  }
+
+  /**
+   * Other sessions' messages queued straight after one of theirs that just went in: typed in
+   * behind it, each as it was sent (its sender's card in the chat), for an agent that takes
+   * them into the turn it started. Ten reports from a Chief go in together, not one a turn.
+   * Each only into an empty box; one that doesn't empty in time leaves the rest queued.
+   * Watched with the first (`after`): one the agent never takes goes back in line.
+   */
+  private async typeTheirs(w: WindowView): Promise<void> {
+    const pending = this.unconfirmed.get(w.uid);
+    if (!pending) return;
+    for (;;) {
+      const next = this.items(w.uid)[0];
+      if (!next || !theirs(next) || !confirmable(next) || !(await this.boxEmpties(w.id))) return;
+      if (!this.take(w.uid, next.id)) return;
+      try {
+        await this.rt.paste(w.id, next.text, next.enter, w, next.id);
+      } catch (err) {
+        console.error(`queue delivery to ${w.id} failed:`, err);
+        devlog.event('queue', { action: 'failed', uid: w.uid, item: next.id, window: w.id, typed: (err as { typed?: boolean }).typed !== false, error: (err as Error).message });
+        if ((err as { typed?: boolean }).typed === false) return this.requeue(w.uid, next);
+        if (next.named) this.noteDelivered(w.uid, next.id);
+        return;
+      }
+      this.rt.markSent(w.uid);
+      (pending.after ??= []).push(next);
+      if (next.named) this.noteDelivered(w.uid, next.id);
+      devlog.event('queue', { action: 'delivered', uid: w.uid, item: next.id, window: w.id, chars: next.text.length, with: pending.item.id });
+    }
+  }
+
+  /** Whether the window's prompt box is empty within a few seconds (the last message still going in). */
+  private async boxEmpties(windowId: string): Promise<boolean> {
+    for (let i = 0; i < 15; i++) {
+      if ((await this.rt.inputBox(windowId).catch(() => null)) === '') return true;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return false;
   }
 }

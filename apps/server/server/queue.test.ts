@@ -665,3 +665,69 @@ test('mid-turn: never over your own typing in its box, into a dialog with no box
     assert.equal(q.items('u1').length, 2);
   }
 });
+
+/** An idle session whose queue starts with other sessions' messages: c1, c2 from a Chief, then yours, then c3. */
+async function drainSetup(opts: { midTurn?: boolean; boxes?: Array<string | null>; landed?: (text: string) => boolean; firstMine?: boolean } = {}) {
+  const typed: string[] = [];
+  const boxes = [...(opts.boxes ?? [])];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), {
+    midTurn: () => opts.midTurn ?? true,
+    inputBox: async () => (boxes.length ? boxes.shift()! : ''),
+    transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
+    landed: async (_uid, _mark, text) => opts.landed?.(text) ?? true,
+  });
+  q.clear('u1');
+  const chief = { kind: 'message', session: 'c', title: 'Chief', role: 'chief' } as const;
+  const from = (id: string): QueueItem => ({ id, text: wrapMessage(chief, `report ${id}`), enter: true, at: 0 });
+  if (opts.firstMine) q.enqueue('u1', { id: 'm0', text: 'mine first', enter: true, at: 0 });
+  q.enqueue('u1', from('c1'));
+  q.enqueue('u1', from('c2'));
+  q.enqueue('u1', { id: 'm1', text: 'mine after', enter: true, at: 0 });
+  q.enqueue('u1', from('c3'));
+  const said = () => typed.map((t) => t.match(/report (\w+)|mine \w+/)![0]);
+  return { q, win, said };
+}
+
+test('other sessions’ messages waiting together go in together, each as sent; yours and what came after keep their turn', async () => {
+  const { q, win, said } = await drainSetup();
+  const w = win();
+  await q.deliverDue([w]);
+  assert.deepEqual(said(), ['report c1', 'report c2']);
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['m1', 'c3']);
+  assert.equal(w.queued, 2);
+  assert.equal(q.watched('u1')?.id, 'c1');
+});
+
+test('drained together only for an agent that takes messages mid-turn, and only behind one of theirs', async () => {
+  const one = await drainSetup({ midTurn: false });
+  await one.q.deliverDue([one.win()]);
+  assert.deepEqual(one.said(), ['report c1'], 'one a turn, as before');
+  const mine = await drainSetup({ firstMine: true });
+  await mine.q.deliverDue([mine.win()]);
+  assert.deepEqual(mine.said(), ['mine first'], 'your message is its own turn');
+});
+
+test('a box that doesn’t empty in time leaves the rest queued', async () => {
+  const { q, win, said } = await drainSetup({ boxes: Array(15).fill('typing…') });
+  await q.deliverDue([win()]);
+  assert.deepEqual(said(), ['report c1']);
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['c2', 'm1', 'c3']);
+});
+
+test('one typed in behind that the agent never took goes back in line, ahead of what came since', async () => {
+  const { q, win } = await drainSetup({ landed: (text) => !text.includes('report c2') });
+  await q.deliverDue([win()]);
+  q.enqueue('u1', { id: 'm2', text: 'mine later', enter: true, at: 0 });
+  await q.confirmDeliveries([win()]);
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['c2', 'm1', 'c3', 'm2']);
+  assert.equal(q.items('u1')[0].retyped, 1);
+  assert.equal(q.watching('u1'), false, 'c1 was seen: done');
+});
+
+test('send now’s interrupt: what went in behind the watched one and never landed goes back too, in order', async () => {
+  const { q, win } = await drainSetup({ landed: () => false });
+  await q.deliverDue([win()]);
+  const back = await q.recover('u1');
+  assert.equal(back?.id, 'c1');
+  assert.deepEqual(q.items('u1').map((i) => i.id), ['c1', 'c2', 'm1', 'c3']);
+});

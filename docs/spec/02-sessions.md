@@ -93,6 +93,10 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   then: only into an empty prompt box (never over your typing, never into a
   dialog), never a slash command or a model switch, watched like any delivery.
   Claude Code keeps it as a `queued_command` attachment, read as your message.
+- Other sessions' messages queued straight behind one of theirs go in right
+  after it, each as sent, for an agent that takes them mid-turn: a Chief's ten
+  reports in one turn, not ten. Each is watched; one never taken goes back in
+  line, in order. Yours keep a turn each.
 - Per item: **Send now** (stops the turn, delivers this; a prompt the stop
   hands back unanswered, as Claude Code does stopped before its first word,
   goes in again ahead of it, a blank line between, pictures and all; a message typed in the
