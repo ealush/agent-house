@@ -7,7 +7,7 @@ import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
-import { closeLeaf, dockLeaf, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
+import { closeLeaf, dockLeaf, fits, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
 import { glide, popIn } from './motion.ts';
 import { ShortcutHint } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
@@ -83,13 +83,35 @@ export function Workspace(props: Props) {
   const book = useNotes();
   const notes = book.list().map((n) => ({ key: `note:${n.id}`, title: noteTitle(n) }));
   const [tab, setTab] = useState('');
+  // The panes' area: when one of them would be under MIN_PANE (300×220), they show one at a
+  // time, as a phone's do, until there's room again (the app's WorkspaceModel.fits).
+  const wsRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [area, setArea] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = wsRef.current;
+    if (!el || props.narrow) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight - (barRef.current?.offsetHeight ?? 0);
+      setArea((was) => (was && was.w === w && was.h === h ? was : { w, h }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [props.narrow]);
+  // The split as it's drawn: on a foldable, the split that runs the fold's way divides on it (PLT-15;
+  // what's saved stays). Whether the panes fit is measured on that, not on the saved ratio.
+  const drawn = (!props.narrow && foldLayout(layout, props.fold ?? null, onScreen)) || layout;
+  const oneAtATime = props.narrow || (!!area && !fits(drawn, area.w, area.h));
   // Directional shortcuts only update focusPath. Prefer that over the tab last
   // clicked, so a narrow split follows the keyboard.
   const focusId = props.focusPath?.join('/') ?? '';
   const activeTab = panes.find((p) => p.path.join('/') === (focusId || tab)) ?? panes[0];
-  const keyboardId = (props.narrow ? activeTab?.path : (props.focusPath ?? panes[0]?.path))?.join('/');
+  const keyboardId = (oneAtATime ? activeTab?.path : (props.focusPath ?? panes[0]?.path))?.join('/');
   // Maximized: the focused pane (or the first) fills the workspace; the others stay mounted in the layout.
-  const zoomed = props.zoom && !props.narrow ? (panes.find((p) => p.path.join('/') === focusId) ?? panes[0]) : null;
+  const zoomed = props.zoom && !oneAtATime ? (panes.find((p) => p.path.join('/') === focusId) ?? panes[0]) : null;
 
   // The keyboard follows the focused pane, whatever it holds: a chooser or a New session
   // form takes it as a session does, and so does a pane that was just maximized, restored
@@ -330,8 +352,7 @@ export function Workspace(props: Props) {
   // Panes are drawn flat, each placed by its box, so one stays mounted (terminal
   // and all) while splits open and close around it. Every change of place
   // plays from where the pane was, like windows on a tiling desktop.
-  // On a foldable, the split that runs the fold's way divides on it (as drawn; what's saved stays).
-  const { tiles, seams } = tileBoxes((!props.narrow && foldLayout(layout, props.fold ?? null, onScreen)) || layout);
+  const { tiles, seams } = tileBoxes(drawn);
   const seen = new Map<string, number>();
   const placed = tiles.map((t) => {
     const n = seen.get(t.sessionKey) ?? 0;
@@ -400,8 +421,8 @@ export function Workspace(props: Props) {
   );
 
   return (
-    <div className="workspace">
-      <div className="ws-bar">
+    <div className="workspace" ref={wsRef}>
+      <div className="ws-bar" ref={barRef}>
         <span className="hint">
           {zoomed ? `Maximized · 1 of ${panes.length} panes` : `Split view · ${panes.length} pane${panes.length === 1 ? '' : 's'}`}
         </span>
@@ -417,7 +438,7 @@ export function Workspace(props: Props) {
           <ShortcutHint id="exit-split" />
         </button>
       </div>
-      {props.narrow ? (
+      {oneAtATime ? (
         <div className="ws-tabs">
           <div className="seg-tabs" role="tablist">
             <Glide match=".on" className="thumb" />

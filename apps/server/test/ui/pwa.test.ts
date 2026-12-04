@@ -764,7 +764,8 @@ test('a foldable open like a book: the sidebar is the left page, the session the
 });
 
 test('a foldable, sidebar hidden: two panes side by side divide at the fold; their saved split stays', { skip, timeout: 60_000 }, async () => {
-  const layout = { type: 'split', direction: 'horizontal', ratio: 0.3, first: { type: 'session', sessionKey: uid }, second: { type: 'session', sessionKey: uid } };
+  // A saved split whose panes fit flat too (each at least the 300px a pane keeps, layout.ts MIN_PANE).
+  const layout = { type: 'split', direction: 'horizontal', ratio: 0.4, first: { type: 'session', sessionKey: uid }, second: { type: 'session', sessionKey: uid } };
   const { ctx, page, fold } = await folded({
     init: (page) => page.addInitScript((layout) => (localStorage.setItem('ah.layout.v1', JSON.stringify(layout)), localStorage.setItem('ah.side', '0')), layout),
   });
@@ -776,9 +777,14 @@ test('a foldable, sidebar hidden: two panes side by side divide at the fold; the
       return Math.round(b.x + b.width / 2);
     };
     await until(async () => Math.abs((await at()) - 475) <= 3, 5000, 'the divider on the fold');
-    assert.equal(JSON.parse((await page.evaluate(() => localStorage.getItem('ah.layout.v1')))!).ratio, 0.3, 'what was saved is kept for an unfolded screen');
+    assert.equal(JSON.parse((await page.evaluate(() => localStorage.getItem('ah.layout.v1')))!).ratio, 0.4, 'what was saved is kept for an unfolded screen');
     await fold(false);
-    await until(async () => (await at()) < 400, 5000, 'back to the saved split, flat');
+    // Where the saved ratio puts it across the workspace, once the screen is flat.
+    const flat = async () => {
+      const ws = (await page.locator('.workspace').first().boundingBox())!;
+      return Math.abs((await at()) - (ws.x + 0.4 * ws.width)) <= 4;
+    };
+    await until(flat, 5000, 'back to the saved split, flat');
   } finally {
     await ctx.close();
   }

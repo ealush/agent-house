@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitLeaf, replaceLeaf, closeLeaf, setRatio, parseLayout, leaves, paneLeaves, nodeAt, neighborPane, moveLeaf, toggleSplit, dockLeaf, moveLeafTo, normalizeSplit, tileBoxes, type LayoutNode, type Path } from '../web/layout.ts';
+import { splitLeaf, replaceLeaf, closeLeaf, setRatio, parseLayout, leaves, paneLeaves, nodeAt, neighborPane, moveLeaf, toggleSplit, dockLeaf, moveLeafTo, normalizeSplit, tileBoxes, balanced, swapLeaf, fits, MIN_PANE, type LayoutNode, type Path } from '../web/layout.ts';
 
 const leaf = (k: string): LayoutNode => ({ type: 'session', sessionKey: k });
 
@@ -191,4 +191,32 @@ test('tileBoxes places panes and seams as fractions of the workspace', () => {
     { path: [], row: true, ratio: 0.25, box: { x: 0, y: 0, w: 1, h: 1 } },
     { path: ['second'], row: false, ratio: 0.5, box: { x: 0.25, y: 0, w: 0.75, h: 1 } },
   ]);
+});
+
+
+test('balance gives each side room for the panes it holds along the split: three columns are thirds', () => {
+  const three = row(leaf('a'), row(leaf('b'), leaf('c'), 0.8), 0.7);
+  const even = balanced(three);
+  const widths = tileBoxes(even).tiles.map((t) => +t.box.w.toFixed(4));
+  assert.deepEqual(widths, [0.3333, 0.3333, 0.3333]);
+  // A stack beside a pane counts as one column, as the app's balanced() has it.
+  const stacked = balanced(row(leaf('a'), col(leaf('b'), leaf('c'), 0.2), 0.8));
+  assert.deepEqual(tileBoxes(stacked).tiles.map((t) => [t.box.w, t.box.h]), [[0.5, 1], [0.5, 0.5], [0.5, 0.5]]);
+});
+
+test('swap trades places with the neighbour in that direction, and the path follows the session that moved', () => {
+  const layout = row(leaf('a'), col(leaf('b'), leaf('c')));
+  const right = swapLeaf(layout, ['first'], 'right');
+  assert.deepEqual(leaves(right.layout), ['b', 'a', 'c']);
+  assert.deepEqual(right.path, ['second', 'first']);
+  // Nothing that way: unchanged.
+  assert.deepEqual(swapLeaf(layout, ['first'], 'left'), { layout, path: ['first'] });
+});
+
+test('panes fit when every one keeps 300×220', () => {
+  const two = row(leaf('a'), leaf('b'));
+  assert.equal(fits(two, 1200, 800), true);
+  assert.equal(fits(two, 580, 800), false);
+  assert.equal(fits(col(leaf('a'), leaf('b')), 1200, 430), false);
+  assert.deepEqual(MIN_PANE, { w: 300, h: 220 });
 });

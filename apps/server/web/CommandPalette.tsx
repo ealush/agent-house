@@ -2,7 +2,7 @@
 // Shortcuts), loaded when one opens, not with the page (App and Settings import it on demand).
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons.tsx';
-import { leafCount, resolveTree, searchTree, type PaletteNode } from './palette.ts';
+import { leafCount, loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
 import {
   COMMANDS,
   bindingError,
@@ -12,6 +12,7 @@ import {
   hintChord,
   isMac,
   isOverridden,
+  modLabel,
   loadCommandDetails,
   loadOverrides,
   matchShortcut,
@@ -88,6 +89,15 @@ const BASE_ICONS = {
   'reload-page': 'recall',
   'split-right': 'split-right',
   'split-below': 'split-below',
+  'split-left': 'split-right',
+  'split-above': 'split-below',
+  'balance-panes': 'split-right',
+  'swap-pane-left': 'pane-left',
+  'swap-pane-right': 'pane-right',
+  'swap-pane-up': 'pane-up',
+  'swap-pane-down': 'pane-down',
+  'focus-pane-next': 'pane-right',
+  'focus-pane-prev': 'pane-left',
   'close-pane': 'pane-close',
   'focus-pane-left': 'pane-left',
   'focus-pane-right': 'pane-right',
@@ -372,8 +382,23 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
   }, []);
 
   const here = stack.at(-1) ?? null;
-  const hits = here && query.trim() ? searchTree(here, query) : null;
-  const rows: Array<{ node: PaletteNode; trail: PaletteNode[] }> = hits ?? (here?.children ?? []).map((node) => ({ node, trail: [] }));
+  // Where a row sits, as Recent remembers it: the keys from the top, its own last.
+  const pathOf = (node: PaletteNode, trail: PaletteNode[]) => [...stack.slice(1), ...trail, node].map((n) => n.key);
+  const recent = loadRecent();
+  const rank = (node: PaletteNode, trail: PaletteNode[]) => {
+    const at = recent.indexOf(recentKey(node, pathOf(node, trail)) ?? '');
+    return at < 0 ? Infinity : at;
+  };
+  const hits = here && query.trim() ? searchTree(here, query, rank) : null;
+  // At the top, what you ran lately comes first (the app's Recent), then everything.
+  const lately = !hits && here && stack.length === 1 ? recentRows(here, recent) : [];
+  type Row = { node: PaletteNode; trail: PaletteNode[]; section?: string; path?: string[] };
+  const rows: Row[] =
+    hits ??
+    [
+      ...lately.map(({ node, trail }, at) => ({ node, trail: [], path: [...trail, node].map((n) => n.key), section: at === 0 ? 'Recent' : undefined })),
+      ...(here?.children ?? []).map((node, at) => ({ node, trail: [], section: lately.length && at === 0 ? 'All commands' : undefined })),
+    ];
   const index = rows.length ? Math.min(i, rows.length - 1) : 0;
   const selected = rows[index];
 
@@ -405,10 +430,18 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
     // Land on the category you came out of.
     setI(Math.max(0, (next.at(-1)?.children ?? []).indexOf(leaving)));
   };
-  const choose = (row: { node: PaletteNode; trail: PaletteNode[] } | undefined) => {
+  const choose = (row: Row | undefined, beside = false) => {
     if (!row) return;
     if (row.node.children) return enter(row.node, row.trail);
-    chosen.current = row.node;
+    if (beside) {
+      if (!row.node.beside) return;
+      // Beside is a one-off (a session as a new pane): Recent keeps the row itself.
+      chosen.current = { key: row.node.key, label: row.node.label, run: row.node.beside };
+    } else {
+      const key = recentKey(row.node, row.path ?? pathOf(row.node, row.trail));
+      if (key) noteRecent(key);
+      chosen.current = row.node;
+    }
     dismiss();
   };
   const caretAt = (pos: 'start' | 'end') => {
@@ -447,6 +480,8 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
           up();
         } else if (e.key === 'Backspace' && !query && stack.length > 1) {
           up();
+        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          choose(selected, true);
         } else if (e.key === 'Enter') {
           choose(selected);
         } else if (e.key === 'Escape' && query) {
@@ -493,7 +528,8 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
           const { node, trail } = row;
           const chord = node.command ? hintChord(node.command, mac, overrides) : null;
           return (
-            <li key={[...trail.map((t) => t.key), node.key].join('/')} role="presentation">
+            <li key={[row.path ? 'recent' : '', ...trail.map((t) => t.key), node.key].join('/')} role="presentation">
+              {row.section && <div className="palette-section" aria-hidden>{row.section}</div>}
               <button
                 type="button"
                 {...cb.option(idx)}
@@ -529,6 +565,11 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         <span><Keycaps keys={['→']} /> open</span>
         <span><Keycaps keys={['←']} /> back</span>
         <span><Keycaps keys={[returnKey()]} /> run</span>
+        {selected?.node.beside && (
+          <span>
+            <Keycaps keys={[modLabel(mac ? 'meta' : 'ctrl'), returnKey()]} /> beside
+          </span>
+        )}
         <span><Keycaps keys={['Esc']} /> {query ? 'clear' : 'close'}</span>
       </footer>
     </dialog>

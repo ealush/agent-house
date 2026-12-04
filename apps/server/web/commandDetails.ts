@@ -79,6 +79,15 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'scratchpad': "Show or hide a floating shell over anything, like Hyprland's special workspace. It keeps running while hidden.",
   'maximize-pane': 'Show the focused pane alone, like Hyprland fullscreen. Again to bring the split back.',
   'exit-split': 'Leave split view and close every pane. Sessions keep running.',
+  'split-left': 'Open another pane to the left of the focused one.',
+  'split-above': 'Open another pane above the focused one.',
+  'balance-panes': 'Even out every divider, so each pane gets its share.',
+  'swap-pane-left': 'Trade places with the pane on the left; the focus moves with yours.',
+  'swap-pane-right': 'Trade places with the pane on the right; the focus moves with yours.',
+  'swap-pane-up': 'Trade places with the pane above; the focus moves with yours.',
+  'swap-pane-down': 'Trade places with the pane below; the focus moves with yours.',
+  'focus-pane-next': 'Move to the next pane in reading order, wrapping around.',
+  'focus-pane-prev': 'Move to the previous pane in reading order, wrapping around.',
 };
 
 for (const d of ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const) {

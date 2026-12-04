@@ -8583,6 +8583,20 @@ ul.queue-items {
   font-weight: 600;
 }
 
+/* Recent, then All commands, at the palette's top (as the app's palette). */
+.palette-section {
+  padding: 10px 10px 4px;
+  font-size: var(--type-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+li:first-child > .palette-section {
+  padding-top: 2px;
+}
+
 .cmd-more {
   flex: none;
   display: inline-flex;

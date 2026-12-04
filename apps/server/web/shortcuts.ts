@@ -88,6 +88,15 @@ export type CommandId =
   | 'reload-page'
   | 'split-right'
   | 'split-below'
+  | 'split-left'
+  | 'split-above'
+  | 'balance-panes'
+  | 'swap-pane-left'
+  | 'swap-pane-right'
+  | 'swap-pane-up'
+  | 'swap-pane-down'
+  | 'focus-pane-next'
+  | 'focus-pane-prev'
   | 'close-pane'
   | 'focus-pane-left'
   | 'focus-pane-right'
@@ -491,6 +500,20 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
     scopes: session,
   },
   {
+    id: 'split-left',
+    group: 'Workspace',
+    label: 'Split left',
+    scopes: act,
+    terms: ['pane', 'beside'],
+  },
+  {
+    id: 'split-above',
+    group: 'Workspace',
+    label: 'Split above',
+    scopes: act,
+    terms: ['pane'],
+  },
+  {
     id: 'close-pane',
     group: 'Workspace',
     label: 'Close pane',
@@ -548,6 +571,55 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
     group: 'Workspace',
     label: 'Move pane down',
     scopes: session,
+  },
+  {
+    id: 'swap-pane-left',
+    group: 'Workspace',
+    label: 'Swap with pane left',
+    scopes: act,
+    terms: ['exchange', 'pane'],
+  },
+  {
+    id: 'swap-pane-right',
+    group: 'Workspace',
+    label: 'Swap with pane right',
+    scopes: act,
+    terms: ['exchange', 'pane'],
+  },
+  {
+    id: 'swap-pane-up',
+    group: 'Workspace',
+    label: 'Swap with pane above',
+    scopes: act,
+    terms: ['exchange', 'pane'],
+  },
+  {
+    id: 'swap-pane-down',
+    group: 'Workspace',
+    label: 'Swap with pane below',
+    scopes: act,
+    terms: ['exchange', 'pane'],
+  },
+  {
+    id: 'focus-pane-next',
+    group: 'Workspace',
+    label: 'Next pane',
+    scopes: act,
+    terms: ['cycle'],
+  },
+  {
+    id: 'focus-pane-prev',
+    group: 'Workspace',
+    label: 'Previous pane',
+    scopes: act,
+    terms: ['cycle'],
+  },
+  {
+    id: 'balance-panes',
+    group: 'Workspace',
+    label: 'Balance panes',
+    scopes: act,
+    terms: ['equalize', 'even', 'sizes'],
   },
   {
     id: 'toggle-split',
