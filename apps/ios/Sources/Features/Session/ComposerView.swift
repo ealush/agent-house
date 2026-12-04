@@ -1260,7 +1260,7 @@ struct ComposerTextField: UIViewRepresentable {
         switch role {
         case .session(let session):
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
-            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, settings: settings)
+            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, settings: settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):
             if role.isShell { return "First command" }
             let agent = draft.preset?.name ?? "the agent"
@@ -1464,9 +1464,21 @@ struct ComposerTextField: UIViewRepresentable {
             if scene.handle(press, scope: .field, field: fieldState(textView)) { return true }
             let mods = press.modifiers
             let session = parent.role.session
+            let commandSends = scene.app.preferences.sendKey == .commandReturn
             switch press.key {
+            case "Enter" where mods.isEmpty && commandSends && composer.suggestions.isEmpty:
+                // ⌘Return sends (Settings ▸ Shortcuts): Return is a new line, as in a document.
+                return false
             case "Enter" where mods.isEmpty:
                 send()
+                return true
+            case "Enter" where mods == [.command] && commandSends:
+                send()
+                return true
+            case "Enter" where mods == [.command, .shift] && commandSends && session?.working == true && !composer.isEmpty && !composer.isShell && session?.dictation.isWriting != true:
+                // ⇧⌘Return while it works, when ⌘Return sends: send now (the turn stops).
+                Haptics.threshold()
+                composer.submit(working: true, steer: true)
                 return true
             case "Enter" where mods == [.shift]:
                 return false
