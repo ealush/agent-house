@@ -126,6 +126,16 @@ struct AskKeyboard {
     let key: String
     /// Esc: back to the composer (GUI) or the terminal.
     let leave: SceneModel.FocusTarget
+
+    /// The keys that approve and deny from anywhere in the window (Approve and Deny's own
+    /// commands), shown on the buttons when a keyboard is attached and this is the session
+    /// they'd answer: the focused one.
+    @MainActor
+    var answerHints: (approve: Chord?, deny: Chord?)? {
+        guard scene.hardwareKeyboard, scene.workspace.focusedKey == key else { return nil }
+        let bindings = scene.app.keyBindings
+        return (bindings.hint("approve"), bindings.hint("deny"))
+    }
 }
 
 /// The panel's keyboard: whether it has it, and what the choices on show do with a key.
@@ -211,7 +221,7 @@ struct AskPanelView: View {
                         ScreenChoicesView(target: target, options: options, keys: keys, leave: leave)
                             .id(ask.text + options.map(\.label).joined(separator: "\n"))
                     } else if ask.gate == nil {
-                        ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave)
+                        ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
                     }
                 }
                 if ask.gate?.back == true || onUseTerminal != nil {
@@ -449,12 +459,14 @@ final class RowCursor {
 
 /// Approve / Deny for a plain permission prompt (or Reply when it needs words). With the
 /// keyboard: ←/→ move between them, Return chooses.
-private struct ApproveDenyView: View {
+struct ApproveDenyView: View {
     let target: AskTarget
     let compact: Bool
     let onReply: (() -> Void)?
     let keys: AskKeyInput
     let leave: () -> Void
+    /// Approve's and Deny's keys, on the buttons beside their names.
+    var hints: (approve: Chord?, deny: Chord?)? = nil
     @Environment(\.theme) private var theme
     @State private var cursor = RowCursor()
 
@@ -464,7 +476,11 @@ private struct ApproveDenyView: View {
                 Button {
                     answer(true)
                 } label: {
-                    Label("Approve", systemImage: "checkmark").frame(maxWidth: compact ? nil : .infinity)
+                    HStack(spacing: 8) {
+                        Label("Approve", systemImage: "checkmark")
+                        if let chord = hints?.approve { AnswerKeys(chord: chord) }
+                    }
+                    .frame(maxWidth: compact ? nil : .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(theme.accentStrong)
@@ -472,7 +488,11 @@ private struct ApproveDenyView: View {
                 Button(role: .destructive) {
                     answer(false)
                 } label: {
-                    Label("Deny", systemImage: "xmark").frame(maxWidth: compact ? nil : .infinity)
+                    HStack(spacing: 8) {
+                        Label("Deny", systemImage: "xmark")
+                        if let chord = hints?.deny { AnswerKeys(chord: chord) }
+                    }
+                    .frame(maxWidth: compact ? nil : .infinity)
                 }
                 .buttonStyle(.bordered)
                 .modifier(CursorRing(on: keys.focused && cursor.index == 1))
@@ -511,6 +531,17 @@ private struct ApproveDenyView: View {
             await target.answer(approve: approve)
             cursor.sent = nil
         }
+    }
+}
+
+/// A key hint on Approve or Deny: its keycaps, with the Mac keyboard's glyph for a key the
+/// shortcut table spells out (⌫, not "Backspace"), so it fits on the button.
+private struct AnswerKeys: View {
+    let chord: Chord
+
+    var body: some View {
+        Keycaps(parts: (chord.steps.first?.parts(mac: true) ?? []).map { $0 == "Backspace" ? "⌫" : $0 })
+            .accessibilityLabel(chord.formatted(mac: true))
     }
 }
 
