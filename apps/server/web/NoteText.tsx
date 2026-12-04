@@ -204,7 +204,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
   const [place, setPlace] = useState<{ top: number; above: boolean } | null>(null);
   useLayoutEffect(() => setPlace(suggesting && trigger && area.current ? caretPlace(area.current, trigger.start) : null), [suggesting, trigger?.start, text]);
   // Dictation goes in at the end, as in a session's box.
-  const mic = useComposerMic('note', (said) => set({ text: appendSaid(text, said), caret: appendSaid(text, said).length }));
+  const mic = useComposerMic('note', (said) => set({ text: appendSaid(text, said), caret: appendSaid(text, said).length }), { client });
 
   // Chips: the files the text names that are there, and what it carries; not the one being completed.
   const typing = completion.raw?.start;

@@ -389,7 +389,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       promptArea.current?.setSelectionRange(at, at);
     });
   });
-  const mic = useComposerMic(isShell ? 'shell' : 'new-session', (said) => setPrompt((p) => appendSaid(p, said)));
+  const mic = useComposerMic(isShell ? 'shell' : 'new-session', (said) => setPrompt((p) => appendSaid(p, said)), { client, voice: state.features?.voice ?? 0 });
   /** Files just attached: each its token, put in the prompt where the caret is. */
   function placeFiles(added: Attachment[]) {
     const taken = new Set(filesNow.current.flatMap((f) => (f.token ? [f.token] : [])));

@@ -644,8 +644,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     },
   }));
 
-  /** Voice input via the browser's speech recognition; text lands in the box for review. */
-  const mic = useComposerMic(isShell ? 'shell' : 'session', (said) => setText((t) => appendSaid(t, said)));
+  /** Voice input, heard by the host's speech subscription or the browser; text lands in the box for review. */
+  const mic = useComposerMic(isShell ? 'shell' : 'session', (said) => setText((t) => appendSaid(t, said)), { client, voice: (w && features(w.host)?.voice) ?? 0 });
   const { listening } = mic;
 
   // ---------- model / effort / mode chip

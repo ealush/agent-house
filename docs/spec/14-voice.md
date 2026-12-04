@@ -186,8 +186,13 @@ recording may take four minutes to arrive.
   page: Hears You, Tidy Up and Style, Language, Words to Spell Right, the microphone, and
   Read Aloud (Read By, Model, Voice, Narration, Hear a Sample, playing the app's shipped
   samples from `web/public/voice-samples`). A host without `voice` gets a line saying the
-  browser writes dictation down. The composer's microphone still uses the browser's own
-  speech recognition (`web/dictation.ts`).
+  browser writes dictation down. With a speech subscription, the composer's microphone
+  records for the host as the app does (`web/hostDictation.ts`, loaded at the first press):
+  16 kHz WAV batches cut at pauses by the app's cutter (`web/voiceBatches.ts`), each sent
+  verbatim with what came before it as context and tried twice, then joined and refined once.
+  A batch the host can't hear after two tries isn't lost: a toast offers Try Again (the web
+  can't hear a recording itself). Without one, the browser's own speech recognition writes it
+  down (`web/dictation.ts`); a browser with none (Firefox) gets the mic only through the host.
 
 
 ## VOX-5 Read aloud

@@ -1,0 +1,134 @@
+// Dictation heard by the host on the web, as the app's (VOX-01, docs/spec/14-voice.md VOX-3): with
+// a speech subscription picked in Settings → Voice, the microphone's audio goes to the host in
+// batches cut at pauses while you speak, the words are joined and tidied once, and go into the box;
+// a provider that doesn't answer loses nothing (Try Again); silence says so; a browser that can't
+// write speech down itself (Firefox) gets the mic too. Without one, the browser's own speech hears
+// it, as before. Real page → disposable host → a speech provider stand-in; Chromium's fake
+// microphone says bursts of a voice-loud tone with pauses (voiceHost.ts).
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright-core';
+import { until } from '../helpers.ts';
+import { tidy } from '../fixtures/voice-provider.ts';
+import { chrome, desktop, voiceHost, type VoiceHost } from './voiceHost.ts';
+
+const skip = chrome ? false : 'no Chromium';
+let host: VoiceHost;
+let uid: string;
+// Each begins as speech does, after a moment of the room's quiet: the cutter hears speech over that floor.
+/** Eleven seconds of speech, a pause (the first batch ends there), two more, then quiet. */
+const LONG = [
+  { talk: 0, pause: 1 },
+  { talk: 10.6, pause: 0.8 },
+  { talk: 2, pause: 30 },
+];
+/** A few seconds of speech: one batch. */
+const SHORT = [
+  { talk: 0, pause: 1 },
+  { talk: 2.5, pause: 30 },
+];
+const QUIET = [{ talk: 0, pause: 31 }];
+// Waits that let the speech end before ✓, with room for a loaded machine: SHORT's ends 3.5 s after the
+// press; LONG's second part 2.4 s after its first batch is heard.
+const SPOKEN = 4500;
+const AFTER_FIRST = 4000;
+
+before(async () => {
+  if (skip) return;
+  host = await voiceHost({ speech: SHORT });
+  uid = await host.session();
+});
+after(async () => {
+  if (host) await host.stop();
+});
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+async function openSession(says = SHORT, init?: (page: Page) => Promise<void>) {
+  const opened = await host.open(desktop, uid, 'light', says);
+  if (init) {
+    await init(opened.page);
+    await opened.page.reload();
+  }
+  await box(opened.page).waitFor({ timeout: 20_000 });
+  await box(opened.page).fill('');
+  return opened;
+}
+const transcriptions = () => host.provider.heardCalls().length;
+
+test('desktop: the host hears it: batches cut at a pause while you speak, joined, tidied once, into the box', { skip, timeout: 120_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
+  const before = transcriptions();
+  const chats = host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length;
+  const { ctx, page, errors } = await openSession(LONG);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+  // The first batch goes while you're still speaking: cut at the pause past ten seconds.
+  await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard while you speak');
+  assert.equal(await box(page).inputValue(), '', 'nothing in the box until you’re done');
+  await page.waitForTimeout(AFTER_FIRST);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  const heard = host.provider.heardCalls().slice(before);
+  await until(async () => (await box(page).inputValue()) !== '', 20_000, 'the words in the box');
+  const calls = host.provider.heardCalls().slice(before);
+  assert.equal(calls.length, 2, 'two batches');
+  for (const c of calls) assert.match(c.body.toString('latin1'), /filename="speech\.wav"/, 'each a WAV');
+  assert.match(calls[1].body.toString('latin1'), /part 1 of what you said/, 'the second heard with the first as its context');
+  assert.ok(heard[0].bytes > 300_000, `the first batch holds its ten seconds and more (${heard[0].bytes} bytes)`);
+  assert.equal(host.provider.calls.filter((c) => c.path === '/v1/chat/completions').length, chats + 1, 'tidied once, at the end');
+  const n = host.provider.heardCalls().length;
+  assert.equal(await box(page).inputValue(), tidy(`part ${n - 1} of what you said part ${n} of what you said`));
+  await page.getByRole('button', { name: 'Dictate' }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a provider that doesn’t answer loses nothing: Try Again writes it down', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const { ctx, page, errors } = await openSession(SHORT);
+  host.provider.fail(2);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.waitForTimeout(SPOKEN);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  const toast = page.locator('.toast').filter({ hasText: 'Couldn’t write down part of it: Groq didn’t answer.' });
+  await toast.waitFor({ timeout: 20_000 });
+  assert.equal(await box(page).inputValue(), '');
+  await toast.getByRole('button', { name: 'Try Again' }).click();
+  await until(async () => /^part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'written down the second time, as said');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: silence goes in as nothing, and says so', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' } });
+  const before = transcriptions();
+  const { ctx, page, errors } = await openSession(QUIET);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.waitForTimeout(2000);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await page.locator('.toast').filter({ hasText: 'Didn’t catch anything.' }).waitFor({ timeout: 10_000 });
+  assert.equal(transcriptions(), before, 'silence costs the provider nothing');
+  assert.equal(await box(page).inputValue(), '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a browser that can’t write speech down itself (Firefox) dictates through the host; without a speech subscription it has no mic', { skip, timeout: 90_000 }, async () => {
+  const firefoxLike = (page: Page) => page.addInitScript(() => {
+    delete (window as { SpeechRecognition?: unknown }).SpeechRecognition;
+    delete (window as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+  });
+  await host.use({ speech: null });
+  const bare = await openSession(SHORT, firefoxLike);
+  await bare.page.waitForTimeout(1500);
+  assert.equal(await bare.page.getByRole('button', { name: 'Dictate' }).count(), 0, 'nobody to hear it');
+  await bare.ctx.close();
+
+  await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
+  const { ctx, page, errors } = await openSession(SHORT, firefoxLike);
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.waitForTimeout(SPOKEN);
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await until(async () => /^part \d+ of what you said$/.test(await box(page).inputValue()), 20_000, 'the host wrote it down');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

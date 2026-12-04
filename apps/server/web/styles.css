@@ -6992,6 +6992,26 @@ ul.queue-items {
   background: color-mix(in srgb, var(--danger) 9%, transparent);
 }
 
+/* The host writing down what was said: the mic waits, breathing, until the words are in. */
+.icon-btn.writing {
+  color: var(--accent);
+  cursor: progress;
+  animation: mic-writing var(--dur-breathe) var(--ease) infinite alternate;
+}
+
+@keyframes mic-writing {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.writing {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .send-btn.stop {
   background: var(--accent-strong, var(--accent));
 }

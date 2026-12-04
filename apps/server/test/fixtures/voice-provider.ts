@@ -44,9 +44,11 @@ export const tidy = (said: string) => {
   return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : '';
 };
 
-export async function voiceProvider({ heard = (n: number) => `part ${n} of what you said`, delay = 0 }: { heard?: (n: number) => string; delay?: number } = {}) {
+/** `failFirst`: that many recordings answered 503 first, as a provider that's down for a moment. `fail()` sets it again. */
+export async function voiceProvider({ heard = (n: number) => `part ${n} of what you said`, delay = 0, failFirst = 0 }: { heard?: (n: number) => string; delay?: number; failFirst?: number } = {}) {
   const calls: VoiceCall[] = [];
   let recordings = 0;
+  let failing = failFirst;
   const server = createServer(async (req, res) => {
     const body = await read(req);
     calls.push({ path: req.url ?? '', type: req.headers['content-type'], bytes: body.length, body });
@@ -55,6 +57,11 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
     if (req.url === '/v1/models')
       return res.end(JSON.stringify({ data: ['whisper-large-v3-turbo', 'whisper-large-v3', 'llama-3.3-70b-versatile', 'canopylabs/orpheus-v1-english'].map((id) => ({ id })) }));
     if (req.url === '/v1/audio/transcriptions') {
+      if (failing > 0) {
+        failing--;
+        res.statusCode = 503;
+        return res.end(JSON.stringify({ error: { message: 'Service Unavailable' } }));
+      }
       const said = heard(++recordings);
       return res.end(JSON.stringify({ text: said, language: 'english', duration: 2, segments: said ? [{ text: said, no_speech_prob: 0.01, avg_logprob: -0.1 }] : [] }));
     }
@@ -75,6 +82,8 @@ export async function voiceProvider({ heard = (n: number) => `part ${n} of what 
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
     calls,
+    /** The next `n` recordings are answered 503. */
+    fail: (n: number) => void (failing = n),
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     /** The recordings it was sent to hear, oldest first. */
     heardCalls: () => calls.filter((c) => c.path === '/v1/audio/transcriptions'),
