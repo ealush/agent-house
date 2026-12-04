@@ -182,10 +182,16 @@ export function askFingerprint(ask: Ask | null): string | null {
   return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}`).digest('hex').slice(0, 16);
 }
 
+/**
+ * Claude's auto-deny notice, its countdown ticking, through the countdown's line, however a
+ * narrow pane wraps it ("⚠ Claude Code will automatically deny this" / "request in 1:09, to
+ * avoid blocking progress on"). Only from a line's start: a command that quotes it keeps it.
+ */
+const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+deny\s+this\s+request\s+in\s+\d+:\d{2}\b.*(?:\n|$)/gmu;
+
 /** Strip only whole TUI status rows, never times or numbers inside a command/question. */
 function promptText(text: string): string {
-  return text.split('\n').filter((line) => {
-    if (/^\s*(?:⚠\s*)?Claude Code will automatically deny this request in \d+:\d{2}\b.*$/.test(line)) return false;
+  return text.replace(COUNTDOWN, '').split('\n').filter((line) => {
     // An animated progress glyph and elapsed time/token count (or interrupt hint), Claude's.
     if (PROGRESS_ROW.test(line)) return false;
     return true;

@@ -437,6 +437,32 @@ test('prompt fingerprints ignore countdown and progress rows, preserving command
   assert.notEqual(askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:52' }, { key: '2', label: 'No' }] }), askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:48' }, { key: '2', label: 'No' }] }));
 });
 
+test('prompt fingerprints ignore the countdown however a narrow pane wraps it (a real 49-column screen)', async () => {
+  const { askFingerprint } = await import('./sessions.ts');
+  // Claude Code 2.1 at 49 columns, 3 s apart: "⚠ Claude Code will automatically deny this" /
+  // "request in 0:33, to avoid blocking progress on" / "an unattended session".
+  const asked = (at: string) => {
+    const tail = readFileSync(new URL(`./fixtures/countdown/claude-auto-deny-49x37-${at}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+    const picker = parsePicker(tail)!;
+    assert.match(picker.context, /request in 0:\d\d,/);
+    return { kind: 'command' as const, text: picker.context, options: picker.options };
+  };
+  assert.equal(askFingerprint(asked('0m33')), askFingerprint(asked('0m30')), 'the same prompt, its countdown ticking');
+  assert.notEqual(askFingerprint(asked('0m33')), askFingerprint({ ...asked('0m33'), text: asked('0m33').text.replace('l7-*', 'l8-*') }), 'what it asks still counts');
+  // Wrapped anywhere in the notice, and indented as Claude wraps it.
+  for (const [a, b] of [
+    [' ⚠ Claude Code will\n automatically deny this request in 1:09, to\n avoid blocking', ' ⚠ Claude Code will\n automatically deny this request in 1:05, to\n avoid blocking'],
+    ['Claude Code will automatically deny this request\n   in 0:09 …', 'Claude Code will automatically deny this request\n   in 0:05 …'],
+  ]) {
+    assert.equal(askFingerprint({ kind: 'screen', text: `Do you want to proceed?\n${a}` }), askFingerprint({ kind: 'screen', text: `Do you want to proceed?\n${b}` }));
+  }
+  // Quoted inside a command, wrapped or not, its numbers are the command's.
+  assert.notEqual(
+    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically deny this\n request in 1:52"' }),
+    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically deny this\n request in 1:48"' }),
+  );
+});
+
 test('prompt fingerprints ignore a spinner frame at the start of a line, timer or not, and keep its words', async () => {
   const { askFingerprint } = await import('./sessions.ts');
   // Antigravity's sign-in screen: its braille spinner turns, one frame a redraw.
