@@ -356,8 +356,8 @@ test('desktop: the blocking-findings badge opens the findings, and a finding ope
   assert.equal(await fold.getAttribute('aria-expanded'), 'true');
   const card = page.locator('li.finding', { hasText: 'Name the bound' });
   await card.waitFor();
-  // From main shows big.ts too; Since review wouldn't: jump from the cumulative scope works, by its line on the new side.
-  await page.getByRole('tablist', { name: 'Diff' }).getByRole('tab', { name: 'From main' }).click();
+  // From trunk shows big.ts too; Since review wouldn't: jump from the cumulative scope works, by its line on the new side.
+  await page.getByRole('tablist', { name: 'Diff' }).getByRole('tab', { name: 'From trunk' }).click();
   await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).click();
   const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
   await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the line has focus');
@@ -388,6 +388,17 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   const progress = diff.getByRole('progressbar', { name: 'Files viewed' });
   await progress.waitFor({ timeout: 20_000 });
   assert.match(await diff.locator('.viewed-progress').innerText(), /0 of 2 viewed/);
+  // The scopes are the app's, always three; Wrap turns line wrapping off and is remembered.
+  const scopes = page.getByRole('tablist', { name: 'Diff' }).getByRole('tab');
+  assert.deepEqual(await scopes.allInnerTexts(), ['Since review', 'This PR', 'From trunk']);
+  const wrap = diff.getByRole('button', { name: 'Wrap' });
+  assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
+  await wrap.click();
+  assert.equal(await diff.evaluate((e) => e.classList.contains('no-wrap')), true);
+  await page.reload();
+  await diff.getByRole('button', { name: 'Wrap' }).waitFor({ timeout: 20_000 });
+  assert.equal(await diff.getByRole('button', { name: 'Wrap' }).getAttribute('aria-pressed'), 'false');
+  await diff.getByRole('button', { name: 'Wrap' }).click();
   const readme = diff.locator('section[data-path="README.md"]');
   assert.equal(await readme.locator('.dl').count() > 0, true, 'README.md starts open');
   await readme.getByRole('checkbox', { name: 'Viewed README.md' }).check();
