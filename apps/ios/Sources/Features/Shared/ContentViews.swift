@@ -452,11 +452,60 @@ enum InlineText {
     }
 }
 
+/// Proposes its child at most `limit` wide even when its parent proposes nothing (a horizontal
+/// scroll view does), so a long cell wraps there instead of running to its one-line width.
+struct CappedWidth: ViewModifier {
+    let limit: CGFloat
+    func body(content: Content) -> some View { CappedLayout(limit: limit) { content } }
+    private struct CappedLayout: Layout {
+        let limit: CGFloat
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? limit, limit), height: proposal.height))
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        }
+    }
+}
+
+extension View {
+    /// A horizontal scroll view's edge fades where there is more to scroll to (as the web's tables
+    /// do), so a cut-off column reads as more, not as the end.
+    func scrollEdgeFade() -> some View { modifier(ScrollEdgeFade()) }
+}
+
+private struct ScrollEdgeFade: ViewModifier {
+    @State private var offset: CGFloat = 0
+    @State private var overflow: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: [CGFloat].self) { g in
+                [g.contentOffset.x, max(0, g.contentSize.width - g.containerSize.width)]
+            } action: { _, v in offset = v[0]; overflow = v[1] }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: offset > 1 ? 28 : 0)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: overflow - offset > 1 ? 28 : 0)
+                }
+            }
+    }
+}
+
 private struct TableBlock: View {
     let header: [[MarkdownInline]]
     let alignments: [MarkdownBlock.Alignment]
     let rows: [[[MarkdownInline]]]
     @Environment(\.theme) private var theme
+    /// A cell wraps past this width, so one long sentence doesn't push every column off the screen.
+    /// (An equal share of the table's own width, never under 140 pt; a one-column table gets all of it.)
+    @State private var width: CGFloat = 0
+    private var widest: CGFloat {
+        let n = CGFloat(max(1, header.count))
+        return width > 0 ? max(140, (width - 20 - 14 * (n - 1)) / n) : 240
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -477,6 +526,8 @@ private struct TableBlock: View {
             }
             .padding(10)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .scrollEdgeFade()
         .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
@@ -485,6 +536,7 @@ private struct TableBlock: View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
             Text(InlineText.attributed(inlines, theme: theme, style: .callout))
+                .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }

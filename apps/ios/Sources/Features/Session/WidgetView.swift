@@ -181,6 +181,8 @@ struct WidgetView: View {
         }
     }
 
+    @State private var tableWidth: CGFloat = 0
+
     private func tableView(title: String, columns: [String], rows: [[String]]) -> some View {
         let width = max(columns.count, rows.map(\.count).max() ?? 0)
         let numeric = (0..<width).map { Self.isNumeric(column: $0, rows: rows) }
@@ -205,6 +207,7 @@ struct WidgetView: View {
                             ForEach(0..<width, id: \.self) { c in
                                 let cell = c < rows[r].count ? rows[r][c] : ""
                                 Text(cell)
+                                    .modifier(CappedWidth(limit: tableWidth > 0 ? max(140, (tableWidth - 4 - 20 * CGFloat(width - 1)) / CGFloat(width)) : 240))
                                     .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
                                     .fontWeight(c == 0 ? .medium : .regular)
                                     .foregroundStyle(theme.text)
@@ -215,6 +218,8 @@ struct WidgetView: View {
                 }
                 .padding(.horizontal, 2)
             }
+            .scrollEdgeFade()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         }
     }
 
