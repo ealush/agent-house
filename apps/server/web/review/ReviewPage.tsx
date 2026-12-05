@@ -948,15 +948,17 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const layer = stack && pr !== null ? stack.layers.find((l) => l.pr === pr) : null;
   const open = (p: number | null) => go(id, p, { replace: !narrow || p !== null });
 
-  // j / k walk the layers, like a list; not while typing.
+  // j / k walk the layers, like a list; so do ⌘⌥↓ / ⌘⌥↑ (Ctrl+Alt off a Mac), as the app's. Not while typing.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || pick) return;
+      const chord = (e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
+      if (e.defaultPrevented || pick || (!chord && (e.metaKey || e.ctrlKey || e.altKey))) return;
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
-      if (e.key !== 'j' && e.key !== 'k') return;
+      const down = chord ? e.key === 'ArrowDown' : e.key === 'j';
+      if (!chord && e.key !== 'j' && e.key !== 'k') return;
       const i = pr === null ? -1 : order.indexOf(pr);
-      const next = e.key === 'j' ? order[i + 1] : i <= 0 ? null : order[i - 1];
+      const next = down ? order[i + 1] : i <= 0 ? null : order[i - 1];
       if (next === undefined) return;
       e.preventDefault();
       go(id, next ?? null, { replace: true });

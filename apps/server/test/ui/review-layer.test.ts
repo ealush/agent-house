@@ -265,3 +265,29 @@ test("desktop: moving to another layer never shows the last one's diff under it"
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: j / k and ⌘⌥↓ / ⌘⌥↑ (Ctrl+Alt) walk the layers, but not while typing', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/1`);
+  const at = (pr: number) => page.waitForFunction((n) => location.hash.endsWith(`/${n}`), pr, { timeout: 10_000 });
+  await page.locator('.layer-main, .layer-diff').first().waitFor({ timeout: 20_000 });
+  await page.keyboard.press('Control+Alt+ArrowDown');
+  await at(2);
+  await page.keyboard.press('j');
+  await at(3);
+  await page.keyboard.press('Control+Alt+ArrowUp');
+  await at(2);
+  await page.keyboard.press('k');
+  await at(1);
+  // In a text box the keys are the box's.
+  await page.evaluate(() => {
+    const t = document.createElement('textarea');
+    t.id = 'typing';
+    document.body.append(t);
+    t.focus();
+  });
+  await page.keyboard.press('Control+Alt+ArrowDown');
+  await page.waitForTimeout(400);
+  assert.ok(page.url().endsWith('/1'), `typing in a box keeps the layer`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
