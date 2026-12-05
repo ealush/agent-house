@@ -100,7 +100,7 @@ struct SpacePortalSheet: View {
             .navigationTitle("\(project.name) \(tab.label)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
             }
         }
     }

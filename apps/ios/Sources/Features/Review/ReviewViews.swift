@@ -3679,7 +3679,7 @@ private struct ReviewerChatSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
-                }
+                }.macFlat()
                 if !model.thread.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Clear", systemImage: "trash", role: .destructive) {
@@ -3995,7 +3995,7 @@ private struct ChecksDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary)
-                }
+                }.macFlat()
                 if hasRerunnable {
                     ToolbarItem(placement: .primaryAction) {
                         Button(rerunning ? "Rerunning…" : "Rerun Failed") { rerun() }

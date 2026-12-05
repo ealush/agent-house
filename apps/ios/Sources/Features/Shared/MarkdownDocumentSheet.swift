@@ -128,7 +128,7 @@ private struct MarkdownDocumentPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if closes {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 }
                 if case .read(let text, _) = shown {
                     ToolbarItemGroup(placement: .primaryAction) {

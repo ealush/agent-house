@@ -54,7 +54,7 @@ struct SceneSheet: View {
         } else {
             NavigationStack {
                 EmptyState(symbol: "questionmark.square.dashed", title: "That Session Is Gone", message: "It ended or moved while this was opening.")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             }
         }
     }
@@ -561,7 +561,7 @@ struct ForksSheet: View {
             .navigationTitle("Forks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItem(placement: .primaryAction) {
                     if session.isLive { Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(session.key) } }
                 }
@@ -1035,7 +1035,7 @@ struct WorktreesView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if model.cleaningUp { Button(role: .cancel) { model.endCleanup() }.keyboardShortcut(.cancelAction).tint(.primary) } else { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
-                }
+                }.macFlat()
                 ToolbarItemGroup(placement: .primaryAction) {
                     if !model.cleaningUp {
                         Menu {
@@ -1196,7 +1196,7 @@ struct DraftSheet: View {
                 .navigationTitle("Message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                     ToolbarItem(placement: .primaryAction) {
                         Button("Send", systemImage: "arrow.up") {
                             if session.composer.submit(working: session.working) { scene.sheet = nil }
@@ -1231,7 +1231,7 @@ struct ScrollbackSheet: View {
             .navigationTitle("Scrollback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: text) }
             }
         }
@@ -1270,7 +1270,7 @@ struct LaunchPickerSheet: View {
             .navigationTitle(setting == .model ? "Model" : "Reasoning Effort")
             .navigationBarTitleDisplayMode(.inline)
             // A pick applies at once: there's nothing to cancel, only to close.
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }
@@ -1321,7 +1321,7 @@ struct SessionMenuSheet: View {
             .ahFormGround()
             .navigationTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
         }
         .presentationDetents([.medium, .large])
     }

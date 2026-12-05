@@ -472,3 +472,16 @@ private struct AhShake: ViewModifier {
             }
     }
 }
+
+extension ToolbarContent {
+    /// A Mac's sheet closes with a plain glyph, not the round glass disc a phone's bar puts
+    /// round every item.
+    @ToolbarContentBuilder
+    func macFlat() -> some ToolbarContent {
+        #if targetEnvironment(macCatalyst)
+        self.sharedBackgroundVisibility(.hidden)
+        #else
+        self
+        #endif
+    }
+}

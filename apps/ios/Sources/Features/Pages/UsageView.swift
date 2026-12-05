@@ -51,7 +51,7 @@ struct UsageView: View {
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
                         ForEach(UsageExportFormat.allCases, id: \.self) { format in
@@ -396,7 +396,7 @@ struct SessionUsageSheet: View {
             .ahFormGround()
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task {
                 guard let uid = session.row?.uid else { return }
                 let m = SessionUsageModel(api: session.api, uid: uid)
