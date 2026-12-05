@@ -698,6 +698,53 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
   await ctx.close();
 });
 
+for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
+  test(`iPad ${width}x${height}: the header is the title row and one quiet line under it, as the app's; a desktop pointer keeps its one row`, { skip, timeout: 90_000 }, async () => {
+    const uid = await session('iPad header');
+    const geometry = () =>
+      page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+        const head = box('.session-head')!;
+        const title = box('.session-title .name')!;
+        const meta = box('.session-head .session-meta')!;
+        const nav = box('.session-head .nav-group')!;
+        const eyebrow = document.querySelector('.session-title .eyebrow');
+        const pill = document.querySelector('.session-meta .pill');
+        const style = pill && getComputedStyle(pill);
+        return {
+          head: head.height,
+          below: meta.top >= title.bottom - 1,
+          clear: meta.right <= nav.left + 1,
+          eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none',
+          pillBackground: style ? style.backgroundColor : null,
+          pillBorder: style ? style.borderTopWidth : null,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+    const { ctx, page, errors } = await open({ viewport: { width, height }, hasTouch: true, isMobile: true }, uid);
+    await page.locator('.session-head .session-meta').waitFor();
+    const tablet = await geometry();
+    assert.equal(tablet.below, true, 'the quiet line is under the title');
+    assert.equal(tablet.clear, true, 'and clear of the controls');
+    assert.equal(tablet.eyebrowShown, false, 'the eyebrow moved into that line');
+    assert.equal(tablet.pillBackground, 'rgba(0, 0, 0, 0)', 'chips are words');
+    assert.equal(tablet.pillBorder, '0px');
+    assert.equal(tablet.overflow, false);
+    assert.ok(tablet.head < 100, `a two-line header, ${tablet.head}px`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+    // A pointer keeps the desktop header: its chips are chips, the eyebrow above the name.
+    const desk = await open({ viewport: { width, height } }, uid);
+    await desk.page.locator('.session-head .session-meta').waitFor();
+    const mouse = await desk.page.evaluate(() => {
+      const eyebrow = document.querySelector('.session-title .eyebrow');
+      return { eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none', metaDisplay: getComputedStyle(document.querySelector('.session-meta')!).display };
+    });
+    assert.deepEqual(mouse, { eyebrowShown: true, metaDisplay: 'contents' });
+    await desk.ctx.close();
+  });
+}
+
 test('phone: a table wider than the screen fades at the edge it can scroll to, and one that fits does not', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Wide tables');
   const { ctx, page, errors } = await open(phone, uid);
