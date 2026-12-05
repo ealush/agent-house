@@ -698,6 +698,25 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
   await ctx.close();
 });
 
+test('phone: a message has no row of buttons under it (the app has none); a tap opens its menu, with Copy in it', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Touch menus');
+  const { ctx, page, errors } = await open(phone, uid);
+  const reply = page.locator('.gui-feed > .msg.agent').last();
+  await reply.waitFor();
+  // Unseen and out of a finger's way, but still there for a screen reader.
+  for (const name of ['Copy message', 'More for this message']) {
+    const button = reply.getByRole('button', { name });
+    assert.equal(await button.evaluate((el) => { let o = 1; for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; }), 0, `${name} is not drawn`);
+    assert.equal(await button.evaluate((el) => getComputedStyle(el).pointerEvents), 'none', `${name} is not a target`);
+  }
+  await reply.locator('p').first().tap();
+  const menu = page.getByRole('menu', { name: 'The agent’s message' });
+  await menu.waitFor();
+  await menu.getByRole('menuitem', { name: 'Copy', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a finger swiping a reply’s paragraph to the right quotes that paragraph; your message swiped is reused; short or from the edge, nothing', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Swipes');
   const { ctx, page, errors } = await open(phone, uid);
