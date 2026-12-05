@@ -284,16 +284,27 @@ private struct PanelChrome: ViewModifier {
                         if sheet {
                             Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction)
                         } else {
+                            #if targetEnvironment(macCatalyst)
+                            // A Mac's panel closes with a plain glyph in its header, not a round glass disc.
+                            Button { withAnimation(.snappy(duration: 0.2)) { session.panel = nil } } label: { Image(systemName: "xmark") }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Close \(panel.title)")
+                                .help("Close \(panel.title)")
+                            #else
                             Button(role: .close) {
                                 withAnimation(.snappy(duration: 0.2)) { session.panel = nil }
                             }
                             .accessibilityLabel("Close \(panel.title)")
+                            #endif
                         }
                     }
                     // A bar glyph in the label color, as every other bar's is; the accent is
                     // for the one primary action.
                     .tint(.primary)
                 }
+                #if targetEnvironment(macCatalyst)
+                .sharedBackgroundVisibility(sheet ? .automatic : .hidden)
+                #endif
             }
     }
 }
@@ -628,6 +639,11 @@ private struct SessionHeader: View {
                             Image(systemName: "square.stack.3d.up")
                         }
                         Text(opening ? "Opening…" : "Review")
+                            #if targetEnvironment(macCatalyst)
+                            // In a narrow pane beside a side panel it wrapped a letter to a line.
+                            .lineLimit(1)
+                            .fixedSize()
+                            #endif
                     }
                     .font(.ah(.caption).weight(.medium))
                     .padding(.horizontal, 8)
