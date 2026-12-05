@@ -9,6 +9,8 @@ import { commenter, GitHubText, type ImageUrl } from './GitHubText.tsx';
 import { Dot, layerLine } from './Spine.tsx';
 
 const ms = (iso: string) => Date.parse(iso);
+/** "Nov 10, 2026", or nothing for a date GitHub didn't give (a bad one must not break the page). */
+const dayOf = (iso: string) => (Number.isFinite(ms(iso)) ? dayYear(ms(iso)) : '');
 
 /** "3h ago", "yesterday", "Oct 3", for a line that also says what happened. */
 export function ago(iso: string): string {
@@ -168,7 +170,7 @@ export function ContextCard({
             </span>
             <b>{commenter(g.author.login)}</b>
             <span>
-              opened it <Time iso={g.createdAt} text={dayYear(ms(g.createdAt))} /> <span className="faint">({span(g.createdAt)})</span>
+              opened it <Time iso={g.createdAt} text={dayOf(g.createdAt)} /> <span className="faint">({span(g.createdAt)})</span>
             </span>
             <span className="faint">
               · updated <Time iso={g.updatedAt} />
@@ -398,7 +400,7 @@ function HistoryBody({ ctx, stack, onNavigate }: { ctx: LayerContext | null; sta
   const shown = ctx.events.filter((e) => !quiet || !inStack(e));
   const days = new Map<string, ContextEvent[]>();
   for (const e of shown.toReversed()) {
-    const d = dayYear(ms(e.at));
+    const d = dayOf(e.at);
     days.set(d, [...(days.get(d) ?? []), e]);
   }
   return (
@@ -483,7 +485,7 @@ export function StackAbout({ api, stack, plan, image, onOpen, onPlan }: { api: R
               {commenter(started.who).slice(0, 1).toUpperCase()}
             </span>
             <span>
-              <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayYear(ms(started.at))} /> <span className="faint">({span(started.at)})</span>
+              <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayOf(started.at)} /> <span className="faint">({span(started.at)})</span>
             </span>
             <span className="faint">·</span>
           </>
