@@ -81,7 +81,7 @@ enum DebugHooks {
             let id = raw.dropFirst(4).trimmingCharacters(in: .whitespacesAndNewlines)
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
-            model?.perform(id)
+            model?.perform(CommandID(rawValue: id))
             trace("route cmd:\(id): \(model != nil)")
             return
         }
