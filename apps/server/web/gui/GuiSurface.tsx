@@ -56,12 +56,13 @@ const MORE_BLOCKS = 40;
 const time = (at: number) => (at ? clock(at) : '');
 
 /** Where you were reading in each session (SES-07): the message at the top of the room and how far below
- *  its top it sat; none at the end. Kept for the tab's life, a reload included. */
+ *  its top it sat; none at the end. Kept on this device (the app keeps it across a relaunch): a reload, a
+ *  closed tab and a PWA opened again included. */
 type Place = { seq: number; at: number };
 const PLACES = 'ah.places';
 const places: Map<string, Place> = (() => {
   try {
-    return new Map(JSON.parse(sessionStorage.getItem(PLACES) ?? '[]'));
+    return new Map(JSON.parse(localStorage.getItem(PLACES) ?? '[]'));
   } catch {
     return new Map();
   }
@@ -75,7 +76,7 @@ function keepPlace(key: string, place: Place | null) {
   clearTimeout(savingPlaces);
   savingPlaces = setTimeout(() => {
     try {
-      sessionStorage.setItem(PLACES, JSON.stringify([...places]));
+      localStorage.setItem(PLACES, JSON.stringify([...places]));
     } catch {}
   }, 300);
 }
