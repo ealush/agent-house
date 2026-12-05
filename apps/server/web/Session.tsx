@@ -34,6 +34,7 @@ const load = {
   fork: () => import('./ForkDialog.tsx'),
   continueIn: () => import('./ContinueDialog.tsx'),
   sendTo: () => import('./SendToDialog.tsx'),
+  sendLater: () => import('./SendLater.tsx'),
   snapshots: () => import('./Snapshots.tsx'),
 };
 const FilesPanel = lazyRetry(() => load.files().then((m) => ({ default: m.FilesPanel })));
@@ -42,6 +43,7 @@ const PreviewPanel = lazyRetry(() => load.preview().then((m) => ({ default: m.Pr
 const ForkDialog = lazyRetry(() => load.fork().then((m) => ({ default: m.ForkDialog })));
 const ForksDialog = lazyRetry(() => load.fork().then((m) => ({ default: m.ForksDialog })));
 const ContinueDialog = lazyRetry(() => load.continueIn().then((m) => ({ default: m.ContinueDialog })));
+const SendLater = lazyRetry(() => load.sendLater().then((m) => ({ default: m.SendLater })));
 const SendToDialog = lazyRetry(() => load.sendTo().then((m) => ({ default: m.SendToDialog })));
 const SnapshotsPanel = lazyRetry(() => load.snapshots().then((m) => ({ default: m.SnapshotsPanel })));
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
@@ -285,6 +287,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const [branching, setBranching] = useState(false);
   const [movingSpace, setMovingSpace] = useState(false);
   const [sending, setSending] = useState(false);
+  const [later, setLater] = useState(false);
   const [forksOpen, setForksOpen] = useState(false);
   /** The subagents dialog: closed, open, or open on a child (its ref or the call that spawned it). */
   const [subagents, setSubagents] = useState<{ open?: string } | null>(null);
@@ -921,6 +924,8 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     // Here on every device, so the menu is the same wherever it opens (the desktop header's pill is a shortcut to it).
     ...(w.branch ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
     ...(turns ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
+    // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
+    ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
     ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
     ...(w.feed && onStartSession && otherAgents.length > 0
       ? [
@@ -1483,6 +1488,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
           }}
         />
       )}
+      {later && <SendLater client={client} uid={w.uid} title={w.title || w.name} onClose={() => setLater(false)} />}
       {sending && (
         <SendToDialog
           client={client}
