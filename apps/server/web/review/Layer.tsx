@@ -907,7 +907,7 @@ export function LayerView({
         (gatesOk ? (
           <span className="glance-pill ok">Ready for {stack.trunk}</span>
         ) : onlyNeedsReview ? (
-          <span className="glance-pill ok">Clean · ready to approve & merge</span>
+          <span className="glance-pill ok">Clean · Needs your review</span>
         ) : firstBlocker ? (
           <span className="glance-pill warn">{firstBlocker.detail ?? firstBlocker.label}</span>
         ) : null)}
@@ -1333,6 +1333,12 @@ export function LayerView({
           {tab === 'findings' && (
             <>
               {banner}
+              <div className="layer-actions">
+                <button type="button" className="btn" onClick={(e) => onReviewer(e.currentTarget)}>
+                  <Icon name="sparkle" size={14} /> Ask Reviewer{attached > 0 ? ` (${attached})` : ''}
+                </button>
+                {secondary}
+              </div>
               {contextCard}
               {about}
               <h3 ref={(el) => void (findingsRef.current = el)} className="card-label">Comments & Findings{count ? ` · ${count}` : ''}</h3>

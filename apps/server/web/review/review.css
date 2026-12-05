@@ -5727,3 +5727,9 @@ button.findings-label {
   color: var(--muted);
   font-size: var(--type-13);
 }
+.layer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
