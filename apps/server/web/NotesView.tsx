@@ -15,6 +15,7 @@ import { holdKeyboard } from './keepKeyboard.ts';
 import { usePressMenu, type PressItem } from './PressMenu.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 import { announce } from './announce.ts';
+import { copyText } from './selection.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
@@ -104,6 +105,7 @@ export function noteRowItems(note: Note, book: NotesBook, o: { open: (ask?: Note
         ] satisfies PressItem[])
       : []),
     { label: note.project ? `Space: ${folder(note.project.path)}…` : 'File Under a Space…', icon: 'files', run: () => o.open('project') },
+    ...(ready ? [{ label: 'Copy Text', icon: 'copy', run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) } satisfies PressItem] : []),
     { label: 'Duplicate', icon: 'copy', run: () => void book.duplicate(note.id) },
     { label: 'Delete', icon: 'trash', danger: true, run: o.remove },
   ];
@@ -425,6 +427,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             ...(canShare ? [{ label: 'Share Link…', icon: 'share' as const, off: !note.synced, run: () => shareLink(`${location.origin}/#notes/${note.id}`, noteTitle(note)) }] : []),
             { label: note.project ? `Space: ${note.project.path.split('/').pop()}…` : 'File Under a Space…', icon: 'files', run: () => setSheet('project') },
             null,
+            { label: 'Copy Text', icon: 'copy', off: !ready, run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) },
             {
               label: 'Duplicate',
               icon: 'copy',
