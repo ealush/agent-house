@@ -107,6 +107,16 @@ test("phone: Search's tap puts the keyboard in its field within the tap; its tit
   // The line under the title says what it searches, as the app's does, not the Inbox's counts.
   assert.equal(await page.locator('.tagline').first().innerText(), 'Sessions, History and what was said, on every host.');
   await page.locator('.search-lists .rows .row', { hasText: 'Fix the login redirect' }).waitFor();
+  // The field is at the bottom, in the tab bar's place (the app's): under the results, the bar away.
+  const at = await page.evaluate(() => {
+    const f = document.querySelector('.inbox-search')!.getBoundingClientRect();
+    const list = document.querySelector('.search-lists')!.getBoundingClientRect();
+    const dock = document.querySelector('.tabdock');
+    return { gap: innerHeight - f.bottom, underResults: f.top >= list.top, dock: dock ? getComputedStyle(dock).display : 'none' };
+  });
+  assert.ok(at.gap >= 0 && at.gap < 40, `the field rests on the bottom edge: ${JSON.stringify(at)}`);
+  assert.equal(at.underResults, true);
+  assert.equal(at.dock, 'none');
   await shot(page, 'tabs-search-phone.png');
 
   await page.getByRole('button', { name: 'Cancel' }).tap();
