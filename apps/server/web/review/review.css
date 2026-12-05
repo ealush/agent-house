@@ -5767,3 +5767,7 @@ button.findings-label {
   padding-inline: 14px;
   font-size: var(--type-15);
 }
+
+:root[data-touch] .finding-actions .review-select {
+  padding-right: 32px;
+}
