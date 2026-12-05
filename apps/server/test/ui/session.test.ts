@@ -698,6 +698,35 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
   await ctx.close();
 });
 
+test('phone: a table wider than the screen fades at the edge it can scroll to, and one that fits does not', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Wide tables');
+  const { ctx, page, errors } = await open(phone, uid);
+  await page.locator('.gui-feed .msg').first().waitFor();
+  const fades = await page.evaluate(async () => {
+    const make = (cells: number) => {
+      const host = document.createElement('div');
+      host.className = 'gui';
+      host.style.cssText = 'position:fixed;left:0;top:0;width:300px;z-index:99';
+      host.innerHTML = `<div class="md-table"><table><tr>${'<td>a long cell of words</td>'.repeat(cells)}</tr></table></div>`;
+      document.body.append(host);
+      return host.querySelector<HTMLElement>('.md-table')!;
+    };
+    const read = (el: HTMLElement) => ({ start: getComputedStyle(el).getPropertyValue('--table-fade-start'), end: getComputedStyle(el).getPropertyValue('--table-fade-end') });
+    const wide = make(8);
+    const fits = make(1);
+    await new Promise((r) => setTimeout(r, 200));
+    const atStart = read(wide);
+    wide.scrollLeft = wide.scrollWidth;
+    await new Promise((r) => setTimeout(r, 200));
+    return { atStart, atEnd: read(wide), fits: read(fits) };
+  });
+  assert.deepEqual(fades.atStart, { start: '0px', end: '28px' }, 'more to the right at the start');
+  assert.deepEqual(fades.atEnd, { start: '28px', end: '0px' }, 'more to the left at the end');
+  assert.deepEqual(fades.fits, { start: '0px', end: '0px' }, 'nothing to scroll, nothing faded');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a message has no row of buttons under it (the app has none); a tap opens its menu, with Copy in it', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Touch menus');
   const { ctx, page, errors } = await open(phone, uid);
