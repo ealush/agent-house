@@ -1956,9 +1956,16 @@ private struct InboxMacActions: View {
                 .tint(theme.text2)
                 .accessibilityLabel("Group By")
                 .help("Group By")
-            Button { scene.perform("new-session") } label: { Label("New Session", systemImage: "plus") }
-                .buttonStyle(.bordered)
-                .help("New Session")
+            // The page's primary action in the text color, as Review's Start a Review and the phone's.
+            Button { scene.perform("new-session") } label: {
+                Label("New Session", systemImage: "plus")
+                    .font(.ah(.body).weight(.medium))
+                    .foregroundStyle(theme.background)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Capsule().fill(theme.text))
+            }
+            .buttonStyle(.plain)
+            .help("New Session")
         }
         .font(.ah(.body))
         .fixedSize()
