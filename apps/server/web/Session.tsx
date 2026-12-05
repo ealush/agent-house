@@ -53,7 +53,7 @@ import { runCommand } from './shortcuts.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { Glide } from './Glide.tsx';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
-import { SheetBar } from './sheet.tsx';
+import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
@@ -897,7 +897,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   ).filter(([, , , shown]) => shown);
   // Picking a tab moves the others too: the open one shows its name.
   // On a phone the strip is where panels open: the menu leaves out the ones it shows.
-  const onStrip = (id: Panel) => narrow && mobileTabs.some(([t]) => t === id);
+  const onStrip = (_id: Panel) => false;
   useTabFlow(tabRow, `${mobileTabs.map(([id]) => id).join(' ')} ${tab}`);
   // The ··· menu (AhMenu): what this session can do, each item also a command (the palette, chords).
   const go = (fn: () => void) => () => {
@@ -1065,7 +1065,9 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   ) : null;
 
   const mobileGlass = narrow || touchScreen;
-  const floatGlass = mobileGlass && view === 'gui' && tab === 'main';
+  // On a phone a panel is a sheet over the session (the app's), which stays under it: the page is always the session.
+  const pageTab = narrow ? 'main' : tab;
+  const floatGlass = mobileGlass && view === 'gui' && pageTab === 'main';
   return (
     <>
       <MobileOverlay enabled={mobileGlass} edge="top" floating={floatGlass}>
@@ -1269,19 +1271,6 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         </div>
       </header>
 
-      {narrow && (
-        <div className="seg-tabs" role="tablist" data-rove ref={tabRow}>
-          <Glide match=".on" className="thumb" />
-          {mobileTabs.map(([id, icon, label]) => (
-            <button key={id} data-tab={id} role="tab" aria-selected={tab === id} aria-label={label} className={`tab-icon ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>
-              <Icon name={icon} size={18} />
-              <span className="tab-label">{label}</span>
-              {id === 'queue' && w.queued > 0 && <span className="badge">{w.queued}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-
       {(() => {
         const subSessions = w.supervision?.role === 'chief' ? hostWindows.filter((x) => x.supervision?.managedBy === w.uid) : [];
         const manager = w.supervision?.managedBy ? hostWindows.find((x) => x.uid === w.supervision!.managedBy) : undefined;
@@ -1345,7 +1334,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
               ref={surface}
               w={w}
               client={client}
-              hidden={tab !== 'main'}
+              hidden={pageTab !== 'main'}
               showKeys={showKeys}
               onAnswer={onAnswer}
               onReply={focusInput}
@@ -1359,8 +1348,13 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
               onOpenSession={onOpenKey ? openHostSession : undefined}
             />
           </Suspense>
-          {tab !== 'main' && <div className="session-main" style={{ minHeight: 0 }}>{panelView(tab)}</div>}
-          {view === 'gui' && tab !== 'terminal' && (
+          {!narrow && tab !== 'main' && <div className="session-main" style={{ minHeight: 0 }}>{panelView(tab)}</div>}
+          {narrow && tab !== 'main' && (
+            <Sheet label={tab === 'terminal' ? 'Terminal' : L(`panel-${tab}`)} className="panel-sheet" onClose={() => setTab('main')}>
+              <div className="session-main" style={{ minHeight: 0, flex: 1 }}>{panelView(tab)}</div>
+            </Sheet>
+          )}
+          {view === 'gui' && pageTab !== 'terminal' && (
             <MobileOverlay enabled={mobileGlass} edge="bottom" floating={floatGlass}>
             <ComposerBar ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
