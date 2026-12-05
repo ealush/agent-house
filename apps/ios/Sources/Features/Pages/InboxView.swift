@@ -53,6 +53,13 @@ struct InboxView: View {
         // and the Inbox stays what needs you while it's open.
         let phone = scene.narrow
         let searching = scene.searchOpen && !phone
+        // A Mac has one search field, the sidebar's (⌘K jumps; "Show all results" and ⇧⌘F open the
+        // Inbox's history search): this one shows only while that search is open.
+        #if targetEnvironment(macCatalyst)
+        let showsSearchField = searching
+        #else
+        let showsSearchField = true
+        #endif
         ScrollViewReader { proxy in
         List {
             Section {
@@ -61,7 +68,7 @@ struct InboxView: View {
                 // stays open (a session opened from it comes back to it) until Cancel.
                 // Going up under the bar, it folds away (smaller, blurred, then gone): tucked, it
                 // showed through the bar's glass whole.
-                if !phone {
+                if !phone && showsSearchField {
                     FoldingSearch(fold: fold, height: searchRow, barEnd: barEnd) {
                         AhSearchField(text: $search.query.q, prompt: "Sessions, history, what was said", focused: $searchFocused, onCancel: searching ? { closeSearch() } : nil)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
