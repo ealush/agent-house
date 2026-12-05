@@ -14,6 +14,7 @@ struct SceneSheet: View {
         case .fork(let key): sessionSheet(key) { ForkSheet(scene: scene, session: $0) }
         case .forks(let key): sessionSheet(key) { ForksSheet(scene: scene, session: $0) }
         case .sendTo(let key): sessionSheet(key) { SendToSheet(scene: scene, session: $0) }
+        case .sendLater(let key): sessionSheet(key) { SendLaterSheet(scene: scene, session: $0) }
         case .continueIn(let key, let preset): sessionSheet(key) { ContinueSheet(scene: scene, session: $0, preset: preset) }
         case .lineage(let key): sessionSheet(key) { LineageSheet(scene: scene, session: $0) }
         case .branch(let key): sessionSheet(key) { BranchSheet(scene: scene, session: $0) }
