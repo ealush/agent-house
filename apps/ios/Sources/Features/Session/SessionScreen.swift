@@ -69,7 +69,13 @@ struct SessionScreen: View {
                     }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
+                #if targetEnvironment(macCatalyst)
+                // Never wider than the window leaves room for: at the window's smallest, a panel
+                // opened from a link or a restored window ran off its right edge.
+                .frame(width: screenWidth > 0 ? min(scene.workspace.panelWidth, max(SidePanel.narrowest, screenWidth - 300)) : scene.workspace.panelWidth)
+                #else
                 .frame(width: scene.workspace.panelWidth)
+                #endif
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
