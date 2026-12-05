@@ -65,11 +65,13 @@ struct JobsView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                    .macFlat()
                 ToolbarItem(placement: .primaryAction) {
                     Button { editing = JobEditing(job: nil) } label: { Image(systemName: "plus") }
                         .accessibilityLabel("New Job")
                         .help("New Job")
                 }
+                .macFlat()
             }
             .task { await model.load() }
             // The stream carries the summary; the list follows it.

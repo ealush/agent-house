@@ -71,6 +71,7 @@ struct UsageView: View {
                     .help("Read the Transcripts Again")
                     .disabled(model.refreshing)
                 }
+                .macFlat()
             }
             .task(id: model.period) { await model.load() }
             .refreshable { await model.refresh() }
