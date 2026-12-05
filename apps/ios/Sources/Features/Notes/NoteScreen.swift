@@ -214,6 +214,7 @@ private struct NoteHeader: View {
                     Button { scene.perform("toggle-sidebar") } label: { Image(systemName: "sidebar.left").headerGlyph() }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Show Sidebar")
+                        .help("Show Sidebar")
                 }
                 Image(systemName: "note.text")
                     .font(.system(size: 18, weight: .semibold))

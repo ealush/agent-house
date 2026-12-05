@@ -311,6 +311,7 @@ private struct FilesPanel: View {
                 }
                 .tint(.primary)
                 .accessibilityLabel("Folder actions")
+                .help("Folder actions")
             }
         }
         .task { await model.open(cwd) }
@@ -366,6 +367,7 @@ private struct FilesPanel: View {
             Button { Task { await model.up() } } label: { Image(systemName: "chevron.up") }
                 .disabled(model.listing?.parent == nil)
                 .accessibilityLabel("Enclosing folder")
+                .help("Enclosing folder")
             Menu {
                 ForEach(Array(crumbs.dropLast().reversed().enumerated()), id: \.offset) { _, crumb in
                     Button { Task { await model.open(crumb.path) } } label: {
@@ -875,6 +877,7 @@ private struct QueuePanel: View {
                             Image(systemName: "pencil")
                         }
                         .accessibilityLabel("Edit")
+                        .help("Edit")
                     }
                 }
                 .moveDisabled(item.from != nil)
@@ -921,6 +924,7 @@ private struct QueuePanel: View {
                 if !session.awaitingGate {
                     Button { Task { await session.queue.steer(item) } } label: { Image(systemName: "paperplane").foregroundStyle(theme.muted) }
                         .accessibilityLabel("Send Again")
+                        .help("Send Again")
                 }
                 Button { Task { await session.queue.cancel(item) } } label: { Image(systemName: "xmark").foregroundStyle(theme.muted) }
                     .accessibilityLabel("Let Go")
@@ -1078,6 +1082,7 @@ private struct SnapshotsPanel: View {
                 .ahHover()
                 .foregroundStyle(theme.faint)
                 .accessibilityLabel("Dismiss")
+                .help("Dismiss")
         }
         .padding(12)
         .background(theme.done.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1287,6 +1292,7 @@ private struct PreviewPanel: View {
                 Button { browser.view?.goBack() } label: { Image(systemName: "chevron.backward") }
                     .disabled(!browser.canGoBack)
                     .accessibilityLabel("Back")
+                    .help("Back")
                 Button { browser.view?.goForward() } label: { Image(systemName: "chevron.forward") }
                     .disabled(!browser.canGoForward)
                     .accessibilityLabel("Forward")

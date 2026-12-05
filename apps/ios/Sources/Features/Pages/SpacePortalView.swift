@@ -403,6 +403,7 @@ struct SpaceNotesContent: View {
                         Button { scene.sheet = .noteDelete(note.id) } label: { Image(systemName: "trash") }
                             .tint(theme.danger)
                             .accessibilityLabel("Delete")
+                            .help("Delete")
                     }
                     .ahRow()
                 }

@@ -68,6 +68,7 @@ struct JobsView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button { editing = JobEditing(job: nil) } label: { Image(systemName: "plus") }
                         .accessibilityLabel("New Job")
+                        .help("New Job")
                 }
             }
             .task { await model.load() }
@@ -472,6 +473,7 @@ struct JobEditor: View {
                         ForEach(projects.prefix(20), id: \.self) { path in Button((path as NSString).lastPathComponent) { draft.cwd = path } }
                     } label: { Image(systemName: "folder") }
                         .accessibilityLabel("Spaces")
+                        .help("Spaces")
                 }
             }
             TextField("What to ask", text: $draft.prompt, prompt: Text("Run the test suite and fix what fails."), axis: .vertical).lineLimit(3...10)

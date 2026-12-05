@@ -353,6 +353,7 @@ private struct SessionHeader: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Show Sidebar")
+                    .help("Show Sidebar")
                 }
                 AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: desktopSingleRow ? 20 : 24)
                     .modifier(PaneDragHandle(pane: pane))

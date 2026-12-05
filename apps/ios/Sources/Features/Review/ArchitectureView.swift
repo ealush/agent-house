@@ -31,6 +31,7 @@ struct ArchitectureSection: View {
                         Button { zoom = max(0.5, zoom - 0.25) } label: { Image(systemName: "minus.magnifyingglass") }
                             .keyboardShortcut("-", modifiers: .command)
                             .accessibilityLabel("Zoom out")
+                            .help("Zoom out")
                         Button { zoom = min(2, zoom + 0.25) } label: { Image(systemName: "plus.magnifyingglass") }
                             .keyboardShortcut("=", modifiers: .command)
                             .accessibilityLabel("Zoom in")

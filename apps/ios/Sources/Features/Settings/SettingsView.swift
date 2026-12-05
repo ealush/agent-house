@@ -843,6 +843,7 @@ private struct ShortcutRow: View {
                             Image(systemName: "arrow.uturn.backward")
                         }
                         .accessibilityLabel("Reset to the default")
+                        .help("Reset to the default")
                     }
                 }
                 .buttonStyle(.borderless)
