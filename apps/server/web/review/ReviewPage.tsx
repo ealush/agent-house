@@ -5,6 +5,7 @@ import { parsePullLink, parseReviewHash, reviewApi, reviewHash, STATUS_WORD, ton
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
+import { Swipe, type SwipeAction } from '../Swipe.tsx';
 import { Popover } from '../ModelPicker.tsx';
 import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
 import { canShare } from '../share.ts';
@@ -288,8 +289,14 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
               const isRemoving = removing.has(s.id);
               const allReviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview' || x.status === 'fixing');
               const stackReady = !!s.readyToMerge && allReviewed;
+              // Swiped left on a phone, as the app's rows: Merge (while something is open to merge) and Remove.
+              const swipes: SwipeAction[] = [
+                ...(s.merged < s.layers && !isRemoving && fetching === null ? [{ label: 'Merge', icon: 'branch' as const, tone: 'accent' as const, run: () => void startMerge(s) }] : []),
+                ...(isRemoving ? [] : [{ label: 'Remove', icon: 'trash' as const, tone: 'danger' as const, run: () => void removeStack(s) }]),
+              ];
               return (
                 <li key={s.id} className={`stack-card-wrap${isRemoving ? ' removing' : ''}`}>
+                  <Swipe actions={swipes}>
                   <button className="stack-card" disabled={isRemoving} onClick={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)}>
                     <span className="stack">
                       <span className="name">{s.title}</span>
@@ -381,6 +388,7 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
                       </button>
                     </span>
                   </div>
+                  </Swipe>
                 </li>
               );
             })}
