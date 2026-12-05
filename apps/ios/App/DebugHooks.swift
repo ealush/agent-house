@@ -15,7 +15,7 @@ import UIKit
 ///   copy of the app (an installed one) would get the link.
 /// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
 ///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
-/// - `cmd:appearance:<light|dark|system>` sets the look; `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
+/// - `cmd:review-tab:<overview|changes|conversation|history>` opens a tab of the layer on screen; `cmd:appearance:<light|dark|system>` sets the look; `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -92,6 +92,12 @@ enum DebugHooks {
             }
             #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            // `cmd:inbox-key:down|up` moves the Inbox's keyboard highlight as the arrow keys do.
+            if id.hasPrefix("inbox-key:") {
+                NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.inboxKey"), object: String(id.dropFirst(10)))
+                trace("route inbox key \(id.dropFirst(10))")
+                return
+            }
             // `cmd:review-tab:changes` opens that tab of the layer on screen (after a review/<stack>/<pr> route).
             if id.hasPrefix("review-tab:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.reviewTab"), object: String(id.dropFirst(11)))
