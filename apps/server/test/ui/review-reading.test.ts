@@ -41,7 +41,7 @@ test('phone: a layer that came back opens on what changed since your review; a f
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
   await tabs.waitFor({ timeout: 20_000 });
-  await on(tabs, 'Diff', 'a re-review starts on the diff');
+  await on(tabs, 'Changes', 'a re-review starts on the diff');
   await on(page.getByRole('tablist', { name: 'Diff' }), 'Since review', 'its diff is since your review');
   // What came back, said where you read it, over the lines that changed.
   await page.locator('.layer-tab .layer-band', { hasText: /changed since your review|since your review/ }).waitFor();
@@ -55,7 +55,7 @@ test('phone: a layer that came back opens on what changed since your review; a f
   // And back: the one that came back opens on its diff again.
   await page.getByRole('button', { name: /^Previous layer/ }).tap();
   await until(async () => /\/2$/.test(page.url()), 20_000, 'on #2');
-  await on(tabs, 'Diff', 'back on the diff');
+  await on(tabs, 'Changes', 'back on the diff');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -334,7 +334,7 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
   const card = page.locator('li.finding', { hasText: 'Name the bound' });
   await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).tap();
-  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Changes', selected: true }).count()) === 1, 10_000, 'on the diff');
   const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
   await line.waitFor({ timeout: 20_000 });
   await until(async () => line.evaluate((el) => el === document.activeElement), 10_000, 'the line has focus');
@@ -374,7 +374,7 @@ test('phone: Overview says what changed, by folder and size, and a file opens in
   assert.deepEqual(await changed.locator('.inv-file .inv-name').allInnerTexts(), ['big.ts', 'README.md']);
   if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-what-changed.png') }));
   await changed.getByRole('button', { name: /^README\.md/ }).tap();
-  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Changes', selected: true }).count()) === 1, 10_000, 'on the diff');
   const head = page.locator('.review-diff section[data-path="README.md"] .diff-file');
   await until(async () => head.evaluate((el) => el === document.activeElement), 10_000, "README.md's header has focus");
   assert.deepEqual(errors, []);
@@ -444,7 +444,7 @@ test('desktop: a long file shows its first 300 lines, then all on asking, and it
 test('phone: a long file’s header stays pinned under the title bar while you read it', { skip, timeout: 120_000 }, async () => {
   await deepFinding();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
-  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff' }).tap();
+  await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Changes' }).tap();
   await page.locator('.review-diff section[data-path="big.ts"]').waitFor({ timeout: 20_000 });
   const p = await pinned(page, async () => 0);
   assert.ok(p.top >= 0 && p.top < 80, `big.ts's header is at the top of the screen (${Math.round(p.top)})`);
@@ -578,18 +578,18 @@ test('phone: Architecture sits in the overview, and a removed line opens in the 
   if (shots) await page.waitForTimeout(300).then(async () => (await arch.scrollIntoViewIfNeeded(), page.screenshot({ path: join(shots, 'phone-architecture.png') })));
   // users.ts drops oldHelper: that removed line (6 on the old side), in the diff.
   await arch.locator('.arch-claim', { hasText: 'oldHelper is gone from users.ts' }).getByRole('button', { name: /^Go to users\.ts:6, removed/ }).tap();
-  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Diff', selected: true }).count()) === 1, 10_000, 'on the diff');
+  await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Changes', selected: true }).count()) === 1, 10_000, 'on the diff');
   const line = page.locator('.review-diff section[data-path="src/routes/users.ts"] .dl.del[data-o="6"]');
   await until(async () => (await line.count()) === 1 && (await line.evaluate((el) => el === document.activeElement)), 20_000, 'the line has focus');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('phone: a strip of the stack’s layers stays under the header on Diff and Comments: where you are, and a tap to another', { skip, timeout: 120_000 }, async () => {
+test('phone: a strip of the stack’s layers stays under the header on Changes and Conversation: where you are, and a tap to another', { skip, timeout: 120_000 }, async () => {
   await fetched(2);
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'dark');
   const tabs = page.getByRole('tablist', { name: 'Layer' });
-  for (const tab of ['Diff', 'Comments']) {
+  for (const tab of ['Changes', 'Conversation']) {
     await tabs.getByRole('tab', { name: new RegExp(`^${tab}`) }).tap();
     const strip = page.getByRole('navigation', { name: 'Layers in this stack' });
     await strip.waitFor({ timeout: 20_000 });

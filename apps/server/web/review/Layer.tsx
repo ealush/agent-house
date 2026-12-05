@@ -1313,8 +1313,8 @@ export function LayerView({
           onChange={setTab}
           options={[
             ['findings', <>Overview{count ? <span className="count"> {count}</span> : null}</>],
-            ['diff', 'Diff'],
-            ['talk', <>Comments{said ? <span className="count"> {said}</span> : null}</>],
+            ['diff', 'Changes'],
+            ['talk', <>Conversation{said ? <span className="count"> {said}</span> : null}</>],
             ['history', 'History'],
           ]}
         />
