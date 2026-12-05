@@ -15,6 +15,7 @@ import UIKit
 ///   copy of the app (an installed one) would get the link.
 /// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
 ///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
+/// - `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -73,6 +74,17 @@ enum DebugHooks {
     }
 
     static func route() {
+        if let folder = snapshotFolder,
+           let raw = try? String(contentsOf: folder.appendingPathComponent("route"), encoding: .utf8),
+           raw.hasPrefix("cmd:") {
+            // `cmd:<command id>` runs a command (go-jobs, new-note, switcher…) as its menu item does.
+            let id = raw.dropFirst(4).trimmingCharacters(in: .whitespacesAndNewlines)
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            model?.perform(id)
+            trace("route cmd:\(id): \(model != nil)")
+            return
+        }
         guard let folder = snapshotFolder,
               let text = try? String(contentsOf: folder.appendingPathComponent("route"), encoding: .utf8),
               let link = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap(AppLink.init(url:)) else {
