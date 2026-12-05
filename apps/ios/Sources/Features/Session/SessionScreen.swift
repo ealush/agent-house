@@ -31,6 +31,19 @@ struct SessionScreen: View {
     /// The conversation's least width beside a panel; past it, the sidebar makes way.
     static let roomBesidePanel: CGFloat = 460
 
+    /// The sidebar makes way while a panel leaves the conversation less than `roomBesidePanel`,
+    /// and comes back when the panel closes.
+    private func makeRoomForPanel(open: Bool) {
+        guard !narrow, pane == nil else { return }
+        if open, scene.workspace.sidebarVisible, screenWidth - scene.workspace.panelWidth < Self.roomBesidePanel {
+            scene.workspace.sidebarVisible = false
+            hidSidebarForPanel = true
+        } else if !open, hidSidebarForPanel {
+            hidSidebarForPanel = false
+            scene.workspace.sidebarVisible = true
+        }
+    }
+
     private var narrow: Bool { sizeClass == .compact || scene.narrow }
     /// How wide the conversation and its composer grow on a big screen: past this, lines get
     /// too long to read.
@@ -72,7 +85,7 @@ struct SessionScreen: View {
                 #if targetEnvironment(macCatalyst)
                 // Never wider than the window leaves room for: at the window's smallest, a panel
                 // opened from a link or a restored window ran off its right edge.
-                .frame(width: screenWidth > 0 ? min(scene.workspace.panelWidth, max(SidePanel.narrowest, screenWidth - 300)) : scene.workspace.panelWidth)
+                .frame(width: screenWidth > 0 ? min(scene.workspace.panelWidth, max(SidePanel.narrowest, screenWidth - Self.roomBesidePanel)) : scene.workspace.panelWidth)
                 #else
                 .frame(width: scene.workspace.panelWidth)
                 #endif
@@ -97,16 +110,10 @@ struct SessionScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
-        .onChange(of: session.panel != nil) { _, open in
-            guard !narrow, pane == nil else { return }
-            if open, scene.workspace.sidebarVisible, screenWidth - scene.workspace.panelWidth < Self.roomBesidePanel {
-                scene.workspace.sidebarVisible = false
-                hidSidebarForPanel = true
-            } else if !open, hidSidebarForPanel {
-                hidSidebarForPanel = false
-                scene.workspace.sidebarVisible = true
-            }
-        }
+        .onChange(of: session.panel != nil) { _, open in makeRoomForPanel(open: open) }
+        // A window narrowed (or opened narrow, or restored with a panel out) gets the same rule.
+        .onChange(of: screenWidth) { _, _ in makeRoomForPanel(open: session.panel != nil) }
+        .onAppear { makeRoomForPanel(open: session.panel != nil) }
         // A Markdown file you tap reads as a page; here, under the host's files, so its
         // pictures load and its other files open as they do from the conversation.
         .markdownDocument($document) { [hub = session.hub, key = session.key] path in try await hub.client(forKey: key).file(path) }
