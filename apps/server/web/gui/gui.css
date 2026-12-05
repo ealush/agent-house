@@ -1076,9 +1076,10 @@
 .gui .widget {
   position: relative;
   padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--line-2);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  /* As the app's WidgetView: a card of the raised colour with no edge; only a toned card has one. */
+  border: 1px solid transparent;
+  background: var(--raised);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1091,16 +1092,15 @@
 }
 
 .gui .widget-card.tone-success {
-  border-color: color-mix(in srgb, var(--done) 40%, transparent);
+  border-color: color-mix(in srgb, var(--done) 50%, transparent);
 }
 
 .gui .widget-card.tone-warning {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
+  border-color: color-mix(in srgb, var(--limited) 50%, transparent);
 }
 
 .gui .widget-card.tone-danger {
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
 }
 
 .gui .widget-actions,
