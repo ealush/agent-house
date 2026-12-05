@@ -1831,6 +1831,7 @@ struct LayerView: View {
                 Image(systemName: "ellipsis").foregroundStyle(theme.muted).frame(width: 32, height: 30).contentShape(Rectangle())
             }
             .accessibilityLabel("More for \(name)")
+            .help("More for \(name)")
         }
     }
 
@@ -2867,6 +2868,7 @@ private struct FindingRow: View {
             Image(systemName: "ellipsis").foregroundStyle(theme.muted).frame(width: 26, height: 20).contentShape(Rectangle())
         }
         .accessibilityLabel("More for \(finding.title)")
+        .help("More for \(finding.title)")
     }
 
     @ViewBuilder

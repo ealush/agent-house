@@ -259,6 +259,7 @@ private struct NoteHeader: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(doc.preview ? "Edit" : "Preview")
+            .help(doc.preview ? "Edit" : "Preview")
                 .accessibilityIdentifier("note-preview-toggle")
                 Menu {
                     NoteMenuItems(scene: scene, id: id)

@@ -1324,6 +1324,7 @@ private struct PreviewPanel: View {
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 .accessibilityLabel(browser.loading ? "Stop loading" : "Reload")
+        .help(browser.loading ? "Stop loading" : "Reload")
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 14)
