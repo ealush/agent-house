@@ -779,8 +779,8 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onPick
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
-      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onOpen={(pr) => onOpen(pr)} onPlan={() => setReading(true)} />
       <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
+      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onOpen={(pr) => onOpen(pr)} onPlan={() => setReading(true)} />
       {narrow ? (
         <Spine stack={stack} pr={null} onPick={onOpen} />
       ) : (
