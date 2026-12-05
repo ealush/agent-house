@@ -812,6 +812,15 @@ final class SceneModel {
 
     /// The window's name in Stage Manager, the app switcher and the Mac's Window menu: the
     /// session in front, else the page.
+    /// The project of the session the window shows (the title bar's second line, as Mail and Xcode
+    /// show a document's place); empty elsewhere.
+    var windowSubtitle: String {
+        let key: String?
+        if workspace.layout != nil { key = workspace.focusedKey } else if case .session(let k) = route { key = k } else { key = nil }
+        guard let key, noteTitle(key) == nil else { return "" }
+        return hub?.row(key)?.dto.project ?? ""
+    }
+
     var windowTitle: String {
         if workspace.layout != nil {
             guard let key = workspace.focusedKey else { return "New Pane" }

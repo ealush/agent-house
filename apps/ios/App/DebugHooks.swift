@@ -123,6 +123,12 @@ enum DebugHooks {
             trace("app menu \(appMenu.value(forKey: "title") ?? "-"): \(titles.joined(separator: " | "))")
         }
         #endif
+        #if targetEnvironment(macCatalyst)
+        // What the title bar says (it can't be captured unattended): each window's title and subtitle.
+        for (index, scene) in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).enumerated() {
+            trace("window-\(index + 1) title '\(scene.title ?? "")' subtitle '\(scene.subtitle)' titlebar toolbar \(scene.titlebar?.toolbar != nil) style \(scene.titlebar?.toolbarStyle.rawValue ?? -1) titleVisibility \(scene.titlebar?.titleVisibility.rawValue ?? -1)")
+        }
+        #endif
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow ?? ($0 as? UIWindowScene)?.windows.first }
         for (index, window) in windows.enumerated() {
