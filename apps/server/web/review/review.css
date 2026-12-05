@@ -1714,6 +1714,7 @@
 
 .layer-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -5719,4 +5720,10 @@ button.findings-label {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+.layer-by {
+  margin: 2px 0 0;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: var(--type-13);
 }
