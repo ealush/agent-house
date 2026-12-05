@@ -319,6 +319,8 @@ enum CommandCatalog {
         Command("open-link", .navigate, "Open link from clipboard", "Go to the place an ah link names: a session, a message, a page or a Settings section.", terms: ["url", "deep link", "paste"]),
         Command("continue-in", .session, "Continue in another agent…", "Carry this conversation on in another agent (or fork it): see what carries over and what doesn't before it starts. The original stays as it is.", terms: ["handoff", "hand off", "switch agent", "harness", "portable", "codex", "claude"]),
         Command("session-usage", .session, "Usage of this conversation", "Its tokens per model and an estimate at list price, from its agent's own transcript.", terms: ["tokens", "cost", "quota"]),
+        Command("open-in-review", .session, "Open in Review", "Open this session's branch in Review, or start a review of it.", chords: [c("r", meta: true, alt: true)], terms: ["stack", "pull request", "pr", "diff"]),
+        Command("dictate", .session, "Dictate", "Start dictating into the message box; again to stop and write what was heard.", chords: [c("v", ctrl: true, alt: true)], terms: ["voice", "microphone", "speech", "talk"]),
         Command("conversation-lineage", .session, "Conversation lineage", "Every conversation this one came from or went on to, across agents, and how each was carried.", terms: ["lineage", "history", "family", "parent", "origin"]),
         Command("focus-follows-pointer", .workspace, "Focus follows the pointer", "With a trackpad or mouse, hovering over a pane makes it the focused one. Again to turn it off.", terms: ["hover", "mouse", "trackpad", "focus"]),
         // Notes (scratchpads): Markdown of your own, a session with no agent behind it.
@@ -375,7 +377,7 @@ enum CommandCatalog {
         "interrupt": "stop.circle", "send-now": "paperplane", "clear-queue": "trash", "pick-model": "cpu", "pick-effort": "speedometer",
         "copy-last": "doc.on.doc", "jump-latest": "arrow.down.to.line", "browse-messages": "text.bubble", "switch-branch": "arrow.triangle.branch",
         "continue-in": "arrow.turn.down.right", "conversation-lineage": "point.3.connected.trianglepath.dotted",
-        "rename": "pencil", "fork": "arrow.branch", "send-to": "arrowshape.turn.up.right", "pin": "pin", "panel-diff": "plusminus",
+        "rename": "pencil", "open-in-review": "square.stack.3d.up", "dictate": "mic", "fork": "arrow.branch", "send-to": "arrowshape.turn.up.right", "pin": "pin", "panel-diff": "plusminus",
         "panel-files": "folder", "panel-chat": "bubble.left.and.bubble.right", "panel-queue": "list.bullet.rectangle", "panel-snapshots": "clock.arrow.circlepath",
         "panel-preview": "safari", "panel-stack": "square.stack.3d.up", "panel-terminal": "terminal", "session-menu": "ellipsis", "scrollback": "scroll",
         "copy-attach": "terminal", "toggle-keys": "keyboard.chevron.compact.down", "terminal-text-bigger": "textformat.size.larger", "terminal-text-smaller": "textformat.size.smaller", "terminal-text-reset": "textformat.size", "terminate": "xmark.octagon",

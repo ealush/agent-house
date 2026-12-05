@@ -1450,6 +1450,8 @@ final class SceneModel {
         case "pin", "terminate", "scrollback": return live
         case "fork": return agent || (s?.history != nil && s?.isShell == false)
         case "send-to": return s.map { $0.isLive && $0.hasGUI } ?? false
+        case "open-in-review": return row.map { $0.isLocal && $0.dto.branch != nil } == true && !(s?.isSubagent ?? true)
+        case "dictate": return gui && live && !(s?.isShell ?? true)
         case "continue-in": return s.map { $0.hasGUI && !$0.isShell } ?? false
         case "conversation-lineage": return s.map { !$0.isShell && portable($0) } ?? false
         case "session-usage": return s.map { usage($0) } ?? false
@@ -1635,6 +1637,13 @@ final class SceneModel {
             requestFocus(.rename(key))
         case "fork": if let key { sheet = .fork(key) }
         case "send-to": if let key { sheet = .sendTo(key) }
+        case "open-in-review":
+            guard let s, let row = s.row else { return }
+            Task { if await openReview(forSession: s.ref, branch: row.dto.branch, project: row.dto.project) == false { s.panel = .stack } }
+        case "dictate":
+            guard let s else { return }
+            requestFocus(.composer(s.key))
+            Task { await s.dictation.toggle(into: s.composer) }
         case "continue-in": if let key { sheet = .continueIn(key: key, preset: nil) }
         case "conversation-lineage": if let key { sheet = .lineage(key) }
         case "session-usage": if let key { sheet = .sessionUsage(key) }
