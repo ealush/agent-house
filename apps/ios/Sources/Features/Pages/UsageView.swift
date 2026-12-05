@@ -325,9 +325,17 @@ private struct UsageTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(label).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
-                if estimate { StatusTag(text: "estimate", color: theme.limited) }
+            // Side by side when they fit; the tag under its label when a narrow tile can't hold
+            // both (they broke mid-word: "Estimate d cost", "estima te").
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(label).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2).lineLimit(1)
+                    if estimate { StatusTag(text: "estimate", color: theme.limited).fixedSize() }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2).lineLimit(1)
+                    if estimate { StatusTag(text: "estimate", color: theme.limited).fixedSize() }
+                }
             }
             Text(value).font(.ah(.title2).weight(.bold).monospacedDigit()).foregroundStyle(theme.text).contentTransition(.numericText())
             Text(hint).font(.ah(.caption2)).foregroundStyle(theme.muted).lineLimit(2, reservesSpace: true)
