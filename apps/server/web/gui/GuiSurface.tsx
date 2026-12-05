@@ -1108,19 +1108,51 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         />
       )}
       {pill && (
-        <button
-          className="gui-quote-pill"
-          style={{ left: pill.x, top: pill.y }}
-          // The selection stays while this is pressed.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            quote(pill.text);
-            window.getSelection()?.removeAllRanges();
-            setPill(null);
-          }}
-        >
-          <Icon name="reply" size={13} /> Quote
-        </button>
+        // Over the selection: Quote, and where the session has a terminal, Run (the app's "Send to terminal" on selected words).
+        <div className="gui-sel-pills" style={{ left: pill.x, top: pill.y }}>
+          {/* The selection stays while a pill is pressed. */}
+          <button
+            className="gui-quote-pill"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              quote(pill.text);
+              window.getSelection()?.removeAllRanges();
+              setPill(null);
+            }}
+          >
+            <Icon name="reply" size={13} /> Quote
+          </button>
+          {snippetRun && (
+            <button
+              className="gui-quote-pill"
+              aria-label="Send selection to terminal"
+              title={`Send to this session's terminal and run in ${snippetRun.place}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                snippetRun.run(pill.text);
+                window.getSelection()?.removeAllRanges();
+                setPill(null);
+              }}
+            >
+              <Icon name="terminal" size={13} /> Run
+            </button>
+          )}
+          {snippetRun?.canType && (
+            <button
+              className="gui-quote-pill"
+              aria-label="Type selection in terminal"
+              title="Type it in the terminal without running it"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                snippetRun.run(pill.text, false);
+                window.getSelection()?.removeAllRanges();
+                setPill(null);
+              }}
+            >
+              <Icon name="keyboard" size={13} /> Type
+            </button>
+          )}
+        </div>
       )}
       </TurnLive.Provider>
       </AwaitingTool.Provider>

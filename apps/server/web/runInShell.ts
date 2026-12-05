@@ -35,8 +35,8 @@ export const runPlace = (w: Win) => [w.project, w.branch ?? ''].filter(Boolean).
  * The host owns the attachment and checks that its shell is ready. It never chooses a
  * standalone shell by directory or silently starts another when this one is busy.
  */
-export async function runInShell(client: Pick<HostApi, 'openTerminal'>, w: Win, snippet: string): Promise<AttachedTerminal | null> {
+export async function runInShell(client: Pick<HostApi, 'openTerminal'>, w: Win, snippet: string, run = true): Promise<AttachedTerminal | null> {
   const command = shellCommand(snippet);
   if (!command) return null;
-  return (await client.openTerminal(w.uid, command)).terminal;
+  return (await client.openTerminal(w.uid, command, run)).terminal;
 }

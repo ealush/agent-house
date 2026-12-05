@@ -208,17 +208,21 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       w.agent && terminalSupported
         ? {
             place: runsIn,
-            run: (snippet: string) => {
+            run: (snippet: string, run = true) => {
               const { w, client, narrow, refresh } = latest.current;
               if (narrow) setTab('terminal');
               else { setPanel('terminal'); setPanelCollapsed(false); }
-              void runInShell(client, w, snippet)
-                .then(() => refresh())
-                .catch((e) => showError(e, "Couldn't run it"));
+              void runInShell(client, w, snippet, run)
+                .then(() => {
+                  refresh();
+                  if (!run) onToast('Typed in the terminal. Press Return to run it.');
+                })
+                .catch((e) => showError(e, run ? "Couldn't run it" : "Couldn't type it"));
             },
+            canType: (features?.attachedTerminal ?? 0) > 1,
           }
         : undefined,
-    [!!w.agent, runsIn, terminalSupported],
+    [!!w.agent, runsIn, terminalSupported, features?.attachedTerminal],
   );
   // 'main' is the session itself, drawn by whichever surface is chosen.
   const [tab, setTab] = useState<'main' | Panel>('main');

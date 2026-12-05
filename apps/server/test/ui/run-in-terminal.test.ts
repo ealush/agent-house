@@ -138,3 +138,43 @@ test('desktop: Send to Chat puts the terminal’s last command and what it print
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: words selected in a reply carry a Run pill beside Quote, and it types them in the attached shell', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await page.locator('.code-snippet', { has: page.locator('code.language-sh') }).locator('code').evaluate((code) => {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const quote = page.getByRole('button', { name: 'Quote', exact: true });
+  const run = page.getByRole('button', { name: 'Send selection to terminal' });
+  await quote.waitFor();
+  const [q, r] = [await quote.boundingBox(), await run.boundingBox()];
+  assert.ok(q && r && r.x >= q.x + q.width, 'Run sits beside Quote, not over it');
+  if (shots) await page.screenshot({ path: join(shots, 'selection-run.png') });
+  await run.click();
+  const shell = await until(terminal, 15_000, 'the attached shell');
+  await until(() => capture(shell.id).includes('\nsnippets-ran'), 15_000, 'selection output');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: Type puts the selected words in the shell without running them', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await page.locator('.code-snippet', { has: page.locator('code.language-sh') }).locator('code').evaluate((code) => {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.getByRole('button', { name: 'Type selection in terminal' }).click();
+  const shell = await until(terminal, 15_000, 'the attached shell');
+  const ran = () => capture(shell.id).split('\n').filter((l) => l === 'snippets-ran').length;
+  const before = ran();
+  await until(() => capture(shell.id).includes('echo snippets-ran'), 15_000, 'typed words');
+  await page.locator('.toast', { hasText: 'Typed in the terminal' }).waitFor();
+  assert.equal(ran(), before, 'nothing ran');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

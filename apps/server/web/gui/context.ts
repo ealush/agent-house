@@ -17,7 +17,7 @@ export type GuiActions = {
   displayPath: (path: string) => string;
   /** Run in Terminal on code in a live agent's reply: a shell in the session's folder runs it
    *  (`web/runInShell.ts`). `place` says where: "ah · main". */
-  snippetRun?: { place: string; run: (snippet: string) => void };
+  snippetRun?: { place: string; run: (snippet: string, run?: boolean) => void; canType?: boolean };
   /** Open the subagent a Delegate card's call spawned, by the call's id (server/subagents). */
   openSubagent?: (callId: string) => void;
   /** "@path" in a message: where to look for its file, and opening it (web/mentions.ts). */
