@@ -192,7 +192,10 @@ struct MoreMenu: View {
             Button("New Space…", systemImage: "folder.badge.plus") { scene.perform("new-project") }
             // What the host runs on its own: shown when it has them (an older host has neither).
             if scene.isAvailable("go-jobs") {
-                Button("Jobs…", systemImage: "calendar.badge.clock") { scene.perform("go-jobs") }
+                // What waits on you, and what runs now, as the web sidebar's badge says it.
+                let waiting = scene.hub?.jobs?.waiting.count ?? 0
+                let running = scene.hub?.jobs?.running.count ?? 0
+                Button(waiting > 0 ? "Jobs (\(waiting) waiting)…" : running > 0 ? "Jobs (\(running) running)…" : "Jobs…", systemImage: "calendar.badge.clock") { scene.perform("go-jobs") }
             }
             if scene.isAvailable("go-usage") {
                 Button("Usage…", systemImage: "chart.bar.xaxis") { scene.perform("go-usage") }

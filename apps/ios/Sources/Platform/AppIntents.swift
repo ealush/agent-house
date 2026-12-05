@@ -169,6 +169,33 @@ struct SendMessageIntent: AppIntent {
     }
 }
 
+struct SendLaterIntent: AppIntent {
+    static let title: LocalizedStringResource = "Send Message Later"
+    static let description = IntentDescription("Schedules a message to a session for a time you pick; the host sends it, with the app closed.")
+
+    @Parameter(title: "Session") var session: SessionEntity
+    @Parameter(title: "Message", inputOptions: String.IntentInputOptions(multiline: true)) var message: String
+    @Parameter(title: "When") var when: Date
+
+    static var parameterSummary: some ParameterSummary { Summary("Send \(\.$message) to \(\.$session) at \(\.$when)") }
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        let app = try IntentHost.signedIn()
+        guard let (origin, key) = ShortcutSession.parse(session.id), let account = app.account(origin: origin) else { throw IntentFailure.gone }
+        guard account.hub.row(key) != nil else { throw IntentFailure.gone }
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw $message.needsValueError("What should it say?") }
+        guard when > Date() else { throw $when.needsValueError("When should it go? Pick a time ahead.") }
+        do {
+            let draft = SendLater.draft(uid: SessionKey(key)?.uid ?? key, title: session.title, text: text, at: when)
+            _ = try await account.hub.client(forKey: key).createJob(draft.request())
+            return .result(dialog: "Will send it to \(session.title) \(when.formatted(.dateTime.weekday(.abbreviated).hour().minute())).")
+        } catch {
+            throw IntentFailure.notSent(APIError.wrap(error).message)
+        }
+    }
+}
+
 struct AgentHubShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: NeedsYouIntent(), phrases: [
@@ -188,6 +215,10 @@ struct AgentHubShortcuts: AppShortcutsProvider {
             "Send a message in \(.applicationName)",
             "Tell \(\.$session) in \(.applicationName)",
         ], shortTitle: "Send Message", systemImageName: "paperplane")
+        AppShortcut(intent: SendLaterIntent(), phrases: [
+            "Send a message later in \(.applicationName)",
+            "Schedule a message in \(.applicationName)",
+        ], shortTitle: "Send Later", systemImageName: "clock.badge")
         AppShortcut(intent: ShowInboxIntent(), phrases: [
             "Show my \(.applicationName) inbox",
         ], shortTitle: "Inbox", systemImageName: "tray")
