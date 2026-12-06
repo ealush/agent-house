@@ -1975,7 +1975,7 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px 14px;
   margin: 0 -18px;
   padding: 12px 18px 10px;
@@ -5753,4 +5753,21 @@ button.findings-label {
 .diff-bar .wrap-toggle,
 .diff-bar .popover-wrap {
   flex-shrink: 0;
+}
+
+/* A phone or a touch screen: a finding's actions are buttons the size of a thumb, as in the app. */
+:root[data-touch] .finding-actions {
+  gap: 8px;
+  margin-left: 0;
+}
+
+:root[data-touch] .finding-actions .btn,
+:root[data-touch] .finding-actions .review-select {
+  min-height: 44px;
+  padding-inline: 14px;
+  font-size: var(--type-15);
+}
+
+:root[data-touch] .finding-actions .review-select {
+  padding-right: 32px;
 }

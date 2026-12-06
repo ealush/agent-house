@@ -333,6 +333,11 @@ test('phone: a finding opens the diff at its line, unfolding its file', { skip, 
   await deepFinding();
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/3`);
   const card = page.locator('li.finding', { hasText: 'Name the bound' });
+  if (shots) {
+    await card.getByText('Name the bound').first().tap();
+    await card.locator('.finding-actions').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-finding-actions.png') }));
+  }
   await card.getByRole('button', { name: 'Show big.ts:420 in the diff' }).tap();
   await until(async () => (await page.getByRole('tablist', { name: 'Layer' }).getByRole('tab', { name: 'Changes', selected: true }).count()) === 1, 10_000, 'on the diff');
   const line = page.locator('.review-diff section[data-path="big.ts"] .dl[data-n="420"]');
@@ -395,6 +400,9 @@ test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, a
   assert.equal(await wrap.getAttribute('aria-pressed'), 'true');
   await wrap.click();
   assert.equal(await diff.evaluate((e) => e.classList.contains('no-wrap')), true);
+  if (shots) {
+    await page.waitForTimeout(400).then(() => page.screenshot({ path: join(shots, 'desktop-wrap-off.png') }));
+  }
   await page.reload();
   await diff.getByRole('button', { name: 'Wrap' }).waitFor({ timeout: 20_000 });
   assert.equal(await diff.getByRole('button', { name: 'Wrap' }).getAttribute('aria-pressed'), 'false');
