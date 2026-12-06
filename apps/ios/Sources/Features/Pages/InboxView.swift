@@ -34,6 +34,19 @@ struct InboxView: View {
     @State private var barEnd: CGFloat = 0
     /// The search is to be tucked away once the list has its size (on arrival, a new Space).
     @State private var tuckPending = true
+    /// A Mac's keyboard highlight over the session rows (↑ ↓, Return, ⌘⌫): `InboxKeyNav`.
+    @State private var keyRow: String?
+
+    #if targetEnvironment(macCatalyst)
+    /// The session rows in the order the page lists them (what ↑ ↓ walk): by status, or in the blocks.
+    private func keyOrder(inbox: InboxSections, project: InboxProject?) -> [String] {
+        if scene.app.preferences.inboxGrouping == .project {
+            return (project.map { p in scene.sidebarSections.map { $0.rows.filter { p.holds($0) } } } ?? scene.sidebarSections.map(\.rows))
+                .flatMap { $0 }.filter { $0.dto.status != .waiting }.map(\.key)
+        }
+        return (inbox.running + inbox.rest).map(\.key)
+    }
+    #endif
 
     var body: some View {
         let project = scene.shownInboxProject
@@ -275,6 +288,37 @@ struct InboxView: View {
                 searchFocused = true
             }
         }
+            #if targetEnvironment(macCatalyst)
+            .environment(\.keyboardRow, keyRow)
+            .focusable()
+            .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward], phases: .down) { press in
+                // A field has its keys (the search box's arrows and Return): the list takes what's left.
+                guard !searchFocused else { return .ignored }
+                let order = keyOrder(inbox: inbox, project: project)
+                let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
+                switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
+                case .up, .down:
+                    keyRow = InboxKeyNav.moved(order, from: keyRow, by: key == .up ? -1 : 1)
+                    if let keyRow { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(keyRow) } }
+                    return .handled
+                case .open:
+                    guard let keyRow, order.contains(keyRow) else { return .ignored }
+                    scene.openClicked(keyRow); return .handled
+                case .terminate:
+                    guard let keyRow, order.contains(keyRow) else { return .ignored }
+                    scene.sheet = .confirmTerminate(keyRow); return .handled
+                case nil: return .ignored
+                }
+            }
+            #if DEBUG
+            // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
+                let step = (note.object as? String) == "up" ? -1 : 1
+                keyRow = InboxKeyNav.moved(keyOrder(inbox: inbox, project: project), from: keyRow, by: step)
+                if let keyRow { proxy.scrollTo(keyRow) }
+            }
+            #endif
+            #endif
         }
         // A session that's answered, starts or finishes moves to its section with a spring,
         // and the card that asked folds away, instead of the list cutting to its new order.
@@ -728,8 +772,17 @@ struct SessionRowView: View, Equatable {
     /// Increased when the row is selected in a focused list (filled with the accent).
     @Environment(\.backgroundProminence) private var prominence
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// A Mac's keyboard highlight (↑ ↓ in the Inbox).
+    @Environment(\.keyboardRow) private var keyboardRow
 
     var body: some View {
+        rowBody
+            .background {
+                if keyboardRow == row.key { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.accentTint).padding(.horizontal, -8) }
+            }
+    }
+
+    @ViewBuilder private var rowBody: some View {
         if selectable {
             content.contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
@@ -2007,5 +2060,14 @@ private struct MacCardInset: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+private struct KeyboardRowKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    /// The session row a Mac's arrow keys have highlighted in the Inbox, if any.
+    var keyboardRow: String? {
+        get { self[KeyboardRowKey.self] }
+        set { self[KeyboardRowKey.self] = newValue }
     }
 }
