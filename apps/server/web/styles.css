@@ -11195,6 +11195,46 @@ select:not([multiple]) {
   padding-bottom: calc(96px + var(--safe-pad));
 }
 
+/* Search's field on a phone sits at the bottom, over the keyboard, in the tab bar's place, as the app's does:
+   a thumb reaches it, and the results stay in sight above. The page's shell is as tall as what the keyboard
+   leaves (viewport.ts), so the bar sticks to its bottom and rides it. The tab bar is out while the field is. */
+.narrow .page:has(> .inbox-search) {
+  display: flex;
+  flex-direction: column;
+}
+
+.narrow .page:has(> .inbox-search) > * {
+  flex: none;
+}
+
+.narrow .page > .inbox-search {
+  order: 1;
+  position: sticky;
+  bottom: max(var(--safe-pad), 12px);
+  z-index: 10;
+  margin: auto 0 0;
+  padding: 6px 6px 6px 14px;
+  border-radius: 999px;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-depth), var(--elev-2);
+}
+
+.narrow .page > .inbox-search input {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.narrow :is(.main, .under):has(> .page > .inbox-search) > .tabdock {
+  display: none;
+}
+
+.narrow :is(.main, .under):has(> .page > .inbox-search) > .page {
+  padding-bottom: max(var(--safe-pad), 12px);
+}
+
 /* The page a swipe back uncovers (useSwipeBack): where the session is, dimmed and set
    back like the pop transition's start, until the finger brings it forward. */
 .under {
