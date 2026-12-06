@@ -15,7 +15,7 @@ import UIKit
 ///   copy of the app (an installed one) would get the link.
 /// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
 ///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
-/// - `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
+/// - `cmd:appearance:<light|dark|system>` sets the look; `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -92,6 +92,12 @@ enum DebugHooks {
             }
             #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            // `cmd:appearance:light` (or dark, system, omarchy, palette:<id>) sets the device's look: the light-mode pass.
+            if id.hasPrefix("appearance:"), let look = DevicePreferences.Appearance(key: String(id.dropFirst(11))) {
+                model?.app.preferences.appearance = look
+                trace("route appearance \(look.key): \(model != nil)")
+                return
+            }
             model?.perform(CommandID(rawValue: id))
             trace("route cmd:\(id): \(model != nil)")
             return
@@ -115,6 +121,12 @@ enum DebugHooks {
            let items = application.value(forKeyPath: "mainMenu.itemArray") as? [NSObject], let appMenu = items.first {
             let titles = (appMenu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []).filter { !$0.isEmpty }
             trace("app menu \(appMenu.value(forKey: "title") ?? "-"): \(titles.joined(separator: " | "))")
+        }
+        #endif
+        #if targetEnvironment(macCatalyst)
+        // What the title bar says (it can't be captured unattended): each window's title and subtitle.
+        for (index, scene) in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).enumerated() {
+            trace("window-\(index + 1) title '\(scene.title ?? "")' subtitle '\(scene.subtitle)' titlebar toolbar \(scene.titlebar?.toolbar != nil) style \(scene.titlebar?.toolbarStyle.rawValue ?? -1) titleVisibility \(scene.titlebar?.titleVisibility.rawValue ?? -1)")
         }
         #endif
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

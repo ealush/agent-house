@@ -125,6 +125,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let model else { return }
         withObservationTracking {
             windowScene.title = model.windowTitle
+            #if targetEnvironment(macCatalyst)
+            windowScene.subtitle = model.windowSubtitle
+            #endif
         } onChange: {
             Task { @MainActor [weak self, weak windowScene] in
                 guard let windowScene else { return }
