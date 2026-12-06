@@ -592,30 +592,23 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     await submitWith();
   }
 
+  const who = preset?.name ?? 'The agent';
   const promptField = (
-        <div className="field ns-prompt" {...fileDrop.handlers}>
-          {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
-          <div className="ns-prompt-head">
-            <label htmlFor="ns-prompt">Prompt</label>
-            <span className="ns-prompt-tools">
-              {!isShell && (
-                <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-                  <Icon name="attach" size={16} />
-                </button>
-              )}
-              <ComposerMic mic={mic} className="icon-btn small" />
-            </span>
-            <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
-              attach(e.target.files);
-              // Picking the same file again should attach it again.
-              e.target.value = '';
-            }} />
-          </div>
-          {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
+    <div className={`ns-prompt ${screen ? 'composer mobile composer-like' : 'field'}`} {...fileDrop.handlers}>
+      {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
+      {!screen && (
+        <div className="ns-prompt-head">
+          <label htmlFor="ns-prompt">Prompt</label>
+        </div>
+      )}
+      {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
+      <div className={screen ? 'composer-row' : undefined}>
+        <div className={screen ? 'composer-input' : undefined}>
           <textarea
             ref={promptArea}
             id="ns-prompt"
             className={chips.length ? 'prose has-mentions' : 'prose'}
+            aria-label={isShell ? 'Command' : 'Message'}
             value={prompt}
             {...picker.field}
             onChange={(e) => {
@@ -626,14 +619,33 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             onClick={syncPromptCaret}
             onKeyDown={(e) => void picker.onKey(e)}
             onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
-            rows={initialPrompt ? 8 : 3}
-            placeholder={isShell ? 'Optional. Sent once the session starts.' : 'Optional. Sent once the session starts, with any files.'}
+            rows={screen ? 1 : initialPrompt ? 8 : 3}
+            placeholder={isShell ? 'Optional. Sent once the session starts.' : `Message ${who}…`}
           />
           {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
         </div>
+        <div className={screen ? 'composer-actions' : 'ns-prompt-tools'}>
+          {!isShell && (
+            <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+              <Icon name="attach" size={16} />
+            </button>
+          )}
+          <ComposerMic mic={mic} className="icon-btn small" />
+          {screen && (
+            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
+              <Icon name="send" size={16} />
+            </ConfirmButton>
+          )}
+        </div>
+      </div>
+      <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
+        attach(e.target.files);
+        // Picking the same file again should attach it again.
+        e.target.value = '';
+      }} />
+    </div>
   );
-  const who = preset?.name ?? 'The agent';
 
   const form = (
       <form onSubmit={submit}>
@@ -665,7 +677,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               <AgentLogo id={preset?.id ?? null} size={28} />
             </span>
             <h3>{busy ? `Starting ${who}…` : `${who} is ready`}</h3>
-            <p className="ns-stage-where mono">{path}</p>
             <p className="hint">{isShell ? 'Send starts it, with a command or without.' : 'Send starts it, with a message or without.'}</p>
             {busy && starting && (
               <div className="msg user pending ns-first">
@@ -677,11 +688,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             )}
           </div>
         )}
-        {shellPreset && agents.length > 0 && (
+        {agents.length > 0 && (
           <div
-            className="seg kind"
+            className="ns-agents"
             role="radiogroup"
-            aria-label="Start"
+            aria-label="Agent"
             onKeyDown={(e) => {
               if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
               const next = radioGridMove(e.currentTarget, e.target as HTMLElement, e.key);
@@ -691,107 +702,73 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               next.click();
             }}
           >
-            <Glide match=".on" className="thumb" />
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isShell}
-              className={isShell ? 'on' : ''}
-              data-autofocus={isShell || undefined}
-              tabIndex={isShell ? 0 : -1}
-              onClick={() => setPresetId(shellPreset.id)}
-            >
-              <AgentLogo id="shell" size={15} />
-              Shell
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!isShell}
-              className={isShell ? '' : 'on'}
-              tabIndex={isShell ? -1 : 0}
-              // Focus starts on the agent chosen; on this when that one waits in the menu.
-              data-autofocus={(!isShell && !front.some((p) => p.id === preset?.id)) || undefined}
-              onClick={() => setPresetId(agents.find((a) => a.id === lastAgent)?.id ?? front[0].id)}
-            >
-              <Icon name="sparkle" size={15} />
-              Agent
-            </button>
+            {[...front, ...rest, ...(shellPreset ? [shellPreset] : [])].map((p) => (
+              <button
+                type="button"
+                key={p.id}
+                role="radio"
+                aria-checked={p.id === preset?.id}
+                className={`ns-tile ${p.id === preset?.id ? 'on' : ''}`}
+                data-autofocus={p.id === preset?.id || undefined}
+                tabIndex={p.id === preset?.id ? 0 : -1}
+                style={{ '--agent': look(p.command ? p.id : null).color } as React.CSSProperties}
+                onClick={() => (p.command ? pickAgent(p.id) : setPresetId(p.id))}
+              >
+                <span className="chip xl">
+                  <AgentLogo id={p.command ? p.id : 'shell'} size={28} />
+                </span>
+                <span className="ns-tile-name">{p.command ? p.name : 'Shell'}</span>
+              </button>
+            ))}
           </div>
         )}
-        {!isShell && agents.length > 0 && (
-          <div className="agent-pick">
-            <div
-              className="agents"
-              role="radiogroup"
-              aria-label="Agent"
-              onKeyDown={(e) => {
-                // A radio group: the arrows move across the agents and choose as they go. The
-                // menu's button takes focus without opening; its open menu has arrows of its own.
-                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).closest('.popover')) return;
-                const next = radioGridMove(e.currentTarget, e.target as HTMLElement, e.key);
-                if (!next || next === e.target) return;
-                e.preventDefault();
-                next.focus();
-                if (next.getAttribute('role') === 'radio') next.click();
-              }}
-            >
-              {front.map((p) => (
-                <button
-                  type="button"
-                  key={p.id}
-                  role="radio"
-                  aria-checked={p.id === preset?.id}
-                  className={`agent-pill ${p.id === preset?.id ? 'on' : ''}`}
-                  data-autofocus={p.id === preset?.id || undefined}
-                  // One Tab stop for the group, on the chosen agent; the arrows move within it.
-                  tabIndex={p.id === preset?.id ? 0 : -1}
-                  style={{ '--agent': look(p.id).color } as React.CSSProperties}
-                  onClick={() => pickAgent(p.id)}
-                >
-                  <span className="chip sm">
-                    <AgentLogo id={p.id} size={13} />
-                  </span>
-                  {p.name}
-                </button>
+        <Popover
+          up={false}
+          className="ns-place"
+          title="Where it starts"
+          label={
+            <>
+              <span className="dim">in</span> <span className="ns-place-name mono">{path.split('/').filter(Boolean).pop() || path}</span>
+              <Icon name="chevron-down" size={14} />
+            </>
+          }
+        >
+          {(close) => (
+            <div className="picker ns-place-menu" aria-label="Where it starts">
+              <div className="picker-title">Projects</div>
+              {recent.map((p) => (
+                <div key={p} className={`picker-row ${p === path ? 'on' : ''}`}>
+                  <button
+                    type="button"
+                    className="picker-name"
+                    title={p}
+                    onClick={() => {
+                      setCwd(p);
+                      close();
+                    }}
+                  >
+                    <span>{p.split('/').pop() || p}</span>
+                    {p === path && <span className="check">✓</span>}
+                  </button>
+                </div>
               ))}
-              {rest.length > 0 && <MoreAgents agents={rest} chosen={rest.find((p) => p.id === preset?.id)} onPick={pickAgent} />}
+              <label className="field">
+                <span>Path</span>
+                <input className="mono" ref={cwdInput} value={cwd} onChange={(e) => setCwd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), close())} list="ah-projects" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="~/code/project" aria-label="Folder" />
+              </label>
+              {root && (
+                <button type="button" className={`picker-name ${naming || isNew ? 'on' : ''}`} onClick={newFolder}>
+                  <span>New folder…</span>
+                </button>
+              )}
             </div>
-          </div>
-        )}
-
-        <label className="field">
-          <span>Space</span>
-          <span className="path-field">
-            <input className="mono" ref={cwdInput} value={cwd} onChange={(e) => setCwd(e.target.value)} list="ah-projects" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="~/code/project" />
-            {/* At rest, a path too long for the field shows its end, the folder it names ("…/code/acme"). */}
-            {cwd && (
-              <span className="path-tail mono" aria-hidden>
-                <bdi>{cwd}</bdi>
-              </span>
-            )}
-          </span>
-          <datalist id="ah-projects">
-            {projects.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
-        </label>
-        {(recent.length > 0 || root) && (
-          <div className="suggestions">
-            {recent.map((p) => (
-              <button type="button" key={p} className={`sugg project ${p === path ? 'on' : ''}`} title={p} onClick={() => setCwd(p)}>
-                {p.split('/').pop() || p}
-              </button>
-            ))}
-            {root && (
-              <button type="button" className={`sugg add ${naming || isNew ? 'on' : ''}`} onClick={newFolder}>
-                <Icon name="plus" size={12} />
-                New folder
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </Popover>
+        <datalist id="ah-projects">
+          {projects.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
         {isNew ? (
           <div className="new-dir">
             <Icon name="folder-plus" size={16} />
@@ -808,120 +785,144 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ) : (
           shown && DIR_PROBLEM[shown] && <p className="hint dir-note">{DIR_PROBLEM[shown]}</p>
         )}
-
-        {preset && (models.length > 0 || preset.modelArgs || levels.length > 0 || modes.length > 1) && (
-          <div className="launch-row">
-            {(models.length > 0 || preset.modelArgs) && (
-              <div className="field compact">
-                <span>Model</span>
-                <Popover
-                  up={false}
-                  className="select-btn"
-                  label={
-                    <>
-                      <span className="grow">{chosen?.name ?? 'Default'}</span>
-
-                      <Icon name="chevron-down" size={14} />
-                    </>
-                  }
-                >
-                  {(close) => (
-                    <ModelPicker
-                      preset={preset}
-                      value={pick}
-                      onPick={(p) => {
-                        setPick(p);
-                        close();
-                      }}
-                      footer={
-                        <>
-                          <span>Default</span>
-                          <span>
-                            {models.find((m) => m.isDefault)?.name ?? 'the agent’s own'}
-                            {preset.defaultEffort ? ` · ${preset.defaultEffort}` : ''}
-                          </span>
-                        </>
-                      }
-                    />
-                  )}
-                </Popover>
-              </div>
+        {preset && (
+          <div className="ns-chips" role="group" aria-label="Settings">
+            {!isShell && (models.length > 0 || preset.modelArgs) && (
+              <Popover up={false} className="tool-chip" title="Model version" label={<><Icon name="model" size={15} /><span className="chip-key">Model</span> {chosen?.name ?? 'Default'}</>}>
+                {(close) => (
+                  <ModelPicker
+                    preset={preset}
+                    value={pick}
+                    onPick={(p) => {
+                      setPick(p);
+                      close();
+                    }}
+                    footer={
+                      <>
+                        <span>Default</span>
+                        <span>
+                          {models.find((m) => m.isDefault)?.name ?? 'the agent’s own'}
+                          {preset.defaultEffort ? ` · ${preset.defaultEffort}` : ''}
+                        </span>
+                      </>
+                    }
+                  />
+                )}
+              </Popover>
             )}
-            {levels.length > 0 && (
-              <div className="field compact">
-                <span>Effort</span>
-                {/* The same kind of control as Model beside it, not a native select. */}
-                <Popover
-                  up={false}
-                  className="select-btn"
-                  label={
-                    <>
-                      <span className="grow">{pick.effort ? cap(pick.effort) : `Default${preset.defaultEffort ? ` · ${preset.defaultEffort}` : ''}`}</span>
-                      <Icon name="chevron-down" size={14} />
-                    </>
-                  }
-                >
-                  {(close) => (
-                    <EffortPicker
-                      levels={levels}
-                      value={pick.effort}
-                      onPick={(effort) => {
-                        setPick({ ...pick, effort });
-                        close();
-                      }}
-                    />
-                  )}
-                </Popover>
-              </div>
+            {!isShell && levels.length > 0 && (
+              <Popover up={false} className="tool-chip" title="Reasoning effort" label={<><Icon name="effort" size={15} /><span className="chip-key">Effort</span> {pick.effort ? cap(pick.effort) : 'Default'}</>}>
+                {(close) => (
+                  <EffortPicker
+                    levels={levels}
+                    value={pick.effort}
+                    onPick={(effort) => {
+                      setPick({ ...pick, effort });
+                      close();
+                    }}
+                  />
+                )}
+              </Popover>
             )}
             {modes.length > 1 && (
-              <div className="field compact">
-                <span>{isShell ? 'Shell' : 'Permissions'}</span>
-                <div className="seg modes" role="radiogroup" aria-label={isShell ? 'Shell' : 'Permissions'}>
-                  {modes.map((m) => (
-                    <button type="button" key={m.id} role="radio" aria-checked={m.id === mode} title={m.description} className={`${m.id === mode ? 'on' : ''} ${m.dangerous ? 'danger' : ''}`} onClick={() => setMode(m.id)}>
-                      {m.dangerous ? '⚠ ' : ''}
-                      {m.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <Popover
+                up={false}
+                className={`tool-chip ${activeMode?.dangerous ? 'danger' : ''}`}
+                title={isShell ? 'Shell' : 'Permission level'}
+                label={<><Icon name="shield" size={15} /><span className="chip-key">{isShell ? 'Shell' : 'Permissions'}</span> {activeMode?.dangerous ? '⚠ ' : ''}{activeMode?.name ?? 'Default'}</>}
+              >
+                {(close) => (
+                  <div className="picker" aria-label="Permissions">
+                    <div className="picker-title">{isShell ? 'Shell' : 'Permissions'}</div>
+                    {modes.map((m) => (
+                      <div key={m.id} className={`picker-row ${m.id === mode ? 'on' : ''}`}>
+                        <button
+                          type="button"
+                          className="picker-name"
+                          title={m.description}
+                          onClick={() => {
+                            setMode(m.id);
+                            close();
+                          }}
+                        >
+                          <span>
+                            {m.dangerous ? '⚠ ' : ''}
+                            {m.name}
+                            {m.description ? <span className="hint"> — {m.description}</span> : null}
+                          </span>
+                          {m.id === mode && <span className="check">✓</span>}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Popover>
             )}
+            {supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) && (
+              <Popover up={false} className="tool-chip" title="Space" label={<><Icon name="stack" size={15} /><span className="chip-key">Space</span> {selectedSpace || 'No Space'}</>}>
+                {(close) => (
+                  <div className="picker" aria-label="Space">
+                    <div className="picker-title">Space</div>
+                    {['', ...new Set([selectedSpace, ...virtualSpaces].filter(Boolean))].map((name) => (
+                      <div key={name} className={`picker-row ${name === selectedSpace ? 'on' : ''}`}>
+                        <button
+                          type="button"
+                          className="picker-name"
+                          onClick={() => {
+                            setSelectedSpace(name);
+                            close();
+                          }}
+                        >
+                          <span>{name || (spaced ? 'No Space' : 'None (use folder)')}</span>
+                          {name === selectedSpace && <span className="check">✓</span>}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            )}
+            {!isShell && (spaceContext || initialSupervision || selectedSpace) && (
+              <Popover
+                up={false}
+                className="tool-chip"
+                title="Supervision"
+                label={<><Icon name="branch" size={15} /><span className="chip-key">Supervision</span> {supChoice === 'chief' ? 'Chief of Staff' : supChoice ? ((spaceContext?.chiefs ?? []).find((c) => c.uid === supChoice)?.title ?? 'Worker') : 'Independent'}</>}
+              >
+                {(close) => (
+                  <div className="picker" aria-label="Supervision">
+                    <div className="picker-title">Supervision{selectedSpace ? ` (${selectedSpace})` : ''}</div>
+                    {[
+                      { id: '', name: 'Independent (no supervisor)' },
+                      ...(spaceContext?.chiefs ?? []).map((c) => ({ id: c.uid, name: `Worker supervised by ${c.title || c.name}` })),
+                      { id: 'chief', name: `Chief of Staff${selectedSpace ? ` for ${selectedSpace}` : ''}` },
+                    ].map((o) => (
+                      <div key={o.id} className={`picker-row ${o.id === supChoice ? 'on' : ''}`}>
+                        <button
+                          type="button"
+                          className="picker-name"
+                          onClick={() => {
+                            setSupChoice(o.id);
+                            close();
+                          }}
+                        >
+                          <span>{o.name}</span>
+                          {o.id === supChoice && <span className="check">✓</span>}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            )}
+            <button type="button" className="tool-chip quiet" aria-expanded={more} onClick={() => setMore(!more)}>
+              <Icon name="more" size={15} />
+              <span className="chip-key">More</span>
+              {!more && (label || worktree !== supportsCheckouts || resume || extraArgs || session !== state.defaultSession) && <span className="dim"> · changed</span>}
+            </button>
           </div>
         )}
         {activeMode?.description && activeMode.id !== 'default' && <p className={activeMode.dangerous ? 'warn' : 'hint'}>{activeMode.description}</p>}
-
-        {supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) && (
-          <label className="field compact">
-            <span>Space</span>
-            <select value={selectedSpace} onChange={(e) => setSelectedSpace(e.target.value)} aria-label="Space">
-              <option value="">{spaced ? 'No Space' : 'None (use folder)'}</option>
-              {[...new Set([selectedSpace, ...virtualSpaces].filter(Boolean))].map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {!isShell && (spaceContext || initialSupervision || selectedSpace) && (
-          <label className="field compact">
-            <span>Supervision{selectedSpace ? ` (${selectedSpace})` : ''}</span>
-            <select value={supChoice} onChange={(e) => setSupChoice(e.target.value)} aria-label="Supervision">
-              <option value="">Independent (no supervisor)</option>
-              {(spaceContext?.chiefs ?? []).map((c) => (
-                <option key={c.uid} value={c.uid}>
-                  Worker supervised by {c.title || c.name}
-                </option>
-              ))}
-              <option value="chief">Chief of Staff{selectedSpace ? ` for ${selectedSpace}` : ''}</option>
-            </select>
-          </label>
-        )}
-
-        {!screen && promptField}
-
         {!isNew && supportsCheckouts && canIsolate && (
           <p className="hint" style={{ margin: '0 0 6px' }}>
             {worktree
@@ -931,11 +932,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 : 'Main checkout — shared with anything else working in it.'}
           </p>
         )}
-
-        <button type="button" className="disclosure" aria-expanded={more} onClick={() => setMore(!more)}>
-          <span aria-hidden>{more ? '▾' : '▸'}</span> More options
-          {!more && (label || worktree !== supportsCheckouts || resume || extraArgs || session !== state.defaultSession) && <span className="dim"> · changed</span>}
-        </button>
         {more && (
           <div className="more">
             <div className="fields">
@@ -985,7 +981,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             )}
           </div>
         )}
-
         {error && (
           <div className="form-error">
             <p>{error}</p>
@@ -1008,7 +1003,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
 
         <div className={screen ? 'ns-dock' : 'actions-wrap'}>
         {screen && promptField}
-        <div className="actions">
+        {!screen && <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
@@ -1019,7 +1014,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           >
             {busy ? (files.some((f) => !f.path) && !isShell ? 'Uploading…' : 'Starting…') : `${isNew ? 'Create & start' : 'Start'} ${preset?.name ?? ''}`}
           </ConfirmButton>
-        </div>
+        </div>}
         </div>
       </form>
   );
