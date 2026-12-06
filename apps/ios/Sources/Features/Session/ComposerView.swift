@@ -2516,6 +2516,10 @@ struct AttachMenu: View {
     @State private var importingFiles = false
 
     var body: some View {
+        menu.onChange(of: composer.attachFilesRequest) { importingFiles = true }
+    }
+
+    private var menu: some View {
         Menu {
             Section {
                 Button("Photo Library", systemImage: "photo.on.rectangle") { choosingPhotos = true }

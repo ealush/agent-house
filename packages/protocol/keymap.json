@@ -95,6 +95,7 @@
     "session-usage": {"chords": [], "only": "app"},
     "conversation-lineage": {"chords": [], "only": "app"},
     "open-in-review": {"chords": ["alt+meta+r"], "only": "app"},
+    "attach-files": {"chords": ["alt+meta+a"], "only": "app"},
     "dictate": {"chords": ["ctrl+alt+v"], "only": "app"},
     "focus-follows-pointer": {"chords": [], "only": "app"},
     "new-note": {"chords": ["alt+meta+n", "alt+shift+meta+n"]},

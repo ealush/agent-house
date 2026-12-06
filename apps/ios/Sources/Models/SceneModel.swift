@@ -1451,6 +1451,7 @@ final class SceneModel {
         case "fork": return agent || (s?.history != nil && s?.isShell == false)
         case "send-to": return s.map { $0.isLive && $0.hasGUI } ?? false
         case "open-in-review": return row.map { $0.isLocal && $0.dto.branch != nil } == true && !(s?.isSubagent ?? true)
+        case "attach-files": return gui && live && !(s?.isShell ?? true)
         case "dictate": return gui && live && !(s?.isShell ?? true)
         case "continue-in": return s.map { $0.hasGUI && !$0.isShell } ?? false
         case "conversation-lineage": return s.map { !$0.isShell && portable($0) } ?? false
@@ -1644,6 +1645,10 @@ final class SceneModel {
             guard let s else { return }
             requestFocus(.composer(s.key))
             Task { await s.dictation.toggle(into: s.composer) }
+        case "attach-files":
+            guard let s else { return }
+            requestFocus(.composer(s.key))
+            s.composer.attachFilesRequest += 1
         case "continue-in": if let key { sheet = .continueIn(key: key, preset: nil) }
         case "conversation-lineage": if let key { sheet = .lineage(key) }
         case "session-usage": if let key { sheet = .sessionUsage(key) }

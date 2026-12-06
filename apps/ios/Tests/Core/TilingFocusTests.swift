@@ -95,7 +95,7 @@ private func split(_ d: LayoutNode.Direction, _ r: Double, _ a: LayoutNode, _ b:
 
 @Test func nativeCommandsKeepTheWebCatalogAndClashWithNothing() {
     #expect(CommandCatalog.web.count == 73)
-    #expect(CommandCatalog.native.count == 34)
+    #expect(CommandCatalog.native.count == 35)
     #expect(Set(CommandCatalog.all.map(\.id)).count == CommandCatalog.all.count)
     var seen: [Chord: CommandID] = [:]
     for command in CommandCatalog.all {

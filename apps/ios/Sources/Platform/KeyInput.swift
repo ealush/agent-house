@@ -108,7 +108,7 @@ enum MenuCommands {
             .section(["copy-link", "share-link", "reload-page"]),
         ]),
         (.own(.session, "Session"), [
-            .section(["reply", "dictate", "approve", "deny", "interrupt"]),
+            .section(["reply", "attach-files", "dictate", "approve", "deny", "interrupt"]),
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in", "open-in-review"]),
             .section(["find", "find-next", "find-prev"]),
@@ -149,7 +149,7 @@ enum MenuCommands {
             .section(["show-shortcuts"]),
         ]),
         (.own(.session, "Session"), [
-            .section(["reply", "dictate", "approve", "deny", "interrupt"]),
+            .section(["reply", "attach-files", "dictate", "approve", "deny", "interrupt"]),
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "open-in-review"]),
             .section(["toggle-view", "toggle-steps", "jump-latest", "browse-messages", "copy-last"]),
