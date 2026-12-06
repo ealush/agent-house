@@ -302,6 +302,12 @@ test('desktop: each session keeps where you were reading, across a switch and a 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
   await until(async () => JSON.stringify(await reading(page).catch(() => null)) === JSON.stringify(was), 8000, `after a reload, at ${JSON.stringify(was)}`);
+  // A tab closed and the session opened in a new one (a PWA opened again): the app's relaunch keeps the place too.
+  await page.close();
+  const again = await ctx.newPage();
+  await again.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await again.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  await until(async () => JSON.stringify(await reading(again).catch(() => null)) === JSON.stringify(was), 8000, `in a new tab, at ${JSON.stringify(was)}`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
