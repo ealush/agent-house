@@ -30,7 +30,21 @@ struct ReviewHomeView: View {
                     }
                     return "\(doneStacks.count) completed review\(doneStacks.count == 1 ? "" : "s")."
                 }()
+                #if targetEnvironment(macCatalyst)
+                // A Mac's page keeps its action on the title's line, labelled (as the Inbox's New Session).
+                HStack(alignment: .top, spacing: 12) {
+                    AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene))
+                    Button { starting = true } label: { Label("Start a Review", systemImage: "plus") }
+                        .buttonStyle(.bordered)
+                        .font(.ah(.body))
+                        .help("Start a Review")
+                        .fixedSize()
+                        .padding(.top, 8)
+                }
+                .textCase(nil)
+                #else
                 AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene)).textCase(nil)
+                #endif
             }
             if let error = model.error { Banner(text: error, tone: .error).listRowBackground(Color.clear) }
             if model.stacks.isEmpty && !loaded {
@@ -61,6 +75,10 @@ struct ReviewHomeView: View {
             }
         }
         .ahPage("Review")
+        #if targetEnvironment(macCatalyst)
+        // As the Inbox: the title and its action are the page's own, no bar over them.
+        .toolbar(.hidden, for: .navigationBar)
+        #else
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { starting = true } label: { Label("Start a Review", systemImage: "plus").foregroundStyle(theme.background) }
@@ -68,6 +86,7 @@ struct ReviewHomeView: View {
                     .tint(theme.text)
             }
         }
+        #endif
         // Stacks arriving, leaving or changing places move there, rather than cut.
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.stacks.map(\.id))
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: loaded)
