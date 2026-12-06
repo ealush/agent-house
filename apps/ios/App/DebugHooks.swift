@@ -80,6 +80,17 @@ enum DebugHooks {
             // `cmd:<command id>` runs a command (go-jobs, new-note, switcher…) as its menu item does.
             let id = raw.dropFirst(4).trimmingCharacters(in: .whitespacesAndNewlines)
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            #if targetEnvironment(macCatalyst)
+            // `cmd:resize:<w>x<h>` sizes the first window (its minimum still applies): the 860 pt case.
+            if id.hasPrefix("resize:") {
+                let parts = id.dropFirst(7).split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2, let scene = scenes.first {
+                    scene.requestGeometryUpdate(.Mac(systemFrame: CGRect(x: 60, y: 60, width: parts[0], height: parts[1]))) { trace("resize failed: \($0)") }
+                    trace("route resize \(parts[0])x\(parts[1])")
+                }
+                return
+            }
+            #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
             model?.perform(CommandID(rawValue: id))
             trace("route cmd:\(id): \(model != nil)")
