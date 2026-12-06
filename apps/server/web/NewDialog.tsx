@@ -3,13 +3,12 @@ import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
-import { ApiError, type DirState, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
+import { ApiError, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
-import { Glide } from './Glide.tsx';
 import { EffortPicker, ModelPicker, Popover, effectiveModel, effortsFor, type Pick } from './ModelPicker.tsx';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { createPortal } from 'react-dom';
@@ -44,8 +43,6 @@ type Props = {
   /** Optional Space context (chiefs available in this Space for default supervision). */
   spaceContext?: { name: string; host: string; chiefs: Win[] } | null;
   onClose: () => void;
-  /** Phones: a full screen inside the app shell (its own scrolling), not a modal over it. */
-  screen?: boolean;
   onCreated: (host: string, id: string, uid: string) => void;
   /** Queue flash for that first message. */
   onSent?: (r: SendResult) => void;
@@ -188,7 +185,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, newProject = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent, screen = false }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, newProject = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = newProject ? 'project' : 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -302,6 +299,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const syncPromptCaret = () => setPromptCaret(promptArea.current?.selectionStart ?? 0);
   const [extraArgs, setExtraArgs] = useState('');
   const [more, setMore] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [projects, setProjects] = useState<string[]>([]);
   // What the typed path is, for the host it was asked of; `root` is where new projects go.
   const [place, setPlace] = useState<{ host: string; cwd: string; state: DirState; git?: boolean; hasHead?: boolean } | null>(null);
@@ -312,16 +310,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const projectPending = useRef(newProject);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const screenRef = useRef<HTMLElement>(null);
-  const { dismiss, props: dialogProps } = useAhDialog<HTMLElement>(screen ? screenRef : dialog, onClose);
+  const { dismiss } = useAhDialog<HTMLElement>(screenRef, onClose);
 
   // A screen is no dialog, so nothing moves the keyboard into it: start on the agent
   // chosen, where the arrows pick another (and never on the page underneath). Once.
   // No agent to choose (none installed): the Project field, or with a finger, where a
   // field would raise the on-screen keyboard, the screen itself, so Tab starts inside it.
   useEffect(() => {
-    if (!screen) return;
     const raf = requestAnimationFrame(() => {
       const box = screenRef.current;
       const finger = document.documentElement.hasAttribute('data-touch');
@@ -333,10 +329,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     return () => cancelAnimationFrame(raf);
   }, []);
   useEffect(() => {
-    if (!screen) {
-      dialog.current?.showModal();
-      return;
-    }
     // A screen has no dialog to catch Escape, and focus may be anywhere: listen
     // on the window, after anything open inside it (a picker) had its turn.
     const esc = (e: KeyboardEvent) => {
@@ -346,7 +338,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [screen, onClose]);
+  }, [onClose]);
   useEffect(() => {
     client.projects().then(setProjects).catch(() => setProjects([]));
     setRoot(null);
@@ -595,16 +587,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
 
   const who = preset?.name ?? 'The agent';
   const promptField = (
-    <div className={`ns-prompt ${screen ? 'composer mobile composer-like' : 'field'}`} {...fileDrop.handlers}>
+    <div className="ns-prompt composer mobile composer-like" {...fileDrop.handlers}>
       {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
-      {!screen && (
-        <div className="ns-prompt-head">
-          <label htmlFor="ns-prompt">Prompt</label>
-        </div>
-      )}
       {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
-      <div className={screen ? 'composer-row' : undefined}>
-        <div className={screen ? 'composer-input' : undefined}>
+      <div className="composer-row">
+        <div className="composer-input">
           <textarea
             ref={promptArea}
             id="ns-prompt"
@@ -620,20 +607,20 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             onClick={syncPromptCaret}
             onKeyDown={(e) => void picker.onKey(e)}
             onPaste={isShell ? undefined : pasteFiles((list) => attach(list))}
-            rows={screen ? 1 : initialPrompt ? 8 : 3}
+            rows={1}
             placeholder={isShell ? 'Optional. Sent once the session starts.' : `Message ${who}…`}
           />
           {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
         </div>
-        <div className={screen ? 'composer-actions' : 'ns-prompt-tools'}>
+        <div className="composer-actions">
           {!isShell && (
             <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
               <Icon name="attach" size={16} />
             </button>
           )}
           <ComposerMic mic={mic} className="icon-btn small" />
-          {screen && (
+          {(
             <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
               <Icon name="send" size={16} />
             </ConfirmButton>
@@ -651,7 +638,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const form = (
       <form onSubmit={submit}>
         <header className="ns-head">
-          {screen && (
+          {(
             <button type="button" className="icon-btn ns-back" onClick={onClose} aria-label="Back" data-back>
               <Icon name="back" size={22} />
             </button>
@@ -672,7 +659,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         {/* On its screen New session is the stage the conversation will be on (CMP-06, the app's
             NewSessionScreen): who's starting and where, over the choices, the first message's box at
             the foot, and that message in place while it starts. */}
-        {screen && !isNew && !newProject && (
+        {!isNew && !newProject && (
           <div className="ns-stage">
             <span className="chip xl" style={{ '--agent': look(preset?.id ?? null).color } as React.CSSProperties}>
               <AgentLogo id={preset?.id ?? null} size={28} />
@@ -753,6 +740,16 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                   </button>
                 </div>
               ))}
+              <button
+                type="button"
+                className="picker-name"
+                onClick={() => {
+                  close();
+                  setBrowsing(true);
+                }}
+              >
+                <span>Choose a folder…</span>
+              </button>
               <label className="field">
                 <span>Path</span>
                 <input className="mono" ref={cwdInput} value={cwd} onChange={(e) => setCwd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), close())} list="ah-projects" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="~/code/project" aria-label="Folder" />
@@ -933,6 +930,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 : 'Main checkout — shared with anything else working in it.'}
           </p>
         )}
+        {browsing && createPortal(
+          <FolderBrowser client={client} start={path} onPick={(p) => (setCwd(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
+          document.body,
+        )}
         {more && createPortal(
           <Sheet label="More settings" title="More" onClose={() => setMore(false)}>
           <div className="more">
@@ -1005,86 +1006,59 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         )}
         </div>
 
-        <div className={screen ? 'ns-dock' : 'actions-wrap'}>
-        {screen && promptField}
-        {!screen && <div className="actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <ConfirmButton
-            type="submit"
-            className={`btn ${activeMode?.dangerous ? 'danger-solid' : 'primary'}`}
-            disabled={busy || !preset}
-          >
-            {busy ? (files.some((f) => !f.path) && !isShell ? 'Uploading…' : 'Starting…') : `${isNew ? 'Create & start' : 'Start'} ${preset?.name ?? ''}`}
-          </ConfirmButton>
-        </div>}
+        <div className="ns-dock">
+        {promptField}
         </div>
       </form>
   );
 
-  if (screen)
-    return (
-      <section ref={screenRef} className="ns-screen new-session" aria-label="New session" tabIndex={-1} data-confirm data-focus-owner data-screen="over">
-        <SheetBar onClose={dismiss} />
-        {form}
-      </section>
-    );
-
   return (
-    <dialog ref={dialog} className="dialog new-session" {...dialogProps}>
+    <section ref={screenRef} className="ns-screen new-session" aria-label="New session" tabIndex={-1} data-confirm data-focus-owner data-screen="over">
       <SheetBar onClose={dismiss} />
       {form}
-    </dialog>
+    </section>
   );
 }
 
-/** The agents used less: one button, showing the chosen one when it's among them, and a menu of the rest. */
-function MoreAgents({ agents, chosen, onPick }: { agents: Preset[]; chosen?: Preset; onPick: (id: string) => void }) {
+/** The iPhone's folder browser: the folders of the host, one level at a time, and "Use This Folder". */
+function FolderBrowser({ client, start, onPick, onClose }: { client: HostApi; start: string; onPick: (path: string) => void; onClose: () => void }) {
+  const [at, setAt] = useState(start && start !== '~' ? start : '');
+  const [listing, setListing] = useState<FsListing | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    client.fs
+      .list(at, false)
+      .then((l) => live && (setListing(l), setError('')))
+      .catch((e) => live && setError(errorText(e)));
+    return () => {
+      live = false;
+    };
+  }, [client, at]);
+  const folders = (listing?.entries ?? []).filter((e) => e.type === 'dir');
+  const here = listing?.path ?? at;
   return (
-    <div className="more-agents" style={{ '--agent': look(chosen?.id ?? null).color } as React.CSSProperties}>
-      <Popover
-        up={false}
-        align="right"
-        title="More agents"
-        // Part of the agents' one Tab stop: reached by the arrows, unless it holds the agent chosen.
-        tabIndex={chosen ? 0 : -1}
-        className={`agent-pill others ${chosen ? 'on' : ''}`}
-        label={
-          <>
-            {chosen && (
-              <span className="chip sm">
-                <AgentLogo id={chosen.id} size={13} />
-              </span>
-            )}
-            <span className="grow">{chosen ? chosen.name : `${agents.length} more`}</span>
-            <Icon name="chevron-down" size={14} />
-          </>
-        }
-      >
-        {(close) => (
-          <div className="picker" aria-label="More agents">
-            <div className="picker-title">More agents</div>
-            {agents.map((a) => (
-              <button
-                type="button"
-                key={a.id}
-                className="picker-name agent-option"
-                onClick={() => {
-                  onPick(a.id);
-                  close();
-                }}
-              >
-                <span className="chip sm" style={{ '--agent': look(a.id).color } as React.CSSProperties}>
-                  <AgentLogo id={a.id} size={13} />
-                </span>
-                {a.name}
-                {a.id === chosen?.id && <span className="check">✓</span>}
-              </button>
-            ))}
-          </div>
+    <Sheet label="Choose a folder" title="Choose a folder" onClose={onClose}>
+      <div className="picker folder-browser" aria-label="Folders">
+        <div className="picker-title mono">{here}</div>
+        {listing?.parent && (
+          <button type="button" className="picker-name" onClick={() => setAt(listing.parent!)}>
+            <span>↑ Up</span>
+          </button>
         )}
-      </Popover>
-    </div>
+        {error && <p className="hint">{error}</p>}
+        {folders.map((f) => (
+          <button type="button" key={f.name} className="picker-name" onClick={() => setAt(`${here.replace(/\/$/, '')}/${f.name}`)}>
+            <span>{f.name}</span>
+          </button>
+        ))}
+        {listing && folders.length === 0 && <p className="hint">No folders in here.</p>}
+        <div className="actions">
+          <button type="button" className="btn primary" disabled={!here} onClick={() => onPick(here)}>
+            Use This Folder
+          </button>
+        </div>
+      </div>
+    </Sheet>
   );
 }

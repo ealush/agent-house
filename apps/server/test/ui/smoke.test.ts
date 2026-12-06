@@ -600,6 +600,32 @@ test('desktop: New session\'s More chip opens a sheet of the rarer choices, and 
   await ctx.close();
 });
 
+test('desktop: New session\'s place menu chooses a folder by browsing the host', { skip, timeout: 60_000 }, async () => {
+  execFileSync('mkdir', ['-p', join(ah.dir, 'files', 'zz-browse')]);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.keyboard.press('Control+Shift+Enter');
+  // Start from a folder the host lets it browse (files.roots).
+  await page.locator('.ns-place').click();
+  const typed = page.getByLabel('Folder', { exact: true });
+  await typed.fill(join(ah.dir, 'files'));
+  await typed.press('Enter');
+  await page.locator('.ns-place').click();
+  await page.getByRole('button', { name: 'Choose a folder…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Choose a folder' });
+  await sheet.getByRole('button', { name: 'Use This Folder' }).waitFor();
+  const first = sheet.locator('.folder-browser .picker-name').filter({ hasNotText: 'Up' }).first();
+  await first.waitFor();
+  const name = ((await first.textContent()) ?? '').trim();
+  await first.click();
+  await sheet.locator('.picker-title', { hasText: name }).waitFor();
+  await sheet.getByRole('button', { name: 'Use This Folder' }).click();
+  await page.locator('.ns-place-name', { hasText: name }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: New session right after opening a session keeps the keyboard', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
