@@ -13,6 +13,9 @@ import UIKit
 /// - `AH_DEBUG_OPEN=<agenthub: link>` follows that link in the window a few seconds after
 ///   launch (once a pairing has had time to land), without asking LaunchServices: another
 ///   copy of the app (an installed one) would get the link.
+/// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
+///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
+/// - `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -47,6 +50,9 @@ enum DebugHooks {
             CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
                 Task { @MainActor in DebugHooks.snapshot() }
             }, "dev.ealush.ah.native.snapshot" as CFString, nil, .deliverImmediately)
+            CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+                Task { @MainActor in DebugHooks.route() }
+            }, "dev.ealush.ah.native.route" as CFString, nil, .deliverImmediately)
         }
     }
 
@@ -65,6 +71,29 @@ enum DebugHooks {
         } else {
             try? Data(text.utf8).write(to: url)
         }
+    }
+
+    static func route() {
+        if let folder = snapshotFolder,
+           let raw = try? String(contentsOf: folder.appendingPathComponent("route"), encoding: .utf8),
+           raw.hasPrefix("cmd:") {
+            // `cmd:<command id>` runs a command (go-jobs, new-note, switcher…) as its menu item does.
+            let id = raw.dropFirst(4).trimmingCharacters(in: .whitespacesAndNewlines)
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            model?.perform(CommandID(rawValue: id))
+            trace("route cmd:\(id): \(model != nil)")
+            return
+        }
+        guard let folder = snapshotFolder,
+              let text = try? String(contentsOf: folder.appendingPathComponent("route"), encoding: .utf8),
+              let link = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap(AppLink.init(url:)) else {
+            trace("route: no link in \(snapshotFolder?.path ?? "-")/route")
+            return
+        }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+        trace("route \(text.trimmingCharacters(in: .whitespacesAndNewlines)): \(model?.follow(link) ?? false)")
     }
 
     static func snapshot() {
