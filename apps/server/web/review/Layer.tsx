@@ -419,6 +419,7 @@ export function LayerView({
     if (layer.status === 'rereview' && layer.reviewed) setMode('since');
   }, [layer.status]);
 
+  const [wrapLines, setWrapLines] = stored<'on' | 'off'>('ah.review.wrap', 'on');
   const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
   const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
@@ -1210,14 +1211,14 @@ export function LayerView({
   );
 
   const diffPane = (
-    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}`} style={barH ? ({ '--bar-h': `${barH}px` } as React.CSSProperties) : undefined}>
+    <div className={`layer-diff${diffLoading ? ' is-loading' : ''}${!narrow && wrapLines === 'off' ? ' no-wrap' : ''}`} style={barH ? ({ '--bar-h': `${barH}px` } as React.CSSProperties) : undefined}>
       {!narrow && findingsSection}
       <div className="diff-bar" ref={setBar}>
         <Seg<Mode>
           label="Diff"
           value={mode}
           onChange={setMode}
-          options={[...(layer.reviewed ? ([['since', 'Since review']] as [Mode, string][]) : []), ['this', 'This PR'], ['cumulative', `From ${stack.trunk}`]]}
+          options={[['since', 'Since review'], ['this', 'This PR'], ['cumulative', 'From trunk']]}
         />
         {diffLoading && <span className="diff-loading-note">Loading diff…</span>}
         {rev && !narrow && !diffLoading && (
@@ -1230,6 +1231,11 @@ export function LayerView({
         <span className="spacer" />
         <ViewedProgress files={files} viewed={viewed} />
         <FilesMenu files={files} viewed={viewed} onOpen={openFile} />
+        {!narrow && files.length > 0 && (
+          <button className={`btn ghost small wrap-toggle${wrapLines === 'on' ? ' on' : ''}`} aria-pressed={wrapLines === 'on'} title="Wrap long lines, or scroll them sideways" onClick={() => setWrapLines(wrapLines === 'on' ? 'off' : 'on')}>
+            Wrap
+          </button>
+        )}
         {diff?.truncated && <span className="hint">First 400 KB</span>}
         {!narrow && toggles}
       </div>
@@ -1243,6 +1249,8 @@ export function LayerView({
           <p className="hint range-note">Rebased since your review: git range-diff pairs the old and new commits and shows how each one's patch changed.</p>
           <pre className="range-diff">{diff.text || 'No changes.'}</pre>
         </>
+      ) : mode === 'since' && !layer.reviewed ? (
+        <p className="panel-msg">You haven't reviewed this layer yet, so there's no earlier review to compare with.</p>
       ) : mode === 'since' && !diff.text ? (
         <p className="panel-msg">Nothing changed since your review.</p>
       ) : (

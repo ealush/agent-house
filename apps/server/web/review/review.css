@@ -5733,3 +5733,24 @@ button.findings-label {
   gap: 8px;
   margin: 0 0 12px;
 }
+
+/* Desktop only: Wrap off keeps each line whole and the diff scrolls sideways; a phone always wraps. */
+.layer-diff.no-wrap .review-diff {
+  overflow-x: auto;
+}
+
+.layer-diff.no-wrap .review-diff .dl {
+  min-width: max-content;
+}
+
+.layer-diff.no-wrap .review-diff .dl .code {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+/* The diff bar's buttons keep their words; the branch line gives way first. */
+.diff-bar .files-btn,
+.diff-bar .wrap-toggle,
+.diff-bar .popover-wrap {
+  flex-shrink: 0;
+}
