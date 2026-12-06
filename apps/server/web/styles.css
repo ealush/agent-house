@@ -1464,6 +1464,88 @@ a.side-session {
   vertical-align: 1px;
 }
 
+/* Its pills and links, in the header of a session. A plain wrapper (the pieces lay out in the header's row)
+   except on a tablet, below. */
+.session-meta {
+  display: contents;
+}
+
+.session-meta .meta-eyebrow {
+  display: none;
+}
+
+/* A tablet (a finger, room for a sidebar) reads as the app's iPad: the title row, then one quiet line of text
+   under it (space, branch, pull request, Review); chips drawn as words, not pills. */
+@media (min-width: 761px) and (pointer: coarse) {
+  .app:not(.narrow) .session-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'logo title nav'
+      'logo meta nav';
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 0;
+  }
+
+  .app:not(.narrow) .session-head > .chip.lg {
+    grid-area: logo;
+  }
+
+  .app:not(.narrow) .session-head > .session-title {
+    grid-area: title;
+    flex: none;
+  }
+
+  .app:not(.narrow) .session-head .session-title .eyebrow {
+    display: none;
+  }
+
+  .app:not(.narrow) .session-head > .nav-group {
+    grid-area: nav;
+  }
+
+  .app:not(.narrow) .session-head .session-meta {
+    grid-area: meta;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--type-12);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .app:not(.narrow) .session-head .session-meta .meta-eyebrow {
+    display: inline;
+  }
+
+  .app:not(.narrow) .session-head .session-meta .pill,
+  .app:not(.narrow) .session-head .session-meta .popover-wrap > .pill {
+    /* Words to look at, a finger's width to hit (a control is never under 32px). */
+    height: 32px;
+    min-height: 32px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-size: var(--type-12);
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .app:not(.narrow) .session-head .session-meta .pr-pills {
+    display: inline-flex;
+    gap: 12px;
+  }
+
+  .app:not(.narrow) .session-head .session-meta .pill.review-pill {
+    color: var(--text-2);
+  }
+}
+
 .session-pills {
   display: flex;
   align-items: center;
@@ -9407,7 +9489,7 @@ li:first-child > .palette-section {
 
 @container (max-width: 520px) {
   .session-head .session-pills .pill:not(.waiting),
-  .session-head > .popover-wrap,
+  .session-head .session-meta > .popover-wrap,
   .session-head .devices {
     display: none;
   }

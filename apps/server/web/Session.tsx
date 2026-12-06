@@ -1159,7 +1159,9 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
             )}
           </>
         ) : (
-          <>
+          <div className="session-meta">
+            {/* A tablet's header says where the session is on a second, quiet line (styles.css): the app's. */}
+            <span className="meta-eyebrow">{eyebrow}</span>
             <div className="session-pills">
               {spaceName && (
                 <button type="button" className="pill" onClick={jumpToSpace} title={`Open ${spaceName} Space Portal`}>
@@ -1228,7 +1230,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
             {w.branch && <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} />}
             {w.branch && <PrLink client={client} uid={w.uid} branch={w.branch} />}
             {reviewPill}
-          </>
+          </div>
         )}
         {/* The trailing controls share one glass capsule, as iOS and macOS 26 group a bar's buttons. */}
         <div className="nav-group">
