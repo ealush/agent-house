@@ -1185,10 +1185,10 @@ test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout
 test('phone: a finger slides along a segmented control to pick, and a tap still taps', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'zz-idle' }).first().tap();
-  const strip = page.locator('.seg-tabs');
+  await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
+  // The Inbox's Status | Space control (a session's panels are no longer a strip on a phone).
+  const strip = page.locator('.seg', { has: page.getByRole('tab', { name: 'Space' }) });
   await strip.waitFor();
-  // A touch during the page's fade lands on the transition, not the page: let it finish.
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
   await page.waitForTimeout(300);
   const at = async (name: string) => {
@@ -1198,18 +1198,36 @@ test('phone: a finger slides along a segmented control to pick, and a tap still 
   const cdp = await ctx.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
-  const from = await at((await strip.locator('[aria-selected=true]').textContent())!.trim());
-  const to = await at('Chat');
+  const from = await at('Status');
+  const to = await at('Space');
   await touch('touchStart', from);
   for (let i = 1; i <= 8; i++) await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y });
   // Mid-slide the thumb is under the finger; nothing is picked until it lifts.
-  assert.equal(await strip.locator('[data-held]').textContent(), 'Chat');
+  assert.equal(await strip.locator('[data-held]').textContent(), 'Space');
   await touch('touchEnd');
-  await page.waitForFunction(() => document.querySelector('.seg-tabs [aria-selected=true]')?.textContent === 'Chat');
+  await strip.getByRole('tab', { name: 'Space', selected: true }).waitFor();
   await page.waitForTimeout(150);
-  await strip.getByRole('tab', { name: 'Files' }).tap();
-  await page.waitForFunction(() => document.querySelector('.seg-tabs [aria-selected=true]')?.textContent === 'Files');
+  await strip.getByRole('tab', { name: 'Status' }).tap();
+  await strip.getByRole('tab', { name: 'Status', selected: true }).waitFor();
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a session has no tab strip; Files and the other panels open from ··· as a sheet that closes back to the conversation', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'] });
+  const { page, errors } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'zz-idle' }).first().tap();
+  await page.locator('.session-head').waitFor();
+  assert.equal(await page.locator('.seg-tabs').count(), 0, 'no strip of panel tabs');
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await page.getByRole('menuitem', { name: 'Files' }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Files' });
+  await sheet.waitFor();
+  assert.equal(await sheet.locator('.sheet-title').innerText(), 'Files');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  // The test host's folder listing refuses the checkout the session sits in: that 403 is the fixture's, not the sheet's.
+  assert.deepEqual(errors.filter((e) => !/403/.test(e)), []);
   await ctx.close();
 });
 

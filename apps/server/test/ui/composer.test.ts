@@ -922,7 +922,7 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
         Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });
         visualViewport!.dispatchEvent(new Event('resize'));
       });
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-keyboard') && getComputedStyle(document.querySelector('.mobile-session-chrome .seg-tabs')!).display === 'none');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-keyboard'));
       await page.waitForFunction(() => {
         const h = document.querySelector('.mobile-session-chrome')!.getBoundingClientRect();
         const d = document.querySelector('.mobile-composer-dock')!.getBoundingClientRect();

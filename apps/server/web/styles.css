@@ -11414,6 +11414,17 @@ select:not([multiple]) {
   }
 }
 
+/* A panel's sheet (Files, Changes, Queue…) has no large title of its own: the bar names it. */
+.dialog.panel-sheet .sheet-title {
+  opacity: 1;
+  animation: none;
+}
+
+.dialog.panel-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
 @keyframes sheet-rise {
   from {
     transform: translate3d(0, 100%, 0);

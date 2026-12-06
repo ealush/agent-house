@@ -108,7 +108,7 @@ test('phone: Send opens the attached terminal within its owner, and Session retu
   assert.ok(page.url().endsWith(`#${uid}`), 'navigation stays on the owner');
   assert.equal((await windows()).length, before);
   if (shots) await page.screenshot({ path: join(shots, 'phone.png') });
-  await page.getByRole('tab', { name: 'Session', exact: true }).tap();
+  await page.getByRole('dialog', { name: 'Terminal' }).getByRole('button', { name: 'Close', exact: true }).tap();
   await sh.waitFor({ state: 'visible' });
   assert.ok(await terminal(), 'hiding the panel leaves its shell running');
   assert.deepEqual(errors, []);
