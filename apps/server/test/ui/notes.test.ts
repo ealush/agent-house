@@ -399,7 +399,7 @@ test("phone: a note row held lifts into the note's menu, swiped left it deletes 
     const put = await http(ah, 'PUT', `/api/notes/${ids.at(-1)}`, { body: { baseRevision: 0, writeId: randomUUID(), title, markdown, project: null } });
     assert.equal(put.status, 201, put.body);
   }
-  const ctx = await browser.newContext({ ...devices['iPhone 15'] });
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -412,7 +412,7 @@ test("phone: a note row held lifts into the note's menu, swiped left it deletes 
   const menu = page.locator('.press-menu');
   await menu.waitFor();
   assert.match(page.url(), /#notes$/);
-  for (const name of ['Open', 'Send to an Agent…', "Put in a Session's Box…", 'Start a Session from This…', 'Save as File…', 'File Under a Space…', 'Duplicate', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
+  for (const name of ['Open', 'Send to an Agent…', "Put in a Session's Box…", 'Start a Session from This…', 'Save as File…', 'File Under a Space…', 'Copy Text', 'Duplicate', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
   await shot(page, 'notes-8-phone-hold.png');
   // An item that needs the note opens it, with its sheet.
   await menu.getByRole('menuitem', { name: 'Send to an Agent…' }).tap();
@@ -420,6 +420,12 @@ test("phone: a note row held lifts into the note's menu, swiped left it deletes 
   assert.equal(await page.getByRole('textbox', { name: 'Note', exact: true }).inputValue(), 'Held words');
   await page.getByRole('dialog', { name: 'Send to an agent' }).getByRole('button', { name: 'Close' }).tap();
   await page.locator('.note-bar').getByRole('button', { name: 'Notes', exact: true }).tap();
+
+  // Copy Text, as the app's note menu: the note's Markdown, and it says so.
+  await finger(page, held, { hold: true });
+  await menu.getByRole('menuitem', { name: 'Copy Text' }).tap();
+  await page.locator('.toast', { hasText: 'Copied the note' }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Held words');
 
   // Swiped left: Delete, which asks first; a full swipe too.
   const swiped = page.locator('.note-row', { hasText: 'Swipe me' });
