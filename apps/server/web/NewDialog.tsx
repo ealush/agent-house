@@ -11,7 +11,8 @@ import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Glide } from './Glide.tsx';
 import { EffortPicker, ModelPicker, Popover, effectiveModel, effortsFor, type Pick } from './ModelPicker.tsx';
-import { SheetBar } from './sheet.tsx';
+import { Sheet, SheetBar } from './sheet.tsx';
+import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
@@ -339,7 +340,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     // A screen has no dialog to catch Escape, and focus may be anywhere: listen
     // on the window, after anything open inside it (a picker) had its turn.
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open].sheet-view')) return;
       e.preventDefault();
       onClose();
     };
@@ -932,7 +933,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 : 'Main checkout — shared with anything else working in it.'}
           </p>
         )}
-        {more && (
+        {more && createPortal(
+          <Sheet label="More settings" title="More" onClose={() => setMore(false)}>
           <div className="more">
             <div className="fields">
               <label className="field">
@@ -980,6 +982,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               </label>
             )}
           </div>
+          </Sheet>,
+          document.body,
         )}
         {error && (
           <div className="form-error">
