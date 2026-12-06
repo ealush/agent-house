@@ -1614,6 +1614,10 @@ struct SearchResults: View {
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) { filterChips }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            #if targetEnvironment(macCatalyst)
+            // The first chip starts where the title and the rows do, not at the sidebar's edge.
+            .contentMargins(.leading, 15, for: .scrollContent)
+            #endif
     }
 
     private var filterChips: some View {
