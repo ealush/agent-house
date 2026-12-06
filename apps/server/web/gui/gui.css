@@ -508,12 +508,19 @@
 }
 
 @media (hover: none) {
-  .gui .msg-actions,
-  .gui .msg-meta .msg-copy,
-  .gui .msg-snap,
   .gui .code-snippet .code-copy,
   .gui .code-snippet .code-run {
     visibility: visible;
+  }
+
+  /* As on the iPhone, a message carries no row of buttons: a tap or a long press opens its menu (Copy,
+     Quote, Link, Restore…). They stay in the page, unseen and out of a finger's way, for a screen reader. */
+  .gui .msg-actions,
+  .gui .msg-meta .msg-copy,
+  .gui .msg-snap {
+    visibility: visible;
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
