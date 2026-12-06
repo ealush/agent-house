@@ -703,9 +703,10 @@ test("desktop: New session's first message and a note are composers too: @ compl
   await box.waitFor();
   // @ in the folder it will run in: one of the host's (files.roots), with a file to find.
   writeFileSync(join(ah.dir, 'files', 'package-notes.md'), '# notes\n');
-  const folder = page.locator('.ns-screen input').first();
+  await page.locator('.ns-place').click();
+  const folder = page.getByLabel('Folder', { exact: true });
   await folder.fill(join(ah.dir, 'files'));
-  await folder.press('Tab');
+  await folder.press('Enter');
   await box.click();
   await box.pressSequentially('Read @packa');
   const list = page.getByRole('listbox', { name: 'Files' });

@@ -358,7 +358,7 @@ test('something shared to ah (Android’s share sheet) starts a session or becom
     // The address is ah's own again: a reload doesn't share it twice.
     assert.equal(new URL(page.url()).pathname, '/');
     await sheet.getByRole('button', { name: 'New session' }).click();
-    const prompt = page.getByRole('textbox', { name: 'Prompt' });
+    const prompt = page.getByRole('textbox', { name: /^(Message|Command)$/ });
     await prompt.waitFor();
     assert.equal(await prompt.inputValue(), 'Flaky test\n\nIt fails one run in five\n\nhttps://example.com/run/42');
     assert.deepEqual(errors, []);
