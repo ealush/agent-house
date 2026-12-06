@@ -789,7 +789,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         {preset && (
           <div className="ns-chips" role="group" aria-label="Settings">
             {!isShell && (models.length > 0 || preset.modelArgs) && (
-              <Popover up={false} className="tool-chip" title="Model version" label={<><Icon name="model" size={15} /><span className="chip-key">Model</span> {chosen?.name ?? 'Default'}</>}>
+              <Popover up={false} className="tool-chip" title="Model version" label={<><Icon name="model" size={15} /><span className="chip-key">Model</span>{pick.model ? ` ${chosen?.name ?? pick.model}` : ''}</>}>
                 {(close) => (
                   <ModelPicker
                     preset={preset}
@@ -812,7 +812,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               </Popover>
             )}
             {!isShell && levels.length > 0 && (
-              <Popover up={false} className="tool-chip" title="Reasoning effort" label={<><Icon name="effort" size={15} /><span className="chip-key">Effort</span> {pick.effort ? cap(pick.effort) : 'Default'}</>}>
+              <Popover up={false} className="tool-chip" title="Reasoning effort" label={<><Icon name="effort" size={15} /><span className="chip-key">Effort</span>{pick.effort ? ` ${cap(pick.effort)}` : ''}</>}>
                 {(close) => (
                   <EffortPicker
                     levels={levels}

@@ -14097,3 +14097,7 @@ button.note-went {
   border-radius: 999px;
   background: var(--raised, var(--bg));
 }
+.ns-place-name {
+  color: var(--accent);
+  font-weight: 600;
+}
