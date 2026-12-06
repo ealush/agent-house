@@ -1262,6 +1262,12 @@ struct LayerView: View {
                     await model.refresh()
                     await model.context.load(stack: stack.id, pr: layer.pr, head: model.layer?.headSha ?? layer.headSha, supported: hostContext, force: true)
                 }
+                #if DEBUG
+                // `cmd:review-tab:<overview|changes|conversation|history>` in the debug route hook.
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.reviewTab"))) { note in
+                    if let raw = note.object as? String, let tab = ContextSection.allCases.first(where: { $0.rawValue.lowercased() == raw }) { contextSection = tab }
+                }
+                #endif
                 .onChange(of: contextSection) { _, _ in
                     selectedLines = nil
                     withAnimation(.snappy) { proxy.scrollTo("layer-sections", anchor: .top) }

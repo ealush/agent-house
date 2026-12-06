@@ -92,6 +92,12 @@ enum DebugHooks {
             }
             #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            // `cmd:review-tab:changes` opens that tab of the layer on screen (after a review/<stack>/<pr> route).
+            if id.hasPrefix("review-tab:") {
+                NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.reviewTab"), object: String(id.dropFirst(11)))
+                trace("route review tab \(id.dropFirst(11))")
+                return
+            }
             // `cmd:appearance:light` (or dark, system, omarchy, palette:<id>) sets the device's look: the light-mode pass.
             if id.hasPrefix("appearance:"), let look = DevicePreferences.Appearance(key: String(id.dropFirst(11))) {
                 model?.app.preferences.appearance = look
