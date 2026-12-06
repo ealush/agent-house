@@ -14012,3 +14012,88 @@ button.note-went {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* New session as the iPhone's page: an agent carousel, the place as one menu, chips, and the composer's box. */
+.ns-agents {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scrollbar-width: none;
+  justify-content: safe center;
+}
+.ns-agents::-webkit-scrollbar {
+  display: none;
+}
+.ns-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 76px;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--type-12);
+  cursor: pointer;
+}
+.ns-tile .chip {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ns-tile.on {
+  color: var(--text);
+  font-weight: 600;
+}
+.ns-tile.on .chip {
+  box-shadow: inset 0 0 0 2px var(--agent, var(--accent));
+}
+.ns-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-place {
+  align-self: center;
+}
+.ns-place.select-btn,
+.ns-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ns-place-menu .field {
+  padding: 8px 10px;
+}
+.ns-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.ns-screen .ns-dock .ns-prompt.composer-like {
+  padding: 0;
+}
+.ns-screen .ns-dock .composer-like textarea {
+  min-height: 0;
+  max-height: 28vh;
+  resize: none;
+  width: 100%;
+}
+.ns-screen .ns-body > .hint,
+.ns-screen .ns-body > .warn {
+  text-align: center;
+}
+.ns-screen .send-btn .confirm-keys {
+  display: none;
+}
+.ns-place {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised, var(--bg));
+}
