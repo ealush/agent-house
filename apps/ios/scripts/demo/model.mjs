@@ -58,6 +58,15 @@ function briefing(context) {
   return lines.join('\n');
 }
 
+/** The scripted re-check: the findings sent come back addressed, partly, not, then addressed again. */
+function recheckReply(last) {
+  const ids = [...last.matchAll(/^- id (\d+) /gm)].map((m) => Number(m[1]));
+  const verdicts = ['addressed', 'partly', 'not'];
+  const evidence = { addressed: 'The new revision changes this line as asked.', partly: 'The change covers one call site; another still has the old shape.', not: "The line is as it was in the reviewed revision." };
+  const items = ids.map((id, i) => ({ id, verdict: verdicts[i % 3], evidence: evidence[verdicts[i % 3]] }));
+  return JSON.stringify({ items, unrequested: [], summary: `${items.filter((x) => x.verdict === 'addressed').length} of ${items.length} addressed.` });
+}
+
 function reviewerReply(system, question) {
   const layer = layerOf(system);
   const files = readPatch(system.split("This layer's patch:\n")[1] ?? '');
@@ -133,6 +142,9 @@ export function startModel({ delay = 4000 } = {}) {
     } else if (system.includes('You edit dictated speech')) {
       await new Promise((r) => setTimeout(r, 700));
       content = tidied(last);
+    } else if (system.includes('Reply with ONLY JSON: {"items"')) {
+      await new Promise((r) => setTimeout(r, 1200));
+      content = recheckReply(last);
     } else if (system.includes('Reply with ONLY a JSON object')) {
       await new Promise((r) => setTimeout(r, 1200));
       content = reviewerReply(system, last);

@@ -130,13 +130,14 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
         {verdict && (verdict.items.length > 0 || verdict.unrequested.length > 0) && (
           <ul className="verdicts">
             {verdict.items.map((i) => (
-              <li key={i.id} className={`v-${i.verdict}`} title={i.evidence || undefined}>
+              <li key={i.id} className={`v-${i.verdict}`}>
                 <span className="v-mark" aria-hidden>
                   {i.verdict === 'addressed' ? '✓' : i.verdict === 'partly' ? '◐' : '✗'}
                 </span>
                 {findings.find((f) => f.id === i.id)?.title ?? 'A finding'}
                 <span className="sr-only">: {i.verdict === 'addressed' ? 'addressed' : i.verdict === 'partly' ? 'partly addressed' : 'not addressed'}</span>
                 {i.verdict !== 'addressed' && <span className="v-word"> · {i.verdict === 'partly' ? 'partly' : 'not fixed'}</span>}
+                {i.evidence && <span className="v-evidence">{i.evidence}</span>}
               </li>
             ))}
             {verdict.unrequested.map((u, n) => (

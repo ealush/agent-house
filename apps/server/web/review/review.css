@@ -1859,6 +1859,19 @@
   font-weight: 700;
 }
 
+/* The model's reason, in view (the app prints it under each finding; a tooltip never shows on touch). */
+.verdicts li:has(.v-evidence) {
+  flex-wrap: wrap;
+  padding-block: 6px;
+}
+
+.v-evidence {
+  flex: 1 1 100%;
+  font-size: var(--type-12);
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .verdicts .v-addressed {
   color: var(--done);
   background: color-mix(in srgb, var(--done) 12%, transparent);
