@@ -620,6 +620,14 @@ struct NewSessionScreen: View {
         let tiles = HStack(spacing: 10) {
             ForEach(draft.presets, id: \.id) { p in agentTile(p) }
         }
+        #if targetEnvironment(macCatalyst)
+        // A Mac's window has the room: the tiles wrap into rows, no sideways scroll (its bar drew
+        // over the names under the tiles).
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 14), spacing: 10, alignment: .top)], spacing: 14) {
+            ForEach(draft.presets, id: \.id) { p in agentTile(p) }
+        }
+        .padding(.horizontal, 24)
+        #else
         return ViewThatFits(in: .horizontal) {
             tiles.padding(.horizontal, 20)
             ScrollViewReader { reader in
@@ -631,6 +639,7 @@ struct NewSessionScreen: View {
                 .onChange(of: draft.presetID) { _, id in withAnimation(.smooth) { reader.scrollTo(id, anchor: .center) } }
             }
         }
+        #endif
     }
 
     private func agentTile(_ p: PresetDTO) -> some View {
