@@ -802,6 +802,17 @@ export function LayerView({
           Open on GitHub
         </a>
       )}
+      {(layer.author || layer.headSha) && (
+        <p className="layer-by">
+          {layer.author ? `by ${layer.author}` : ''}
+          {layer.author && layer.headSha ? ' · ' : ''}
+          {layer.headSha ? (
+            <>
+              head <span className="mono">{(rev?.headSha ?? layer.headSha).slice(0, 7)}</span>
+            </>
+          ) : null}
+        </p>
+      )}
     </div>
   );
   const head = (
@@ -1313,8 +1324,8 @@ export function LayerView({
           onChange={setTab}
           options={[
             ['findings', <>Overview{count ? <span className="count"> {count}</span> : null}</>],
-            ['diff', 'Diff'],
-            ['talk', <>Comments{said ? <span className="count"> {said}</span> : null}</>],
+            ['diff', 'Changes'],
+            ['talk', <>Conversation{said ? <span className="count"> {said}</span> : null}</>],
             ['history', 'History'],
           ]}
         />
