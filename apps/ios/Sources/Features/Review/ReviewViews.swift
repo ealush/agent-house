@@ -34,9 +34,16 @@ struct ReviewHomeView: View {
                 // A Mac's page keeps its action on the title's line, labelled (as the Inbox's New Session).
                 HStack(alignment: .top, spacing: 12) {
                     AhLargeTitle(title: "Review", tagline: tagline, tab: ("review", scene))
-                    Button { starting = true } label: { Label("Start a Review", systemImage: "plus") }
-                        .buttonStyle(.bordered)
-                        .font(.ah(.body))
+                    // As the phone's: the page's primary action in the text color, not a grey button
+                    // that reads as disabled (the Mac draws the prominent style grey, so said outright).
+                    Button { starting = true } label: {
+                        Label("Start a Review", systemImage: "plus")
+                            .font(.ah(.body).weight(.medium))
+                            .foregroundStyle(theme.background)
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(Capsule().fill(theme.text))
+                    }
+                    .buttonStyle(.plain)
                         .help("Start a Review")
                         .fixedSize()
                         .padding(.top, 8)
