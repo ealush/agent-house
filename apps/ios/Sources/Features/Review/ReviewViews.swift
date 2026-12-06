@@ -1296,6 +1296,10 @@ struct LayerView: View {
                 }
             }
             .animation(.smooth(duration: 0.2), value: layer.pr)
+            // ⌘⌥↓ / ⌘⌥↑ walk the layers from anywhere on the page. They live here, on buttons that are
+            // always built: a shortcut on an item inside the dock's menu isn't registered until the
+            // menu has been opened, so from the page the chord did nothing.
+            .background { layerChords }
             .onChange(of: layer.pr, initial: true) {
                 selectedLines = nil
                 folded = []
@@ -2263,7 +2267,6 @@ struct LayerView: View {
             }
             .buttonStyle(.glass)
             .accessibilityLabel("Next layer, \(next.name)")
-            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
         }
         more(layer, confidence)
     }
@@ -2366,7 +2369,6 @@ struct LayerView: View {
         Menu {
             if let previous = model.neighbor(-1) {
                 Button("Previous Layer: \(previous.name)", systemImage: "chevron.up") { go(to: previous) }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             }
             if layer.state == "open" {
                 Section {
@@ -2458,6 +2460,22 @@ struct LayerView: View {
         var quiet = Transaction()
         quiet.disablesAnimations = true
         withTransaction(quiet) { scene.reviewPath[scene.reviewPath.count - 1] = ReviewRoute(stack: id, pr: pr) }
+    }
+
+    /// Hidden buttons carrying the layer chords (the visible ones only display them).
+    private var layerChords: some View {
+        ZStack {
+            if let next = model.neighbor(1) {
+                Button("Next layer") { go(to: next) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            }
+            if let previous = model.neighbor(-1) {
+                Button("Previous layer") { go(to: previous) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            }
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     /// Another layer of the stack: in place beside the list, as its own page on a phone.
