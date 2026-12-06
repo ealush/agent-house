@@ -784,6 +784,7 @@ struct StackCockpitView: View {
                     .disabled(model.stack == nil)
                     .tint(.primary)
             }
+            .macFlat()
         }
         // On a phone a layer is its own page, which picks it; here it would only race that one.
         .task(id: route) { await model.open(route, selecting: !scene.narrow) }
