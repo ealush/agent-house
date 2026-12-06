@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Stack } from '../reviewApi.ts';
 import { SheetBar } from '../sheet.tsx';
+import { ConfirmButton } from '../ConfirmButton.tsx';
 import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
 
@@ -115,9 +116,9 @@ export function GitHubReviewDialog({
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
-          <button type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty}>
+          <ConfirmButton type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty}>
             {busy ? 'Posting…' : WORDS[verdict].button}
-          </button>
+          </ConfirmButton>
         </div>
       </form>
     </dialog>
