@@ -122,6 +122,7 @@ struct SidebarView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.muted)
                 .accessibilityLabel("Hide Sidebar")
+                .help("Hide Sidebar")
             #endif
         }
         .padding(.horizontal, 14)
@@ -400,6 +401,7 @@ private struct ScratchpadView: View {
                 Label("Scratchpad Shell", systemImage: "terminal").font(.ah(.caption).weight(.semibold))
                 Spacer()
                 Button { Task { await scene.toggleScratchpad() } } label: { Image(systemName: "chevron.down") }.accessibilityLabel("Hide the scratchpad")
+                .help("Hide the scratchpad")
             }
             .padding(10)
             AboveKeyboard { TerminalScreen(session: session, scene: scene) }

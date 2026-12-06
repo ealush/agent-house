@@ -467,6 +467,7 @@ struct SpaceProjectsSection: View {
                     .swipeActions {
                         Button { actions.detach(path) } label: { Image(systemName: "minus.circle") }
                             .accessibilityLabel("Detach")
+                            .help("Detach")
                             .tint(theme.swipe(\.danger))
                     }
                     .macContextMenu { Button("Detach", systemImage: "minus.circle") { actions.detach(path) } }

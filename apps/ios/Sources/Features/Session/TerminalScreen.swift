@@ -586,6 +586,7 @@ struct KeyBar: View {
                     Image(systemName: "doc.on.clipboard")
                 }
                 .accessibilityLabel("Paste")
+                .help("Paste")
                 .buttonStyle(KeyCapStyle(on: false, ink: ink))
             }
             .padding(.horizontal, 10)
@@ -598,6 +599,7 @@ struct KeyBar: View {
                     Image(systemName: "keyboard.chevron.compact.down")
                 }
                 .accessibilityLabel("Hide keyboard")
+                .help("Hide keyboard")
                 .buttonStyle(KeyCapStyle(on: false, ink: ink))
                 .padding(.trailing, 10)
                 .padding(.leading, 4)

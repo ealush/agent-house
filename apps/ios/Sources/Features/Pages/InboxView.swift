@@ -352,6 +352,7 @@ struct InboxView: View {
                 } else {
                     Menu { InboxGroupingPicker(scene: scene) } label: { Image(systemName: "rectangle.3.group") }
                         .accessibilityLabel("Group By")
+                        .help("Group By")
                         .menuOrder(.fixed)
                         .tint(.primary)
                 }
@@ -371,6 +372,7 @@ struct InboxView: View {
                     .buttonStyle(.glassProminent)
                     .tint(theme.text)
                     .accessibilityLabel("New Session")
+                    .help("New Session")
             }
             if scene.narrow {
                 ToolbarItem(placement: .topBarLeading) {
@@ -1210,6 +1212,7 @@ struct NoteListRow: View {
             .contextMenu { NoteRowMenu(note: note, scene: scene) }
             .swipeActions(edge: .trailing) {
                 Button { scene.sheet = .noteDelete(note.id) } label: { Image(systemName: "trash") }.tint(theme.danger).accessibilityLabel("Delete")
+                .help("Delete")
             }
             .ahRow(!sidebar)
     }
@@ -1387,6 +1390,7 @@ struct SessionSwipes: ViewModifier {
                 // and the list aborts when the row is still there (it is, until the sheet says).
                 Button { scene.sheet = .confirmTerminate(row.key) } label: { Image(systemName: "xmark.octagon") }
                     .accessibilityLabel("Terminate")
+                    .help("Terminate")
                     .tint(theme.swipe(\.danger))
             }
             // A Mac has no swipe to find them: the same two under the pointer.
@@ -1538,6 +1542,7 @@ struct HistoryRowView: View {
             // Red by tint, not role, as a session's Terminate is: the row stays until the
             // host's list comes back without it.
             Button { hide() } label: { Image(systemName: "eye.slash") }.accessibilityLabel("Hide")
+            .help("Hide")
             .tint(theme.swipe(\.danger))
         }
         .contextMenu {

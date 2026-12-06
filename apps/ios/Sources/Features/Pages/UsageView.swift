@@ -68,6 +68,7 @@ struct UsageView: View {
                         if model.refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
                     .accessibilityLabel("Read the Transcripts Again")
+                    .help("Read the Transcripts Again")
                     .disabled(model.refreshing)
                 }
             }

@@ -226,6 +226,7 @@ struct AhSearchField: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear")
+                    .help("Clear")
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
             }

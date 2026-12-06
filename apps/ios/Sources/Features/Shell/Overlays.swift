@@ -776,6 +776,7 @@ struct NudgeStack: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(theme.faint)
                 .accessibilityLabel("Dismiss")
+                .help("Dismiss")
         }
         .padding(.leading, 10)
         .padding(.trailing, 12)
