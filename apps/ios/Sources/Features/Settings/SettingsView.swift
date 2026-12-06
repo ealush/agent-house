@@ -28,7 +28,7 @@ struct SettingsView: View {
             .settingsListGround(sizeClass == .compact)
             .macSettingsSidebar(windowed)
             .navigationTitle("Settings")
-            .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) } } }
+            .toolbar { if !windowed { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() } }
         } detail: {
             NavigationStack {
                 if let section, let account = scene.account {

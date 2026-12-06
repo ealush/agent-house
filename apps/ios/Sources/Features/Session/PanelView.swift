@@ -560,7 +560,7 @@ private struct FileTextSheet: View {
             .navigationTitle((file.path as NSString).lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItemGroup(placement: .primaryAction) {
                     // Says it worked: a check for a moment, and a tap under the finger.
                     Button {
@@ -770,7 +770,7 @@ private struct PastChatsView: View {
             .searchable(text: $query)
             .navigationTitle("Past Chats")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat() }
             .task(id: query) {
                 // A pause while typing; the first list asks at once.
                 if answered != nil { try? await Task.sleep(for: .milliseconds(250)) }
