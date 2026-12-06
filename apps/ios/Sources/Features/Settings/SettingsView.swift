@@ -836,6 +836,7 @@ private struct ShortcutRow: View {
                         Image(systemName: chords.isEmpty ? "plus.circle" : "plus")
                     }
                     .accessibilityLabel(chords.isEmpty ? "Add a shortcut" : "Add another shortcut")
+            .help(chords.isEmpty ? "Add a shortcut" : "Add another shortcut")
                     if changed {
                         Button {
                             app.keyBindings.reset(id)
