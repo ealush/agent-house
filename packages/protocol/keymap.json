@@ -94,6 +94,8 @@
     "continue-in": {"chords": [], "only": "app"},
     "session-usage": {"chords": [], "only": "app"},
     "conversation-lineage": {"chords": [], "only": "app"},
+    "open-in-review": {"chords": ["alt+meta+r"], "only": "app"},
+    "dictate": {"chords": ["ctrl+alt+v"], "only": "app"},
     "focus-follows-pointer": {"chords": [], "only": "app"},
     "new-note": {"chords": ["alt+meta+n", "alt+shift+meta+n"]},
     "note-preview": {"chords": ["shift+meta+e"], "only": "app"},
