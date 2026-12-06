@@ -156,7 +156,7 @@ struct InboxView: View {
                             AskCard(row: row, scene: scene, hub: hub)
                         }
                         if let jobs {
-                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: jobs) }
+                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: jobs).modifier(MacCardInset()) }
                         }
                         ForEach(inbox.reviews, id: \.self) { alert in
                             // On the theme's card, as the cards around it are (it drew the system's grey).
@@ -1974,6 +1974,27 @@ private struct InboxListStyle: ViewModifier {
         content.listStyle(.plain).environment(\.plainRows, true)
         #else
         content.listStyle(.insetGrouped)
+        #endif
+    }
+}
+
+
+/// The Mac's Inbox is a plain, full-width list: a card row drew its background edge to edge. On a
+/// Mac the card sits inside the list's margins, as a rounded card, over the row's own ground.
+private struct MacCardInset: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // In a stack of its own, so the card's own full-row background (set inside it) isn't the row's.
+        VStack(spacing: 0) { content }
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        #else
+        content
         #endif
     }
 }
