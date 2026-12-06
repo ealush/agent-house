@@ -747,6 +747,40 @@
   max-width: 100%;
 }
 
+/* A table wider than the screen says so: its edge fades where more is to scroll to (the end it is at stays
+   sharp). Driven by its own scroll, so a table that fits has no fade. */
+@property --table-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --table-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .gui .md-table {
+    mask-image: linear-gradient(to right, transparent, #000 var(--table-fade-start), #000 calc(100% - var(--table-fade-end)), transparent);
+    animation: table-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+@keyframes table-fade {
+  from {
+    --table-fade-start: 0px;
+    --table-fade-end: 28px;
+  }
+
+  to {
+    --table-fade-start: 28px;
+    --table-fade-end: 0px;
+  }
+}
+
 /* Prose around the table breaks anywhere, which makes a cell's minimum width
    one letter, so the table squishes instead of scrolling. Cells keep whole
    words; a wide table scrolls inside .md-table. */
