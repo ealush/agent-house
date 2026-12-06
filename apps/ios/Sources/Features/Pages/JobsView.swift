@@ -231,6 +231,11 @@ struct JobDecisionCard: View {
                 // Each answer on one line; the job's name gives way first.
                 Button("Go Ahead") { Task { _ = await model.decide(run: decision.runId, approve: true) } }
                     .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                    #if targetEnvironment(macCatalyst)
+                    // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
+                    .foregroundStyle(.white)
+                    .background(Capsule().fill(theme.accentStrong))
+                    #endif
                     .lineLimit(1).fixedSize()
                 Button("Stop Here") { Task { _ = await model.decide(run: decision.runId, approve: false) } }
                     .buttonStyle(.bordered).tint(.primary)
