@@ -1684,7 +1684,6 @@ export function App({ onLock }: { onLock: () => void }) {
             renderNew={(path, onCancel) => (
               <Suspense fallback={null}>
               <NewDialog
-                screen
                 hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
                 initialHost={nearPane(path)?.host ?? state.hostname}
                 hostState={hostState}
@@ -1765,7 +1764,6 @@ export function App({ onLock }: { onLock: () => void }) {
         <Suspense fallback={<div className="page" />}>
         <NewDialog
           key={creating.project ? 'project' : 'session'}
-          screen
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
           initialHost={creating.host ?? current?.host ?? state.hostname}
           hostState={hostState}
