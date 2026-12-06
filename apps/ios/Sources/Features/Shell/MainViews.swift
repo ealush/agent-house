@@ -61,7 +61,13 @@ struct SidebarView: View {
                     .buttonStyle(.plain)
                     .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Button { scene.perform("new-note") } label: {
-                        Text("Note")
+                        HStack(spacing: 6) {
+                            #if targetEnvironment(macCatalyst)
+                            // On a Mac, as New Session: an icon and a name, not a bare word.
+                            Image(systemName: "note.text")
+                            #endif
+                            Text("Note")
+                        }
                             .font(.ah(.callout).weight(.medium))
                             .lineLimit(1)
                             .fixedSize()
@@ -74,7 +80,7 @@ struct SidebarView: View {
                     .buttonStyle(.plain)
                     .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel("New Note")
-                    .help("New Note")
+                    .help(scene.app.keyBindings.hint("new-note").map { "New Note (\($0.formatted(mac: true)))" } ?? "New Note")
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
