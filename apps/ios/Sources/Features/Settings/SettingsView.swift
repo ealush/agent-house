@@ -1045,6 +1045,7 @@ private struct AgentsSection: View {
                         }
                         // Red by tint, not role: the row is there until the host has removed it.
                         .swipeActions { if agent.custom { Button { Task { await model.remove(agent) } } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger)) } }
+                        .macContextMenu { if agent.custom { Button("Remove", systemImage: "trash", role: .destructive) { Task { await model.remove(agent) } } } }
                     }
                 } header: {
                     Text("Offered in New Session")
@@ -1133,6 +1134,10 @@ private struct SubscriptionsSection: View {
                     .swipeActions {
                         Button { removing = s } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
                         if !s.isDefault { Button { Task { await model.makeDefault(s) } } label: { Image(systemName: "star") }.accessibilityLabel("Make Default") }
+                    }
+                    .macContextMenu {
+                        if !s.isDefault { Button("Make Default", systemImage: "star") { Task { await model.makeDefault(s) } } }
+                        Button("Remove…", systemImage: "trash", role: .destructive) { removing = s }
                     }
                 }
                 Menu {
@@ -1382,6 +1387,7 @@ private struct VoiceSection: View {
             ForEach(settings.vocabulary, id: \.self) { w in
                 Text(w)
                     .swipeActions { Button { Task { await model.removeWord(w) } } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger)) }
+                    .macContextMenu { Button("Remove", systemImage: "trash", role: .destructive) { Task { await model.removeWord(w) } } }
             }
             TextField("Add a Word", text: $word)
                 .textInputAutocapitalization(.never)
@@ -1588,6 +1594,7 @@ private struct EnvironmentSection: View {
                             }
                         }
                         .swipeActions { Button { removing = v } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger)) }
+                        .macContextMenu { Button("Remove…", systemImage: "trash", role: .destructive) { removing = v } }
                     }
                     Button("Add a Variable", systemImage: "plus") { editing = EnvVarDraft(name: "", value: "", secret: false) }
                 } footer: {

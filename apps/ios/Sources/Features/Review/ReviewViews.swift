@@ -919,6 +919,7 @@ struct StackCockpitView: View {
                     Text(decision.text).font(.ah(.callout))
                         // Red by tint, not role: the row stays until the host's stack comes back.
                         .swipeActions { Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "pin.slash") }.accessibilityLabel("Unpin").tint(theme.swipe(\.danger)) }
+                        .macContextMenu { Button("Unpin", systemImage: "pin.slash") { Task { await model.removeDecision(decision.id) } } }
                 }
                 HStack(spacing: 10) {
                     Image(systemName: "pin").foregroundStyle(theme.faint).accessibilityHidden(true)

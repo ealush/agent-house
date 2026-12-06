@@ -287,6 +287,17 @@ struct AhPage: ViewModifier {
 }
 
 extension View {
+    /// A right-click menu on a Mac, where a swipe row has no swipe to find its actions in. The
+    /// phone and iPad keep their swipes alone (a long press would add a second way in).
+    @ViewBuilder
+    func macContextMenu<M: View>(@ViewBuilder _ menu: () -> M) -> some View {
+        #if targetEnvironment(macCatalyst)
+        contextMenu { menu() }
+        #else
+        self
+        #endif
+    }
+
     func ahPage(_ title: String) -> some View { modifier(AhPage(title: title)) }
 
     /// A row on the theme's card (lists on ah's ground), its separators in the theme's hairline.

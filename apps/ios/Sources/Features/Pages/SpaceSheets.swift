@@ -263,6 +263,9 @@ struct SpaceSettingsSheet: View {
                 Button { deleting = file.name } label: { Image(systemName: "trash") }.accessibilityLabel("Delete").tint(theme.swipe(\.danger))
             }
         }
+        .macContextMenu {
+            if file.name != "MEMORY.md" { Button("Delete…", systemImage: "trash", role: .destructive) { deleting = file.name } }
+        }
         if open {
             if file.truncated == true { Text("Only the first 256 KB is shown; saving keeps only what’s here.").font(.ah(.caption)).foregroundStyle(theme.muted) }
             TextEditor(text: Binding(get: { drafts[file.name] ?? file.text }, set: { drafts[file.name] = $0 }))
@@ -466,6 +469,7 @@ struct SpaceProjectsSection: View {
                             .accessibilityLabel("Detach")
                             .tint(theme.swipe(\.danger))
                     }
+                    .macContextMenu { Button("Detach", systemImage: "minus.circle") { actions.detach(path) } }
                 }
                 AttachProjectMenu(hub: hub, project: project, actions: actions) {
                     Label("Attach Project…", systemImage: "plus")
