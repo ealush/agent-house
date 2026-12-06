@@ -212,6 +212,8 @@ final class SceneModel {
         case fork(String)
         case forks(String)
         case sendTo(String)
+        /// A message to a session at a time you pick, as a job (`features.jobs`).
+        case sendLater(String)
         case branch(String)
         case worktrees
         /// Scheduled agent work and the decisions it waits on (`features.jobs`).
@@ -267,6 +269,7 @@ final class SceneModel {
             case .fork(let k): return "fork:\(k)"
             case .forks(let k): return "forks:\(k)"
             case .sendTo(let k): return "send:\(k)"
+            case .sendLater(let k): return "later:\(k)"
             case .branch(let k): return "branch:\(k)"
             case .worktrees: return "worktrees"
             case .jobs: return "jobs"
@@ -2274,6 +2277,11 @@ final class SceneModel {
     /// The session's host reads its agent's usage (`features.usage`), and it runs there now.
     func usage(_ session: SessionModel) -> Bool {
         !session.isShell && session.row != nil && (hub?.state(host: SessionKey(session.key)?.host)?.supports("usage") ?? false)
+    }
+
+    /// A message to this session can wait for a time: its host runs jobs (`features.jobs`) and the session runs there now.
+    func canSendLater(_ session: SessionModel) -> Bool {
+        !session.isShell && session.row?.isLocal == true && (hub?.state(host: SessionKey(session.key)?.host)?.supports("jobs") ?? false)
     }
 
     func attachedTerminal(_ session: SessionModel) -> Bool {
