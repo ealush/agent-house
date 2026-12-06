@@ -1884,9 +1884,14 @@
 
 /* Words selected in a reply: Quote them into the box (the app's Quote in Reply on a selection). Under
    the selection, clear of the browser's own menu above it. */
-.gui-quote-pill {
+.gui-sel-pills {
   position: fixed;
   z-index: 40;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+.gui-quote-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1900,7 +1905,6 @@
   font: inherit;
   font-size: var(--type-13);
   font-weight: 600;
-  transform: translateX(-50%);
   cursor: pointer;
 }
 

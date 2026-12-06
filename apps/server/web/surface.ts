@@ -41,7 +41,7 @@ export type SurfaceProps = {
   /** Resume one of them in place of this blank session. */
   onResume?: (h: HistoryItem) => void;
   /** Run in Terminal on the reply's code (GUI, a live agent's session). */
-  snippetRun?: { place: string; run: (snippet: string) => void };
+  snippetRun?: { place: string; run: (snippet: string, run?: boolean) => void; canType?: boolean };
   /** Open the subagent a Delegate card's call spawned (`features.subagents`), by the call's id. */
   onOpenSubagent?: (callId: string) => void;
   /** Live sessions on this host for linkable session name chips (`#<uid>`, `<uid>`, session URLs). */
