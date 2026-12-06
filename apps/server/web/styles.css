@@ -13914,3 +13914,8 @@ button.note-went {
   opacity: 0 !important;
   transition: opacity var(--dur-2) var(--ease);
 }
+.send-later-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

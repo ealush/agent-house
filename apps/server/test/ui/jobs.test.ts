@@ -218,3 +218,30 @@ test('Jobs: loading says nothing for a beat, then its shape; a failed load says 
   await page.locator('.job-row').first().waitFor();
   await ctx.close();
 });
+
+test("Send later: a session's menu schedules a message to it for a time you pick; it shows in Jobs as a send job", { skip, timeout: 120_000 }, async () => {
+  const impl = await launch(ah, 'claude', ah.project, 'Later target');
+  await say(ah, impl.uid, 'Ready');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('.row', { hasText: 'Later target' }).first().click();
+  await page.locator('.term, .gui').first().waitFor();
+  await page.getByRole('button', { name: 'More' }).first().click();
+  await page.getByRole('menuitem', { name: 'Send later…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send later' });
+  await dialog.getByLabel('Message').fill('Pull main and rerun the checks.');
+  await shot(page, 'send-later.png');
+  await dialog.getByRole('radio', { name: 'In an hour' }).click();
+  await dialog.getByRole('button', { name: 'Schedule' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  const job = (await (await http(ah, 'GET', '/api/jobs')).json()).jobs.find((j: { name: string }) => j.name.startsWith('Send to Later target'));
+  assert.ok(job, 'the send job exists');
+  assert.deepEqual(job.action, { kind: 'send', target: impl.uid, text: 'Pull main and rerun the checks.' });
+  assert.equal(job.trigger.kind, 'at');
+  assert.ok(Math.abs(job.trigger.at - (Date.now() / 1000 + 3600)) < 120);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
