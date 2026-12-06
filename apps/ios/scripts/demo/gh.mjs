@@ -138,6 +138,8 @@ else if (a[0] === 'api' && a[1] === '--include') {
   }
   http(404, { message: 'Not Found' });
 } else if (a[0] === 'api' && a.includes('Accept: application/vnd.github.raw')) fail('gh: Not Found (HTTP 404)');
+// Who gh is signed in as (`gh api user --jq .login`): not the PRs' author, so a review goes to its author.
+else if (a[0] === 'api' && a[1] === 'user') process.stdout.write('you\n');
 else if (a[0] === 'api' && a[1] === 'graphql') {
   const q = a.find((x) => x.startsWith('query=')) ?? '';
   if (q.includes('isInMergeQueue')) out({ data: { repository: { pullRequest: { isInMergeQueue: false } } } });
