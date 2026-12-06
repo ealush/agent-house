@@ -328,7 +328,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             />
           </h1>
           )}
-          {!(narrow && searching) && <p className="tagline">{subtitle}</p>}
+          {/* While searching, the app's line says what it searches (SearchPage.swift): the counts are the Inbox's. */}
+          <p className="tagline">{narrow && searching ? (chosen ? `In ${chosenLabel}.` : 'Sessions, History and what was said, on every host.') : subtitle}</p>
         </div>
         {narrow ? (
           <>
