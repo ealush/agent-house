@@ -1867,7 +1867,7 @@
 
 .v-evidence {
   flex: 1 1 100%;
-  font-size: var(--type-12, 12px);
+  font-size: var(--type-12);
   font-weight: 400;
   color: var(--muted);
 }
