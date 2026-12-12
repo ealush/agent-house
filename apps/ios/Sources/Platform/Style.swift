@@ -168,6 +168,12 @@ struct Theme: Hashable, Sendable {
         return .ahMono(.callout)
     }
 
+    /// `mono` for UIKit's text (a reply's code, `CodeTextView`).
+    var uiMono: UIFont {
+        if let name = palette.monoFont, let font = UIFont(name: name, size: 13) { return UIFontMetrics(forTextStyle: .callout).scaledFont(for: font) }
+        return AhType.uiFont(.callout, mono: true, inlineMono: true)
+    }
+
     // ah's layers (the design system's names): hairlines, what needs you, status grounds, glass.
     var line: Color { pair(\.line) }
     var lineStrong: Color { pair(\.lineStrong) }

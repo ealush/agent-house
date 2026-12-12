@@ -192,9 +192,11 @@ struct BlockRow: View {
                             // message's actions join their edit menu instead of a context menu,
                             // which would take the press first. VoiceOver keeps them as actions.
                             // A swipe on a paragraph, a list's item or a code block quotes
-                            // that alone (`TranscriptCell`).
+                            // that alone (`TranscriptCell`). The row selects (`WideSelection`):
+                            // a drag runs on across paragraphs, code and tables, as on the web.
                             PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
                                 .environment(\.textMenu, wordsMenu)
+                                .environment(\.selectsAcross, true)
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {
@@ -278,7 +280,7 @@ extension BlockRow {
             var items: [UIMenuElement] = []
             if session.isLive {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
-                    session.composer.addSnippet(kind: .quote, body: Markdown.source(ofSelected: selected))
+                    session.composer.addSnippet(kind: .quote, body: selected.markdown)
                     scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
@@ -286,12 +288,12 @@ extension BlockRow {
             if session.isLive && !session.isShell && scene.attachedTerminal(session) {
                 items.append(UIAction(title: "Send to terminal", image: UIImage(systemName: "terminal")) { _ in
                     Haptics.tap()
-                    Task { await scene.runInShell(selected, from: session) }
+                    Task { await scene.runInShell(selected.plain, from: session) }
                 })
                 if scene.terminalChat(session) {
                     items.append(UIAction(title: "Type in terminal", image: UIImage(systemName: "keyboard")) { _ in
                         Haptics.tap()
-                        Task { await scene.runInShell(selected, from: session, run: false) }
+                        Task { await scene.runInShell(selected.plain, from: session, run: false) }
                     })
                 }
             }

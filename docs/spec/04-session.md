@@ -90,7 +90,11 @@ older pages on demand). Same live session; switching views restarts nothing.
   scrolls back first; at its start, the swipe quotes it. A tool's step has
   nothing to quote. A swipe on your own bubble slides all of it and puts it
   back in the box to edit. Selected words quote the same way (their edit
-  menu's Quote in Reply). Where there's nothing to quote, and from the
+  menu's Quote in Reply). Words in a reply select as on a web page: hold on a
+  word (or double tap it) and drag on, or drag a handle, and the selection runs
+  across the reply's paragraphs, code blocks and tables (a table's cells whole),
+  scrolling the conversation at its edges; Copy and Quote in Reply give it as
+  Markdown (code in its fence, cells as the table's rows). Where there's nothing to quote, and from the
   screen's left edge, a swipe right is Back.
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown

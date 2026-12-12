@@ -4,7 +4,15 @@ import UIKit
 /// What selected words add to their edit menu, after Copy: the message's own actions, given
 /// the words.
 struct TextMenu: Sendable {
-    let items: @MainActor @Sendable (_ selected: String) -> [UIMenuElement]
+    /// What's selected, two ways.
+    struct Selected: Sendable {
+        /// As Markdown, to copy or quote: prose's list markers as Markdown's, code in its fence.
+        let markdown: String
+        /// The words alone, to send a terminal: code without its fence, cells without bars.
+        let plain: String
+    }
+
+    let items: @MainActor @Sendable (_ selected: Selected) -> [UIMenuElement]
 }
 
 private struct TextMenuKey: EnvironmentKey {
@@ -69,6 +77,7 @@ struct SelectableProse: UIViewRepresentable {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.messageTapped) private var messageTapped
+    @Environment(\.selectsAcross) private var selectsAcross
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -86,14 +95,27 @@ struct SelectableProse: UIViewRepresentable {
         }
         view.delegate = context.coordinator
         view.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
+        wire(view, context.coordinator)
         return view
+    }
+
+    /// What the view does for itself when the row selects (`selectsAcross`): its links open and
+    /// show their menu by its own taps and holds, as a selectable text view's did.
+    private func wire(_ view: ProseTextView, _ coordinator: Coordinator) {
+        view.wide = selectsAcross
+        view.textMenu = menu
+        view.openLink = { [weak coordinator] url in coordinator?.openURL?(url) }
+        view.linkMenu = { [weak coordinator] url in Self.linkMenu(for: url, openURL: coordinator?.openURL) }
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.menu = menu
         context.coordinator.openURL = openURL
         context.coordinator.messageTapped = messageTapped
-        (view as? ProseTextView)?.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
+        if let prose = view as? ProseTextView {
+            prose.onTap = { [weak coordinator = context.coordinator] in coordinator?.messageTapped?() }
+            wire(prose, context.coordinator)
+        }
         // Only new words or a new look replace the text: replacing it drops a selection.
         let look = Look(theme: theme, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
         guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
@@ -147,7 +169,8 @@ struct SelectableProse: UIViewRepresentable {
         var fits: [CGFloat: CGSize] = [:]
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            let selected = (textView.attributedText.string as NSString).substring(with: range)
+            let drawn = (textView.attributedText.string as NSString).substring(with: range)
+            let selected = TextMenu.Selected(markdown: Markdown.source(ofSelected: drawn), plain: drawn)
             // Right after the system's Copy, ahead of Look Up, Translate and Share.
             return UIMenu(children: suggestedActions.prefix(1) + (menu?.items(selected) ?? []) + suggestedActions.dropFirst())
         }
@@ -161,32 +184,38 @@ struct SelectableProse: UIViewRepresentable {
 
         func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
             guard case .link(let url) = textItem.content else { return .init(menu: defaultMenu) }
-            let raw = url.absoluteString.removingPercentEncoding ?? url.absoluteString
-            if let target = PullLinks.target(fromLink: url.absoluteString) {
-                let address = target.url.absoluteString
-                return .init(menu: UIMenu(title: target.pull.label, children: [
-                    UIAction(title: "Open in Review", image: UIImage(systemName: "square.stack.3d.up")) { [openURL] _ in openURL?(url) },
-                    UIAction(title: "Open on GitHub", image: UIImage(systemName: "safari")) { _ in UIApplication.shared.open(target.url) },
-                    UIAction(title: "Copy Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = address },
-                ]))
-            }
-            if ReviewLinks.route(fromLink: url.absoluteString) != nil {
-                return .init(menu: UIMenu(children: [
-                    UIAction(title: "Open in Review", image: UIImage(systemName: "square.stack.3d.up")) { [openURL] _ in openURL?(url) },
-                ]))
-            }
-            if let uid = SessionMentions.uid(fromLink: raw) {
-                let ref = "#\(uid)"
-                return .init(menu: UIMenu(title: ref, children: [
-                    UIAction(title: "Open Session", image: UIImage(systemName: "arrow.up.forward.square")) { [openURL] _ in openURL?(url) },
-                    UIAction(title: "Copy Reference", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = ref },
-                ]))
-            }
-            return .init(menu: UIMenu(title: raw, children: [
-                UIAction(title: "Open", image: UIImage(systemName: "arrow.up.forward.square")) { [openURL] _ in openURL?(url) },
-                UIAction(title: "Copy Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = raw },
-            ]))
+            return .init(menu: SelectableProse.linkMenu(for: url, openURL: openURL))
         }
+    }
+
+    /// A link's menu, held: a pull request's, a review's, a session's or a page's actions.
+    @MainActor
+    static func linkMenu(for url: URL, openURL: OpenURLAction?) -> UIMenu {
+        let raw = url.absoluteString.removingPercentEncoding ?? url.absoluteString
+        if let target = PullLinks.target(fromLink: url.absoluteString) {
+            let address = target.url.absoluteString
+            return UIMenu(title: target.pull.label, children: [
+                UIAction(title: "Open in Review", image: UIImage(systemName: "square.stack.3d.up")) { _ in openURL?(url) },
+                UIAction(title: "Open on GitHub", image: UIImage(systemName: "safari")) { _ in UIApplication.shared.open(target.url) },
+                UIAction(title: "Copy Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = address },
+            ])
+        }
+        if ReviewLinks.route(fromLink: url.absoluteString) != nil {
+            return UIMenu(children: [
+                UIAction(title: "Open in Review", image: UIImage(systemName: "square.stack.3d.up")) { _ in openURL?(url) },
+            ])
+        }
+        if let uid = SessionMentions.uid(fromLink: raw) {
+            let ref = "#\(uid)"
+            return UIMenu(title: ref, children: [
+                UIAction(title: "Open Session", image: UIImage(systemName: "arrow.up.forward.square")) { _ in openURL?(url) },
+                UIAction(title: "Copy Reference", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = ref },
+            ])
+        }
+        return UIMenu(title: raw, children: [
+            UIAction(title: "Open", image: UIImage(systemName: "arrow.up.forward.square")) { _ in openURL?(url) },
+            UIAction(title: "Copy Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = raw },
+        ])
     }
 }
 
@@ -268,6 +297,24 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     static var dropped = false
     /// Brief tap on prose off a link: forwards to the current `SelectableProse`'s `messageTapped`.
     var onTap: (() -> Void)?
+    /// The row selects its words (`WideSelection`), not this view: it isn't selectable, and its
+    /// links open (`openLink`) and show their menu (`linkMenu`) by its own tap and hold.
+    var wide = false {
+        didSet {
+            guard wide != oldValue else { return }
+            isSelectable = !wide
+            textDragInteraction?.isEnabled = !wide
+            if wide { addInteraction(linkHold) } else { removeInteraction(linkHold) }
+        }
+    }
+    /// The row's items for selected words, which `WideSelection` shows after Copy.
+    var textMenu: TextMenu?
+    var openLink: ((URL) -> Void)?
+    var linkMenu: ((URL) -> UIMenu)?
+    private var highlight: SelectionHighlightView?
+    private let tapRules = ProseTapRules()
+    private lazy var linkMenus = LinkMenus(self)
+    private lazy var linkHold = UIContextMenuInteraction(delegate: linkMenus)
 
     /// The chips behind its @files (`MentionChip`), and the text they were laid out for.
     private var chips: [UIView] = []
@@ -278,6 +325,10 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     func prepareForCache() {
         onTap = nil
         delegate = nil
+        openLink = nil
+        linkMenu = nil
+        textMenu = nil
+        highlight?.isHidden = true
         selectedAtTouch = false
         if selectedRange.length > 0 { selectedRange = NSRange(location: 0, length: 0) }
     }
@@ -286,6 +337,11 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         guard let onTap, let text = attributedText else { return }
         // A tap that lets go of a selection, or opens a link, does only that.
         guard !selectedAtTouch else { return }
+        if wide {
+            // Not selectable, the view opens no link itself.
+            if let url = link(at: tap.location(in: self)) { openLink?(url) } else { onTap() }
+            return
+        }
         if let position = closestPosition(to: tap.location(in: self)) {
             let index = offset(from: beginningOfDocument, to: position)
             for i in [index, index - 1] where i >= 0 && i < text.length {
@@ -296,6 +352,22 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// The link under a point, on its words (not just beside them).
+    func link(at point: CGPoint) -> URL? {
+        guard let text = attributedText, text.length > 0, let position = closestPosition(to: point) else { return nil }
+        let index = offset(from: beginningOfDocument, to: position)
+        for i in [index, index - 1] where i >= 0 && i < text.length {
+            var range = NSRange()
+            guard let value = text.attribute(.link, at: i, effectiveRange: &range),
+                  let start = self.position(from: beginningOfDocument, offset: range.location),
+                  let end = self.position(from: start, offset: range.length),
+                  let span = textRange(from: start, to: end),
+                  selectionRects(for: span).contains(where: { $0.rect.insetBy(dx: -4, dy: -4).contains(point) }) else { continue }
+            return value as? URL ?? (value as? String).flatMap(URL.init(string:))
+        }
+        return nil
+    }
 
     override var attributedText: NSAttributedString! {
         didSet { setNeedsLayout() }
@@ -377,7 +449,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         // A brief tap on the words, off a link: the message's actions (`\.messageTapped`).
         let tap = UITapGestureRecognizer(target: view, action: #selector(ProseTextView.tapped(_:)))
         tap.cancelsTouchesInView = false
-        tap.delegate = view
+        tap.delegate = view.tapRules
         view.addGestureRecognizer(tap)
         return view
     }
@@ -417,7 +489,8 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        selectedAtTouch = selectedRange.length > 0
+        // The row's selection too (`WideSelection`): the tap that lets it go opens no link.
+        selectedAtTouch = selectedRange.length > 0 || WideSelection.current?.isActive == true
         super.touchesBegan(touches, with: event)
     }
 
@@ -432,6 +505,72 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         guard super.resignFirstResponder() else { return false }
         selectedRange = NSRange(location: 0, length: 0)
         return true
+    }
+}
+
+extension ProseTextView: SelectionSegment {
+    var selectionLength: Int { attributedText?.length ?? 0 }
+    var selectionMenu: TextMenu? { textMenu }
+
+    func selectionOffset(at point: CGPoint, forward: Bool) -> Int {
+        let inside = CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 1), max(1, bounds.height - 1)))
+        guard let position = closestPosition(to: inside) else { return 0 }
+        return min(max(0, offset(from: beginningOfDocument, to: position)), selectionLength)
+    }
+
+    func selectionWord(at offset: Int) -> NSRange {
+        SelectionText.word(in: attributedText?.string ?? "", at: offset)
+    }
+
+    func selectionCaret(at offset: Int) -> CGRect {
+        guard let position = position(from: beginningOfDocument, offset: offset) else { return CGRect(x: 0, y: 0, width: 2, height: bounds.height) }
+        return caretRect(for: position)
+    }
+
+    func showSelection(_ range: NSRange?, tint: UIColor) {
+        guard let range, range.length > 0,
+              let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length),
+              let span = textRange(from: start, to: end) else {
+            highlight?.isHidden = true
+            return
+        }
+        let view = highlight ?? {
+            let view = SelectionHighlightView()
+            // Behind the words.
+            insertSubview(view, at: 0)
+            highlight = view
+            return view
+        }()
+        view.frame = bounds
+        view.show(selectionRects(for: span).map(\.rect), tint: tint)
+    }
+
+    func selectionPiece(_ range: NSRange) -> SelectionText.Piece {
+        .prose((attributedText?.string as NSString? ?? "").substring(with: range))
+    }
+}
+
+/// The prose's own tap: alongside every other gesture, and not the second tap of a double tap
+/// on words the row selects (that tap picks a word, `WideSelection`).
+private final class ProseTapRules: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !((gestureRecognizer.view as? ProseTextView)?.wide == true && touch.tapCount > 1)
+    }
+}
+
+/// A held link's menu, where the view isn't selectable (`ProseTextView.wide`) and the system
+/// shows none: elsewhere on the words a hold selects.
+@MainActor
+private final class LinkMenus: NSObject, UIContextMenuInteractionDelegate {
+    private weak var view: ProseTextView?
+    init(_ view: ProseTextView) { self.view = view }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let view, view.wide, let url = view.link(at: location), let menu = view.linkMenu?(url) else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
 }
 
