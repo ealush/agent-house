@@ -23,7 +23,7 @@ enum SelectionText {
             }
         }
         var blocks: [String] = []
-        var cells: [(table: Int, row: Int, text: String)] = []
+        var cells: [Cell] = []
         func flushCells() {
             guard !cells.isEmpty else { return }
             blocks.append(table(cells))
@@ -37,34 +37,66 @@ enum SelectionText {
                 if !source.trimmingCharacters(in: .whitespaces).isEmpty { blocks.append(source) }
             case .code(let text, let language):
                 flushCells()
-                let code = text.trimmingCharacters(in: .newlines)
-                if !code.isEmpty { blocks.append("```\(language ?? "")\n\(code)\n```") }
-            case .cell(let table, let row, _, let text):
+                // Its blank first lines are the code's own; a fence longer than any run of
+                // backticks in it.
+                if !text.trimmingCharacters(in: .newlines).isEmpty { blocks.append(TerminalQuote.fenced(text, language: language ?? "")) }
+            case .cell(let table, let row, let column, let text):
                 if let last = cells.last, last.table != table { flushCells() }
-                cells.append((table, row, text))
+                cells.append(Cell(table: table, row: row, column: column, text: text))
             }
         }
         flushCells()
         return blocks.joined(separator: "\n\n")
     }
 
-    /// Cells of one table, row by row, as Markdown's table: the header's rule under it when
+    /// The pieces as their words alone, for a terminal: prose as it's drawn, code without its
+    /// fence, a table's cells a row a line, a tab between them.
+    static func plain(_ pieces: [Piece]) -> String {
+        var lines: [String] = []
+        var row: (table: Int, row: Int)?
+        for piece in pieces {
+            switch piece {
+            case .prose(let text):
+                row = nil
+                lines.append(text.replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{200B}", with: ""))
+            case .code(let text, _):
+                row = nil
+                var code = Substring(text)
+                while code.last?.isNewline == true { code = code.dropLast() }
+                lines.append(String(code))
+            case .cell(let table, let r, _, let text):
+                if let at = row, at == (table, r) {
+                    lines[lines.count - 1] += "\t" + text
+                } else {
+                    lines.append(text)
+                }
+                row = (table, r)
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private struct Cell {
+        let table: Int, row: Int, column: Int, text: String
+    }
+
+    /// Cells of one table, row by row, as Markdown's table, each in its own column (an empty
+    /// cell where a row's selection starts or ends part way): the header's rule under it when
     /// more rows follow.
-    private static func table(_ cells: [(table: Int, row: Int, text: String)]) -> String {
+    private static func table(_ cells: [Cell]) -> String {
+        let columns = (cells.map(\.column).max() ?? 0) - (cells.map(\.column).min() ?? 0) + 1
+        let first = cells.map(\.column).min() ?? 0
         var rows: [(row: Int, cells: [String])] = []
         for cell in cells {
             let text = cell.text.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: " ")
-            if let last = rows.last, last.row == cell.row {
-                rows[rows.count - 1].cells.append(text)
-            } else {
-                rows.append((cell.row, [text]))
-            }
+            if rows.last?.row != cell.row { rows.append((cell.row, Array(repeating: "", count: columns))) }
+            rows[rows.count - 1].cells[cell.column - first] = text
         }
         var lines: [String] = []
         for (i, row) in rows.enumerated() {
             lines.append("| " + row.cells.joined(separator: " | ") + " |")
             if i == 0, row.row == 0, rows.count > 1 {
-                lines.append("|" + String(repeating: " --- |", count: row.cells.count))
+                lines.append("|" + String(repeating: " --- |", count: columns))
             }
         }
         return lines.joined(separator: "\n")
@@ -77,6 +109,8 @@ enum SelectionText {
         let units = Array(text.utf16)
         guard !units.isEmpty else { return NSRange(location: 0, length: 0) }
         var at = min(max(0, offset), units.count - 1)
+        // Inside a surrogate pair (the caret after an emoji): from its start.
+        if UTF16.isTrailSurrogate(units[at]), at > 0, UTF16.isLeadSurrogate(units[at - 1]) { at -= 1 }
         // Past a word's last letter (a press just after it), that word.
         if !isWordUnit(units[at]), at > 0, isWordUnit(units[at - 1]) { at -= 1 }
         guard isWordUnit(units[at]) else {

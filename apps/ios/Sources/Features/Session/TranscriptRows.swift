@@ -280,7 +280,7 @@ extension BlockRow {
             var items: [UIMenuElement] = []
             if session.isLive {
                 items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
-                    session.composer.addSnippet(kind: .quote, body: Markdown.source(ofSelected: selected))
+                    session.composer.addSnippet(kind: .quote, body: selected.markdown)
                     scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
@@ -288,12 +288,12 @@ extension BlockRow {
             if session.isLive && !session.isShell && scene.attachedTerminal(session) {
                 items.append(UIAction(title: "Send to terminal", image: UIImage(systemName: "terminal")) { _ in
                     Haptics.tap()
-                    Task { await scene.runInShell(selected, from: session) }
+                    Task { await scene.runInShell(selected.plain, from: session) }
                 })
                 if scene.terminalChat(session) {
                     items.append(UIAction(title: "Type in terminal", image: UIImage(systemName: "keyboard")) { _ in
                         Haptics.tap()
-                        Task { await scene.runInShell(selected, from: session, run: false) }
+                        Task { await scene.runInShell(selected.plain, from: session, run: false) }
                     })
                 }
             }

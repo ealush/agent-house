@@ -49,3 +49,36 @@ import Testing
     let emoji = "ok 👍 go"
     #expect((emoji as NSString).substring(with: SelectionText.word(in: emoji, at: 3)) == "👍")
 }
+
+@Test func codeKeepsItsBlankFirstLinesAndALongerFence() {
+    let text = SelectionText.joined([
+        .prose("Before:"),
+        .code("\nlet fence = \"```\"\n", language: "swift"),
+    ])
+    #expect(text == "Before:\n\n````swift\n\nlet fence = \"```\"\n````")
+}
+
+@Test func aTableSelectedPartWayKeepsItsColumns() {
+    let text = SelectionText.joined([
+        .cell(table: 3, row: 0, column: 1, text: "State"),
+        .cell(table: 3, row: 1, column: 0, text: "k1"),
+        .cell(table: 3, row: 1, column: 1, text: "ready"),
+    ])
+    #expect(text == "|  | State |\n| --- | --- |\n| k1 | ready |")
+}
+
+@Test func plainIsTheWordsWithoutMarkdown() {
+    let text = SelectionText.plain([
+        .prose("Run:"),
+        .code("make test\n", language: "sh"),
+        .cell(table: 1, row: 1, column: 0, text: "p95"),
+        .cell(table: 1, row: 1, column: 1, text: "95 ms"),
+    ])
+    #expect(text == "Run:\nmake test\np95\t95 ms")
+}
+
+@Test func theCaretAfterAnEmojiPicksAllOfIt() {
+    #expect(SelectionText.word(in: "👍", at: 2) == NSRange(location: 0, length: 2))
+    #expect(SelectionText.word(in: "👍", at: 0) == NSRange(location: 0, length: 2))
+    #expect(SelectionText.word(in: "ok 👍", at: 5) == NSRange(location: 3, length: 2))
+}

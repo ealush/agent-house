@@ -20,6 +20,8 @@ extension EnvironmentValues {
 @MainActor
 protocol SelectionSegment: UIView {
     var selectionLength: Int { get }
+    /// The row's own items for its selected words (`\.textMenu`).
+    var selectionMenu: TextMenu? { get }
     /// The place nearest a point. `forward`: where a selection reaching this far forward ends
     /// (a table's cell: after it, whole), rather than where one reaching back starts.
     func selectionOffset(at point: CGPoint, forward: Bool) -> Int
@@ -66,15 +68,18 @@ struct CodeMark: UIViewRepresentable {
     let code: String
     let language: String?
     let font: UIFont
+    @Environment(\.textMenu) private var menu
 
     func makeUIView(context: Context) -> CodeMarkView { CodeMarkView() }
 
     func updateUIView(_ view: CodeMarkView, context: Context) {
         view.set(code: code, language: language, font: font)
+        view.selectionMenu = menu
     }
 }
 
 final class CodeMarkView: UIView, SelectionSegment {
+    var selectionMenu: TextMenu?
     private(set) var code = ""
     private var language: String?
     private var font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -191,10 +196,12 @@ struct CellMark: UIViewRepresentable {
     /// 0: the header.
     let row: Int
     let column: Int
+    @Environment(\.textMenu) private var menu
 
     func makeUIView(context: Context) -> CellMarkView { CellMarkView() }
 
     func updateUIView(_ view: CellMarkView, context: Context) {
+        view.selectionMenu = menu
         view.text = text
         view.table = table
         view.row = row
@@ -203,6 +210,7 @@ struct CellMark: UIViewRepresentable {
 }
 
 final class CellMarkView: UIView, SelectionSegment {
+    var selectionMenu: TextMenu?
     var text = ""
     var table = 0
     var row = 0
@@ -365,11 +373,15 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
         case press(from: Spot, to: Spot)
         /// A handle: the other end stays, and the finger is this far from the caret.
         case handle(fixed: Spot, grab: CGVector)
-        case pointer(fixed: Spot)
+        /// A pointer's: where it went down stays in (a table's cell, whole, either way).
+        case pointer(from: Spot, to: Spot)
     }
 
     /// The one selection on screen: another begun lets it go.
     private(set) static weak var current: WideSelection?
+    /// While it scrolls the transcript (a drag by its edge): someone reading there, as a finger's
+    /// scroll is (`TranscriptController.scrollViewDidScroll` keeps the place).
+    private(set) static var autoscrolling = false
     /// Posted as a selection begins: a message's own menu, open from the first tap of a double
     /// tap, makes way for the selection's.
     static let began = Notification.Name("ah.wideSelection.began")
@@ -460,7 +472,18 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
             }
         }
         walk(host)
-        return found.sorted { Self.readsBefore($0.frame, $1.frame) }.map(\.segment)
+        var ordered = found.sorted { Self.readsBefore($0.frame, $1.frame) }.map(\.segment)
+        // A table's cells by their row and column, whatever their words' heights (a grid
+        // centres them): in the places its cells took.
+        var tables: [Int: [Int]] = [:]
+        for (i, segment) in ordered.enumerated() {
+            if let cell = segment as? CellMarkView { tables[cell.table, default: []].append(i) }
+        }
+        for places in tables.values {
+            let cells = places.map { ordered[$0] as! CellMarkView }.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+            for (place, cell) in zip(places, cells) { ordered[place] = cell }
+        }
+        return ordered
     }
 
     /// Side by side (most of the shorter one's height shared): left first. Otherwise, higher first.
@@ -686,7 +709,7 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
                 clear()
                 return
             }
-            drag = .pointer(fixed: at)
+            drag = .pointer(from: at, to: spot(at: origin, forward: true) ?? at)
             select(at, at)
             dragPoint = pan.location(in: nil)
             dragMoved()
@@ -695,6 +718,8 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
             dragMoved()
         default:
             finishDrag(menu: false)
+            // Back where it began: nothing's selected.
+            if start == end { clear() }
         }
     }
 
@@ -755,10 +780,16 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
             guard at != fixed else { return }
             select(fixed, at)
             moveLoupe(at: target, to: at)
-        case .pointer(let fixed):
+        case .pointer(let from, let to):
             guard var at = spot(at: point, forward: true) else { return }
-            if at < fixed { at = spot(at: point, forward: false) ?? at }
-            select(fixed, at)
+            if at < from {
+                at = spot(at: point, forward: false) ?? at
+                select(at, to == from ? from : to)
+            } else if at <= to {
+                select(from, to == from ? at : to)
+            } else {
+                select(from, at)
+            }
         }
     }
 
@@ -802,7 +833,9 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
         let bottom = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
         let y = min(max(scroll.contentOffset.y + dy, top), bottom)
         guard y != scroll.contentOffset.y else { return }
+        Self.autoscrolling = true
         scroll.contentOffset.y = y
+        Self.autoscrolling = false
         dragMoved()
     }
 
@@ -827,17 +860,24 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
 
     // MARK: What it gives
 
-    /// The selection as Markdown (`SelectionText`).
-    func selectedText() -> String {
-        guard let start, let end else { return "" }
+    /// The selected pieces, in the order they're read: none of a segment whose words changed
+    /// since (the next frame lets the selection go).
+    private func selectedPieces() -> [SelectionText.Piece] {
+        guard let start, let end else { return [] }
         var pieces: [SelectionText.Piece] = []
         for i in start.segment...end.segment {
-            guard let view = segments[i].view else { continue }
-            let from = i == start.segment ? start.offset : 0
-            let to = i == end.segment ? end.offset : view.selectionLength
+            guard let view = segments[i].view, view.selectionLength == segments[i].length else { continue }
+            let length = view.selectionLength
+            let from = min(i == start.segment ? start.offset : 0, length)
+            let to = min(i == end.segment ? end.offset : length, length)
             if to > from { pieces.append(view.selectionPiece(NSRange(location: from, length: to - from))) }
         }
-        return SelectionText.joined(pieces)
+        return pieces
+    }
+
+    /// The selection as Markdown (`SelectionText`).
+    func selectedText() -> String {
+        SelectionText.joined(selectedPieces())
     }
 
     func copySelection() {
@@ -845,9 +885,10 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
         UIPasteboard.general.string = selectedText()
     }
 
-    /// The row's own items for selected words: its prose's (`TextMenu`).
+    /// The row's own items for selected words (`TextMenu`): a reply that's only code or a
+    /// table has them too.
     private var textMenu: TextMenu? {
-        segments.lazy.compactMap { $0.view as? ProseTextView }.compactMap(\.textMenu).first
+        segments.lazy.compactMap { $0.view?.selectionMenu }.first
     }
 
     /// What's selected, in the host, cut to what shows of the transcript.
@@ -888,10 +929,12 @@ final class WideSelection: NSObject, UIGestureRecognizerDelegate, @preconcurrenc
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
         guard isActive else { return nil }
-        let text = selectedText()
+        let pieces = selectedPieces()
+        let text = SelectionText.joined(pieces)
         let copy = UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }
         let share = UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.share(text) }
-        return UIMenu(children: [copy] + (textMenu?.items(text) ?? []) + [share])
+        let selected = TextMenu.Selected(markdown: text, plain: SelectionText.plain(pieces))
+        return UIMenu(children: [copy] + (textMenu?.items(selected) ?? []) + [share])
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {

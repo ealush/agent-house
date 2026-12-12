@@ -4,7 +4,15 @@ import UIKit
 /// What selected words add to their edit menu, after Copy: the message's own actions, given
 /// the words.
 struct TextMenu: Sendable {
-    let items: @MainActor @Sendable (_ selected: String) -> [UIMenuElement]
+    /// What's selected, two ways.
+    struct Selected: Sendable {
+        /// As Markdown, to copy or quote: prose's list markers as Markdown's, code in its fence.
+        let markdown: String
+        /// The words alone, to send a terminal: code without its fence, cells without bars.
+        let plain: String
+    }
+
+    let items: @MainActor @Sendable (_ selected: Selected) -> [UIMenuElement]
 }
 
 private struct TextMenuKey: EnvironmentKey {
@@ -161,7 +169,8 @@ struct SelectableProse: UIViewRepresentable {
         var fits: [CGFloat: CGSize] = [:]
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            let selected = (textView.attributedText.string as NSString).substring(with: range)
+            let drawn = (textView.attributedText.string as NSString).substring(with: range)
+            let selected = TextMenu.Selected(markdown: Markdown.source(ofSelected: drawn), plain: drawn)
             // Right after the system's Copy, ahead of Look Up, Translate and Share.
             return UIMenu(children: suggestedActions.prefix(1) + (menu?.items(selected) ?? []) + suggestedActions.dropFirst())
         }
@@ -480,7 +489,8 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        selectedAtTouch = selectedRange.length > 0
+        // The row's selection too (`WideSelection`): the tap that lets it go opens no link.
+        selectedAtTouch = selectedRange.length > 0 || WideSelection.current?.isActive == true
         super.touchesBegan(touches, with: event)
     }
 
@@ -500,6 +510,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
 
 extension ProseTextView: SelectionSegment {
     var selectionLength: Int { attributedText?.length ?? 0 }
+    var selectionMenu: TextMenu? { textMenu }
 
     func selectionOffset(at point: CGPoint, forward: Bool) -> Int {
         let inside = CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 1), max(1, bounds.height - 1)))

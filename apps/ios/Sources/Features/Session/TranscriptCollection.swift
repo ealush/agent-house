@@ -1062,7 +1062,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // Someone scrolling (a finger, a trackpad, a fling, VoiceOver's three-finger scroll):
         // the anchor is where they've taken it. Not anything else that moves the view (turning
         // the screen, a pane resized), which isn't reading anywhere.
-        let someone = scrollView.isTracking || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning
+        // A selection's drag by the edge, too (`WideSelection`): what it reached stays in view.
+        let someone = scrollView.isTracking || scrollView.isDecelerating || UIAccessibility.isVoiceOverRunning || WideSelection.autoscrolling
         if someone, !placing, !applying, scrolling == nil, !collectionView.laying { readAnchor() }
         if nearTop, content.hasOlder, scrollView.isTracking || scrollView.isDecelerating { loadOlder() }
     }
