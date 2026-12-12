@@ -493,6 +493,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         collectionView.addGestureRecognizer(tap)
         editMenu = UIEditMenuInteraction(delegate: self)
         collectionView.addInteraction(editMenu)
+        // Words selected put a message's menu away (`WideSelection`): its own menu shows instead.
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionBegan), name: WideSelection.began, object: nil)
 
         if let seq = scene.scrollAnchors[session.key]?.seq {
             restoreSeq = seq
@@ -1125,6 +1127,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     // MARK: Taps
 
+    @objc private func selectionBegan() {
+        tappedMessage = nil
+        editMenu.dismissMenu()
+    }
+
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let point = tap.location(in: collectionView)
         var dismissed = false
@@ -1181,7 +1188,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             guard let self else { return }
             menuScheduled = false
             defer { tappedMessage = nil }
-            guard let item = tappedMessage, let point = tapPoint, Date.now.timeIntervalSince(dismissedAt ?? .distantPast) > 0.4 else { return }
+            guard let item = tappedMessage, let point = tapPoint, Date.now.timeIntervalSince(dismissedAt ?? .distantPast) > 0.4,
+                  WideSelection.current?.isActive != true else { return }
             menuItem = item
             editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
         }
@@ -1200,6 +1208,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// Not a touch on a selection's handle (it drags it), nor a double tap's second tap (on words
+    /// it picks one, `WideSelection`; on the room around them it would only open the menu again).
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !(touch.view is SelectionHandleView) && touch.tapCount < 2
+    }
 }
 
 // UIKit asks on the main thread; the protocol just doesn't say so.
@@ -1468,7 +1482,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
 
     /// Whether it draws its row only inside its own height (`clip`).
     var clipsRow = false {
-        didSet { mask = clipsRow ? clip : nil }
+        didSet { mask = clipsRow && !selection.isActive ? clip : nil }
     }
     /// What a row growing or folding is clipped to: the cell's height, and its sides as far as the
     /// column's margin, where a chip that starts a line of words reaches past them (the words
@@ -1484,6 +1498,29 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
     override var bounds: CGRect {
         didSet { clip.frame = bounds.insetBy(dx: -16, dy: 0) }
+    }
+
+    /// Words selected across the reply (`WideSelection`): its paragraphs, code and tables.
+    private(set) lazy var selection = WideSelection(host: self)
+    /// The swipe's touch is a pointer's (a click and drag): on words, that selects them.
+    private var swipeByPointer = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        installSelection()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        installSelection()
+    }
+
+    /// While words are selected the row draws past its height, where a first line's handle reaches.
+    private func installSelection() {
+        selection.shown = { [weak self] on in
+            guard let self else { return }
+            mask = clipsRow && !on ? clip : nil
+        }
     }
 
     private lazy var swipePan: UIPanGestureRecognizer = {
@@ -1512,6 +1549,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        selection.clear()
         alpha = 1
         // A send's flight hides the row it's flying to through this; never another row after.
         contentView.alpha = 1
@@ -1584,7 +1622,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === swipePan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
-        guard swipeAction != nil else { return false }
+        guard swipeAction != nil, !selection.isActive else { return false }
         let v = swipePan.velocity(in: self)
         guard v.x > 0, abs(v.x) > abs(v.y) * 1.5 else { return false }
         // Where the finger came down, not where it's got to.
@@ -1592,6 +1630,8 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         let point = CGPoint(x: swipePan.location(in: self).x - moved.x, y: swipePan.location(in: self).y - moved.y)
         // From the screen's edge, it's Back.
         if let window, convert(point, to: window).x < Self.edgeForBack { return false }
+        // A pointer's drag on words selects them.
+        if swipeByPointer, selection.hasWords(at: point) { return false }
         // Yield when touching inside a horizontal code/diff/table scroller with more to show on
         // its left (at its start, the swipe quotes it) OR an active text selection inside a
         // UITextView so swiping never conflicts with prose selection handles.
@@ -1662,6 +1702,17 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         false
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === swipePan {
+            #if targetEnvironment(macCatalyst)
+            swipeByPointer = true
+            #else
+            swipeByPointer = touch.type == .indirectPointer
+            #endif
+        }
+        return true
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {

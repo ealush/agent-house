@@ -752,6 +752,120 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "× left the quote in the box")
     }
 
+    /// 36. Holding on a word and dragging on selects what the finger passes, across paragraphs and
+    /// into a list, as a selection on a web page does: not only the paragraph it started in. The
+    /// demo agent's `/chips` is two paragraphs and a list in one reply.
+    func test36DragSelectsAcrossParagraphs() async throws {
+        try await host.send(Self.main, ["/chips"])
+        open(Self.main)
+        settle(2)
+        keyboardDown()
+        let words = try XCTUnwrap(shownWords("Blocking: "), "no reply with paragraphs on screen to select")
+        let quoted = try await quoteByDragging(
+            from: words.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.04)),
+            to: words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.95)), "paragraphs")
+        XCTAssertTrue(quoted.contains("keeps one id per note"), "the first paragraph's end isn't in the quote: \(quoted)")
+        XCTAssertTrue(quoted.contains("Every pull request on it"), "the drag stopped short of the second paragraph: \(quoted)")
+        XCTAssertTrue(quoted.contains("- #101, cache keys"), "the drag stopped short of the list: \(quoted)")
+    }
+
+    /// 37. A drag from a paragraph, over a code block wider than the screen, to the paragraph after
+    /// it selects all three: the code whole (what's scrolled out of sight too), in its fence.
+    func test37DragSelectsAcrossACodeBlock() async throws {
+        try await host.send(Self.main, ["/wide"])
+        open(Self.main)
+        settle(2)
+        keyboardDown()
+        let before = try XCTUnwrap(shownWords("The slow query"), "no paragraph before the code on screen")
+        let after = try XCTUnwrap(shownWords("It reads every team"), "no paragraph after the code on screen")
+        let quoted = try await quoteByDragging(
+            from: before.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
+            to: after.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)), "code")
+        XCTAssertTrue(quoted.contains("query, as the log has it:"), "the paragraph before isn't in the quote: \(quoted)")
+        XCTAssertTrue(quoted.contains("```sql\nSELECT users.id"), "the code isn't in the quote, in its fence: \(quoted)")
+        XCTAssertTrue(quoted.contains("ORDER BY users.name;\n```"), "the code's hidden end isn't in the quote: \(quoted)")
+        XCTAssertTrue(quoted.contains("It reads every"), "the drag stopped short of the paragraph after: \(quoted)")
+    }
+
+    /// 38. A drag from a paragraph, over a table, to the paragraph after it selects the table's
+    /// cells, given as Markdown's table rows.
+    func test38DragSelectsAcrossATable() async throws {
+        try await host.send(Self.main, ["/table"])
+        open(Self.main)
+        settle(2)
+        keyboardDown()
+        let before = try XCTUnwrap(shownWords("Before and after the fix"), "no paragraph before the table on screen")
+        let after = try XCTUnwrap(shownWords("Both read from the dashboard"), "no paragraph after the table on screen")
+        let quoted = try await quoteByDragging(
+            from: before.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+            to: after.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), "table")
+        XCTAssertTrue(quoted.contains("| Check | Before | After |\n| --- | --- | --- |"), "the table's header isn't in the quote: \(quoted)")
+        XCTAssertTrue(quoted.contains("| Cache hit rate | 12% | 97% |"), "the table's last row isn't in the quote: \(quoted)")
+        XCTAssertTrue(quoted.contains("Both read"), "the drag stopped short of the paragraph after: \(quoted)")
+    }
+
+    /// 39. A double tap picks a word; its end handle, dragged down, takes the words on to where
+    /// it's let go, across paragraphs, and a tap away lets them go.
+    func test39HandleDragsTheSelectionOn() async throws {
+        try await host.send(Self.main, ["/chips"])
+        open(Self.main)
+        settle(2)
+        keyboardDown()
+        let words = try XCTUnwrap(shownWords("Blocking: "), "no reply with paragraphs on screen to select")
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.04)).doubleTap()
+        let handle = app.descendants(matching: .any)["selection-end"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "a double tap on a word showed no handles")
+        let target = words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        settle(1)
+        keep("handle-dragged")
+        let quote = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quote in Reply'")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "letting go of the handle showed no edit menu")
+        // A tap away lets the words go: no handles, no menu.
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        XCTAssertTrue(handle.waitForNonExistence(timeout: 5), "a tap away left the words selected")
+        // Again, and quoted: the words reach into the second paragraph.
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.04)).doubleTap()
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "a second double tap showed no handles")
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        settle(1)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "letting go of the handle showed no edit menu")
+        quote.tap()
+        let quoted = try await host.quotes(Self.main).last ?? ""
+        XCTAssertTrue(quoted.hasPrefix("invalidation fix") && quoted.contains("CI rerun"), "the handle didn't take the words on into the second paragraph: \(quoted)")
+        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+    }
+
+    /// The prose on screen whose words contain these.
+    private func shownWords(_ containing: String) -> XCUIElement? {
+        app.textViews.matching(NSPredicate(format: "value CONTAINS %@", containing)).allElementsBoundByIndex
+            .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+    }
+
+    private func keyboardDown() {
+        guard keyboardUp else { return }
+        transcript.swipeDown()
+        settle(1.5)
+    }
+
+    /// Holds on a word, drags on to `to` and lets go, then quotes what's selected from its menu:
+    /// the quote, as the box keeps it with its draft on the host. Takes the quote out again.
+    private func quoteByDragging(from: XCUICoordinate, to: XCUICoordinate, _ name: String) async throws -> String {
+        from.press(forDuration: 1.0, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+        settle(1)
+        keep("dragged-across-\(name)")
+        let quote = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quote in Reply'")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "letting go of the drag showed no edit menu")
+        quote.tap()
+        let card = app.descendants(matching: .any)["snippet-chip-quote"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Quote in Reply put no quote in the box")
+        keep("quoted-across-\(name)")
+        let quoted = try await host.quotes(Self.main)
+        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "× left the quote in the box")
+        return try XCTUnwrap(quoted.last, "the box kept no quote with its draft")
+    }
+
     /// 33. Many quotes in the box stay in reach: their cards scroll inside a cap, the box and its
     /// words stay on screen with the keyboard up, and each card's ✕ takes it out (five quotes,
     /// kept with the draft on the host as another device would leave them).
@@ -1317,6 +1431,20 @@ struct DemoHost {
             _ = try await call("POST", "/api/sessions/\(uid)/send", ["text": text])
             if index == 0 { try await Task.sleep(for: .seconds(1.5)) }
         }
+    }
+
+    /// The quotes over the box's words, as its draft on the host keeps them (`draftParts`), once
+    /// there are some (the box saves its draft a moment after it changes).
+    func quotes(_ title: String) async throws -> [String] {
+        let uid = try await uid(title)
+        for _ in 0..<20 {
+            let answer = try await call("GET", "/api/sessions/\(uid)/draft") as? [String: Any]
+            let parts = (answer?["draft"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+            let quotes = parts.filter { $0["kind"] as? String == "quote" }.compactMap { $0["body"] as? String }
+            if !quotes.isEmpty { return quotes }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        return []
     }
 
     /// A draft left with quotes over its words, as a box that held them keeps it (`draftParts`).

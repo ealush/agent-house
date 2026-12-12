@@ -499,6 +499,9 @@ private struct TableBlock: View {
     let alignments: [MarkdownBlock.Alignment]
     let rows: [[[MarkdownInline]]]
     @Environment(\.theme) private var theme
+    @Environment(\.selectsAcross) private var selectsAcross
+    /// Tells this table's cells from another's, in what a selection copies.
+    @State private var key = Int.random(in: 0..<Int.max)
     /// A cell wraps past this width, so one long sentence doesn't push every column off the screen.
     /// (An equal share of the table's own width, never under 140 pt; a one-column table gets all of it.)
     @State private var width: CGFloat = 0
@@ -512,14 +515,14 @@ private struct TableBlock: View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow {
                     ForEach(header.indices, id: \.self) { i in
-                        cell(header[i]).font(.ah(.callout).weight(.semibold)).gridColumnAlignment(alignment(i))
+                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).gridColumnAlignment(alignment(i))
                     }
                 }
                 Divider()
                 ForEach(rows.indices, id: \.self) { r in
                     GridRow {
                         ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i]).font(.ah(.callout)).foregroundStyle(theme.text2)
+                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2)
                         }
                     }
                 }
@@ -532,16 +535,19 @@ private struct TableBlock: View {
     }
 
     /// A cell's words, and under them its pictures (a table of screenshots, side by side).
-    @ViewBuilder private func cell(_ inlines: [MarkdownInline]) -> some View {
+    /// Row 0 is the header. Its words are marked for the row's selection (`selectsAcross`).
+    @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
             Text(InlineText.attributed(inlines, theme: theme, style: .callout))
+                .background { mark(inlines, row: row, column: column) }
                 .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
                 if words.contains(where: { !$0.plain.trimmingCharacters(in: .whitespaces).isEmpty }) {
                     Text(InlineText.attributed(words, theme: theme, style: .callout))
+                        .background { mark(words, row: row, column: column) }
                 }
                 ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
                     // Two side by side on a phone, as a before and after is read.
@@ -549,6 +555,10 @@ private struct TableBlock: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func mark(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
+        if selectsAcross { CellMark(text: inlines.map(\.plain).joined(), table: key, row: row, column: column) }
     }
 
     private func alignment(_ i: Int) -> HorizontalAlignment {
@@ -571,6 +581,7 @@ struct CodeBlockView: View {
     var command: String?
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
+    @Environment(\.selectsAcross) private var selectsAcross
     @State private var copied = false
 
     enum Tone { case plain, command, error }
@@ -594,10 +605,7 @@ struct CodeBlockView: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(code)
-                        .font(theme.mono)
-                        .foregroundStyle(tone == .error ? theme.danger : theme.text)
-                        .textSelection(.enabled)
+                    codeText
                         .padding(.leading, 12)
                         .padding(.trailing, 4)
                         .padding(.vertical, 11)
@@ -632,6 +640,19 @@ struct CodeBlockView: View {
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .leading) {
             if tone == .command { RoundedRectangle(cornerRadius: 1.5).fill(theme.run.opacity(0.6)).frame(width: 3) }
+        }
+    }
+
+    /// The code: selectable by itself, or marked for the row's selection (`selectsAcross`), which
+    /// runs on into the words around it.
+    @ViewBuilder private var codeText: some View {
+        let text = Text(code)
+            .font(theme.mono)
+            .foregroundStyle(tone == .error ? theme.danger : theme.text)
+        if selectsAcross {
+            text.background { CodeMark(code: code, language: language, font: theme.uiMono) }
+        } else {
+            text.textSelection(.enabled)
         }
     }
 

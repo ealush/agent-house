@@ -192,9 +192,11 @@ struct BlockRow: View {
                             // message's actions join their edit menu instead of a context menu,
                             // which would take the press first. VoiceOver keeps them as actions.
                             // A swipe on a paragraph, a list's item or a code block quotes
-                            // that alone (`TranscriptCell`).
+                            // that alone (`TranscriptCell`). The row selects (`WideSelection`):
+                            // a drag runs on across paragraphs, code and tables, as on the web.
                             PartView(part: part, session: session, stepsHidden: stepsHidden, answered: !isLast)
                                 .environment(\.textMenu, wordsMenu)
+                                .environment(\.selectsAcross, true)
                                 .environment(\.quotesBlocks, true)
                                 .accessibilityActions { agentMenu }
                         } else {

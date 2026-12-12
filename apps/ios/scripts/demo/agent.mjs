@@ -297,6 +297,7 @@ function next() {
   if (prompt === '/report') return writtenReport();
   if (prompt.trim() === '/pull') return pullLink();
   if (prompt.trim() === '/wide') return wideCode();
+  if (prompt.trim() === '/table') return tableReply();
   if (prompt.trim() === '/chips') return chipLines();
   const sub = /^\/delegate(?:\s+(\d+))?$/.exec(prompt);
   if (sub) return delegate(sub[1] ? Number(sub[1]) : 60);
@@ -532,6 +533,15 @@ function wideCode() {
   clock = Math.max(clock, Date.now());
   user('/wide', 1);
   say('The slow query, as the log has it:\n\n```sql\nSELECT users.id, users.name, teams.id AS team_id, teams.name AS team_name FROM users JOIN teams ON teams.id = users.team_id WHERE users.active = 1 ORDER BY users.name;\n```\n\nIt reads every team for every user.', 2);
+  box();
+  next();
+}
+
+/** `/table`: a reply with a table between two paragraphs, for a selection to run across. */
+function tableReply() {
+  clock = Math.max(clock, Date.now());
+  user('/table', 1);
+  say('Before and after the fix:\n\n| Check | Before | After |\n|---|---:|---:|\n| p95 | 840 ms | 95 ms |\n| Cache hit rate | 12% | 97% |\n\nBoth read from the dashboard an hour apart.', 2);
   box();
   next();
 }
