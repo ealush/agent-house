@@ -622,8 +622,9 @@ struct NewSessionScreen: View {
         }
         #if targetEnvironment(macCatalyst)
         // A Mac's window has the room: the tiles wrap into rows, no sideways scroll (its bar drew
-        // over the names under the tiles).
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 14), spacing: 10, alignment: .top)], spacing: 14) {
+        // over the names under the tiles). Centered under the title, as close as a phone's: an
+        // adaptive grid spread five tiles over a wide window's first columns, off to the left.
+        return FlowLayout(alignment: .center, spacing: 12) {
             ForEach(draft.presets, id: \.id) { p in agentTile(p) }
         }
         .padding(.horizontal, 24)
@@ -652,6 +653,9 @@ struct NewSessionScreen: View {
                     .frame(width: tile, height: tile)
                     .background(on ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? theme.accent : theme.line, lineWidth: on ? 2 : 1))
+                    // The pointer's wash in the tile's own corners, not a capsule round the tile
+                    // and its name (on the Mac a grey blob wider than the tile).
+                    .ahHover(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .scaleEffect(on ? 1.04 : 1)
                 Text(p.isShell ? "Shell" : p.name)
                     .font(.ah(.caption).weight(on ? .semibold : .regular))
@@ -661,7 +665,7 @@ struct NewSessionScreen: View {
             .frame(width: tile + 14)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.ahPress)
+        .buttonStyle(AhPressStyle(hover: false))
         .id(p.id)
         .accessibilityLabel(p.isShell ? "Shell" : p.name)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -694,6 +698,12 @@ struct NewSessionScreen: View {
                 moreChip
             }
         }
+        // A Mac drew each menu's chip as its own pull-down, squat and boxed beside More's glass
+        // capsule: the label as written, as the folder line's.
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
         .padding(.horizontal, 20)
     }
 
