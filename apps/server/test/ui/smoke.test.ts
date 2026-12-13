@@ -584,6 +584,22 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   await ctx.close();
 });
 
+test('desktop: New session\'s More chip opens a sheet of the rarer choices, and closes with Escape', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  await page.keyboard.press('Control+Shift+Enter');
+  await page.locator('.ns-chips').getByRole('button', { name: /More/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'More settings' });
+  await sheet.getByLabel('Name').waitFor();
+  await sheet.getByLabel('Additional arguments').waitFor();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.ns-screen').count(), 1, 'New session stays open under it');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: New session right after opening a session keeps the keyboard', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
