@@ -130,10 +130,30 @@ struct AnsweredQuestion: Equatable, Sendable, Hashable {
     let descriptions: [String?]
     let answer: String?
 
-    /// The answer may name several options ("A, B").
-    func picked(_ label: String) -> Bool {
-        answer?.components(separatedBy: ", ").contains(label) ?? false
+    /// The options the answer names. A multiple choice's answer is its labels joined by ", ", and
+    /// a label may hold ", " itself ("Yes, all of it"): split at the commas, that one matched none
+    /// of its own options. Read label by label instead, the longest that fits first; a part that is
+    /// no label (words typed as the answer) is passed over to the next ", ".
+    var pickedLabels: Set<String> {
+        guard let answer else { return [] }
+        let labels = choices.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        var rest = Substring(answer)
+        var out = Set<String>()
+        while !rest.isEmpty {
+            if let label = labels.first(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) {
+                out.insert(label)
+                rest = rest.dropFirst(label.count)
+            } else if let comma = rest.range(of: ", ") {
+                rest = rest[comma.lowerBound...]
+            } else {
+                break
+            }
+            if rest.hasPrefix(", ") { rest = rest.dropFirst(2) }
+        }
+        return out
     }
+
+    func picked(_ label: String) -> Bool { pickedLabels.contains(label) }
 }
 
 struct ToolPresentation: Equatable, Sendable {
