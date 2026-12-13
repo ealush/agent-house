@@ -401,9 +401,9 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
     assert.doesNotMatch(await page.locator('.tagline').first().innerText(), /Orbit/);
     // New session starts in the Space's project.
     await page.getByRole('button', { name: 'New session', exact: true }).first().click();
-    const folder = page.getByPlaceholder('~/code/project');
+    const folder = page.locator('.ns-place-name');
     await folder.waitFor();
-    assert.match(await folder.inputValue(), /orbit-api$/);
+    assert.equal(await folder.innerText(), 'orbit-api');
     await page.keyboard.press('Escape');
     await folder.waitFor({ state: 'detached' });
     // Searching: the lists are the project's too.
@@ -501,58 +501,39 @@ test('desktop: New session works from the keyboard alone', { skip, timeout: 60_0
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   await page.keyboard.press('Control+Shift+Enter');
-  // A fresh device starts on an agent (ah is for agents), with the keyboard on it.
-  await page.waitForFunction(() => document.activeElement?.classList.contains('agent-pill') && document.activeElement.classList.contains('on'));
-  // Shell or agent comes first: ← picks Shell and → comes back.
-  await page.keyboard.press('Shift+Tab');
-  await page.waitForFunction(() => document.activeElement?.closest('.seg.kind') && document.activeElement.textContent === 'Agent');
-  await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-checked')), 'true', 'the arrows choose as they go');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Shell');
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Agent');
-  await page.keyboard.press('Tab');
-  await page.waitForFunction(() => document.activeElement?.classList.contains('agent-pill'));
+  // A fresh device starts on an agent (ah is for agents), with the keyboard on its tile.
+  await page.waitForFunction(() => document.activeElement?.classList.contains('ns-tile') && document.activeElement.classList.contains('on'));
   const before = await page.evaluate(() => document.activeElement?.textContent);
   await page.keyboard.press('ArrowRight');
   const after = await page.evaluate(() => ({ text: document.activeElement?.textContent, on: document.activeElement?.classList.contains('on') }));
   assert.notEqual(after.text, before, 'the arrows move across the agents');
   assert.ok(after.on, 'and choose as they go');
-  // Like any radio group, Home and End reach the ends, and ← from the first wraps to the last.
-  const pills = await page.locator('.agent-pill').allTextContents();
+  // Like any radio group, Home and End reach the ends, and ← from the first wraps to the last (Shell).
+  const tiles = await page.locator('.ns-tile').allTextContents();
   await page.keyboard.press('Home');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), pills[0]);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), tiles[0]);
   await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), pills.at(-1));
-  await page.keyboard.press('Tab');
-  assert.match(await focused(page), /^input/, 'one Tab stop for the agents, then the project');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Shell');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('desktop: New session keeps three agents in front and the rest in a menu', { skip, timeout: 60_000 }, async () => {
+test('desktop: New session shows every agent as a tile, Shell last, and Send says which it starts', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   await page.keyboard.press('Control+Shift+Enter');
-  await page.locator('.seg.kind button', { hasText: 'Agent' }).click();
-  assert.equal(await page.locator('.agents > button.agent-pill').count(), 3);
-  const more = page.locator('.agent-pill.others');
-  await more.click();
-  // Which agents are in the menu depends on what else this machine has installed: the first.
-  const pick = page.locator('.agent-option').first();
-  const name = await pick.evaluate((b) => [...b.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim());
-  assert.ok(name);
+  await page.locator('.ns-tile').first().waitFor();
+  const names = await page.locator('.ns-tile').allTextContents();
+  assert.ok(names.length > 3, 'all of them, not three and a menu');
+  assert.equal(names.at(-1), 'Shell');
+  const pick = page.locator('.ns-tile').nth(1);
+  const name = ((await pick.textContent()) ?? '').trim();
   await pick.click();
-  // The menu's button now stands for the agent picked, and Start says so.
-  await page.waitForFunction(() => document.querySelector('.agent-pill.others')?.classList.contains('on'));
-  assert.ok(((await more.textContent()) ?? '').includes(name));
-  assert.ok(((await page.locator('.actions button[type="submit"]').textContent()) ?? '').includes(`Start ${name}`));
-  // Shell and back: the agent picked comes back with it.
-  await page.locator('.seg.kind button', { hasText: 'Shell' }).click();
-  assert.equal(await page.locator('.agents').count(), 0);
-  await page.locator('.seg.kind button', { hasText: 'Agent' }).click();
-  assert.ok(((await page.locator('.actions button[type="submit"]').textContent()) ?? '').includes(`Start ${name}`));
+  assert.equal(await pick.getAttribute('aria-checked'), 'true');
+  assert.ok(((await page.locator('.ns-dock button[type="submit"]').getAttribute('aria-label')) ?? '').includes(`Start ${name}`));
+  await page.locator('.ns-tile', { hasText: 'Shell' }).click();
+  assert.equal(await page.locator('.ns-dock button[type="submit"]').getAttribute('aria-label'), 'Start Shell');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -612,7 +593,7 @@ test('desktop: New session right after opening a session keeps the keyboard', { 
   // must keep it: keys typed there would otherwise go into the hidden terminal.
   await page.keyboard.press('Control+Shift+Enter');
   await page.waitForTimeout(500);
-  assert.ok(await page.evaluate(() => !!document.activeElement?.closest('.new-session [role="radiogroup"]')), 'on the choice of shell or agent');
+  assert.ok(await page.evaluate(() => !!document.activeElement?.closest('.new-session [role="radiogroup"]')), 'on the agent chosen');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();
