@@ -10,9 +10,7 @@ enum MentionChip {
     static let radius: CGFloat = 6
 
     /// Whether a link in rendered markdown is a chip's: an @file, a #session, a pull request's review, a review.
-    static func isChip(_ url: String) -> Bool {
-        url.hasPrefix(Mentions.scheme) || url.hasPrefix(SessionMentions.scheme) || url.hasPrefix(PullLinks.scheme) || url.hasPrefix(ReviewLinks.scheme)
-    }
+    static func isChip(_ url: String) -> Bool { Bidi.isChip(url) }
     static let fill: CGFloat = 0.12
     static let border: CGFloat = 0.4
 
@@ -125,10 +123,15 @@ struct MentionChipAttribute: TextAttribute {
 struct MentionChipRenderer: TextRenderer {
     let font: UIFont
     let tint: Color
+    /// Text laid out right to left (`Bidi`). Its room at the sides is none: with any, a
+    /// right-to-left `Text` drew both sides' room to the right of where it was placed, past its
+    /// bubble's padding and over a quote's bar (iOS 27). A chip at a line's end still draws past
+    /// it: the text isn't clipped.
+    var rightToLeft = false
 
     var displayPadding: EdgeInsets {
         let room = MentionChip.pad(font.pointSize) + 1
-        let side = MentionChip.side(font.pointSize) + 1
+        let side = rightToLeft ? 0 : MentionChip.side(font.pointSize) + 1
         return EdgeInsets(top: room, leading: side, bottom: room, trailing: side)
     }
 
@@ -153,8 +156,9 @@ struct MentionChipRenderer: TextRenderer {
                 let bounds = run.typographicBounds
                 let rect = bounds.rect
                 let right = rect.maxX - mark.trail - bearing
+                // Its runs' outer edges, whichever way they read (a path inside a Hebrew line).
                 if let found = ink {
-                    ink = (found.left, right, found.baseline)
+                    ink = (min(found.left, rect.minX + bearing), max(found.right, right), found.baseline)
                 } else {
                     ink = (rect.minX + bearing, right, bounds.origin.y)
                 }

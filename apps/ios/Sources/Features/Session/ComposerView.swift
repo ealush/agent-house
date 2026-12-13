@@ -1701,26 +1701,86 @@ class ComposerTextView: UITextView {
             storage.endEditing()
         }
         // Room between its lines for the chips on them (`MentionChip.leading`), so a chip doesn't
-        // meet the one under it or the caret on the next line.
+        // meet the one under it or the caret on the next line. Each paragraph reads the way its
+        // first strong letter does (`Bidi`, chips aside): one typed in Hebrew or Arabic is
+        // right-aligned as it's written, an English one under it left-aligned.
         let spacing = font.map(MentionChip.leading) ?? 0
-        var spaced = true
-        storage.enumerateAttribute(.paragraphStyle, in: full) { value, _, stop in
-            if (value as? NSParagraphStyle)?.lineSpacing != spacing {
-                spaced = false
+        let ns = storage.string as NSString
+        let chipRanges = mentions.map(\.range) + pulls.map(\.range)
+        let paragraphs = Bidi.paragraphs(storage.string, skipping: chipRanges)
+        var styles: [(NSRange, NSParagraphStyle)] = []
+        var embeddings: [(NSRange, [NSNumber])] = []
+        var caretStyle = Self.paragraphStyle(spacing: spacing, direction: nil)
+        let caret = selectedRange.location
+        for paragraph in paragraphs {
+            let style = Self.paragraphStyle(spacing: spacing, direction: paragraph.direction)
+            // The paragraph and the line break that ends it.
+            let whole = NSRange(location: paragraph.range.location, length: min(ns.length, NSMaxRange(paragraph.range) + 1) - paragraph.range.location)
+            if whole.length > 0 { styles.append((whole, style)) }
+            if caret >= paragraph.range.location, caret <= NSMaxRange(paragraph.range) { caretStyle = style }
+            // In a right-to-left paragraph a chip reads by itself, in its own words' way (a path
+            // from the left, its @ before it): an embedding, so its letters stay the box's own.
+            guard paragraph.direction == .rightToLeft else { continue }
+            for chip in chipRanges where NSIntersectionRange(chip, paragraph.range).length == chip.length && chip.length > 0 {
+                let own = Bidi.firstStrong(ns.substring(with: chip)) ?? .leftToRight
+                embeddings.append((chip, ProseText.embedding(own)))
+            }
+        }
+        func same(_ a: NSParagraphStyle?, _ b: NSParagraphStyle) -> Bool {
+            a?.lineSpacing == b.lineSpacing && a?.baseWritingDirection == b.baseWritingDirection && a?.alignment == b.alignment
+        }
+        let restyle = styles.contains { range, style in
+            var effective = NSRange()
+            let have = storage.attribute(.paragraphStyle, at: range.location, longestEffectiveRange: &effective, in: range) as? NSParagraphStyle
+            return !same(have, style) || NSMaxRange(effective) < NSMaxRange(range)
+        }
+        if restyle {
+            storage.beginEditing()
+            for (range, style) in styles { storage.addAttribute(.paragraphStyle, value: style, range: range) }
+            storage.endEditing()
+        }
+        var strayDirection = false
+        storage.enumerateAttribute(.writingDirection, in: full) { value, range, stop in
+            guard let value = value as? [NSNumber] else { return }
+            if !embeddings.contains(where: { NSEqualRanges($0.0, range) && $0.1 == value }) {
+                strayDirection = true
                 stop.pointee = true
             }
         }
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = spacing
-        if !spaced {
+        let missingDirection = embeddings.contains { range, value in
+            var effective = NSRange()
+            return (storage.attribute(.writingDirection, at: range.location, longestEffectiveRange: &effective, in: range) as? [NSNumber]) != value || !NSEqualRanges(effective, range)
+        }
+        if strayDirection || missingDirection {
             storage.beginEditing()
-            storage.addAttribute(.paragraphStyle, value: style, range: full)
+            storage.removeAttribute(.writingDirection, range: full)
+            for (range, value) in embeddings { storage.addAttribute(.writingDirection, value: value, range: range) }
             storage.endEditing()
         }
         // What's typed next is plain text, also right after a chip.
         typingAttributes[.foregroundColor] = base
         typingAttributes[.kern] = nil
-        typingAttributes[.paragraphStyle] = style
+        typingAttributes[.writingDirection] = nil
+        typingAttributes[.paragraphStyle] = caretStyle
+    }
+
+    /// A paragraph of the box: its chips' room between lines, and its words' direction (nil: the
+    /// app's own, as an empty paragraph, its placeholder or its caret, keeps).
+    static func paragraphStyle(spacing: CGFloat, direction: TextDirection?) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        // `.natural` alignment follows the app's language, not the words: say both outright.
+        switch direction {
+        case .rightToLeft?:
+            style.baseWritingDirection = .rightToLeft
+            style.alignment = .right
+        case .leftToRight?:
+            style.baseWritingDirection = .leftToRight
+            style.alignment = .left
+        case nil:
+            break
+        }
+        return style
     }
 
     private func layoutChips() {
@@ -2769,6 +2829,9 @@ struct SnippetChips: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // A Hebrew or Arabic quote reads from the right, its bar there too, as a quote
+                // in the conversation has it. Its ✕ stays in the corner.
+                .readingDirection(Bidi.firstStrong(quote.quoted))
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
@@ -2827,6 +2890,8 @@ struct SnippetChips: View {
                                         .foregroundStyle(theme.text)
                                         .lineLimit(1)
                                         .truncationMode(.tail)
+                                        // Its words in their own direction, inside the pill's.
+                                        .readingDirection(Bidi.firstStrong(snippet.preview))
                                 }
                                 .frame(maxWidth: 168, alignment: .leading)
                                 Image(systemName: "pencil")
