@@ -78,6 +78,8 @@ try {
 // The agents' panes get the tmux server's environment: yours as it is (your shell's own setup,
 // mise's trusted config, the agents' sign-ins), on the host's own socket.
 env.TMUX_TMPDIR = join(HOST, 't');
+// tmux 3.8 no longer makes a socket's folder for -S: without it, no run got past this line.
+mkdirSync(dirname(SOCKET), { recursive: true, mode: 0o700 });
 execFileSync('tmux', ['-S', SOCKET, '-f', '/dev/null', 'new-session', '-d', '-s', '_conformance'], { env, stdio: 'ignore' });
 // The host alone keeps its state apart from your ah's.
 const hostEnv = { ...env, XDG_CONFIG_HOME: join(HOST, 'config'), XDG_STATE_HOME: join(HOST, 'state'), XDG_CACHE_HOME: join(HOST, 'cache') };
