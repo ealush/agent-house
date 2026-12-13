@@ -96,6 +96,11 @@
   --c-copilot: #a5b4fc;
   --c-crush: #f2a3c7;
   --c-pi: #f0c674;
+  --c-kimi: #8ecae6;
+  --c-qwen: #a78bfa;
+  --c-goose: #86efac;
+  --c-droid: #fdba74;
+  --c-vibe: #fb923c;
   --c-other: #a2a4b3;
 
   /* type: Rubik for what people read, JetBrains Mono for what machines read */
@@ -262,6 +267,11 @@
   --c-copilot: #4f46b8;
   --c-crush: #a3336b;
   --c-pi: #8a6300;
+  --c-kimi: #1d6f8a;
+  --c-qwen: #5b3cc4;
+  --c-goose: #1f7a4c;
+  --c-droid: #a65414;
+  --c-vibe: #c2410c;
   --c-other: #5f6272;
 
   color-scheme: light;

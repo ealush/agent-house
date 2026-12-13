@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverAgy, parseClaude, parseCodex, parseGrok, parseMuse, parseOpencode, promptTitle, spawnedOf } from './discovery.ts';
+import { discoverAgy, discoverGoose, parseClaude, parseCodex, parseCopilot, parseCursor, parseDroid, parseGrok, parseKimi, parseMuse, parseOpencode, parsePi, parseVibe, promptTitle, spawnedOf } from './discovery.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { agyFixture, agyMetaBlob, agyUserStep, writeAgyConversation } from '../test/agy.ts';
 
@@ -138,6 +138,118 @@ test('opencode legacy tree metadata', async () => {
   const file = fixture('opencode/storage/session/proj1/ses_fixture1.json');
   const t = await parseOpencode(file, 111);
   assert.deepEqual(t, { harness: 'opencode', harnessId: 'ses_fixture1', cwd: '/home/u/code/proj', title: 'Fix the parser', model: 'gpt-5.1', updatedAt: 1759669500, file });
+});
+
+test('copilot, pi and goose transcript metadata discovery', async () => {
+  const cop = await parseCopilot(fixture('copilot.jsonl'), 555);
+  assert.deepEqual(cop, {
+    harness: 'copilot',
+    harnessId: 'cop-1',
+    cwd: '/home/me/app',
+    title: 'Check the build status',
+    model: 'gpt-6.3-astra',
+    updatedAt: 555,
+    file: fixture('copilot.jsonl'),
+    birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+  });
+  const pi = await parsePi(fixture('pi.jsonl'), 666);
+  assert.deepEqual(pi, {
+    harness: 'pi',
+    harnessId: 'pi-1',
+    cwd: '/home/me/app',
+    title: 'Inspect README.md',
+    model: 'gpt-6.3-astra',
+    updatedAt: 666,
+    file: fixture('pi.jsonl'),
+    birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'ah-goose-disc-'));
+  const dbPath = join(dir, 'sessions.db');
+  try {
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, working_dir TEXT NOT NULL, name TEXT NOT NULL DEFAULT "", description TEXT NOT NULL DEFAULT "", model_config_json TEXT, created_at TEXT, updated_at TEXT, parent_session_id TEXT, archived_at TEXT)');
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      'g-1',
+      '/home/me/app',
+      'goose-run',
+      'Refactor worker queue',
+      JSON.stringify({ model_name: 'claude-sonnet-5-5' }),
+      '2026-12-12T10:00:00.000Z',
+      '2026-12-12T10:05:00.000Z',
+      null,
+      null,
+    );
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('g-child', '/home/me/app', 'sub', 'Subtask', null, '2026-12-12T10:01:00.000Z', '2026-12-12T10:02:00.000Z', 'g-1', null);
+    db.close();
+    const list = await discoverGoose(dbPath);
+    assert.equal(list.length, 1);
+    assert.deepEqual(list[0], {
+      harness: 'goose',
+      harnessId: 'g-1',
+      cwd: '/home/me/app',
+      title: 'Refactor worker queue',
+      model: 'claude-sonnet-5-5',
+      updatedAt: Math.floor(Date.parse('2026-12-12T10:05:00.000Z') / 1000),
+      birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+      file: `${dbPath}#g-1`,
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('kimi, cursor, droid and vibe transcript metadata discovery', async () => {
+  const kimi = await parseKimi(fixture('kimi.jsonl'), 701);
+  assert.deepEqual(kimi, {
+    harness: 'kimi',
+    harnessId: 'kimi',
+    cwd: '',
+    title: 'Check git status',
+    model: undefined,
+    updatedAt: 701,
+    file: fixture('kimi.jsonl'),
+    birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+  });
+  const cursor = await parseCursor(fixture('cursor.jsonl'), 702);
+  assert.deepEqual(cursor, {
+    harness: 'cursor',
+    harnessId: 'cursor',
+    cwd: '',
+    title: 'Read package.json',
+    updatedAt: 702,
+    file: fixture('cursor.jsonl'),
+    birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+  });
+  const droid = await parseDroid(fixture('droid.jsonl'), 703);
+  assert.deepEqual(droid, {
+    harness: 'droid',
+    harnessId: 'dr-1',
+    cwd: '/home/me/app',
+    title: 'Check server health',
+    model: undefined,
+    updatedAt: 703,
+    file: fixture('droid.jsonl'),
+    birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+  });
+  const vibeDir = await mkdtemp(join(tmpdir(), 'ah-vibe-disc-'));
+  try {
+    const file = join(vibeDir, 'messages.jsonl');
+    await writeFile(file, JSON.stringify({ role: 'user', timestamp: '2026-12-12T10:00:00.000Z', content: 'List files in src' }) + '\n');
+    await writeFile(join(vibeDir, 'meta.json'), JSON.stringify({ session_id: 'vibe-1', working_directory: '/home/me/app', model: 'devstral-latest', start_time: '2026-12-12T10:00:00.000Z' }));
+    const vibe = await parseVibe(file, 704);
+    assert.deepEqual(vibe, {
+      harness: 'vibe',
+      harnessId: 'vibe-1',
+      cwd: '/home/me/app',
+      title: 'List files in src',
+      model: 'devstral-latest',
+      updatedAt: 704,
+      file,
+      birthAt: Math.floor(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+    });
+  } finally {
+    await rm(vibeDir, { recursive: true, force: true });
+  }
 });
 
 test('prompt titles skip injected context and keep the first line', () => {

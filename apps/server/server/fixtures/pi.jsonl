@@ -1,0 +1,6 @@
+{"type":"session","version":3,"id":"pi-1","timestamp":"2026-12-12T10:00:00.000Z","cwd":"/home/me/app"}
+{"type":"model_change","id":"n1","parentId":null,"timestamp":"2026-12-12T10:00:01.000Z","provider":"openai","modelId":"gpt-6.3-astra"}
+{"type":"message","id":"n2","parentId":"n1","timestamp":"2026-12-12T10:00:02.000Z","message":{"role":"user","content":"Inspect README.md"}}
+{"type":"message","id":"n3","parentId":"n2","timestamp":"2026-12-12T10:00:03.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Read README.md first."},{"type":"text","text":"Opening README.md."},{"type":"toolCall","id":"call-1","name":"read","arguments":{"path":"README.md"}}]}}
+{"type":"message","id":"n4","parentId":"n3","timestamp":"2026-12-12T10:00:04.000Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"read","result":"# App","isError":false}}
+{"type":"message","id":"n5","parentId":"n4","timestamp":"2026-12-12T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"README.md has a single heading."}]}}

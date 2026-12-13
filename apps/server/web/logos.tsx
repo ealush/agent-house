@@ -98,12 +98,14 @@ export const AgentLogo = memo(function AgentLogo({ id, size = 15 }: { id: string
 /** Which logo to show for a launch model choice. Defaults to its parent preset. */
 export function logoForModel(presetId: string, modelId: string): string {
   const m = modelId.toLowerCase();
-  if (m.includes('opus') || m.includes('sonnet') || m.includes('claude')) return 'claude';
-  if (m.includes('spark') || m.includes('muse')) return 'muse';
-  if (m.includes('gpt') || m.includes('codex')) return 'codex';
+  if (m.includes('fable') || m.includes('opus') || m.includes('sonnet') || m.includes('haiku') || m.includes('claude')) return 'claude';
+  if (m.includes('spark') || m.includes('wonder') || m.includes('ember') || m.includes('muse')) return 'muse';
+  if (m.includes('gpt') || m.includes('codex') || m.includes('astra')) return 'codex';
   if (m.includes('gemini')) return 'gemini';
   if (m.includes('grok')) return 'grok';
   if (m.includes('hermes')) return 'hermes';
+  if (m.includes('kimi')) return 'kimi';
+  if (m.includes('qwen')) return 'qwen';
   return presetId;
 }
 

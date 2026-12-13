@@ -35,6 +35,9 @@ const BUILT_IN: Record<string, Array<[string, string]>> = {
   ],
   codex: [
     ['model', 'Choose model and reasoning effort'],
+    ['persistent', 'Toggle persistent autonomous mode (GPT-6.3 Astra)'],
+    ['goal', 'Run a long-horizon goal in persistent mode'],
+    ['permissions', 'Choose what Codex may do without asking'],
     ['approvals', 'Choose what Codex may do without asking'],
     ['new', 'Start a new conversation'],
     ['compact', 'Summarize the conversation to free context'],

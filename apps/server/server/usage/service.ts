@@ -27,7 +27,7 @@ export type UsageDeps = {
 };
 
 /** Harnesses whose transcripts record usage. */
-const METERED = new Set(['claude', 'codex']);
+const METERED = new Set(['claude', 'codex', 'pi', 'copilot']);
 const PASS_TOTAL = 64 * 1024 * 1024;
 
 export type Group = 'day' | 'model' | 'provider' | 'harness' | 'session';

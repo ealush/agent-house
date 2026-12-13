@@ -102,7 +102,7 @@ export type Preset = {
   denyKeys?: string[];
   effort?: EffortSpec;
   /** Where to read the live model list / defaults from (see server/catalog.ts). */
-  catalog?: 'claude' | 'codex' | 'muse' | 'grok' | 'agy';
+  catalog?: 'claude' | 'codex' | 'muse' | 'grok' | 'agy' | 'opencode';
   /** tmux keys that interrupt the agent's current turn (Stop button). */
   interruptKeys?: string[];
   /**
@@ -284,6 +284,7 @@ export const DEFAULT_PRESETS: Preset[] = [
       { id: 'plan', name: 'Plan', args: ['--permission-mode', 'plan'], description: 'Reads and plans; changes nothing until you approve the plan.' },
       { id: 'accept-edits', name: 'Accept edits', args: ['--permission-mode', 'acceptEdits'], description: 'Edits files without asking; still asks before running commands.' },
       { id: 'auto', name: 'Auto', args: ['--permission-mode', 'auto'], description: 'Routine actions run without prompts; Claude asks before anything risky.' },
+      { id: 'dont-ask', name: "Don't ask", args: ['--permission-mode', 'dontAsk'], description: 'Runs pre-approved tools only; automatically denies anything that would prompt.' },
       {
         id: 'dangerous',
         name: 'Skip permissions',
@@ -297,9 +298,9 @@ export const DEFAULT_PRESETS: Preset[] = [
       { id: 'fable', name: 'Fable 5.2', args: ['--model', 'fable'], description: 'Most capable' },
       { id: 'opus', name: 'Opus 5.5', args: ['--model', 'opus'], description: 'Deep work and long tasks' },
       { id: 'sonnet', name: 'Sonnet 5.5', args: ['--model', 'sonnet'], description: 'Fast and capable' },
-      { id: 'haiku', name: 'Haiku 4.5', args: ['--model', 'haiku'], description: 'Quick, lightweight tasks' },
+      { id: 'haiku', name: 'Haiku 5.5', args: ['--model', 'haiku'], description: 'Quick, lightweight tasks' },
     ],
-    effort: { args: ['--effort', '{level}'], levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    effort: { args: ['--effort', '{level}'], levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
     catalog: 'claude',
     feed: 'claude',
     resume: 'claude --continue',
@@ -351,6 +352,12 @@ export const DEFAULT_PRESETS: Preset[] = [
     modes: [
       { id: 'default', name: 'Ask' },
       {
+        id: 'approve-for-me',
+        name: 'Auto review',
+        args: ['--approve-for-me'],
+        description: 'Routes approval requests through automatic review in the workspace-write sandbox.',
+      },
+      {
         id: 'auto',
         name: 'Full auto',
         args: ['--ask-for-approval', 'never', '--sandbox', 'workspace-write'],
@@ -364,8 +371,15 @@ export const DEFAULT_PRESETS: Preset[] = [
         description: 'No approvals and no sandbox: runs any command anywhere.',
       },
     ],
-    // Models and their effort levels come from Codex's own catalog (models_cache.json).
-    effort: { args: ['-c', 'model_reasoning_effort={level}'], levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+    // Live list comes from Codex's own catalog (models_cache.json); these stand in when absent.
+    models: [
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', args: ['--model', 'gpt-6.3-astra'], efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'], description: 'Flagship reasoning and long-horizon agentic coding' },
+      { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', args: ['--model', 'gpt-6.2-astra'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Previous Astra flagship' },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', args: ['--model', 'gpt-6.2-sol'], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], description: 'Fast everyday coding and editing' },
+      { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', args: ['--model', 'gpt-6.1-sol'], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], description: 'Cost-efficient workhorse' },
+      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', args: ['--model', 'gpt-6.1-terra'], efforts: ['minimal', 'low', 'medium', 'high'], description: 'Fast visual reasoning and writing' },
+    ],
+    effort: { args: ['-c', 'model_reasoning_effort={level}'], levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] },
     catalog: 'codex',
     feed: 'codex',
     // '/model' opens the picker for model and reasoning effort; it takes no
@@ -411,7 +425,7 @@ export const DEFAULT_PRESETS: Preset[] = [
     name: 'Gemini',
     // Google's Antigravity CLI. It took over from Gemini CLI (`gemini`), which isn't tuned
     // for the Gemini 4 models and is now for Code Assist enterprise users; sessions
-    // started with it no longer resume. Flags and screens from agy 1.5.14.
+    // started with it no longer resume. Flags and screens from agy 1.5.24.
     command: 'agy',
     // agy starts in Auto unless its settings say otherwise (`agentMode`); --mode takes
     // accept-edits, auto and plan. Ask (agy's "default") has no flag: --settings sets it
@@ -491,6 +505,10 @@ export const DEFAULT_PRESETS: Preset[] = [
       { id: 'bypass', name: 'Bypass permissions', args: ['--permission-mode', 'bypassPermissions'], dangerous: true, description: 'Runs anything without asking.' },
     ],
     // '/model <name>' switches (id or display name); '/effort <level>' sets effort on the current model.
+    models: [
+      { id: 'grok-4.7', name: 'Grok 4.7', args: ['-m', 'grok-4.7'], description: 'Flagship coding and reasoning model' },
+      { id: 'grok-4.6', name: 'Grok 4.6', args: ['-m', 'grok-4.6'], description: 'Fast coding and codebase analysis' },
+    ],
     effort: { args: ['--reasoning-effort', '{level}'], levels: ['low', 'medium', 'high', 'xhigh'] },
     catalog: 'grok',
     switchModel: '/model {model}',
@@ -522,9 +540,15 @@ export const DEFAULT_PRESETS: Preset[] = [
     command: 'muse',
     modes: [
       { id: 'default', name: 'Ask' },
+      { id: 'auto', name: 'Full auto', args: ['--approval-mode', 'never'], description: 'Runs without asking while keeping the OS sandbox on.' },
       { id: 'yolo', name: 'YOLO', args: ['--yolo', '--approval-mode', 'never'], dangerous: true, description: 'Disables approval and sandboxing, and trusts this workspace, for this run.' },
     ],
-    effort: { args: ['--reasoning-effort', '{level}'], levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+    models: [
+      { id: 'muse-wonder', name: 'Muse Wonder', args: ['--model', 'muse-wonder'], description: 'Flagship reasoning and complex agentic workflows' },
+      { id: 'muse-spark-1.3', name: 'Muse Spark 1.3', args: ['--model', 'muse-spark-1.3'], description: 'Multi-agent coding foundation model' },
+      { id: 'muse-ember-1.1', name: 'Muse Ember 1.1', args: ['--model', 'muse-ember-1.1'], description: 'Fast, lightweight execution model' },
+    ],
+    effort: { args: ['--reasoning-effort', '{level}'], levels: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
     catalog: 'muse',
     feed: 'muse',
     // No verified direct-switch form for '/model <id>' (unlike '/effort <level>');
@@ -583,6 +607,7 @@ export const DEFAULT_PRESETS: Preset[] = [
     id: 'opencode',
     name: 'opencode',
     command: 'opencode',
+    catalog: 'opencode',
     modelArgs: ['-m', '{model}'],
     // '/models' is a picker with no argument form, so live switching stays terminal-only.
     settingsCommands: { model: '/models' },
@@ -600,10 +625,12 @@ export const DEFAULT_PRESETS: Preset[] = [
       { id: 'default', name: 'Ask' },
       { id: 'plan', name: 'Plan', args: ['--mode', 'plan'], description: 'Read-only: analyzes and proposes plans, no edits.' },
       { id: 'ask', name: 'Q&A', args: ['--mode', 'ask'], description: 'Read-only: explains and answers questions.' },
+      { id: 'debug', name: 'Debug', args: ['--mode', 'debug'], description: 'Investigates and diagnoses failures before patching.' },
       { id: 'auto-review', name: 'Auto-review', args: ['--auto-review'], description: 'A classifier runs safe tool calls and asks about the rest.' },
       { id: 'force', name: 'Run everything', args: ['--force'], dangerous: true, description: 'Runs any command unless it is explicitly denied.' },
     ],
     modelArgs: ['--model', '{model}'],
+    feed: 'cursor',
     resume: 'cursor-agent --continue',
     resumeId: 'cursor-agent --resume {id}',
     match: '^cursor-agent$',
@@ -616,11 +643,19 @@ export const DEFAULT_PRESETS: Preset[] = [
     command: 'copilot',
     modes: [
       { id: 'default', name: 'Ask' },
+      { id: 'autopilot', name: 'Autopilot', args: ['--autopilot'], description: 'Continues autonomously through multi-step tasks without pausing between steps.' },
       { id: 'allow-all', name: 'Allow all tools', args: ['--allow-all-tools'], dangerous: true, description: 'Runs every tool without asking.' },
     ],
     effort: { args: ['--reasoning-effort', '{level}'], levels: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
-    models: [{ id: 'auto', name: 'Auto', args: ['--model', 'auto'], description: 'Copilot picks the model' }],
+    models: [
+      { id: 'auto', name: 'Auto', args: ['--model', 'auto'], description: 'Copilot picks the model' },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', args: ['--model', 'gpt-6.3-astra'], description: 'OpenAI flagship reasoning and coding model' },
+      { id: 'claude-opus-5-5', name: 'Opus 5.5', args: ['--model', 'claude-opus-5-5'], description: 'Deep work and long tasks' },
+      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', args: ['--model', 'claude-sonnet-5-5'], description: 'Fast and capable' },
+    ],
+    settingsCommands: { model: '/model', effort: '/effort' },
     modelArgs: ['--model', '{model}'],
+    feed: 'copilot',
     resume: 'copilot --continue',
     resumeId: 'copilot --resume {id}',
     match: '^copilot$',
@@ -651,11 +686,96 @@ export const DEFAULT_PRESETS: Preset[] = [
     command: 'pi',
     effort: { args: ['--thinking', '{level}'], levels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
     modelArgs: ['--model', '{model}'],
+    feed: 'pi',
     resume: 'pi --continue',
     resumeId: 'pi --session {id}',
     match: '^pi$',
     // /login, drawn above pi's own status bar: methods, providers, then a link, a code or a box.
     gates: [{ kind: 'signin', pattern: 'Select authentication method:|Select provider to configure:|Select .{1,40} login method:|^\\s*Login to \\S|Complete login in your browser' }],
+    interruptKeys: ['Escape'],
+  },
+  {
+    id: 'kimi',
+    name: 'Kimi',
+    command: 'kimi',
+    modes: [
+      { id: 'default', name: 'Ask' },
+      { id: 'yolo', name: 'Ask when needed', args: ['--yolo'], description: 'Routine edits and commands run automatically; risky actions and sensitive files still ask.' },
+      { id: 'auto', name: 'Never ask', args: ['--auto'], dangerous: true, description: 'Approves actions automatically without prompting.' },
+    ],
+    models: [
+      { id: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', args: ['-m', 'kimi-k3.1-pro'], description: 'Flagship Moonshot reasoning and coding model' },
+      { id: 'kimi-for-coding', name: 'Kimi for Coding', args: ['-m', 'kimi-for-coding'], description: 'Default Moonshot coding model' },
+      { id: 'kimi-for-coding-highspeed', name: 'Kimi Highspeed', args: ['-m', 'kimi-for-coding-highspeed'], description: 'Faster coding responses' },
+      { id: 'k3', name: 'Kimi K3', args: ['-m', 'k3'], description: 'Kimi K3 reasoning model' },
+    ],
+    modelArgs: ['-m', '{model}'],
+    settingsCommands: { model: '/model' },
+    feed: 'kimi',
+    resume: 'kimi --continue',
+    resumeId: 'kimi --session {id}',
+    match: '^kimi$',
+    interruptKeys: ['Escape'],
+  },
+  {
+    id: 'qwen',
+    name: 'Qwen Code',
+    command: 'qwen',
+    modes: [
+      { id: 'default', name: 'Ask' },
+      { id: 'plan', name: 'Plan', args: ['--approval-mode', 'plan'], description: 'Read-only: researches and plans without making changes.' },
+      { id: 'auto-edit', name: 'Auto edit', args: ['--approval-mode', 'auto-edit'], description: 'Edits files without asking; still asks before running shell commands.' },
+      { id: 'auto', name: 'Auto', args: ['--approval-mode', 'auto'], description: 'A classifier approves safe actions and asks before anything risky.' },
+      { id: 'yolo', name: 'YOLO', args: ['--approval-mode', 'yolo'], dangerous: true, description: 'Approves every tool call and shell command automatically.' },
+    ],
+    modelArgs: ['--model', '{model}'],
+    resume: 'qwen --continue',
+    resumeId: 'qwen --resume {id}',
+    match: '^qwen$',
+    interruptKeys: ['Escape'],
+  },
+  {
+    id: 'goose',
+    name: 'Goose',
+    command: 'goose session',
+    feed: 'goose',
+    resume: 'goose session -r',
+    resumeId: 'goose session -r -n {id}',
+    match: '^goose$',
+    interruptKeys: ['Escape'],
+  },
+  {
+    id: 'droid',
+    name: 'Droid',
+    command: 'droid',
+    modes: [
+      { id: 'default', name: 'Ask' },
+      { id: 'auto-low', name: 'Auto (low)', args: ['--auto', 'low'], description: 'Low-risk edits run automatically; commands still ask.' },
+      { id: 'auto-medium', name: 'Auto (medium)', args: ['--auto', 'medium'], description: 'Routine edits and local commands run without asking.' },
+      { id: 'auto-high', name: 'Auto (high)', args: ['--auto', 'high'], dangerous: true, description: 'High autonomy: runs commands and edits without prompting.' },
+    ],
+    effort: { args: ['--reasoning-effort', '{level}'], levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    modelArgs: ['--model', '{model}'],
+    feed: 'droid',
+    resume: 'droid --resume',
+    resumeId: 'droid --resume {id}',
+    match: '^droid$',
+    interruptKeys: ['Escape'],
+  },
+  {
+    id: 'vibe',
+    name: 'Mistral Vibe',
+    command: 'vibe',
+    models: [
+      { id: 'devstral-latest', name: 'Devstral', args: ['--model', 'devstral-latest'], description: 'Mistral agentic coding model' },
+      { id: 'mistral-large-2512', name: 'Mistral Large', args: ['--model', 'mistral-large-2512'], description: 'General flagship reasoning model' },
+    ],
+    effort: { args: ['--thinking', '{level}'], levels: ['low', 'medium', 'high'] },
+    modelArgs: ['--model', '{model}'],
+    feed: 'vibe',
+    resume: 'vibe --continue',
+    resumeId: 'vibe --resume {id}',
+    match: '^vibe$',
     interruptKeys: ['Escape'],
   },
 ];

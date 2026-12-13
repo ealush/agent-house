@@ -61,6 +61,47 @@ test('composer can switch effort live where the harness supports it', () => {
 });
 
 test('effort levels match each CLI', () => {
+  assert.deepEqual(byId('claude').effort?.levels, ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode']);
+  assert.deepEqual(byId('codex').effort?.levels, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
   assert.deepEqual(byId('grok').effort?.levels, ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(byId('muse').effort?.levels, ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   assert.deepEqual(byId('hermes').effort?.levels, ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+});
+
+test('latest models, settings, resume commands and newly promoted harnesses are wired', async () => {
+  const { opencodeCatalog } = await import('./catalog.ts');
+  // Claude: Haiku 5.5 and Don't ask mode.
+  assert.equal(byId('claude').models?.find((m) => m.id === 'haiku')?.name, 'Haiku 5.5');
+  assert.deepEqual(byId('claude').modes?.find((m) => m.id === 'dont-ask')?.args, ['--permission-mode', 'dontAsk']);
+  // Codex: GPT-6.3 Astra fallback with persistent effort, plus --approve-for-me mode.
+  const astra = byId('codex').models?.find((m) => m.id === 'gpt-6.3-astra');
+  assert.equal(astra?.name, 'GPT-6.3 Astra');
+  assert.ok(astra?.efforts?.includes('persistent'));
+  assert.deepEqual(byId('codex').modes?.find((m) => m.id === 'approve-for-me')?.args, ['--approve-for-me']);
+  // Muse: verified resume commands and full lineup.
+  assert.equal(byId('muse').resume, 'muse resume --last');
+  assert.equal(byId('muse').resumeId, 'muse resume {id}');
+  assert.deepEqual(byId('muse').models?.map((m) => m.id), ['muse-wonder', 'muse-spark-1.3', 'muse-ember-1.1']);
+  // Copilot, pi, Goose: feed adapters wired; opencode catalog wired.
+  assert.equal(byId('copilot').feed, 'copilot');
+  assert.deepEqual(byId('copilot').modes?.find((m) => m.id === 'autopilot')?.args, ['--autopilot']);
+  assert.equal(byId('pi').feed, 'pi');
+  assert.equal(byId('goose').feed, 'goose');
+  assert.equal(byId('opencode').catalog, 'opencode');
+  assert.deepEqual(
+    opencodeCatalog('openai/gpt-6.3-astra\nanthropic/claude-sonnet-5-5\n').models.map((m) => [m.id, m.name, m.description]),
+    [
+      ['openai/gpt-6.3-astra', 'GPT-6.3 Astra', 'openai'],
+      ['anthropic/claude-sonnet-5-5', 'Claude Sonnet 5.5', 'anthropic'],
+    ],
+  );
+  // Newly promoted built-in presets and newly wired feeds.
+  for (const id of ['kimi', 'qwen', 'goose', 'droid', 'vibe']) {
+    const p = byId(id);
+    assert.ok(p, `${id} preset exists`);
+    assert.ok(p.resume && p.resumeId, `${id} has resume commands`);
+  }
+  for (const id of ['copilot', 'pi', 'goose', 'kimi', 'cursor', 'droid', 'vibe']) {
+    assert.equal(byId(id).feed, id, `${id} feed wired`);
+  }
 });

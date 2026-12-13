@@ -1,0 +1,6 @@
+{"type":"session.start","id":"e1","parentId":null,"timestamp":"2026-12-12T10:00:00.000Z","data":{"sessionId":"cop-1","startTime":"2026-12-12T10:00:00.000Z","context":{"cwd":"/home/me/app","branch":"main"}}}
+{"type":"session.model_change","id":"e2","parentId":"e1","timestamp":"2026-12-12T10:00:01.000Z","data":{"newModel":"gpt-6.3-astra"}}
+{"type":"user.message","id":"e3","parentId":"e2","timestamp":"2026-12-12T10:00:02.000Z","data":{"content":"Check the build status","source":"user"}}
+{"type":"assistant.message","id":"e4","parentId":"e3","timestamp":"2026-12-12T10:00:04.000Z","data":{"messageId":"m1","reasoningText":"Run pnpm build first.","content":"Running the build now.","toolRequests":[{"toolCallId":"tc-1","name":"bash","arguments":{"command":"pnpm build"}}]}}
+{"type":"tool.execution_complete","id":"e5","parentId":"e4","timestamp":"2026-12-12T10:00:08.000Z","data":{"toolCallId":"tc-1","success":true,"result":{"content":"Build succeeded"}}}
+{"type":"assistant.message","id":"e6","parentId":"e5","timestamp":"2026-12-12T10:00:10.000Z","data":{"messageId":"m2","content":"The build passed.","toolRequests":[]}}

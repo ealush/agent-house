@@ -7,6 +7,9 @@ import { parseClaudeLine, withClaudeImageSources } from './feed/adapters/claude.
 import { parseCodexLine } from './feed/adapters/codex.ts';
 import { parseGrokLine } from './feed/adapters/grok.ts';
 import { parseMuseLine } from './feed/adapters/muse.ts';
+import { parseCopilotLine } from './feed/adapters/copilot.ts';
+import { parsePiLine } from './feed/adapters/pi.ts';
+import { gooseEntries, loadGoose } from './feed/adapters/goose.ts';
 import { opencodeEntries, loadOpencode } from './feed/adapters/opencode.ts';
 import { textParts, clip } from './feed/parts.ts';
 import { TranscriptFeed, DocumentFeed, ADAPTERS, DOC_ADAPTERS, FOLDS } from './feed/feed.ts';
@@ -535,4 +538,113 @@ test('claude: a message typed while it worked shows where it went in; a subagent
   assert.equal(queued({ prompt: '<agent-message from="a1">report</agent-message>', commandMode: 'prompt', isMeta: true, origin: { kind: 'peer', from: 'a1' } }), null);
   assert.equal(queued({ prompt: '<task-notification>…</task-notification>', commandMode: 'task-notification', origin: { kind: 'task-notification' } }), null);
   assert.equal(parseClaudeLine({ type: 'attachment', uuid: 'e', timestamp: at, attachment: { type: 'environment' } }, 4), null);
+});
+
+test('copilot: events.jsonl fixture parses user, reasoning, tool requests and results', async () => {
+  const feed = new TranscriptFeed(fixture('copilot.jsonl'), ADAPTERS.copilot);
+  await feed.update();
+  assert.equal(feed.entries.length, 4);
+  assert.deepEqual(feed.entries[0].parts, [{ type: 'text', text: 'Check the build status' }]);
+  assert.deepEqual(feed.entries[1].parts, [
+    { type: 'reasoning', text: 'Run pnpm build first.' },
+    { type: 'text', text: 'Running the build now.' },
+    { type: 'tool_call', call: { id: 'tc-1', name: 'bash', args: { command: 'pnpm build' } } },
+  ]);
+  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'tc-1', text: 'Build succeeded', isError: false } }]);
+  assert.deepEqual(feed.entries[3].parts, [{ type: 'text', text: 'The build passed.' }]);
+  assert.deepEqual(parseCopilotLine({ type: 'session.compaction_complete', timestamp: at }, 9)!.parts, [{ type: 'notice', kind: 'compacted', text: 'Conversation compacted' }]);
+});
+
+test('pi: JSONL DAG fixture parses user, thinking, toolCall and toolResult', async () => {
+  const feed = new TranscriptFeed(fixture('pi.jsonl'), ADAPTERS.pi);
+  await feed.update();
+  assert.equal(feed.entries.length, 4);
+  assert.deepEqual(feed.entries[0].parts, [{ type: 'text', text: 'Inspect README.md' }]);
+  assert.deepEqual(feed.entries[1].parts, [
+    { type: 'reasoning', text: 'Read README.md first.' },
+    { type: 'text', text: 'Opening README.md.' },
+    { type: 'tool_call', call: { id: 'call-1', name: 'read', args: { path: 'README.md' } } },
+  ]);
+  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'call-1', text: '# App', isError: false } }]);
+  assert.deepEqual(feed.entries[3].parts, [{ type: 'text', text: 'README.md has a single heading.' }]);
+  assert.deepEqual(parsePiLine({ type: 'compaction', timestamp: at }, 9)!.parts, [{ type: 'notice', kind: 'compacted', text: 'Conversation compacted' }]);
+});
+
+test('goose: SQLite document adapter reads content_json blocks cleanly', async () => {
+  const { DatabaseSync } = (await import('node:sqlite')) as any;
+  const dir = await mkdtemp(join(tmpdir(), 'ah-goose-'));
+  const dbPath = join(dir, 'sessions.db');
+  try {
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT, session_id TEXT NOT NULL, role TEXT NOT NULL, content_json TEXT NOT NULL, created_timestamp INTEGER NOT NULL)');
+    const put = db.prepare('INSERT INTO messages (message_id, session_id, role, content_json, created_timestamp) VALUES (?, ?, ?, ?, ?)');
+    put.run('m1', 'g-1', 'user', JSON.stringify([{ type: 'text', text: 'Run tests' }]), 1797070000);
+    put.run('m2', 'g-1', 'assistant', JSON.stringify([{ type: 'thinking', thinking: 'Execute test suite' }, { type: 'toolRequest', id: 'tr-1', toolCall: { status: 'success', value: { name: 'developer__shell', arguments: { command: 'pnpm test' } } } }]), 1797070005);
+    put.run('m3', 'g-1', 'user', JSON.stringify([{ type: 'toolResponse', id: 'tr-1', toolResult: { status: 'success', output: [{ type: 'text', text: 'all green' }] } }]), 1797070010);
+    db.close();
+    const entries = await loadGoose(`${dbPath}#g-1`);
+    assert.ok(entries && entries.length === 3);
+    assert.deepEqual(entries[0].parts, [{ type: 'text', text: 'Run tests' }]);
+    assert.deepEqual(entries[1].parts, [
+      { type: 'reasoning', text: 'Execute test suite' },
+      { type: 'tool_call', call: { id: 'tr-1', name: 'developer__shell', args: { command: 'pnpm test' } } },
+    ]);
+    assert.equal(entries[2].role, 'tool');
+    assert.deepEqual(entries[2].parts, [{ type: 'tool_result', result: { callId: 'tr-1', text: 'all green', isError: false } }]);
+    assert.equal(DOC_ADAPTERS.goose !== undefined, true);
+    assert.equal(gooseEntries([]).length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls and results', async () => {
+  const kimi = new TranscriptFeed(fixture('kimi.jsonl'), ADAPTERS.kimi);
+  await kimi.update();
+  assert.equal(kimi.entries.length, 4);
+  assert.deepEqual(kimi.entries[0].parts, [{ type: 'text', text: 'Check git status' }]);
+  assert.deepEqual(kimi.entries[1].parts, [
+    { type: 'reasoning', text: 'Run git status first.' },
+    { type: 'text', text: 'Checking status.' },
+    { type: 'tool_call', call: { id: 'kc-1', name: 'bash', args: { command: 'git status' } } },
+  ]);
+  assert.deepEqual(kimi.entries[2].parts, [{ type: 'tool_result', result: { callId: 'kc-1', text: 'On branch main', isError: false } }]);
+  assert.deepEqual(kimi.entries[3].parts, [{ type: 'text', text: 'Working tree is on main.' }]);
+
+  const cursor = new TranscriptFeed(fixture('cursor.jsonl'), ADAPTERS.cursor);
+  await cursor.update();
+  assert.equal(cursor.entries.length, 4);
+  assert.deepEqual(cursor.entries[0].parts, [{ type: 'text', text: 'Read package.json' }]);
+  assert.deepEqual(cursor.entries[1].parts, [
+    { type: 'reasoning', text: 'Inspect package.json' },
+    { type: 'text', text: 'Reading package.json now.' },
+    { type: 'tool_call', call: { id: 'cu-1', name: 'read_file', args: { path: 'package.json' } } },
+  ]);
+  assert.equal(cursor.entries[2].role, 'tool');
+  assert.deepEqual(cursor.entries[2].parts, [{ type: 'tool_result', result: { callId: 'cu-1', text: '{"name":"app"}', isError: false } }]);
+  assert.deepEqual(cursor.entries[3].parts, [{ type: 'text', text: 'The package is named app.' }]);
+
+  const droid = new TranscriptFeed(fixture('droid.jsonl'), ADAPTERS.droid);
+  await droid.update();
+  assert.equal(droid.entries.length, 4);
+  assert.deepEqual(droid.entries[0].parts, [{ type: 'text', text: 'Run unit tests' }]);
+  assert.deepEqual(droid.entries[1].parts, [
+    { type: 'reasoning', text: 'Execute pnpm test.' },
+    { type: 'text', text: 'Running unit tests.' },
+    { type: 'tool_call', call: { id: 'dt-1', name: 'bash', args: { command: 'pnpm test' } } },
+  ]);
+  assert.deepEqual(droid.entries[2].parts, [{ type: 'tool_result', result: { callId: 'dt-1', text: '12 passed', isError: false } }]);
+  assert.deepEqual(droid.entries[3].parts, [{ type: 'text', text: 'All 12 tests passed.' }]);
+
+  const vibe = new TranscriptFeed(fixture('vibe.jsonl'), ADAPTERS.vibe);
+  await vibe.update();
+  assert.equal(vibe.entries.length, 4);
+  assert.deepEqual(vibe.entries[0].parts, [{ type: 'text', text: 'List files in src' }]);
+  assert.deepEqual(vibe.entries[1].parts, [
+    { type: 'reasoning', text: 'Run ls src.' },
+    { type: 'text', text: 'Listing src.' },
+    { type: 'tool_call', call: { id: 'vt-1', name: 'bash', args: { command: 'ls src' } } },
+  ]);
+  assert.deepEqual(vibe.entries[2].parts, [{ type: 'tool_result', result: { callId: 'vt-1', text: 'index.ts\napp.ts', isError: false } }]);
+  assert.deepEqual(vibe.entries[3].parts, [{ type: 'text', text: 'src contains index.ts and app.ts.' }]);
 });

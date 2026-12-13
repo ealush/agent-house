@@ -65,6 +65,13 @@ const AGY_DIR = join(homedir(), '.gemini', 'antigravity-cli');
 const MUSE_DIR = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'muse');
 const OPENCODE_DIR = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'opencode');
 const HERMES_DIR = process.env.HERMES_HOME ?? join(homedir(), '.hermes');
+const COPILOT_DIR = join(process.env.COPILOT_HOME ?? join(homedir(), '.copilot'), 'session-state');
+const PI_DIR = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent'), 'sessions');
+const GOOSE_DIR = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'goose', 'sessions');
+const KIMI_DIR = join(process.env.KIMI_HOME ?? join(homedir(), '.kimi-code'), 'sessions');
+const CURSOR_DIR = join(process.env.CURSOR_HOME ?? join(homedir(), '.cursor'), 'projects');
+const DROID_DIR = join(process.env.FACTORY_HOME ?? join(homedir(), '.factory'), 'sessions');
+const VIBE_DIR = join(process.env.VIBE_HOME ?? join(homedir(), '.vibe'), 'logs');
 
 // Per-file cache keyed by mtime+size: rescans only touch files that changed.
 const cache = new Map<string, { sig: string; value: Transcript | null }>();
@@ -805,6 +812,321 @@ async function discoverHermes(dbPath = join(HERMES_DIR, 'state.db')): Promise<Tr
   }
 }
 
+// ---------- GitHub Copilot CLI: ~/.copilot/session-state/<session-id>/events.jsonl (or *.jsonl)
+
+export async function parseCopilot(file: string, mtime: number): Promise<Transcript | null> {
+  const fallbackId = file.endsWith('/events.jsonl') ? file.split('/').slice(-2, -1)[0] : file.split('/').pop()!.replace(/\.jsonl$/, '');
+  let id = '';
+  let cwd = '';
+  let model: string | undefined;
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    const data = d.data && typeof d.data === 'object' ? d.data : {};
+    if (d.type === 'session.start') {
+      id ||= typeof data.sessionId === 'string' ? data.sessionId : fallbackId;
+      cwd ||= typeof data.context?.cwd === 'string' ? data.context.cwd : '';
+      const t = Date.parse(data.startTime ?? d.timestamp ?? '');
+      if (Number.isFinite(t)) birthAt ??= Math.floor(t / 1000);
+    } else if (d.type === 'session.model_change') {
+      const m = data.newModel ?? data.model;
+      if (typeof m === 'string' && m) model = m;
+    } else if (!prompt && d.type === 'user.message') {
+      prompt = promptTitle(data.content);
+    }
+    return !!(id && cwd && model && prompt);
+  });
+  if (!prompt) return null;
+  return { harness: 'copilot', harnessId: id || fallbackId, cwd, title: prompt, model, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverCopilot(root = COPILOT_DIR): Promise<Transcript[]> {
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const files: string[] = [];
+  for (const e of entries) {
+    if (e.isDirectory()) files.push(join(root, e.name, 'events.jsonl'));
+    else if (e.isFile() && e.name.endsWith('.jsonl')) files.push(join(root, e.name));
+  }
+  const parsed = await Promise.all(files.map((f) => cached(f, parseCopilot)));
+  return parsed.filter((t): t is Transcript => !!t);
+}
+
+// ---------- pi coding agent: ~/.pi/agent/sessions/--<encoded-cwd>--/<ts>_<uuid>.jsonl
+
+export async function parsePi(file: string, mtime: number): Promise<Transcript | null> {
+  const fallbackId = file.split('/').pop()!.replace(/\.jsonl$/, '');
+  let id = '';
+  let cwd = '';
+  let model: string | undefined;
+  let name: string | null = null;
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'session') {
+      id ||= typeof d.id === 'string' ? d.id : fallbackId;
+      cwd ||= typeof d.cwd === 'string' ? d.cwd : '';
+      const t = Date.parse(d.timestamp ?? '');
+      if (Number.isFinite(t)) birthAt ??= Math.floor(t / 1000);
+    } else if (d.type === 'session_info' && typeof d.name === 'string' && d.name.trim()) {
+      name = d.name.trim();
+    } else if (d.type === 'model_change' && typeof d.modelId === 'string' && d.modelId) {
+      model = d.modelId;
+    } else if (!prompt && d.type === 'message') {
+      const msg = d.message ?? d.data;
+      if (msg?.role === 'user') {
+        const c = msg.content;
+        prompt = promptTitle(typeof c === 'string' ? c : Array.isArray(c) ? c.find((p: any) => p?.type === 'text')?.text : null);
+      }
+    }
+    return !!(id && cwd && model && prompt && name);
+  });
+  if (!prompt && !name) return null;
+  return { harness: 'pi', harnessId: id || fallbackId, cwd, title: name ?? prompt!, model, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverPi(root = PI_DIR): Promise<Transcript[]> {
+  const dirs = await readdir(root).catch(() => [] as string[]);
+  const out = await Promise.all(
+    dirs.map(async (d) => {
+      const files = await readdir(join(root, d)).catch(() => [] as string[]);
+      return Promise.all(files.filter((f) => f.endsWith('.jsonl')).map((f) => cached(join(root, d, f), parsePi)));
+    }),
+  );
+  return out.flat().filter((t): t is Transcript => !!t);
+}
+
+// ---------- Goose: ~/.local/share/goose/sessions/sessions.db
+
+export async function discoverGoose(dbPath = join(GOOSE_DIR, 'sessions.db')): Promise<Transcript[]> {
+  const { DatabaseSync } = (await import('node:sqlite')) as any;
+  let db: any;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return [];
+  }
+  try {
+    const rows = db
+      .prepare(
+        `SELECT id, working_dir, name, description, model_config_json, created_at, updated_at FROM sessions
+         WHERE parent_session_id IS NULL AND archived_at IS NULL
+         ORDER BY updated_at DESC LIMIT 200`,
+      )
+      .all();
+    return rows
+      .filter((r: any) => typeof r.id === 'string' && r.id)
+      .map((r: any) => {
+        const cfg = typeof r.model_config_json === 'string' ? json(r.model_config_json) : null;
+        const model = typeof cfg?.model_name === 'string' ? cfg.model_name : typeof cfg?.model === 'string' ? cfg.model : undefined;
+        const updated = Date.parse(String(r.updated_at ?? '')) || Number(r.updated_at) * 1000 || 0;
+        const born = Date.parse(String(r.created_at ?? '')) || Number(r.created_at) * 1000 || 0;
+        const title = (typeof r.description === 'string' && r.description.trim()) || (typeof r.name === 'string' && r.name.trim()) || 'Goose session';
+        return {
+          harness: 'goose',
+          harnessId: String(r.id),
+          cwd: typeof r.working_dir === 'string' ? r.working_dir : '',
+          title,
+          model,
+          updatedAt: updated ? Math.floor(updated / 1000) : 0,
+          ...(born ? { birthAt: Math.floor(born / 1000) } : {}),
+          file: `${dbPath}#${String(r.id)}`,
+        };
+      });
+  } catch {
+    return [];
+  } finally {
+    try {
+      db.close();
+    } catch {}
+  }
+}
+
+// ---------- Kimi Code CLI: ~/.kimi-code/sessions/<workDirKey>/<sessionId>/agents/main/wire.jsonl (+ state.json)
+
+export async function parseKimi(file: string, mtime: number): Promise<Transcript | null> {
+  const parts = file.split('/');
+  const sessionId = parts.length >= 4 && parts.at(-3) === 'agents' ? parts.at(-4)! : parts.pop()!.replace(/\.jsonl$/, '');
+  const statePath = parts.at(-3) === 'agents' ? join(parts.slice(0, -3).join('/'), 'state.json') : join(file.slice(0, file.lastIndexOf('/')), 'state.json');
+  const state = json(await readFile(statePath, 'utf8').catch(() => ''));
+  let cwd = typeof state?.cwd === 'string' ? state.cwd : typeof state?.work_dir === 'string' ? state.work_dir : typeof state?.working_dir === 'string' ? state.working_dir : '';
+  let model = typeof state?.model === 'string' ? state.model : undefined;
+  let title: string | null = typeof state?.title === 'string' && state.title.trim() ? state.title.trim() : null;
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  const created = Date.parse(String(state?.created_at ?? state?.createdAt ?? ''));
+  if (Number.isFinite(created)) birthAt = Math.floor(created / 1000);
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    const kind = d.type ?? d.event;
+    const p = d.payload ?? d.data ?? d;
+    if (!birthAt) {
+      const t = Date.parse(String(d.timestamp ?? p.timestamp ?? ''));
+      if (Number.isFinite(t)) birthAt = Math.floor(t / 1000);
+    }
+    if (!cwd && typeof p.cwd === 'string') cwd = p.cwd;
+    if (!model && typeof p.model === 'string') model = p.model;
+    if (!prompt && kind === 'turn.prompt' && (!p.origin?.kind || p.origin.kind === 'user')) {
+      prompt = promptTitle(p.text ?? p.prompt ?? p.content);
+    } else if (!prompt && kind === 'context.append_message') {
+      const msg = p.message ?? p;
+      if (msg?.role === 'user') prompt = promptTitle(msg.content);
+    }
+    return !!(cwd && (title || prompt) && model);
+  });
+  if (!title && !prompt) return null;
+  return { harness: 'kimi', harnessId: sessionId, cwd, title: title ?? prompt!, model, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverKimi(root = KIMI_DIR): Promise<Transcript[]> {
+  const workDirs = await readdir(root).catch(() => [] as string[]);
+  const files: string[] = [];
+  for (const w of workDirs) {
+    const sessions = await readdir(join(root, w)).catch(() => [] as string[]);
+    for (const s of sessions) files.push(join(root, w, s, 'agents', 'main', 'wire.jsonl'));
+  }
+  const parsed = await Promise.all(files.map((f) => cached(f, parseKimi)));
+  return parsed.filter((t): t is Transcript => !!t);
+}
+
+// ---------- Cursor Agent: ~/.cursor/projects/<slug>/agent-transcripts/<uuid>/<uuid>.jsonl
+
+export async function parseCursor(file: string, mtime: number): Promise<Transcript | null> {
+  const harnessId = file.split('/').pop()!.replace(/\.jsonl$/, '');
+  let cwd = '';
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    if (!birthAt) {
+      const t = Date.parse(String(d.timestamp ?? ''));
+      if (Number.isFinite(t)) birthAt = Math.floor(t / 1000);
+    }
+    if (!cwd && typeof d.cwd === 'string') cwd = d.cwd;
+    if (!prompt && d.role === 'user') {
+      const c = d.message?.content ?? d.content;
+      prompt = promptTitle(typeof c === 'string' ? c : Array.isArray(c) ? c.find((b: any) => b?.type === 'text')?.text : null);
+    }
+    return !!(prompt && cwd);
+  });
+  if (!prompt) return null;
+  return { harness: 'cursor', harnessId, cwd, title: prompt, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverCursor(root = CURSOR_DIR): Promise<Transcript[]> {
+  const projects = await readdir(root).catch(() => [] as string[]);
+  const files: string[] = [];
+  for (const p of projects) {
+    const dir = join(root, p, 'agent-transcripts');
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (e.isDirectory()) files.push(join(dir, e.name, `${e.name}.jsonl`));
+      else if (e.isFile() && e.name.endsWith('.jsonl')) files.push(join(dir, e.name));
+    }
+  }
+  const parsed = await Promise.all(files.map((f) => cached(f, parseCursor)));
+  return parsed.filter((t): t is Transcript => !!t);
+}
+
+// ---------- Factory Droid: ~/.factory/sessions/<encoded-cwd>/<uuid>.jsonl (+ <uuid>.settings.json)
+
+export async function parseDroid(file: string, mtime: number): Promise<Transcript | null> {
+  const fallbackId = file.split('/').pop()!.replace(/\.jsonl$/, '');
+  const settings = json(await readFile(file.replace(/\.jsonl$/, '.settings.json'), 'utf8').catch(() => ''));
+  if (settings?.callingSessionId) return null; // subagent thread
+  let id = '';
+  let cwd = typeof settings?.cwd === 'string' ? settings.cwd : '';
+  let model = typeof settings?.model === 'string' ? settings.model : undefined;
+  let title: string | null = typeof settings?.title === 'string' && settings.title.trim() ? settings.title.trim() : null;
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    if (typeof d.sessionId === 'string' && !id) {
+      id = d.sessionId;
+      cwd ||= typeof d.cwd === 'string' ? d.cwd : '';
+      if (typeof d.title === 'string' && d.title.trim()) title ??= d.title.trim();
+      const t = Date.parse(String(d.createdAt ?? d.timestamp ?? ''));
+      if (Number.isFinite(t)) birthAt ??= Math.floor(t / 1000);
+    } else if (!prompt && d.type === 'prompt') {
+      prompt = promptTitle(d.content ?? d.message?.content ?? d.text);
+    }
+    if (!model && typeof d.model === 'string') model = d.model;
+    return !!(id && cwd && (title || prompt) && model);
+  });
+  if (!title && !prompt) return null;
+  return { harness: 'droid', harnessId: id || fallbackId, cwd, title: title ?? prompt!, model, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverDroid(root = DROID_DIR): Promise<Transcript[]> {
+  const dirs = await readdir(root).catch(() => [] as string[]);
+  const out = await Promise.all(
+    dirs.map(async (d) => {
+      const files = await readdir(join(root, d)).catch(() => [] as string[]);
+      return Promise.all(files.filter((f) => f.endsWith('.jsonl')).map((f) => cached(join(root, d, f), parseDroid)));
+    }),
+  );
+  return out.flat().filter((t): t is Transcript => !!t);
+}
+
+// ---------- Mistral Vibe: ~/.vibe/logs/session(s)/<folder>/messages.jsonl (+ meta.json)
+
+export async function parseVibe(file: string, mtime: number): Promise<Transcript | null> {
+  const dir = file.slice(0, file.lastIndexOf('/'));
+  const fallbackId = dir.split('/').pop()!;
+  const meta = json(await readFile(join(dir, 'meta.json'), 'utf8').catch(() => ''));
+  const id = typeof meta?.session_id === 'string' ? meta.session_id : typeof meta?.sessionId === 'string' ? meta.sessionId : fallbackId;
+  const cwd =
+    typeof meta?.cwd === 'string'
+      ? meta.cwd
+      : typeof meta?.working_directory === 'string'
+        ? meta.working_directory
+        : typeof meta?.environment?.working_directory === 'string'
+          ? meta.environment.working_directory
+          : '';
+  const model = typeof meta?.model === 'string' ? meta.model : typeof meta?.config?.active_model === 'string' ? meta.config.active_model : undefined;
+  let title: string | null = typeof meta?.title === 'string' && meta.title.trim() ? meta.title.trim() : null;
+  let prompt: string | null = null;
+  let birthAt: number | undefined;
+  const started = Date.parse(String(meta?.start_time ?? meta?.startTime ?? meta?.created_at ?? ''));
+  if (Number.isFinite(started)) birthAt = Math.floor(started / 1000);
+  await scanHead(file, 512 * 1024, (line) => {
+    if (!line.trim()) return;
+    const d = json(line);
+    if (!d || typeof d !== 'object') return;
+    if (!birthAt) {
+      const t = Date.parse(String(d.timestamp ?? d.createdAt ?? d.created_at ?? ''));
+      if (Number.isFinite(t)) birthAt = Math.floor(t / 1000);
+    }
+    if (!prompt && d.role === 'user') prompt = promptTitle(d.content);
+    return !!(title || prompt);
+  });
+  if (!title && !prompt) return null;
+  return { harness: 'vibe', harnessId: id, cwd, title: title ?? prompt!, model, updatedAt: mtime, file, ...(birthAt ? { birthAt } : {}) };
+}
+
+async function discoverVibe(root = VIBE_DIR): Promise<Transcript[]> {
+  const files: string[] = [];
+  for (const sub of ['session', 'sessions']) {
+    const dir = join(root, sub);
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) if (e.isDirectory()) files.push(join(dir, e.name, 'messages.jsonl'));
+  }
+  const parsed = await Promise.all(files.map((f) => cached(f, parseVibe)));
+  return parsed.filter((t): t is Transcript => !!t);
+}
+
 // ---------- adapter table: harness id → discoverer
 
 const DISCOVERERS: Record<string, () => Promise<Transcript[]>> = {
@@ -815,6 +1137,13 @@ const DISCOVERERS: Record<string, () => Promise<Transcript[]>> = {
   muse: discoverMuse,
   opencode: discoverOpencode,
   hermes: () => discoverHermes(),
+  copilot: () => discoverCopilot(),
+  pi: () => discoverPi(),
+  goose: () => discoverGoose(),
+  kimi: () => discoverKimi(),
+  cursor: () => discoverCursor(),
+  droid: () => discoverDroid(),
+  vibe: () => discoverVibe(),
 };
 
 let last: { at: number; value: Transcript[] } | null = null;

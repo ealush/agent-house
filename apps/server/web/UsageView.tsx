@@ -80,7 +80,8 @@ export function UsageView({ state, client, onOpenSession }: Props) {
   }, [byModel]);
 
   // Agents running here whose transcripts record no usage: said, not counted as zero.
-  const unmetered = [...new Set(state.windows.filter((w) => w.agent && w.agent !== 'claude' && w.agent !== 'codex').map((w) => look(w.agent).name))];
+  const metered = new Set(['claude', 'codex', 'pi', 'copilot']);
+  const unmetered = [...new Set(state.windows.filter((w) => w.agent && !metered.has(w.agent)).map((w) => look(w.agent).name))];
 
   return (
     <div className="page usage-page" data-title="Usage">

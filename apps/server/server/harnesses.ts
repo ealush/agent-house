@@ -170,15 +170,11 @@ const CANDIDATES: Array<{ command: string; name: string }> = [
   { command: 'auggie', name: 'Auggie' },
   { command: 'cline', name: 'Cline' },
   { command: 'codebuff', name: 'Codebuff' },
-  { command: 'droid', name: 'Droid' },
-  { command: 'goose', name: 'Goose' },
   { command: 'jules', name: 'Jules' },
   { command: 'kilocode', name: 'Kilo Code' },
-  { command: 'kimi', name: 'Kimi' },
   { command: 'kiro-cli', name: 'Kiro' },
   { command: 'openhands', name: 'OpenHands' },
   { command: 'plandex', name: 'Plandex' },
-  { command: 'qwen', name: 'Qwen Code' },
 ];
 
 /** The candidates installed here (by `onPath`) that no preset already runs. */
