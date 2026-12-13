@@ -132,9 +132,9 @@ function MarkdownFile({ text, dir, fs, media, open }: { text: string; dir: strin
         text={text}
         resolveHref={(href) => href}
         components={{
-          pre: ({ children, node }) => {
+          pre: ({ children, node, dir }) => {
             const fence = fenceOf(node);
-            const block = <CodeBlock>{children}</CodeBlock>;
+            const block = <CodeBlock dir={dir}>{children}</CodeBlock>;
             return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
           },
           img: ({ src = '', alt }) => {

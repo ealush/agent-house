@@ -159,7 +159,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">
           <button type="button" className="queue-fold" aria-expanded={!folded} onClick={() => fold(!folded)}>
-            <span className="queue-title">{title}</span>
+            <span className="queue-title"><bdi>{title}</bdi></span>
             {line && <span className="queue-line">{line}</span>}
             <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />
           </button>

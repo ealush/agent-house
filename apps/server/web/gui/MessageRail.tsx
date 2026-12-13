@@ -194,7 +194,7 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       </div>
       {tip !== null && items[tip] && (
         // Beside the tick for a pointer; above the finger for a touch, where the finger would hide it.
-        <div className={`gui-rail-tip ${finger !== null ? 'above' : ''}`} style={{ top: finger ?? (tip - first) * PITCH + PITCH / 2 }} aria-hidden>
+        <div className={`gui-rail-tip ${finger !== null ? 'above' : ''}`} style={{ top: finger ?? (tip - first) * PITCH + PITCH / 2 }} dir="auto" aria-hidden>
           {items[tip].text.replace(/\s+/g, ' ').trim().slice(0, 160) || 'Attachment'}
         </div>
       )}

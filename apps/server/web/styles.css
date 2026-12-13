@@ -26,6 +26,14 @@ textarea {
   color: inherit;
 }
 
+/* What's typed reads in its own direction, line by line (bidi.ts): a Hebrew or Arabic line is
+   right-aligned and an English one under it left, as in a chat app. The placeholder is the page's. */
+textarea,
+input:is(:not([type]), [type='text'], [type='search'], [type='url']) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
 button {
   cursor: pointer;
 }
@@ -1437,7 +1445,8 @@ a.side-session {
   background: none;
   padding: 2px 8px;
   margin-left: -9px;
-  text-align: left;
+  /* Left, except a rename typed in Hebrew or Arabic: then right (bidi.ts). */
+  text-align: start;
   font-size: var(--type-16);
   font-weight: 600;
   overflow: hidden;
@@ -4872,7 +4881,14 @@ a.btn {
 
 .sidechat-bubble .md ul,
 .sidechat-bubble .md ol {
-  padding-left: 1.4em;
+  padding-inline-start: 1.4em;
+}
+
+/* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
+   on its own side, with room for it there (bidi.ts). */
+.sidechat-bubble .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],
+.sidechat-bubble .md :is(ul, ol)[dir='ltr'] > li[dir='rtl'] {
+  margin-inline-start: 1.4em;
 }
 
 .sidechat-bubble .md h1,
@@ -4937,8 +4953,8 @@ a.btn {
 
 .sidechat-bubble .md blockquote {
   margin: 0.5em 0;
-  padding-left: 12px;
-  border-left: 3px solid var(--line-2);
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--line-2);
   color: var(--muted);
 }
 
@@ -4965,7 +4981,7 @@ a.btn {
 .sidechat-bubble td {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 
@@ -6406,6 +6422,7 @@ ul.queue-items {
 }
 
 .snippet-preview {
+  text-align: start;
   max-width: 168px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6691,6 +6708,9 @@ ul.queue-items {
   margin: 0;
   border: 0;
   white-space: pre-wrap;
+  /* Line by line in its own direction, as the box under it (its direction and alignment are copied too). */
+  unicode-bidi: plaintext;
+  text-align: start;
   color: var(--text);
   pointer-events: none;
 }

@@ -75,8 +75,8 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
           {parts.command}
         </pre>
       )}
-      {parts.description && <span className="ask-desc">{parts.description}</span>}
-      {parts.question && <p className="ask-asked">{parts.question}</p>}
+      {parts.description && <span className="ask-desc" dir="auto">{parts.description}</span>}
+      {parts.question && <p className="ask-asked" dir="auto">{parts.question}</p>}
       {terminalText && parts.context && (parts.command || parts.context !== parts.question) && (
         <details className="ask-raw">
           <summary>Show terminal text</summary>
@@ -261,8 +261,8 @@ function ScreenChoices({ keys, w, client, options }: { keys: AskKeys; w: Win; cl
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
-            <span className="ask-label">{o.label}</span>
-            {o.description && <span className="ask-desc">{o.description}</span>}
+            <span className="ask-label" dir="auto">{o.label}</span>
+            {o.description && <span className="ask-desc" dir="auto">{o.description}</span>}
           </span>
         </button>
       ))}
@@ -403,7 +403,7 @@ export function QuestionForm({ keys, labelId, questions, initial, progress, onSu
           <fieldset key={qi} className="ask-question" data-q={qi}>
             <legend>
               {q.header && <span className="ask-header">{q.header}</span>}
-              <span className="ask-text" id={labelId && `${labelId}-q${qi}`}>
+              <span className="ask-text" dir="auto" id={labelId && `${labelId}-q${qi}`}>
                 {q.question}
               </span>
               {q.multiSelect && <span className="muted small"> Pick any.</span>}
@@ -424,8 +424,8 @@ export function QuestionForm({ keys, labelId, questions, initial, progress, onSu
                   >
                     <kbd>{oi + 1}</kbd>
                     <span className="ask-row-text">
-                      <span className="ask-label">{o.label}</span>
-                      {!compact && o.description && <span className="ask-desc">{o.description}</span>}
+                      <span className="ask-label" dir="auto">{o.label}</span>
+                      {!compact && o.description && <span className="ask-desc" dir="auto">{o.description}</span>}
                     </span>
                     <span className={`ask-mark ${q.multiSelect ? 'box' : 'dot'}`} aria-hidden />
                   </button>

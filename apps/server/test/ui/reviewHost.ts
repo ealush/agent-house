@@ -39,11 +39,11 @@ export type ReviewHost = {
 /**
  * `extra` changes each pull request as GitHub has it. `agent`: an agent session in the
  * checkout (a stand-in that writes what it's sent to `agentInput()`), for sends to go to.
- * `says`: what that agent has said, a Claude Code-shaped transcript of one answer; "{stack}" in it
+ * `says`: what that agent has said (`asks`: to what), a Claude Code-shaped transcript of one answer; "{stack}" in it
  * is the review's id and "{origin}" the host's address, for an answer that links the review.
  * `args`: the browser's flags (a fake microphone, for dictation).
  */
-export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; viewer?: string; args?: string[] } = {}): Promise<ReviewHost> {
+export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; asks?: string; viewer?: string; args?: string[] } = {}): Promise<ReviewHost> {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-review-ui-'));
   const heard = join(scratch, 'agent-input.txt');
   const agent = join(scratch, 'agent.mjs');
@@ -55,7 +55,7 @@ export async function reviewHost(extra: (p: Record<string, unknown>) => Record<s
 mkdirSync(dir, { recursive: true });
 const id = randomUUID();
 const write = (type, n, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: type + '-' + n, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n');
-write('user', 1, 'Where is the fix?');
+write('user', 1, ${JSON.stringify(opts.asks ?? 'Where is the fix?')});
 write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysFile)}, 'utf8') }]);
 `
     : '';

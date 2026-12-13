@@ -271,7 +271,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
             <UserParts parts={block.parts} />
           </div>
         ) : (
-          <button className="from-peek" onClick={() => setOpen(true)}>{peek}</button>
+          <button className="from-peek" dir="auto" onClick={() => setOpen(true)}>{peek}</button>
         )}
         {open && <MsgCopy text={text} />}
       </div>

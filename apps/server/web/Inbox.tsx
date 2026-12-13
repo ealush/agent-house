@@ -214,7 +214,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 <span className="chip sm" style={{ '--agent': look(h.harness).color } as React.CSSProperties}>
                   <AgentLogo id={h.harness} size={13} />
                 </span>
-                <span className="grow">{h.title}</span>
+                <span className="grow"><bdi>{h.title}</bdi></span>
                 <span className="when">{[h.project, age(h.at)].filter(Boolean).join(' · ')}</span>
                 <span className="resume-word">Resume</span>
               </button>
@@ -578,7 +578,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
           </span>
         </span>
         <button className="card-title" onClick={() => onOpen(w)}>
-          {w.title}
+          <bdi>{w.title}</bdi>
         </button>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
@@ -646,7 +646,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
         </span>
         <button className="card-title" onClick={onOpen}>
           {r.role ? `${r.role} · ` : ''}
-          {r.title}
+          <bdi>{r.title}</bdi>
         </button>
         <span className="card-age">{r.at ? age(r.at) : ''}</span>
       </div>
@@ -748,7 +748,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
             <>
               <span className="stack">
                 <span className="name">
-                  {w.title}
+                  <bdi>{w.title}</bdi>
                   {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
                 </span>
                 <span className="sub">
@@ -767,7 +767,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
           ) : (
             <>
               {/* With nothing to say in Detail, the title takes its column. */}
-              <span className={`name ${said === null ? 'solo' : ''}`}>{w.title}</span>
+              <span className={`name ${said === null ? 'solo' : ''}`}><bdi>{w.title}</bdi></span>
               {said !== null && <span className="detail">{said}</span>}
               <span className="meta">
                 {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
