@@ -35,7 +35,7 @@ enum AgentLogo {
 
     /// An agent's tint (`--c-<agent>`), dark theme then light, for its initial.
     static func tint(_ id: String) -> (dark: String, light: String) {
-        switch key(id) {
+        switch key(id) ?? id.lowercased() {
         case "claude": return ("#f0a27c", "#a8511f")
         case "codex": return ("#8db4ff", "#2f5fd0")
         case "gemini": return ("#82aefa", "#2b5fc7")
@@ -46,6 +46,11 @@ enum AgentLogo {
         case "copilot": return ("#a5b4fc", "#4f46b8")
         case "crush": return ("#f2a3c7", "#a3336b")
         case "pi": return ("#f0c674", "#8a6300")
+        case "kimi": return ("#8ecae6", "#1d6f8a")
+        case "qwen": return ("#a78bfa", "#5b3cc4")
+        case "goose": return ("#86efac", "#1f7a4c")
+        case "droid": return ("#fdba74", "#a65414")
+        case "vibe": return ("#fb923c", "#c2410c")
         default: return ("#a2a4b3", "#5f6272")
         }
     }
