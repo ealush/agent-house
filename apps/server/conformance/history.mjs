@@ -582,6 +582,56 @@ sc("question dialog: at phone width, a message sent while Claude's question is u
   }
 });
 
+// Claude Code 2.1.346 redrew the dialog; ah read none of it and showed a question its hook
+// reported as "working", with nothing to answer (the owner's report, 2026-12-13).
+sc("question dialog: at phone width, Claude's multiple choice is a question, and every pick reaches Claude", '', ['claude'], async (agent) => {
+  const s = await start(agent, { mode: 'default' });
+  try {
+    await ready(s.uid);
+    tmux('resize-window', '-t', s.id, '-x', '47', '-y', '20');
+    const t = tag();
+    await send(s.uid, `Use your AskUserQuestion tool to ask me exactly one question that allows several answers (multiSelect true): "Which of these colors should we paint the hallway ${t}? (Context: the hallway is long and dark, and gets no daylight at all, so the paint has to carry the whole space.)" with the options Red, Green and Blue, in that order, each with a one-sentence description. Once I've answered, reply with exactly the colors I picked joined by "+" (like Red+Green) and nothing else.`);
+    const w = await until(async () => {
+      const x = await view(s.uid);
+      return x?.status === 'waiting' && x.ask?.kind === 'choice' && x.ask.questions?.length && x;
+    }, 120_000, 'the question, waiting, with its questions');
+    const q = w.ask.questions[0];
+    check(q.multiSelect === true, `several answers: ${JSON.stringify(q).slice(0, 300)}`);
+    const picked = ['red', 'blue'].map((c) => q.options.findIndex((o) => o.label.toLowerCase() === c));
+    check(picked.every((i) => i >= 0), `the options: ${JSON.stringify(q.options)}`);
+    const a = await api('POST', `/api/sessions/${s.uid}/questions`, { answers: [{ picked }] });
+    check(a.status === 200, `answer ${a.status} ${a.text.slice(0, 200)}`);
+    await until(() => said(s.uid, 'Red+Blue'), 120_000, 'Red+Blue');
+  } finally {
+    try {
+      tmux('resize-window', '-t', s.id, '-A');
+    } catch {}
+    await close(s.uid);
+  }
+});
+
+sc("question dialog: two of Claude's questions, a typed answer among the picks, all reach Claude through the review", '', ['claude'], async (agent) => {
+  const s = await start(agent, { mode: 'default' });
+  try {
+    await ready(s.uid);
+    const t = tag();
+    await send(s.uid, `Use your AskUserQuestion tool once, with two questions: first "Pick a size ${t}" (one answer; options Small, Medium, Large), then "Which extras ${t}?" (several answers, multiSelect true; options Auth, Search, Billing). Once I've answered, reply with exactly the size, a colon, then every extra I gave joined by "+" (like Small:Auth+Search) and nothing else.`);
+    const w = await until(async () => {
+      const x = await view(s.uid);
+      return x?.status === 'waiting' && x.ask?.kind === 'choice' && x.ask.questions?.length === 2 && x;
+    }, 120_000, 'both questions');
+    const [size, extras] = w.ask.questions;
+    const large = size.options.findIndex((o) => o.label === 'Large');
+    const auth = extras.options.findIndex((o) => o.label === 'Auth');
+    check(large >= 0 && auth >= 0, `the options: ${JSON.stringify(w.ask.questions).slice(0, 400)}`);
+    const a = await api('POST', `/api/sessions/${s.uid}/questions`, { answers: [{ picked: [large] }, { picked: [auth], text: 'Docs' }] });
+    check(a.status === 200, `answer ${a.status} ${a.text.slice(0, 200)}`);
+    await until(() => said(s.uid, 'Large:Auth+Docs'), 120_000, 'Large:Auth+Docs');
+  } finally {
+    await close(s.uid);
+  }
+});
+
 sc("agy's question: at phone width, a multiple choice reads as one, its question whole, and every pick reaches agy", '9e200a4c fd43884f', ['gemini'], async (agent) => {
   const s = await start(agent);
   try {

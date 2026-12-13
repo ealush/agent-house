@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dialogAt, parseQuestionDialog, pickerAtStart, untouchedAt, type Question } from './choices.ts';
+import { chatSteps, claudeQuestionGroups, dialogAt, dialogStyle, dialogSteps, parsePicker, parseQuestionDialog, pickerAtStart, untouchedAt, type Question } from './choices.ts';
 import { isQuestionDialog } from './sessions.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/question-dialog/${name}`, import.meta.url), 'utf8');
@@ -55,4 +55,100 @@ test("a conversation quoting the dialog's rows above its prompt is not a questio
     '  ⏵⏵ auto mode on',
   ];
   assert.equal(isQuestionDialog(quoted), false);
+});
+
+// Claude Code 2.1.346 redrew the dialog (choices.ts, DialogStyle 'v2'). The same question, the
+// owner's multiple choice that ah showed as "working" (2026-12-13), and a two-question dialog
+// through to its review, captured from the real CLI at a phone's width and at several heights.
+const v2 = (name: string) => fixture(`claude-2.1.346-${name}.txt`);
+const MULTI: Question[] = JSON.parse(fixture('ask-multi.json'));
+const TWO: Question[] = JSON.parse(fixture('ask-two.json'));
+
+for (const size of SIZES) {
+  test(`2.1.346: one question at ${size} is a question, untouched, answerable from the GUI`, () => {
+    const screen = v2(`single-${size}`);
+    assert.equal(dialogStyle(lines(screen)), 'v2');
+    assert.equal(isQuestionDialog(lines(screen)), true, 'seen as a question');
+    assert.equal(pickerAtStart(screen, QUESTIONS), true, 'at its start');
+    assert.equal(dialogAt(screen, QUESTIONS, 0), true, 'ready for the first answer');
+  });
+
+  test(`2.1.346: a multiple choice at ${size} is a question`, () => {
+    const screen = v2(`multi-${size}`);
+    assert.equal(isQuestionDialog(lines(screen)), true, 'seen as a question');
+    // 9 rows show none of its options, only Submit: that it's a question is all that can be told.
+    assert.equal(pickerAtStart(screen, MULTI), size !== '49x9', 'at its start, where an option row shows');
+  });
+}
+
+test('2.1.346: the question, its options and their state are read off the dialog', () => {
+  const one = parseQuestionDialog(lines(v2('single-120x40')));
+  assert.ok(one);
+  assert.equal(one.question, QUESTIONS[0].question);
+  assert.deepEqual(one.options.map((o) => o.label), QUESTIONS[0].options.map((o) => o.label));
+  assert.equal(one.options[0].description, QUESTIONS[0].options[0].description);
+  assert.deepEqual([one.multiSelect, one.cursor, one.total, one.answered], [false, 1, 1, 0]);
+
+  const multi = parseQuestionDialog(lines(v2('multi-120x40')));
+  assert.ok(multi);
+  assert.equal(multi.question, MULTI[0].question);
+  assert.deepEqual(multi.options.map((o) => o.label), MULTI[0].options.map((o) => o.label));
+  assert.deepEqual([multi.multiSelect, multi.cursor, multi.total], [true, 1, 1]);
+  assert.ok(multi.options.every((o) => o.checked === false));
+  assert.deepEqual(dialogSteps(multi, { picked: [0, 2] }, 'v2'), [{ keys: ['1'] }, { keys: ['3'] }, { keys: Array(5).fill('Down') }, { keys: ['Enter'] }]);
+  assert.deepEqual(dialogSteps(multi, { picked: [], text: 'Docs' }, 'v2'), [{ keys: Array(4).fill('Down') }, { text: 'Docs' }, { keys: ['Tab'] }, { keys: ['Enter'] }]);
+  assert.deepEqual(chatSteps(multi, multi.cursor, 'v2'), [{ keys: ['Escape'] }]);
+
+  // Its header scrolled away, what's left of the question can't name it: answered from the hook's.
+  assert.equal(parseQuestionDialog(lines(v2('multi-49x20'))), null);
+  // Its options cut ("↓ 2 more"): the dialog can't say what each digit picks.
+  assert.equal(parseQuestionDialog(lines(v2('two-second-49x12'))), null);
+});
+
+test('2.1.346: several questions go one by one, then the review', () => {
+  for (const [name, at] of [['two-first-120x40', 0], ['two-first-49x20', 0], ['two-second-120x40', 1], ['two-review-49x20', 2], ['two-review-49x9', 2]] as const) {
+    const screen = v2(name);
+    for (const i of [0, 1, 2]) assert.equal(dialogAt(screen, TWO, i), i === at, `${name}: on step ${i}?`);
+  }
+  const second = parseQuestionDialog(lines(v2('two-second-120x40')));
+  assert.ok(second);
+  assert.deepEqual([second.question, second.multiSelect, second.total, second.answered], ['Which extras?', true, 2, 1]);
+  assert.equal(isQuestionDialog(lines(v2('two-review-49x9'))), true, 'the review is the dialog too');
+  assert.deepEqual(claudeQuestionGroups(TWO, [{ picked: [1] }, { picked: [0, 2] }], 'v2'), [
+    [{ keys: ['2'] }],
+    [{ keys: ['1'] }, { keys: ['3'] }, { keys: Array(4).fill('Down') }, { keys: ['Enter'] }],
+    [{ keys: ['1'] }],
+  ]);
+  // One multiple choice: its Submit row sends it, with no review to submit after.
+  assert.deepEqual(claudeQuestionGroups(MULTI, [{ picked: [3] }], 'v2'), [[{ keys: ['4'] }, { keys: Array(5).fill('Down') }, { keys: ['Enter'] }]]);
+  assert.deepEqual(claudeQuestionGroups(MULTI, [{ picked: [3] }]).at(-1), [{ keys: ['1'] }], '2.1.300 reviews it');
+});
+
+test("2.1.346: a permission prompt ends in \"esc to cancel\" too, and isn't a question", () => {
+  const prompt = (width: number, footer: string) => [
+    '─'.repeat(width),
+    ' Bash command',
+    ' Probe example.com URL without saving output',
+    '╌'.repeat(width),
+    ' curl -s -o /dev/null https://example.com/ahprobe',
+    '╌'.repeat(width),
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    '   2. Yes, and don’t ask again for: curl *',
+    '   3. Yes, and switch to auto mode · auto mode handles these prompts for you',
+    '   4. No',
+    '',
+    footer,
+  ];
+  // Under a conversation whose last lines happen to read like the dialog's own rows.
+  const quoting = ['● The dialog draws these rows:', '  ❯ 1. [✔] Auth', '    2. Type something else', '       Next', '  Ask · Install', ''];
+  for (const p of [prompt(100, ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'), prompt(47, ' tab to amend · esc to cancel'), [...quoting, ...prompt(100, ' tab to amend · esc to cancel')]]) {
+    assert.equal(isQuestionDialog(p), false);
+    assert.equal(parseQuestionDialog(p), null);
+    assert.deepEqual(parsePicker(p)?.options.map((o) => o.key), ['1', '2', '3', '4'], 'still a picker');
+  }
+});
+
+test('2.1.300 screens are still read as 2.1.300', () => {
+  for (const size of SIZES) assert.equal(dialogStyle(lines(fixture(`claude-2.1.300-${size}.txt`))), 'v1');
 });

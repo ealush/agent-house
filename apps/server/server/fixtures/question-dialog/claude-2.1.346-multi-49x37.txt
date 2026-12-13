@@ -1,0 +1,37 @@
+  │ simpler? (Context: no Mac DMG has ever been
+  │ published, because the Developer ID
+  │ certificate, profile and GitHub secrets
+  │ were never set up. So today the Mac app has
+  │ to be built from source in a signed-in
+  │ Xcode. Setting up the host takes about 8
+  │ manual steps: clone, build, Tailscale,
+  │ systemd units, linger, setup code.)
+  ❯ 1. [ ] Getting the Mac app
+           Make a real download-and-drag DMG
+           exist: script the one-time Developer
+           ID setup as far as it can go and
+           walk you through the Apple-side
+           clicks only you can do, then publish
+           mac/v1.1.4.
+    2. [ ] Setting up the host
+           Replace the README's manual steps
+           with one command (e.g. `curl … | sh`
+           or `npx`) that checks
+           prerequisites, clones, builds,
+           installs systemd or launchd, runs
+           Tailscale Serve and prints the setup
+           code.
+    3. [ ] Pairing a device
+           Make connecting the app to a host
+           easier (no typing the address and
+           code by hand, e.g. a QR code or link
+           from the host).
+    4. [ ] Mac app's 'This Mac' flow
+           The Mac app's built-in host setup
+           (installs deps, clones, builds,
+           launchd) failed or was confusing for
+           you: tell me where it got stuck.
+    5. [ ] Type something else
+       Submit
+ ↑ 4 more lines
+  space to toggle · esc to cancel

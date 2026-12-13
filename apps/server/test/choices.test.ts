@@ -113,6 +113,79 @@ test('stale hook questions give way to the question on screen', async () => {
   }
 });
 
+// Claude Code 2.1.346 redrew the dialog: an "Ask" header, a footer of lower-case keys ending
+// "esc to cancel", "Type something else". ah read none of it, so a question a hook reported was
+// shown as "working", with nothing to answer in the GUI (the owner's report, 2026-12-13).
+test("Claude Code 2.1.346's dialog is a question, answered whole with its own keys", async () => {
+  const { ah, id, uid, log, window } = await dialogSession('question2', { kind: 'choice', text: 'Pick a color', questions: QUESTIONS });
+  try {
+    const w = await until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' && w.ask?.kind === 'choice' && w.ask.questions ? w : null;
+    }, 10000, 'question surfaces as waiting');
+    assert.equal(w.ask.questions.length, 2);
+    const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers: [{ picked: [1] }, { picked: [2, 0] }] } });
+    assert.equal(ok.status, 200, ok.body);
+    // Green; Cheese, Basil; down past "Type something else" to Next, Enter; then submit the review.
+    assert.match(keys(log), /^213(\x1b\[B|\x1bOB){4}\r1$/);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'the dialog took every answer');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test("2.1.346's one multi-select question is sent from its Submit row: there's no review", async () => {
+  const { ah, id, uid, log, window } = await dialogSession('multi2', { kind: 'choice', text: 'Pick toppings', questions: [QUESTIONS[1]] });
+  try {
+    await until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' && w.ask?.questions ? w : null;
+    }, 10000, 'question surfaces as waiting');
+    const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers: [{ picked: [0, 2] }] } });
+    assert.equal(ok.status, 200, ok.body);
+    assert.match(keys(log), /^13(\x1b\[B|\x1bOB){4}\r$/, 'nothing after Submit: a "1" would tick Cheese again');
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'sent');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test("2.1.346: the question on screen is answered on its own, and Chat about this is Esc", async () => {
+  const { ah, id, uid, log, window } = await dialogSession('question2', { kind: 'choice', text: 'Other', questions: [{ ...QUESTIONS[0], question: 'Pick a planet' }] });
+  try {
+    const step = await until(async () => {
+      const w = await window();
+      return w?.ask?.kind === 'choice' && !w.ask.questions && w.ask.dialog ? w : null;
+    }, 10000, 'the question on screen');
+    assert.equal(step.ask.dialog.question, 'Pick a color');
+    assert.equal(step.ask.dialog.total, 2);
+    assert.equal(step.ask.dialog.answered, 0);
+    const one = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { current: { question: 'Pick a color', answer: { picked: [2] } } } });
+    assert.equal(one.status, 200, one.body);
+    const next = await until(async () => {
+      const w = await window();
+      return w?.ask?.dialog?.question === 'Pick toppings' ? w : null;
+    }, 10000, 'the next question');
+    assert.equal(next.ask.dialog.answered, 1);
+    assert.equal(next.ask.dialog.multiSelect, true);
+    const two = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { current: { question: 'Pick toppings', answer: { picked: [1] } } } });
+    assert.equal(two.status, 200, two.body);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Submit answers'), 5000, 'the review');
+    assert.match(keys(log), /^32(\x1b\[B|\x1bOB){4}\r$/);
+  } finally {
+    await cleanup(ah);
+  }
+  const chat = await dialogSession('question2', { kind: 'choice', text: 'Other', questions: [{ ...QUESTIONS[0], question: 'Pick a planet' }] });
+  try {
+    await until(async () => (await chat.window())?.ask?.dialog, 10000, 'the question on screen');
+    const r = await http(chat.ah, 'POST', `/api/sessions/${chat.uid}/questions`, { body: { chat: true, question: 'Pick a color' } });
+    assert.equal(r.status, 200, r.body);
+    await until(() => keys(chat.log) === '\x1b', 5000, 'Esc, not a row past the options');
+  } finally {
+    await cleanup(chat.ah);
+  }
+});
+
 test('picks a row of a permission prompt by its digit', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const log = `${dir}/keys.log`;

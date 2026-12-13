@@ -38,7 +38,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import { StateStream } from './stateStream.ts';
@@ -2014,12 +2014,20 @@ export class Core {
     const w = await this.askingWindow(uid);
     const questions = w.ask?.questions;
     if (!questions) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
-    const groups = this.stepsOr400(() => claudeQuestionGroups(questions, answers));
+    this.stepsOr400(() => claudeQuestionGroups(questions, answers));
+    // Which Claude Code draws the dialog decides its keys (claudeQuestionGroups): read it off the
+    // screen the first answer goes into.
+    let groups: Step[][] = [];
     await this.typeChecked(
       w,
-      groups.map((steps, i) => ({
-        steps,
-        ready: (screen: string) => dialogAt(screen, questions, i),
+      [...questions, null].map((_, i) => ({
+        steps: () => groups[i] ?? [],
+        ready: (screen: string) => {
+          if (i === 0) groups = claudeQuestionGroups(questions, answers, dialogStyle(screen.split('\n').map((l) => l.trimEnd())));
+          // One question in 2.1.346 has no review: its own last key sent it.
+          if (i >= groups.length) return true;
+          return dialogAt(screen, questions, i);
+        },
         stale: i === 0 ? 'the question on screen has changed; answer it again' : `the dialog changed while answering (input from somewhere else?): stopped after ${i} of ${questions.length}; finish it in the terminal`,
       })),
     );
@@ -2044,7 +2052,7 @@ export class Core {
           const lines = screen.split('\n').map((l) => l.trimEnd());
           const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || dialog.question !== question) return false;
-          steps = this.stepsOr400(() => (agy ? agyDialogSteps : dialogSteps)(dialog, answer));
+          steps = this.stepsOr400(() => (agy ? agyDialogSteps(dialog, answer) : dialogSteps(dialog, answer, dialogStyle(lines))));
           return true;
         },
         stale: 'the question on screen has changed; answer it again',
@@ -2072,7 +2080,7 @@ export class Core {
           const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || (question !== undefined && dialog.question !== question)) return false;
           // agy has no chat row: Esc skips the question, and its turn goes on.
-          steps = agy ? [{ keys: ['Escape'] }] : chatSteps(dialog, dialog.cursor);
+          steps = agy ? [{ keys: ['Escape'] }] : chatSteps(dialog, dialog.cursor, dialogStyle(lines));
           return true;
         },
         stale: 'the question on screen has changed; try again',

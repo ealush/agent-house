@@ -1,0 +1,12 @@
+  │ be a manual Xcode Cloud run of mono/5-ci,
+  │ uploaded as build 54 to the existing app's
+  │ internal TestFlight group.
+  ❯ 1. Push branches only (Recommended)
+       git push of the 6 branches to ealush/ah,
+       no PRs opened, main untouched. Enough
+       for Xcode Cloud to build and upload to
+       TestFlight.
+    ↓ 3 more
+
+ ↑ 7 more lines
+  enter to select · esc to cancel

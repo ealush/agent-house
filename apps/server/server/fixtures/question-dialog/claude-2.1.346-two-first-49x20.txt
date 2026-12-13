@@ -1,0 +1,13 @@
+─────────────────────────────────────────────────
+  Ask  Color   Extras   Submit
+
+  Pick a color
+  ❯ 1. Red
+       A warm color.
+    2. Green
+       A calm color.
+    3. Blue
+       A cool color.
+    4. Type something else
+
+  enter to select · esc to cancel
