@@ -8,8 +8,8 @@ enum ToolKind: Equatable, Sendable {
 
     init(name: String) {
         switch name {
-        case "Bash", "shell", "exec", "exec_command", "local_shell", "run_terminal_command", "run_shell_command", "run_command", "bash", "terminal": self = .shell
-        case "Edit", "MultiEdit", "NotebookEdit", "search_replace", "replace", "edit", "edit_file", "replace_file_content": self = .edit
+        case "Bash", "shell", "exec", "exec_command", "local_shell", "run_terminal_command", "run_shell_command", "run_command", "bash", "terminal", "developer__shell": self = .shell
+        case "Edit", "MultiEdit", "NotebookEdit", "search_replace", "replace", "edit", "edit_file", "replace_file_content", "developer__text_editor": self = .edit
         case "Write", "write_file", "write": self = .write
         case "apply_patch": self = .patch
         case "Read", "read_file", "view_file", "read": self = .read

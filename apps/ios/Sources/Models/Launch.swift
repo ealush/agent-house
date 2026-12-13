@@ -51,7 +51,7 @@ struct LaunchState: Equatable, Sendable {
         return models.first { $0.isDefault == true }
     }
 
-    private static let vendors: Set<String> = ["claude", "codex", "openai", "gpt", "gemini", "google", "grok", "xai", "muse", "meta", "hermes", "opencode", "anthropic"]
+    private static let vendors: Set<String> = ["claude", "codex", "openai", "gpt", "gemini", "google", "grok", "xai", "muse", "meta", "hermes", "opencode", "anthropic", "kimi", "moonshot", "qwen", "mistral"]
 
     /// "claude-haiku-4-5-20251001" → "Haiku 4.5", "gpt-6.1-sol" → "6.1 Sol", "muse-wonder-full-1.0" → "Wonder Full 1.0".
     static func shortModel(_ model: String?) -> String? {
@@ -179,6 +179,8 @@ struct LaunchState: Equatable, Sendable {
         "none": "No extra reasoning", "minimal": "Fastest, least reasoning", "low": "Fast responses with lighter reasoning",
         "medium": "Balanced speed and depth", "high": "Deeper reasoning for harder problems", "xhigh": "Extended reasoning for long, agentic work",
         "max": "Maximum reasoning", "ultra": "Everything it has",
+        "ultracode": "Extra-high effort with multi-agent orchestration",
+        "persistent": "Runs autonomously for hours until verified",
     ]
 
     /// How a level reads: by its name, but "xhigh" capitalized read like a typo.

@@ -369,9 +369,14 @@ final class SubscriptionsSettings {
     /// Provider presets (`apps/server/web/providers.ts`); "Other" is any OpenAI-compatible endpoint.
     nonisolated static let presets: [Preset] = [
         Preset(id: "claude", name: "Claude", baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", keyURL: "https://platform.claude.com/settings/keys", envName: "ANTHROPIC_API_KEY"),
-        Preset(id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-sol", keyURL: "https://platform.openai.com/api-keys", envName: "OPENAI_API_KEY"),
-        Preset(id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.8-flash", keyURL: "https://aistudio.google.com/apikey", envName: "GEMINI_API_KEY"),
+        Preset(id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-6.2-sol", keyURL: "https://platform.openai.com/api-keys", envName: "OPENAI_API_KEY"),
+        Preset(id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-4-hydrogen", keyURL: "https://aistudio.google.com/apikey", envName: "GEMINI_API_KEY"),
+        Preset(id: "xai", name: "Grok", baseUrl: "https://api.x.ai/v1", model: "grok-4.7", keyURL: "https://console.x.ai", envName: "XAI_API_KEY"),
         Preset(id: "muse", name: "Muse", baseUrl: "https://api.meta.ai/v1", model: "muse-spark-1.3", keyURL: "https://dev.meta.ai", envName: "MODEL_API_KEY"),
+        Preset(id: "moonshot", name: "Kimi", baseUrl: "https://api.moonshot.ai/v1", model: "kimi-k3.1-pro", keyURL: "https://platform.moonshot.ai/console/api-keys", envName: "MOONSHOT_API_KEY"),
+        Preset(id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-flash", keyURL: "https://platform.deepseek.com/api_keys", envName: "DEEPSEEK_API_KEY"),
+        Preset(id: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1", model: "devstral-latest", keyURL: "https://console.mistral.ai/api-keys", envName: "MISTRAL_API_KEY"),
+        Preset(id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-5-5", keyURL: "https://openrouter.ai/keys", envName: "OPENROUTER_API_KEY"),
         // Also hears you: Voice's speech subscription (whisper-large-v3-turbo).
         Preset(id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", keyURL: "https://console.groq.com/keys", envName: "GROQ_API_KEY"),
     ]

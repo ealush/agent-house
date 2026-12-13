@@ -293,7 +293,8 @@ struct UsageView: View {
 
     @ViewBuilder
     private var notes: some View {
-        let unmetered = Set((hub.shownState?.windows ?? []).compactMap(\.agent).filter { $0 != "claude" && $0 != "codex" }).map(agent).sorted()
+        let metered: Set<String> = ["claude", "codex", "pi", "copilot"]
+        let unmetered = Set((hub.shownState?.windows ?? []).compactMap(\.agent).filter { !metered.contains($0) }).map(agent).sorted()
         if let notes = model.byModel?.notes {
             Section {
                 EmptyView()
