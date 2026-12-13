@@ -3,8 +3,11 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { rehypeDirection } from './bidi.ts';
 
 const PLUGINS = [remarkGfm];
+// Each block in its own direction: a Hebrew or Arabic paragraph reads right to left (bidi.ts).
+const REHYPE = [rehypeDirection];
 
 export type MarkdownProps = {
   text: string;
@@ -22,8 +25,9 @@ const urlTransform = (url: string) => (FILE.test(url) ? url : defaultUrlTransfor
 
 /** Module-level: a renderer made in render is a new element type each time, and React remounts
  *  every table and picture under it. */
-const table: Components['table'] = ({ children }) => (
-  <div className="md-table">
+const table: Components['table'] = ({ children, dir }) => (
+  // The direction on the scroller, so a right-to-left table starts scrolled to its right edge.
+  <div className="md-table" dir={dir}>
     <table>{children}</table>
   </div>
 );
@@ -42,7 +46,7 @@ export const MarkdownView = memo(function MarkdownView({
         const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
         if (to === null || !to) return <>{children}</>;
         return (
-          <a href={to} target="_blank" rel="noreferrer noopener">
+          <a href={to} target="_blank" rel="noreferrer noopener" dir="auto">
             {children}
           </a>
         );
@@ -56,7 +60,7 @@ export const MarkdownView = memo(function MarkdownView({
   const remarkPlugins = useMemo(() => (plugins ? [...PLUGINS, ...plugins] : PLUGINS), [plugins]);
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={REHYPE} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

@@ -21,9 +21,9 @@ import { reviewOf } from '../reviewLinks.ts';
 const PICTURE = 'ah-picture:';
 
 /** A fenced block: copyable (runnable in a live session), or a mermaid diagram. */
-const pre: Components['pre'] = ({ children, node }) => {
+const pre: Components['pre'] = ({ children, node, dir }) => {
   const fence = fenceOf(node);
-  const block = <CodeBlock runnable={runsLanguage(fence.language)}>{children}</CodeBlock>;
+  const block = <CodeBlock runnable={runsLanguage(fence.language)} dir={dir}>{children}</CodeBlock>;
   return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
 };
 
@@ -90,6 +90,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const info = gui.sessions.lookup.get(uid);
           return (
             <a
+              dir="auto"
               className="mention-chip session-chip"
               href={`#${encodeURIComponent(uid)}`}
               title={`Open session ${info?.title ?? uid} (${uid})`}
@@ -111,7 +112,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const go = gui.reviews.open;
           const bare = [children].flat().join('') === href;
           return (
-            <a className="mention-chip review-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
+            <a dir="auto" className="mention-chip review-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               go(rev);
@@ -129,7 +130,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const open = gui.pulls.open;
           const bare = [children].flat().join('') === href;
           return (
-            <a className="mention-chip pull-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
+            <a dir="auto" className="mention-chip pull-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               open(pull);
@@ -144,7 +145,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const at = Number(named.slice(PICTURE.length));
           return (
             // The picture, in the gallery with the message's others.
-            <a className="mention-chip" href={href} role="button" onClick={(e) => {
+            <a dir="auto" className="mention-chip" href={href} role="button" onClick={(e) => {
               e.preventDefault();
               onPicture(at);
             }}>
@@ -156,7 +157,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const path = decodeURIComponent(href.slice(MENTION_HREF.length));
           return (
             // A link still: a new tab with a modifier, the preview with a plain click or tap.
-            <a className="mention-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
+            <a dir="auto" className="mention-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               m.open(path);
@@ -172,7 +173,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         if (path && gui.media && mediaKind(path)) {
           const media = gui.media;
           return (
-            <a href={media.url(path)} title={path} onClick={(e) => {
+            <a dir="auto" href={media.url(path)} title={path} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               media.open(path, e.currentTarget);
@@ -184,7 +185,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         // Any other file opens in the viewer too (a Markdown document read as it's meant to be).
         if (path && m) {
           return (
-            <a href={gui.fileUrl(path)} title={path} onClick={(e) => {
+            <a dir="auto" href={gui.fileUrl(path)} title={path} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               m.open(path);
@@ -196,7 +197,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         const to = path ? gui.fileUrl(path) : href;
         if (!to) return <>{children}</>;
         return (
-          <a href={to} target="_blank" rel="noreferrer noopener">
+          <a dir="auto" href={to} target="_blank" rel="noreferrer noopener">
             {children}
           </a>
         );

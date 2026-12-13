@@ -256,7 +256,7 @@
   background: none;
   font: inherit;
   font-size: var(--type-13);
-  text-align: left;
+  text-align: start;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -568,7 +568,14 @@
 
 .gui .md ul,
 .gui .md ol {
-  padding-left: 1.4em;
+  padding-inline-start: 1.4em;
+}
+
+/* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
+   on its own side, with room for it there (bidi.ts). */
+.gui .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],
+.gui .md :is(ul, ol)[dir='ltr'] > li[dir='rtl'] {
+  margin-inline-start: 1.4em;
 }
 
 .gui .md :is(h1, h2, h3, h4, h5, h6) {
@@ -736,8 +743,8 @@
 
 .gui .md blockquote {
   margin: 0.5em 0;
-  padding-left: 12px;
-  border-left: 3px solid var(--line-2);
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--line-2);
   color: var(--muted);
 }
 
@@ -766,6 +773,13 @@
     mask-image: linear-gradient(to right, transparent, #000 var(--table-fade-start), #000 calc(100% - var(--table-fade-end)), transparent);
     animation: table-fade linear both;
     animation-timeline: scroll(self inline);
+  }
+}
+
+/* A right-to-left table starts at its right edge and scrolls to the left (bidi.ts). */
+@supports (animation-timeline: scroll()) {
+  .gui .md-table[dir='rtl'] {
+    mask-image: linear-gradient(to left, transparent, #000 var(--table-fade-start), #000 calc(100% - var(--table-fade-end)), transparent);
   }
 }
 
@@ -801,7 +815,7 @@
 .gui td {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 

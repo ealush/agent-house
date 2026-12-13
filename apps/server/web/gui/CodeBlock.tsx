@@ -8,7 +8,7 @@ import { useGui } from './context.ts';
  * A fenced block or tool snippet, with a button that copies just that text. A `runnable` one
  * (a shell's code, a command the agent ran) also offers Run in Terminal in a live session.
  */
-export function CodeBlock({ children, className, text, runnable }: { children?: ReactNode; className?: string; text?: string; runnable?: boolean }) {
+export function CodeBlock({ children, className, text, runnable, dir = 'ltr' }: { children?: ReactNode; className?: string; text?: string; runnable?: boolean; dir?: string }) {
   const pre = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
   const { snippetRun } = useGui();
@@ -22,8 +22,10 @@ export function CodeBlock({ children, className, text, runnable }: { children?: 
   const source = () => (text ?? pre.current?.innerText ?? '').replace(/\n$/, '');
   const run = runnable && !className?.includes('error') ? snippetRun : undefined;
   return (
-    <div className={`code-snippet${run ? ' runs' : ''}`}>
-      <pre ref={pre} className={className}>
+    // Code reads left to right in a right-to-left message too; a plain-text fence written in Hebrew
+    // or Arabic doesn't (bidi.ts). The buttons stay at the block's right either way.
+    <div className={`code-snippet${run ? ' runs' : ''}`} dir="ltr">
+      <pre ref={pre} className={className} dir={dir}>
         {children}
       </pre>
       {run && (

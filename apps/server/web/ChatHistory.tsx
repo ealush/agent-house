@@ -121,7 +121,7 @@ export function ChatHistory({ client, jump }: { client: HostApi; jump?: { uid: s
         {list && list.length === 0 && <p className="panel-msg">{q ? 'No past chats match.' : 'No past chats yet.'}</p>}
         {list?.map((c) => (
           <button key={c.uid} className="past-row" onClick={() => enter(c)}>
-            <span className="past-title">{c.title}</span>
+            <span className="past-title"><bdi>{c.title}</bdi></span>
             <span className="past-meta">
               {fmtDate(c.lastAt)} · {c.count} message{c.count === 1 ? '' : 's'}
             </span>

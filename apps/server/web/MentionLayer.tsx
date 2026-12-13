@@ -48,7 +48,7 @@ function textAt(layer: HTMLElement, x: number, y: number): { offset: number; car
 }
 
 // What lays out text, copied from the box so every line wraps where its own does.
-export const TEXT_LAYOUT = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantLigatures', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'textIndent', 'textTransform', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const;
+export const TEXT_LAYOUT = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantLigatures', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'textIndent', 'textTransform', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'direction', 'unicodeBidi', 'textAlign'] as const;
 
 export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }: { area: RefObject<HTMLTextAreaElement | null>; text: string; mentions: Chip[]; onOpen: (m: Chip) => void; onRemove: (m: Chip) => void; onMove: (m: Chip, to: number) => void }) {
   const layer = useRef<HTMLDivElement>(null);

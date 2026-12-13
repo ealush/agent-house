@@ -543,7 +543,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         <span className="side-text">
           <span className="name">
             {w.pinned ? '★ ' : ''}
-            {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
+            <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
           {/* Under the title, what it last said (sessionLine.tsx); its draft only once it's not the one open. */}
           {said !== null && <span className="side-snippet">{said}</span>}

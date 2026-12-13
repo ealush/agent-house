@@ -115,3 +115,28 @@ premium look:
 
 The design system is the source for DS-2 to DS-6; implementing it replaces
 `styles.css` + `site-theme.css` with one token file (A-17).
+
+## DS-9 · Right-to-left text — shipped (web)
+
+Hebrew, Arabic, Persian and every other right-to-left script read as they are
+written, in what people and agents write; the chrome keeps its own direction.
+
+- **A block's direction is its first strong letter's** (Unicode P2/P3, HTML's
+  `dir="auto"`): every paragraph, heading, list (and each item), quote and
+  table of a message, yours or an agent's. A right-to-left block is
+  right-aligned, its list markers and its quote's bar on the right, its table's
+  first column on the right. An English block under it stays left.
+- **Inline code and links are runs of their own**, isolated in their own
+  direction, and never decide their sentence's: "`npm test` מריץ את הבדיקות" is
+  a Hebrew sentence. Chips (files, sessions, pull requests, reviews) the same.
+- **Code is left to right**, its Hebrew or Arabic strings and comments read in
+  place. A fence without a language (or `text`) that starts in a right-to-left
+  script is prose, and reads right to left. Copy and Run stay at its right.
+- **The composer writes line by line**: each line of the box (and of every
+  text field) in its own direction and alignment as it's typed, the chips' layer
+  with it; a quote card of right-to-left words has its bar and words on the right.
+- Session titles, the questions an agent asks and their options, and the
+  previews that quote a message (the rail, a folded reasoning, another
+  session's message) are isolated in their own direction.
+
+Web: `web/bidi.ts` (`test/bidi.test.ts`, `test/ui/rtl.test.ts`).

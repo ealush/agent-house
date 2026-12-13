@@ -22,7 +22,7 @@ export function HandoffOffer({ w, device, at, onOpen, onDismiss }: { w: Win; dev
             Continue from {device}
             {ago && ago !== 'now' ? ` · ${ago}` : ''}
           </span>
-          <span className="handoff-title">{w.title}</span>
+          <span className="handoff-title"><bdi>{w.title}</bdi></span>
         </span>
       </button>
       <button className="icon-btn small" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">

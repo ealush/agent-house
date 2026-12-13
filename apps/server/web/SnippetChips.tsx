@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { Icon } from './icons.tsx';
+import { firstStrong } from './bidi.ts';
 import { preview, quoted, SNIPPET_TITLE, type Snippet } from './snippets.ts';
 import { Suspense } from 'react';
 
@@ -22,7 +23,8 @@ export const SnippetChips = memo(function SnippetChips({ snippets, onChange }: {
     const title = s.source ?? SNIPPET_TITLE[s.kind];
     const label = `${title}, ${s.body.length} characters, ${preview(s.body)}`;
     return (
-      <div key={s.id} className={`snippet ${s.kind === 'quote' ? 'quote' : 'pill'}`} data-kind={s.kind}>
+      // A quote in Hebrew or Arabic is a card of its direction: its bar and its words on the right (bidi.ts).
+      <div key={s.id} className={`snippet ${s.kind === 'quote' ? 'quote' : 'pill'}`} data-kind={s.kind} dir={s.kind === 'quote' ? (firstStrong(quoted(s.body)) ?? undefined) : undefined}>
         <button type="button" className="snippet-open" aria-label={label} title="Open to change it" onClick={() => setOpen(s.id)}>
           {s.kind === 'quote' ? (
             <span className="snippet-quoted">{quoted(s.body)}</span>
@@ -35,7 +37,7 @@ export const SnippetChips = memo(function SnippetChips({ snippets, onChange }: {
                 <span className="snippet-head">
                   {title} · {s.body.length} chars
                 </span>
-                <span className="snippet-preview">{preview(s.body)}</span>
+                <span className="snippet-preview" dir="auto">{preview(s.body)}</span>
               </span>
               <Icon name="edit" size={13} />
             </>

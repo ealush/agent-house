@@ -1135,7 +1135,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
             />
           ) : (
             <button className="name" onClick={startRename} title="Rename">
-              {pendingName ?? w.title}
+              <bdi>{pendingName ?? w.title}</bdi>
             </button>
           )}
           {narrow && (

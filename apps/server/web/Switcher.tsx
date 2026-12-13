@@ -221,7 +221,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                     </span>
                     <span className="stack">
                       <span className="name">
-                        {r.w.title}
+                        <bdi>{r.w.title}</bdi>
                         {r.w.fork ? ' ⑂' : ''}
                       </span>
                       <span className="sub">{sessionLine(r.w, { project: true, host: hosts.length > 1 })}</span>
@@ -274,7 +274,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                     </span>
                     <span className="stack">
                       <span className="name">
-                        {r.h.title}
+                        <bdi>{r.h.title}</bdi>
                         {r.h.fork ? ' ⑂' : ''}
                       </span>
                       <span className="sub">
@@ -303,7 +303,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                       <AgentLogo id={hit.harness} />
                     </span>
                     <span className="stack">
-                      <span className="name">{hit.title}</span>
+                      <span className="name"><bdi>{hit.title}</bdi></span>
                       <span className="sub">
                         {[hosts.length > 1 ? hit.host : null, hit.kind === 'chat' ? 'side chat' : hit.harness, hitDate(hit.at), `${hit.matches} match${hit.matches === 1 ? '' : 'es'}`].filter(Boolean).join(' · ')}
                       </span>
