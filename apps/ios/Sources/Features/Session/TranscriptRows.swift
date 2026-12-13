@@ -683,9 +683,17 @@ struct ToolRowView: View {
         // The whole card's top is the button (its padding in the label): a tap on the card's
         // edge, beside the 16-point line of text, used to miss.
         VStack(alignment: .leading, spacing: 0) {
+            // Folded or open at once: only the list animates, the cell growing or folding over
+            // the card, clipped (as `MessageCard`). Animated here as well, the row's layout moved
+            // under the cell's as it went: the details passed over the header, the rows above
+            // and below them slid apart and then jumped back. Without animation even in the
+            // button's own: from it, the header was drawn halfway down the card as it opened and
+            // rose back up over the details.
             Button {
                 rowWillResize?()
-                withAnimation(.snappy) { open.toggle() }
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { open.toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
@@ -713,7 +721,6 @@ struct ToolRowView: View {
                 ToolBodyView(body: view.body)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             // A delegated task is a session of its own: its whole conversation, one tap away.
             if view.kind == .agent, let openSubagent {
