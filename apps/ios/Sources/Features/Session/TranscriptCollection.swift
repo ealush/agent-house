@@ -329,14 +329,31 @@ private final class TranscriptCollectionView: UICollectionView {
     var afterLayout: (() -> Void)?
     /// Laying out: what moves the view meanwhile is the layout, not anyone scrolling.
     private(set) var laying = false
-    /// The next layout moves in this animation (a row folding, which SwiftUI animates in it).
-    var animatesNextLayout: Animation?
+    /// The next layout moves in a spring, `.snappy`'s (a row folding or unfolding), and the row
+    /// that changed height, with its new one.
+    var animatesNextLayout: (cell: TranscriptCell?, height: CGFloat)?
+    /// `.snappy`'s spring, which a SwiftUI row's own animations use.
+    static let resizeSpring = (duration: 0.5, bounce: 0.15)
 
     override func layoutSubviews() {
-        guard let animation = animatesNextLayout else { return lay() }
+        guard let (cell, height) = animatesNextLayout else { return lay() }
         animatesNextLayout = nil
-        // The rows' frames and the view's place, both set in here, move with the row.
-        UIView.animate(animation) { self.lay() }
+        // The row first takes its new height and draws what it now shows there, at once; then
+        // only its cell moves, growing or folding over it, clipped. Resized in the animation
+        // instead, the row's hosting view took it as SwiftUI's own and laid the row out again in
+        // it from the old height: a card unfolding drew its header sliding up over its own
+        // details, and folding, its details sliding up over the header.
+        if let cell {
+            cell.resizingTo = height
+            UIView.performWithoutAnimation {
+                cell.setNeedsLayout()
+                cell.layoutIfNeeded()
+            }
+        }
+        // The rows' frames and the view's place, both set in here, move with the row. UIKit's
+        // own spring: given SwiftUI's animation, the SwiftUI in the rows took it as its own too.
+        UIView.animate(springDuration: Self.resizeSpring.duration, bounce: Self.resizeSpring.bounce) { self.lay() }
+        cell?.resizingTo = nil
     }
 
     private func lay() {
@@ -772,7 +789,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // Folding or unfolding as you asked: what's around it moves with it, in its animation.
         if let resizing, resizing.item == item {
             self.resizing = nil
-            if Date.now.timeIntervalSince(resizing.at) < 0.5, !reduceMotion { collectionView.animatesNextLayout = .snappy }
+            if Date.now.timeIntervalSince(resizing.at) < 0.5, !reduceMotion, let height = layout.height(of: item) {
+                collectionView.animatesNextLayout = (dataSource.indexPath(for: item).flatMap { collectionView.cellForItem(at: $0) as? TranscriptCell }, height)
+            }
         }
         // A question taller than the room, just in at the end: its first question in view, not
         // its last button.
@@ -1269,6 +1288,9 @@ final class TranscriptLayout: UICollectionViewLayout {
 
     var item: (IndexPath) -> TranscriptItem? = { _ in nil }
     private var heights: [TranscriptItem: CGFloat] = [:]
+
+    /// The height a row drew at, as the layout keeps it.
+    func height(of item: TranscriptItem) -> CGFloat? { heights[item] }
     private var rows: [UICollectionViewLayoutAttributes] = []
     private var height: CGFloat = 0
     private var width: CGFloat = 0
@@ -1481,6 +1503,10 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     #endif
     private let badgeIcon = UIImageView()
 
+    /// The height its row is growing or folding to, while the list moves the cell there: the row
+    /// is laid out at it at once, never in the animation (`TranscriptCollectionView`).
+    var resizingTo: CGFloat?
+
     /// Whether it draws its row only inside its own height (`clip`).
     var clipsRow = false {
         didSet { mask = clipsRow && !selection.isActive ? clip : nil }
@@ -1594,11 +1620,18 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         #if DEBUG
         trace?.layouts += 1
         #endif
-        // Each step of a drag lays the cell out again (its content's transform changed), and
-        // UIKit puts the content back by its frame, which the drag's translation is part of: the
-        // message stood still under the finger and only moved as it sprang back. By its center,
-        // which the translation isn't, it stays where the finger has it.
-        if contentView.transform != .identity {
+        if let resizingTo {
+            // Already at the height it's going to (`resizingTo`), whatever the cell's now: the
+            // cell grows or folds over it.
+            UIView.performWithoutAnimation {
+                contentView.bounds.size = CGSize(width: bounds.width, height: resizingTo)
+                contentView.center = CGPoint(x: bounds.midX, y: resizingTo / 2)
+            }
+        } else if contentView.transform != .identity {
+            // Each step of a drag lays the cell out again (its content's transform changed), and
+            // UIKit puts the content back by its frame, which the drag's translation is part of:
+            // the message stood still under the finger and only moved as it sprang back. By its
+            // center, which the translation isn't, it stays where the finger has it.
             contentView.center = CGPoint(x: bounds.midX, y: bounds.midY)
         }
         if swipeInstalled { positionBadge() }
