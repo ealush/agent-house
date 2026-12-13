@@ -260,6 +260,8 @@ private struct BlockView: View {
                 RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
                 MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted)
             }
+            // As tall as its words: the bar is a shape, and takes any height it's offered.
+            .fixedSize(horizontal: false, vertical: true)
         case .list(let ordered, let start, let items):
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in

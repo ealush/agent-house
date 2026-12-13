@@ -243,3 +243,22 @@ import Testing
     #expect(sources.map(\.text) == ["- one\n\n  more of one\n- two", "After."])
     #expect(sources[0].items == ["- one\n\n  more of one", "- two"])
 }
+
+@Test func strongInsideEmphasisIsItsOwnSpan() {
+    // An agent's quote (session b5f4d807): `**that**` inside `*…*` is bold in the italic; its first
+    // star closing the italic left "*that**" on the screen.
+    let source = """
+    the RFC's core principle**:
+    > *"The schema says **that** the two fields are related; the suite says **why and how**... The schema never encodes execution logic."* ([RFC.md](file:///x/RFC.md#L87))
+    """
+    let blocks = Markdown.parse(source)
+    #expect(blocks.count == 2)
+    #expect(blocks.last == .quote([.paragraph([
+        .emphasis([.text("\"The schema says "), .strong([.text("that")]), .text(" the two fields are related; the suite says "), .strong([.text("why and how")]), .text("... The schema never encodes execution logic.\"")]),
+        .text(" ("), .link(text: [.text("RFC.md")], url: "file:///x/RFC.md#L87"), .text(")"),
+    ])]))
+    #expect(Markdown.inline("**bold *em* bold**") == [.strong([.text("bold "), .emphasis([.text("em")]), .text(" bold")])])
+    #expect(Markdown.inline("*see (**this**) now*") == [.emphasis([.text("see ("), .strong([.text("this")]), .text(") now")])])
+    #expect(Markdown.inline("*a **b c*") == [.emphasis([.text("a **b c")])], "an opener with no end of its own is only text")
+    #expect(Markdown.inline("**foo*bar**") == [.strong([.text("foo*bar")])], "a star between words is no span of its own")
+}

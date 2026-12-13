@@ -721,26 +721,47 @@ private struct InlineParser {
         return nil
     }
 
-    /// A closing delimiter run not preceded by whitespace.
-    mutating func closing(_ marker: String, from start: Int) -> Int? {
+    /// The end of the span a `marker` run opened: a run of its character that can close it (not
+    /// after whitespace, as CommonMark's right-flanking), its last `marker.count` characters. A run
+    /// inside that only opens (`**that**` in `*says **that** here*`) is a span of its own, skipped
+    /// whole: one of its characters never closes the outer one.
+    mutating func closing(_ marker: String, from start: Int, depth: Int = 0) -> Int? {
         if let none = noCloser[marker], start >= none { return nil }
         let a = Array(marker)
+        let c = a[0]
         var j = start
         var code = false
-        while j + a.count <= chars.count {
+        while j < chars.count {
             if chars[j] == "`" {
                 code = true
                 let run = count(of: "`", from: j)
                 if let end = find(String(repeating: "`", count: run), from: j + run) { j = end + run; continue }
             }
-            if has(a, at: j), j > start, !chars[j - 1].isWhitespace {
-                let after = j + a.count < chars.count ? chars[j + a.count] : " "
-                if after != a[0] && !(a[0] == "_" && (after.isLetter || after.isNumber)) { return j }
+            guard chars[j] == c else { j += 1; continue }
+            let run = count(of: c, from: j)
+            let before: Character = j > 0 ? chars[j - 1] : " "
+            let after: Character = j + run < chars.count ? chars[j + run] : " "
+            let left = Self.leftFlanking(before: before, after: after)
+            let right = Self.rightFlanking(before: before, after: after)
+            if j > start, right, run >= a.count, !(c == "_" && (after.isLetter || after.isNumber)) { return j + run - a.count }
+            // Only an opener: its own span, when it has an end (a few deep at most: a line of them is a log).
+            if left, !right, run <= 3, depth < 8, let end = closing(String(repeating: c, count: run), from: j + run, depth: depth + 1) {
+                j = end + run
+                continue
             }
-            j += 1
+            j += run
         }
         if !code { noCloser[marker] = min(noCloser[marker] ?? start, start) }
         return nil
+    }
+
+    private static func isPunctuation(_ c: Character) -> Bool { punctuation.contains(c) || c.isPunctuation || c.isSymbol }
+    /// CommonMark's flanking, for a delimiter run between `before` and `after` (" " at an edge).
+    static func leftFlanking(before: Character, after: Character) -> Bool {
+        !after.isWhitespace && (!isPunctuation(after) || before.isWhitespace || isPunctuation(before))
+    }
+    static func rightFlanking(before: Character, after: Character) -> Bool {
+        !before.isWhitespace && (!isPunctuation(before) || after.isWhitespace || isPunctuation(after))
     }
 
     /// `[label](url)` from `[`: label, URL, index after.
