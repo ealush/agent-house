@@ -103,10 +103,12 @@ const readers: Record<string, (preset: Preset) => Promise<Catalog>> = {
   },
 
   // Codex publishes its catalog (with each model's effort levels) in models_cache.json.
-  async codex() {
+  // Without one (a fresh install, or a cache Codex hasn't rewritten yet) the preset's
+  // lineup stands in, so your configured model alone never becomes the whole list.
+  async codex(preset) {
     const dir = process.env.CODEX_HOME ?? join(homedir(), '.codex');
     const [cache, cfg] = await Promise.all([json(join(dir, 'models_cache.json')), tomlTop(join(dir, 'config.toml'))]);
-    const models: ModelChoice[] = (cache?.models ?? [])
+    const live: ModelChoice[] = (cache?.models ?? [])
       .filter((m: any) => m.visibility !== 'hide' && typeof m.slug === 'string')
       .sort((a: any, b: any) => (a.priority ?? 99) - (b.priority ?? 99))
       .map((m: any) => ({
@@ -116,6 +118,7 @@ const readers: Record<string, (preset: Preset) => Promise<Catalog>> = {
         args: ['--model', m.slug],
         efforts: (m.supported_reasoning_levels ?? []).map((l: any) => l.effort).filter((e: unknown) => typeof e === 'string'),
       }));
+    const models = live.length ? live : [...(preset.models ?? [])];
     if (cfg.model && !models.some((m) => m.id === cfg.model)) models.unshift({ id: cfg.model, name: prettyModel(cfg.model), args: ['--model', cfg.model] });
     return { models, defaultModel: cfg.model, defaultEffort: cfg.model_reasoning_effort };
   },
