@@ -1070,6 +1070,33 @@ async function startWithFile(page: import('playwright-core').Page, words: string
   return { dialog, from, releaseUpload };
 }
 
+test('desktop: a file attached mid-sentence in New session is its chip at the caret, the caret after it in the same paint', { skip, timeout: 60_000 }, async () => {
+  // A frame later, the caret landed on whatever came since: words selected to be typed over were
+  // collapsed to after the chip, and the typing went after it (the chip twice, once as its path).
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 900 } });
+  await page.keyboard.press('Control+Shift+Enter');
+  const dialog = page.locator('.new-session');
+  await dialog.locator('#ns-prompt').fill('Read please');
+  await dialog.locator('#ns-prompt').evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 5));
+  // The box as it is when the tile first shows: before any frame.
+  await page.evaluate(() => {
+    (window as any).atTile = new Promise((resolve) => {
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector('.new-session .composer-file')) return;
+        seen.disconnect();
+        const box = document.querySelector<HTMLTextAreaElement>('#ns-prompt')!;
+        resolve({ text: box.value, caret: box.selectionStart });
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+  });
+  await dialog.locator('.ns-prompt input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes.') });
+  const atTile = await page.evaluate(() => (window as any).atTile);
+  assert.deepEqual(atTile, { text: 'Read @notes.txt please', caret: 'Read @notes.txt '.length });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: New session goes to the session at once; its first message and its file follow it there', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 900 } });
   let releaseSend = () => {};
