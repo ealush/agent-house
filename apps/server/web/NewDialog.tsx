@@ -455,11 +455,19 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     setPrompt((t) => {
       const i = Math.min(at ?? t.length, t.length);
       const pad = i > 0 && !/\s/.test(t[i - 1]) ? ' ' : '';
-      const caret = i + pad.length + tokens.length + 1;
-      requestAnimationFrame(() => promptArea.current?.setSelectionRange(caret, caret));
+      placedCaret.current = i + pad.length + tokens.length + 1;
       return `${t.slice(0, i)}${pad}${tokens}${t[i] === ' ' ? '' : ' '}${t.slice(i)}`;
     });
   }
+  // The caret after the tokens, in the commit that put them there: a frame later it could land on
+  // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
+  const placedCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const caret = placedCaret.current;
+    if (caret === null) return;
+    placedCaret.current = null;
+    promptArea.current?.setSelectionRange(caret, caret);
+  }, [prompt]);
   /** A file taken off: its chip goes with it. */
   function removeFile(id: number) {
     const file = files.find((f) => f.id === id);

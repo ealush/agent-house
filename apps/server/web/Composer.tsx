@@ -220,12 +220,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setText((t) => {
       const i = Math.min(at ?? t.length, t.length);
       const pad = i > 0 && !/\s/.test(t[i - 1]) ? ' ' : '';
-      const next = `${t.slice(0, i)}${pad}${tokens}${t[i] === ' ' ? '' : ' '}${t.slice(i)}`;
-      const caret = i + pad.length + tokens.length + 1;
-      requestAnimationFrame(() => area.current?.setSelectionRange(caret, caret));
-      return next;
+      placedCaret.current = i + pad.length + tokens.length + 1;
+      return `${t.slice(0, i)}${pad}${tokens}${t[i] === ' ' ? '' : ' '}${t.slice(i)}`;
     });
   }
+  // The caret after the tokens, in the commit that put them there: a frame later it could land on
+  // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
+  const placedCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const caret = placedCaret.current;
+    if (caret === null) return;
+    placedCaret.current = null;
+    area.current?.setSelectionRange(caret, caret);
+  }, [text]);
   const [snippets, setSnippets] = useState(() => snippetsBy.get(target) ?? []);
   function editSnippets(uid: string, edit: (list: Snippet[]) => Snippet[]) {
     const next = edit(snippetsBy.get(uid) ?? []);
