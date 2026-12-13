@@ -299,6 +299,7 @@ function next() {
   if (prompt.trim() === '/wide') return wideCode();
   if (prompt.trim() === '/table') return tableReply();
   if (prompt.trim() === '/chips') return chipLines();
+  if (prompt.trim() === '/quote') return quoteReply();
   const sub = /^\/delegate(?:\s+(\d+))?$/.exec(prompt);
   if (sub) return delegate(sub[1] ? Number(sub[1]) : 60);
   const long = /^\/(stream|burst|stubborn|long)(?:\s+(\d+))?$/.exec(prompt);
@@ -542,6 +543,20 @@ function tableReply() {
   clock = Math.max(clock, Date.now());
   user('/table', 1);
   say('Before and after the fix:\n\n| Check | Before | After |\n|---|---:|---:|\n| p95 | 840 ms | 95 ms |\n| Cache hit rate | 12% | 97% |\n\nBoth read from the dashboard an hour apart.', 2);
+  box();
+  next();
+}
+
+/**
+ * `/quote`: a review that quotes a document right under a paragraph (no blank line between), its
+ * italic quote holding bold words and a file link, then a wide table: as a Gemini reply was
+ * (2026-12-13), whose quote the app drew as a tall empty block, its bold as "*that**".
+ */
+const QUOTE_REPLY = "Having read both [RFC.md](file:///home/me/Shared%20Notes/projects/vest/plans/22-cross-field-enforce-dependencies/RFC.md) and [technical-design.md](file:///home/me/Shared%20Notes/projects/vest/plans/22-cross-field-enforce-dependencies/technical-design.md), the picture changes significantly—and mostly **in favor** of this stack.\n\n### Executive Verdict\n\n**Yes—with one important caveat on TypeScript ergonomics, this stack stands up very well against what you originally set out to build, and actually ships well beyond V1 of the technical design.**\n\nMy earlier caveat (\"cross-field validation assertions still live in Vest `test()` callbacks, not in the schema\") turns out to be **100% aligned with the RFC's core principle**:\n> *\"The schema says **that** the two fields are related; the suite says **why and how**... The schema never encodes execution logic.\"* ([RFC.md](file:///home/me/Shared%20Notes/projects/vest/plans/22-cross-field-enforce-dependencies/RFC.md#L87))\n\nIn fact, where [technical-design.md](file:///home/me/Shared%20Notes/projects/vest/plans/22-cross-field-enforce-dependencies/technical-design.md#L332-L348) scoped V1 strictly to `describe()` metadata and deferred `suite.changed()` and planning to a future RFC (Phase 5), this stack delivers the **entire vertical slice**: schema declaration → graph resolution → concrete planner (`resolveAffected`) → `suite.changed()` → `describeSuite()` → TanStack Form integration → packed ESM/CJS consumer verification.\n\n---\n\n### 1. Scorecard: RFC & Technical Design vs. `r8/*` Stack\n\n| Dimension | Original RFC / Technical Design | What the `r8/*` Stack Shipped | Verdict |\n|---|---|---|---|\n| **Core rationale** | Move declarative topology into schema; keep assertions/async/warnings in suite; useful to Vest itself, not just AI metadata | Exact boundary preserved; Vest runtime consumes it directly via `suite.changed()`, and `schema.describe()` + `describeSuite()` expose JSON for tools/agents | **Exceeds plan** |\n| **Colocated inline syntax** | `confirmPassword: enforce.string().dependsOn($ => $.password)` | `confirm: enforce.isString().dependsOn($ => $('password'))` (non-mutating, reusable rule constants work safely) | **Adapted (better for TS, slight ergonomics tradeoff)** |\n| **Scoped `$` + `$.root`, no `$.parent`** | Local by default, `$.root` escape, `$.parent` deferred | Exact match: `$('field')`, `$('a', 'b')`, `$.root('field')`; `$.parent` omitted | **Exact match** |\n| **RFC's 10 acceptance cases** | 1–9: flat, multi-source, reusable nested rebase, array same-item, root escape, nested arrays, cycles, optional section, suite-only async. 10: `revalidates()` alias | **9 of 10 shipped & tested as executable docs contracts** ([docsExamples.test.ts](file:///home/me/code/vest/packages/vest/src/suite/__tests__/docsExamples.test.ts)). #10 (`revalidates`) intentionally omitted | **Strong match** (RFC open questions itself said *\"Add `revalidates` now? No\"*) |\n| **Graph semantics** | Single directed graph (`source → target`, `effect: 'invalidate'`), non-transitive (1 hop), cycles valid, positional/structural item identity, never touches `~standard` | Exact match ([relationshipGraph.ts](file:///home/me/code/vest/packages/n4s/src/relationshipGraph.ts), [relationshipPlanner.ts](file:///home/me/code/vest/packages/n4s/src/relationshipPlanner.ts)) | **Exact match** |\n| **`only()` isolation & `changed()`** | Keep `only()` untouched; `changed()` separate (deferred to Phase 5) | `only()` untouched; full `suite.changed()` shipped with partial top-level schema validation + partial output types | **Exceeds plan** |\n| **Runtime validation & hints** | Early `EnforceSchemaError` with `\"Did you mean ...?\"` | Throws `EnforceSchemaError` at `create()` / `describe()` with typo suggestions **and** `$.root(...)` hints when a local ref matches a t… (7725 more characters)";
+function quoteReply() {
+  clock = Math.max(clock, Date.now());
+  user('/quote', 1);
+  say(QUOTE_REPLY, 2);
   box();
   next();
 }

@@ -836,6 +836,36 @@ final class ConversationLayoutUITests: XCTestCase {
         app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
     }
 
+    /// 40. A quote right under a paragraph, its italic holding bold words and a file link (a Gemini
+    /// reply, 2026-12-13), is as tall as its words, and its bold is bold: no stray stars.
+    func test40AQuoteIsAsTallAsItsWords() async throws {
+        try await host.send(Self.main, ["/quote"])
+        open(Self.main)
+        settle(2)
+        keyboardDown()
+        // Its top on screen, however tall it is.
+        func quote() -> XCUIElement? {
+            app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says")).allElementsBoundByIndex
+                .last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
+        }
+        var found = quote()
+        for _ in 0..<12 where found == nil {
+            transcript.swipeDown()
+            settle(0.6)
+            found = quote()
+        }
+        let words = try XCTUnwrap(found, "the quote never came on screen")
+        settle(1)
+        keep("quote")
+        let shown = words.value as? String ?? ""
+        XCTAssertFalse(shown.contains("**"), "the quote's bold is drawn as stars: \(shown)")
+        XCTAssertTrue(shown.contains("The schema says that the two fields"), "the quote's words: \(shown)")
+        XCTAssertLessThan(words.frame.height, 200, "the quote's words are \(words.frame.height) pt tall")
+        let after = app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "In fact, where")).firstMatch
+        XCTAssertTrue(after.waitForExistence(timeout: 3), "the paragraph after the quote isn't there")
+        XCTAssertLessThan(after.frame.minY - words.frame.maxY, 60, "a gap of \(after.frame.minY - words.frame.maxY) pt under the quote")
+    }
+
     /// The prose on screen whose words contain these.
     private func shownWords(_ containing: String) -> XCUIElement? {
         app.textViews.matching(NSPredicate(format: "value CONTAINS %@", containing)).allElementsBoundByIndex
