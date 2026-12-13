@@ -105,3 +105,39 @@ test('latest models, settings, resume commands and newly promoted harnesses are 
     assert.equal(byId(id).feed, id, `${id} feed wired`);
   }
 });
+
+test('Codex without models_cache.json lists the preset lineup, with your configured model, not that model alone', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { withCatalog } = await import('./catalog.ts');
+  const home = mkdtempSync(join(tmpdir(), 'ah-codex-catalog-'));
+  const saved = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  t.after(() => {
+    if (saved === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = saved;
+    rmSync(home, { recursive: true, force: true });
+  });
+  const codex = byId('codex');
+  const lineup = codex.models!.map((m) => m.id);
+
+  // A model the preset lists: the lineup as is, that model marked default.
+  writeFileSync(join(home, 'config.toml'), 'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\n');
+  const listed = await withCatalog({ ...codex, id: 'codex-no-cache-listed' });
+  assert.deepEqual(listed.models?.map((m) => m.id), lineup);
+  assert.equal(listed.defaultModel, 'gpt-6.1-sol');
+  assert.equal(listed.defaultEffort, 'high');
+  assert.deepEqual(listed.models?.filter((m) => m.isDefault).map((m) => m.id), ['gpt-6.1-sol']);
+
+  // A model it doesn't: on top of the lineup.
+  writeFileSync(join(home, 'config.toml'), 'model = "gpt-9-private"\n');
+  const extra = await withCatalog({ ...codex, id: 'codex-no-cache-extra' });
+  assert.deepEqual(extra.models?.map((m) => m.id), ['gpt-9-private', ...lineup]);
+
+  // With a cache, Codex's own list wins over the preset's.
+  writeFileSync(join(home, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', priority: 1 }] }));
+  writeFileSync(join(home, 'config.toml'), 'model = "gpt-6.2-sol"\n');
+  const cached = await withCatalog({ ...codex, id: 'codex-with-cache' });
+  assert.deepEqual(cached.models?.map((m) => m.id), ['gpt-6.2-sol']);
+});
