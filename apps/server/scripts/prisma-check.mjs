@@ -47,7 +47,8 @@ try {
     if (m[1]) for (const suffix of ['config', 'content', 'data', 'docsize', 'idx']) raw.add(`${m[2]}_${suffix}`);
   }
 
-  const script = prisma('migrate', 'diff', '--from-migrations', migrations, '--to-schema-datamodel', schema, '--shadow-database-url', `file:${join(tmp, 'shadow.db')}`, '--script');
+  // Prisma 7: `--to-schema` (was `--to-schema-datamodel`); SQLite replays the migrations without a shadow database.
+  const script = prisma('migrate', 'diff', '--from-migrations', migrations, '--to-schema', schema, '--script');
   const statements = script.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('--') && !/^PRAGMA foreign_keys=(on|off);$/i.test(l));
   const drift = statements.filter((s) => !(/^DROP TABLE "(\w+)";$/.test(s) && raw.has(s.match(/^DROP TABLE "(\w+)";$/)[1])));
   if (drift.length) {

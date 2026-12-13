@@ -10,7 +10,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { hostName } from './host.ts';
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
 

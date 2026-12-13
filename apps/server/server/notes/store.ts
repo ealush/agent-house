@@ -8,7 +8,7 @@
 // merged or overwritten silently. A retried write (same `writeId` and the same text, title
 // and project) gets the same answer; the same id with anything else is a new write, checked
 // like one. Deleting leaves a tombstone, so a device that was offline can't bring a note back.
-import type { PrismaClient, Note } from '@prisma/client';
+import type { PrismaClient, Note } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
 
 /** A note as the API shows it. Times are seconds since the epoch, as everywhere in ah. */

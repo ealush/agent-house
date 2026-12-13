@@ -4,7 +4,7 @@
 // (sessions, sending, notifications) comes in as narrow callbacks from main.ts.
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import type { PrismaClient, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '@prisma/client';
+import type { PrismaClient, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../../generated/prisma/client.ts';
 import { mainRepo } from '../git.ts';
 import { expandHome } from '../config.ts';
 import type { SideChatStore } from '../sidechat.ts';

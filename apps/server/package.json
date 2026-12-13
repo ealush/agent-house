@@ -18,7 +18,7 @@
     "test:security": "node --import ./test/scratch.ts --test test/security/*.test.ts",
     "test:ui": "node --import ./test/scratch.ts --test --test-concurrency=1 test/ui/*.test.ts",
     "prisma:check": "node scripts/prisma-check.mjs",
-    "postinstall": "prisma generate --schema prisma/schema.prisma && node scripts/node-pty-helper.mjs"
+    "postinstall": "prisma generate && node scripts/node-pty-helper.mjs"
   },
   "engines": {
     "node": ">=23.6",
@@ -26,7 +26,8 @@
   },
   "dependencies": {
     "@fontsource-variable/rubik": "^5.3.0",
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@simplewebauthn/server": "^14.0.3",
     "node-pty": "^1.1.0",
     "web-push": "^3.6.7",
@@ -51,7 +52,7 @@
     "axe-core": "4.14.1",
     "mermaid": "12.3.0",
     "playwright-core": "1.65.2",
-    "prisma": "^6.19.3",
+    "prisma": "^7.10.1",
     "react": "^19.3.1",
     "react-aria-components": "1.22.1",
     "react-dom": "^19.3.1",

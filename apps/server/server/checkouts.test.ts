@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import { sqliteAdapter } from './sqliteAdapter.ts';
+import { PrismaClient } from '../generated/prisma/client.ts';
 import {
   CheckoutError,
   allocatePortBlock,
@@ -35,8 +36,7 @@ function makeRepo(parent: string, name = 'repo'): string {
 }
 
 async function makeDb(dir: string): Promise<PrismaClient> {
-  const url = `file:${join(dir, 'test.db')}`;
-  const db = new PrismaClient({ datasources: { db: { url } } });
+  const db = new PrismaClient({ adapter: sqliteAdapter(join(dir, 'test.db')) });
   await db.$executeRawUnsafe(`
     CREATE TABLE "Checkout" (
       "id" TEXT NOT NULL PRIMARY KEY,

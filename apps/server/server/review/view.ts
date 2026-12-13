@@ -3,7 +3,7 @@
 // database has them), the sessions and GitHub's stacks (as last fetched), and derives
 // the view; ReviewService.view() reads those and calls it. The mappers from stored rows
 // to their views live here too, so this module needs nothing from the service.
-import type { ReviewDecision, ReviewDispatch, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '@prisma/client';
+import type { ReviewDecision, ReviewDispatch, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../../generated/prisma/client.ts';
 import type { Checks, MergeMethod, NativeStack } from './gh.ts';
 import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';

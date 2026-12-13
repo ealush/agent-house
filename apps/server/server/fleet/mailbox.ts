@@ -1,7 +1,7 @@
 // Durable cross-session asynchronous mailbox (SQLite via PrismaClient port).
 // Pure core + passed-in PrismaClient: zero ambient I/O.
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient, MailboxMessage as MessageRow } from '@prisma/client';
+import type { PrismaClient, MailboxMessage as MessageRow } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
 
 export type MailKind = 'message' | 'directive' | 'report' | 'blocker' | 'handoff';

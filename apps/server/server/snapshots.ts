@@ -3,7 +3,7 @@
 // of what was captured: one row per snapshot, keyed by session uid with no
 // foreign key, so rows outlive the session's own record on purpose (the
 // retention pass in core.ts is what prunes them).
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
 
 export type SnapshotInfo = {

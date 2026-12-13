@@ -16,7 +16,7 @@
 //
 // waiting_capacity → scheduled → resuming → resolved
 // recoverable (auto off) · needs_user (credentials) · failed (attempts spent) · stopped (you)
-import type { PrismaClient, Recovery as Row } from '@prisma/client';
+import type { PrismaClient, Recovery as Row } from '../../generated/prisma/client.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { conversationKey } from '../registry.ts';

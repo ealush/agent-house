@@ -85,6 +85,10 @@ test('with recovery off: it says what happened and waits; retry now, pause and c
     assert.equal(count(log, CONT), 0, 'off: nothing sent on its own');
     assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'pause' } })).json().recovery.state, 'stopped');
     assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'resume' } })).json().recovery.state, 'waiting_capacity');
+    // Retry decides from the last pass, and a window reads busy for 5 s after a message goes
+    // in (core's submit grace): wait for a pass that says it stopped, not for a clock that
+    // only passes when the passes fall right.
+    await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.status !== 'busy', 15000, 'stopped at the limit');
     const retried = await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'retry' } });
     assert.equal(retried.status, 200, retried.body);
     await until(async () => count(log, CONT) === 1, 15000, 'retried at your word');

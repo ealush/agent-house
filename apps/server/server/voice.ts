@@ -6,7 +6,7 @@
 // The other way round, a reading subscription (an OpenAI-style /audio/speech
 // endpoint: Groq's Orpheus) reads an agent's message aloud for a device, a short
 // piece at a time.
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
 import { HttpError } from './http.ts';
 import { SideChatError, providerMessage, type SideChatStore, type Subscription } from './sidechat.ts';

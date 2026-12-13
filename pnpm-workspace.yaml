@@ -4,6 +4,7 @@ packages:
 
 allowBuilds:
   '@prisma/client': true
+  better-sqlite3: true
   '@prisma/engines': true
   node-pty: true
   prisma: true

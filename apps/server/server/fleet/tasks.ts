@@ -1,7 +1,7 @@
 // Durable fleet work ledger (SQLite via PrismaClient port): tracks tasks, assignments,
 // dependencies, verification commands and results outside any single agent's context window.
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient, FleetTask as TaskRow } from '@prisma/client';
+import type { PrismaClient, FleetTask as TaskRow } from '../../generated/prisma/client.ts';
 import { FleetError } from './mailbox.ts';
 
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
