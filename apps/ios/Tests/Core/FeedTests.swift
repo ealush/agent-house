@@ -223,6 +223,18 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(shown.map(\.answer) == ["Warn", "Only ah's"])
 }
 
+@Test func anOptionWithACommaInItsLabelIsShownPicked() {
+    // The owner's question (2026-12-13): "Answer: Yes, all of it (Recommended)", every circle empty.
+    let one = AnsweredQuestion(question: "Go ahead?", choices: ["Yes, all of it (Recommended)", "Yes, plus CI secrets", "Only the layout PR"], descriptions: [nil, nil, nil], answer: "Yes, all of it (Recommended)")
+    #expect(one.pickedLabels == ["Yes, all of it (Recommended)"])
+    #expect(one.picked("Yes, all of it (Recommended)") && !one.picked("Yes, plus CI secrets"))
+    // Several picks, joined by ", " like the labels' own commas, with words typed among them.
+    let several = AnsweredQuestion(question: "Which?", choices: ["Red", "Red, Green", "Blue"], descriptions: [nil, nil, nil], answer: "Red, Green, Docs, today, Blue")
+    #expect(several.pickedLabels == ["Red, Green", "Blue"])
+    let none = AnsweredQuestion(question: "Which?", choices: ["Red", "Blue"], descriptions: [nil, nil], answer: nil)
+    #expect(none.pickedLabels.isEmpty)
+}
+
 @Test func aPlanUpForApprovalReadsAsThePlan() {
     let plan = ToolCall(id: "p", name: "ExitPlanMode", args: ["plan": .string("## Move sessions to Postgres\n\n1. Add a table\n2. Use it")])
     let waiting = ToolPresentation(call: plan, result: nil, awaiting: true)
