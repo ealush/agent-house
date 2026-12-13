@@ -1,7 +1,7 @@
 // The stack view, derived from rows: no database, no gh, no git.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ReviewDispatch, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '@prisma/client';
+import type { ReviewDispatch, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../generated/prisma/client.ts';
 import { buildStackView, label, type StackContext, type StackRows } from './review/view.ts';
 import type { SessionLite } from './review/service.ts';
 

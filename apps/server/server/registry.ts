@@ -6,7 +6,7 @@
 // SQLite as the durable backing: one ah.db per host, written fire-and-forget.
 import { hostName } from './host.ts';
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
 
 /** "Saved" (history only) is not a registry state: those come from transcript discovery. */

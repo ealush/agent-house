@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
-import type { PrismaClient, Migration as Row } from '@prisma/client';
+import type { PrismaClient, Migration as Row } from '../../generated/prisma/client.ts';
 import type { Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';

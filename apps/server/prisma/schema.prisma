@@ -8,13 +8,19 @@
 // cannot model FTS5, so they exist only in the migration SQL and in raw
 // queries in server/search.ts; the search.enabled flag lives in Setting.
 
+// Prisma 7's client, generated as TypeScript the server runs directly (Node strips the types):
+// ESM, `.ts` files importing each other by `.ts`. Into generated/prisma (not committed), by
+// `prisma generate` at install. The database's URL is in prisma.config.ts.
 generator client {
-  provider = "prisma-client-js"
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
 }
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 model Session {

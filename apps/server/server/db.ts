@@ -7,7 +7,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../generated/prisma/client.ts';
+import { sqliteAdapter } from './sqliteAdapter.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -15,8 +16,13 @@ export function defaultDbPath(): string {
   return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'ah.db');
 }
 
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** The schema ah runs, beside its committed migrations. */
-const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'prisma', 'schema.prisma');
+const SCHEMA = join(ROOT, 'prisma', 'schema.prisma');
+/** The Prisma CLI's settings (Prisma 7): the schema, the migrations, the database's URL from DATABASE_URL. */
+const CONFIG = join(ROOT, 'prisma.config.ts');
+/** Where `prisma generate` puts the client (the schema's generator `output`). */
+const GENERATED = join(ROOT, 'generated', 'prisma');
 
 const clients = new Map<string, PrismaClient>();
 
@@ -34,7 +40,8 @@ export function getDb(path = defaultDbPath()): PrismaClient {
   let client = clients.get(path);
   if (!client) {
     prepareFile(path);
-    client = new PrismaClient({ datasourceUrl: `file:${path}` });
+    // Prisma 7 reaches SQLite through a driver adapter (better-sqlite3), not an engine of its own.
+    client = new PrismaClient({ adapter: sqliteAdapter(path) });
     clients.set(path, client);
   }
   return client;
@@ -88,11 +95,11 @@ export function modelShape(schema: string): string {
   return out.sort().join(';');
 }
 
-/** The schema the installed Prisma client was generated from (it keeps a copy beside itself). */
+/** The schema the generated Prisma client was made from (it keeps a copy inline, as a JSON string). */
 function generatedSchema(): string | null {
   try {
-    const pkg = dirname(require.resolve('@prisma/client/package.json'));
-    return readFileSync(join(pkg, '..', '..', '.prisma', 'client', 'schema.prisma'), 'utf8');
+    const match = /"inlineSchema":\s*("(?:[^"\\]|\\.)*")/.exec(readFileSync(join(GENERATED, 'internal', 'class.ts'), 'utf8'));
+    return match ? JSON.parse(match[1]) : null;
   } catch {
     return null;
   }
@@ -109,7 +116,7 @@ export async function ensureClient(): Promise<'current' | 'regenerated'> {
   if (generated === null || modelShape(generated) === modelShape(readFileSync(SCHEMA, 'utf8'))) return 'current';
   const cli = join(dirname(require.resolve('prisma/package.json')), 'build', 'index.js');
   await new Promise<void>((resolve, reject) => {
-    execFile(process.execPath, [cli, 'generate', '--schema', SCHEMA], { env: { ...process.env, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 }, (err, stdout, stderr) =>
+    execFile(process.execPath, [cli, 'generate', '--config', CONFIG], { env: { ...process.env, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 }, (err, stdout, stderr) =>
       err ? reject(new Error(`prisma generate failed: ${stderr || stdout || err.message}`)) : resolve(),
     );
   });
@@ -199,9 +206,10 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): P
     await new Promise<void>((resolve, reject) => {
       const child = execFile(
         process.execPath,
-        [cli, 'migrate', 'deploy', '--schema', schema],
+        [cli, 'migrate', 'deploy', '--config', CONFIG],
+        // The settings read the database and the schema (its migrations beside it) from here.
         // CHECKPOINT_DISABLE: no update check against Prisma's servers on every boot.
-        { env: { ...process.env, DATABASE_URL: `file:${path}`, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 },
+        { env: { ...process.env, DATABASE_URL: `file:${path}`, AH_PRISMA_SCHEMA: schema, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 },
         (err, stdout, stderr) => (err ? reject(new Error(`prisma migrate deploy failed: ${stderr || stdout || err.message}`)) : resolve()),
       );
       child.stdout?.on('data', () => {});

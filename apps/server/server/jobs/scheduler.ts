@@ -17,7 +17,7 @@
 //    re-sent on its own; you choose (retry or skip).
 // Concurrency, launches per hour and retries are bounded; retries back off with jitter.
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient, Job as JobRow, JobRun as RunRow } from '@prisma/client';
+import type { PrismaClient, Job as JobRow, JobRun as RunRow } from '../../generated/prisma/client.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';

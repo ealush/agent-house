@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { migrate as migrateRecord } from './registry.ts';
 
 /** Legacy JSON state paths (pre-Prisma), under the XDG state dir. */

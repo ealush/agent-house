@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import type { PrismaClient, Checkout as CheckoutRow } from '@prisma/client';
+import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
 import { createWorktree, removeWorktree, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';

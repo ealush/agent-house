@@ -9,7 +9,7 @@
 //  - anything ah can't see is `unknown`, not zero.
 // ah never calls a provider's private endpoints for this, and decides nothing about
 // money: the scheduler only waits on limits a provider stated.
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { conversationKey } from '../registry.ts';
 import { parseUsageLine, readFrom, type ParseState } from './ingest.ts';
 import { estimate, LIST_PRICES_AS_OF, priceOf, providerOf, type Price } from './prices.ts';

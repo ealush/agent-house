@@ -10,7 +10,7 @@
 // what it got (meta 'ah.env'), which is how Settings can name the sessions
 // that started before a change.
 import { createHash } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
 import { HttpError } from './http.ts';
 

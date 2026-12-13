@@ -5,7 +5,7 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { PrismaClient, ConversationLink as LinkRow, Conversation as ConvRow } from '@prisma/client';
+import type { PrismaClient, ConversationLink as LinkRow, Conversation as ConvRow } from '../../generated/prisma/client.ts';
 import type { LinkKind, LinkState, Limitation, PortableConversation, Strategy } from './schema.ts';
 
 export const PORTABLE_DIR = () => join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'portable');

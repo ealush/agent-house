@@ -1,6 +1,6 @@
 // Recently sent prompts, newest first, shared by every device (resend from
 // history). The table is the source of truth; memory mirrors it for sync reads.
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
 
 export type Prompt = { text: string; at: number };

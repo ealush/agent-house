@@ -12,7 +12,7 @@
 // One that may have typed some of the text, or queued it where a restart could lose it, is
 // `uncertain`: sending it again could deliver it twice.
 import { createHash } from 'node:crypto';
-import type { PrismaClient, NoteHandoff } from '@prisma/client';
+import type { PrismaClient, NoteHandoff } from '../../generated/prisma/client.ts';
 import { NoteError, noteId } from './store.ts';
 
 export type HandoffOutcome = 'delivered' | 'queued' | 'uncertain';
