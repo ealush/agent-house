@@ -93,6 +93,7 @@ struct MarkdownView: View {
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.textMenu) private var textMenu
     @Environment(\.quotesBlocks) private var quotesBlocks
+    @Environment(\.layoutDirection) private var layoutDirection
     /// The text it was parsed from, when it was (not a quote's or a list item's blocks).
     private var source: String?
 
@@ -120,7 +121,9 @@ struct MarkdownView: View {
         let blocks = linkingReviews(linkingPulls(linkingSessions(linkingMentions(self.blocks))))
         // The linking changes words, never which blocks there are.
         let sources = quotesBlocks ? source.map(Markdown.rememberedSources).flatMap { $0.count == blocks.count ? $0 : nil } : nil
-        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+        // Each block at the side its own words start from (`Bidi`): a Hebrew paragraph at the
+        // right, an English one under it at the left, however wide the stack is.
+        BlockStack(spacing: compact ? 6 : 10, container: layoutDirection) {
             if let textMenu {
                 // Selectable: prose that follows on is one text view, so a drag selects across it.
                 ForEach(Array(Self.runs(blocks).enumerated()), id: \.offset) { _, entry in
@@ -229,11 +232,14 @@ private struct BlockView: View {
     /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
     var source: MarkdownSource?
     @Environment(\.theme) private var theme
+    /// The direction of the place it's in (before its own, `readingDirection`, is applied).
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         content.background {
             if let source, source.items.isEmpty, block != .rule { QuoteMark(source: source.text) }
         }
+        .readingDirection(Bidi.direction(block))
     }
 
     @ViewBuilder
@@ -241,7 +247,7 @@ private struct BlockView: View {
         switch block {
         case .heading(let level, let inlines):
             let style: Font.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
-            Text(InlineText.attributed(inlines, theme: theme, style: style))
+            Text(InlineText.attributed(inlines, theme: theme, style: style, isolating: Bidi.direction(inlines) == .rightToLeft))
                 .font(level <= 2 ? .ah(style).bold() : .ah(style))
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
@@ -253,7 +259,7 @@ private struct BlockView: View {
             if Diagram.isMermaid(language) {
                 DiagramView(source: text)
             } else {
-                CodeBlockView(code: text, language: language)
+                CodeBlockView(code: text, language: language, direction: Bidi.codeDirection(language: language, text: text))
             }
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
@@ -263,8 +269,9 @@ private struct BlockView: View {
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
         case .list(let ordered, let start, let items):
-            VStack(alignment: .leading, spacing: 6) {
+            BlockStack(spacing: 6, container: Bidi.direction(block).map(LayoutDirection.init) ?? layoutDirection) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    // Each item reads its own way, its marker at the side it starts from.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if let task = item.task {
                             Image(systemName: task ? "checkmark.square.fill" : "square")
@@ -278,6 +285,7 @@ private struct BlockView: View {
                     .background {
                         if let items = source?.items, items.indices.contains(index) { QuoteMark(source: items[index]) }
                     }
+                    .readingDirection(Bidi.direction(item))
                 }
             }
         case .table(let header, let alignments, let rows):
@@ -303,9 +311,10 @@ private struct ParagraphView: View {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
                 if !words.isEmpty { SelectableProse(blocks: [.paragraph(words)], menu: textMenu) }
             } else {
-                InlineText.text(inlines, theme: theme)
+                let direction = Bidi.direction(inlines)
+                InlineText.text(inlines, theme: theme, direction: direction)
                     .foregroundStyle(theme.text2)
-                    .textRenderer(MentionChipRenderer(font: AhType.uiFont(.body), tint: theme.accent))
+                    .textRenderer(MentionChipRenderer(font: AhType.uiFont(.body), tint: theme.accent, rightToLeft: direction == .rightToLeft))
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
@@ -318,11 +327,75 @@ private struct ParagraphView: View {
     }
 }
 
+extension LayoutDirection {
+    init(_ direction: TextDirection) {
+        self = direction == .rightToLeft ? .rightToLeft : .leftToRight
+    }
+}
+
+/// The direction a block's words read in, which `BlockStack` places it by.
+private struct BlockDirectionKey: LayoutValueKey {
+    static let defaultValue: TextDirection? = nil
+}
+
+extension View {
+    /// Draws this content in its words' own direction (`Bidi`): right-to-left content
+    /// right-aligned, its list markers, quote bar and indents mirrored; and tells a `BlockStack`
+    /// which side to place it at. nil keeps the place's own direction.
+    @ViewBuilder func readingDirection(_ direction: TextDirection?) -> some View {
+        if let direction {
+            environment(\.layoutDirection, LayoutDirection(direction)).layoutValue(key: BlockDirectionKey.self, value: direction)
+        } else {
+            self
+        }
+    }
+}
+
+/// Blocks one under another, as a leading `VStack` stacks them, but each at the side its own
+/// words start from: a Hebrew paragraph narrower than the stack sits at its right, an English
+/// one under it at its left. The stack is as wide as its widest block (a bubble hugs its words).
+struct BlockStack: Layout {
+    var spacing: CGFloat
+    /// The stack's own direction, which a block of no direction (`readingDirection(nil)`) keeps.
+    var container: LayoutDirection
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        for (i, view) in subviews.enumerated() {
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            width = max(width, size.width)
+            height += size.height + (i > 0 ? spacing : 0)
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (i, view) in subviews.enumerated() {
+            if i > 0 { y += spacing }
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            // SwiftUI mirrors a layout's placements in a right-to-left place, so its leading side
+            // is always minX here: a block reading against the stack's way goes to the far side.
+            let against = view[BlockDirectionKey.self].map { LayoutDirection($0) != container } ?? false
+            let x = against ? bounds.maxX - size.width : bounds.minX
+            view.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+            y += size.height
+        }
+    }
+}
+
 enum InlineText {
     /// Inline runs as one `Text`, its @files marked for `MentionChipRenderer` to draw their
     /// chips (a mark a `Text` carries, not an attributed string).
-    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body) -> Text {
-        guard inlines.contains(where: mentions) else { return Text(attributed(inlines, theme: theme, style: style)) }
+    ///
+    /// `direction`: the paragraph's (`Bidi.direction`). In a right-to-left one, code and each
+    /// chip are isolated runs of their own (so `foo.bar()` and a path keep their order), and the
+    /// room at a chip's sides is made by the letters outside it: its own last letter, kerned, sits
+    /// at whichever side its own words end.
+    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil) -> Text {
+        let rtl = direction == .rightToLeft
+        guard inlines.contains(where: mentions) else { return Text(attributed(inlines, theme: theme, style: style, isolating: rtl)) }
         enum Part {
             case words(AttributedString)
             case chip(AttributedString)
@@ -337,16 +410,16 @@ enum InlineText {
                 words.backgroundColor = nil
                 parts.append(.chip(words))
             case .emphasis(let children) where children.contains(where: mentions):
-                parts.append(.text(text(children, theme: theme, style: style).italic()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction).italic()))
             case .strong(let children) where children.contains(where: mentions):
-                parts.append(.text(text(children, theme: theme, style: style).bold()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction).bold()))
             case .strike(let children) where children.contains(where: mentions):
-                parts.append(.text(text(children, theme: theme, style: style).strikethrough()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction).strikethrough()))
             default:
                 if case .words(let before) = parts.last {
-                    parts[parts.count - 1] = .words(before + attributed(inline, theme: theme, style: style))
+                    parts[parts.count - 1] = .words(before + attributed(inline, theme: theme, style: style, isolating: rtl))
                 } else {
-                    parts.append(.words(attributed(inline, theme: theme, style: style)))
+                    parts.append(.words(attributed(inline, theme: theme, style: style, isolating: rtl)))
                 }
             }
         }
@@ -369,7 +442,18 @@ enum InlineText {
                 before[last..<before.endIndex].kern = (before[last..<before.endIndex].kern ?? 0) + room(before.characters.last)
                 parts[i - 1] = .words(before)
             }
-            if i + 1 < parts.count, case .words(let next) = parts[i + 1] {
+            if rtl {
+                // Right to left, its last letter may be at either end of it (a path reads from the
+                // left inside a Hebrew sentence): the letter after it is kerned instead, which
+                // stands what follows off its far side.
+                if i + 1 < parts.count, case .words(var next) = parts[i + 1], !next.characters.isEmpty {
+                    let first = next.characters.startIndex
+                    let end = next.characters.index(after: first)
+                    next[first..<end].kern = (next[first..<end].kern ?? 0) + reach
+                    parts[i + 1] = .words(next)
+                }
+                after[i] = 0
+            } else if i + 1 < parts.count, case .words(let next) = parts[i + 1] {
                 after[i] = room(next.characters.first)
             } else {
                 after[i] = reach
@@ -380,6 +464,9 @@ enum InlineText {
             let piece: Text
             switch part {
             case .words(let words): piece = Text(words)
+            case .chip(let words) where rtl && !words.characters.isEmpty:
+                // Isolated, in its own words' direction (FSI … PDI), its letters unkerned.
+                piece = Text("\(Text(verbatim: Bidi.firstStrongIsolate))\(Text(words).customAttribute(MentionChipAttribute()))\(Text(verbatim: Bidi.popIsolate))")
             case .chip(let words) where !words.characters.isEmpty:
                 // Its last letter apart, kerned, and marked so: the renderer ends the chip short of that.
                 let last = words.characters.index(before: words.endIndex)
@@ -406,38 +493,45 @@ enum InlineText {
 
     /// Inline runs as one attributed string: links tappable, code monospaced. `style` is the
     /// text style the run is drawn in, so code sits at the size of the words around it.
-    static func attributed(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body) -> AttributedString {
+    /// `isolating`: in a right-to-left paragraph, code is an isolated left-to-right run (LRI … PDI)
+    /// and a link a run in its own words' direction (FSI … PDI).
+    static func attributed(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, isolating: Bool = false) -> AttributedString {
         var out = AttributedString()
-        for inline in inlines { out += attributed(inline, theme: theme, style: style) }
+        for inline in inlines { out += attributed(inline, theme: theme, style: style, isolating: isolating) }
         return out
     }
 
-    static func attributed(_ inline: MarkdownInline, theme: Theme, style: Font.TextStyle = .body) -> AttributedString {
+    static func attributed(_ inline: MarkdownInline, theme: Theme, style: Font.TextStyle = .body, isolating: Bool = false) -> AttributedString {
         switch inline {
         case .text(let s):
             return AttributedString(s.replacingOccurrences(of: "\n", with: " "))
         case .code(let s):
             // ah's mono a point under the text (it runs wider than Rubik), brighter than the
             // prose around it: SF Mono at body size stood a size above the sentence.
-            var a = AttributedString(s)
+            var a = AttributedString(isolating ? Bidi.leftToRightIsolate + s + Bidi.popIsolate : s)
             a.font = .ahMono(style)
             a.foregroundColor = theme.text
             a.backgroundColor = theme.raised
             return a
         case .emphasis(let children):
-            var a = attributed(children, theme: theme, style: style)
+            var a = attributed(children, theme: theme, style: style, isolating: isolating)
             a.inlinePresentationIntent = .emphasized
             return a
         case .strong(let children):
-            var a = attributed(children, theme: theme, style: style)
+            var a = attributed(children, theme: theme, style: style, isolating: isolating)
             a.inlinePresentationIntent = .stronglyEmphasized
             return a
         case .strike(let children):
-            var a = attributed(children, theme: theme, style: style)
+            var a = attributed(children, theme: theme, style: style, isolating: isolating)
             a.strikethroughStyle = .single
             return a
+        case .link(let text, let url) where isolating && MentionChip.isChip(url):
+            var a = AttributedString(Bidi.firstStrongIsolate)
+            a += attributed(.link(text: text, url: url), theme: theme, style: style)
+            a += AttributedString(Bidi.popIsolate)
+            return a
         case .link(let text, let url):
-            var a = attributed(text, theme: theme, style: style)
+            var a = attributed(text, theme: theme, style: style, isolating: isolating)
             if let target = URL(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "") {
                 a.link = target
                 a.foregroundColor = theme.accent
@@ -541,14 +635,14 @@ private struct TableBlock: View {
     @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
-            Text(InlineText.attributed(inlines, theme: theme, style: .callout))
+            Text(InlineText.attributed(inlines, theme: theme, style: .callout, isolating: Bidi.direction(inlines) == .rightToLeft))
                 .background { mark(inlines, row: row, column: column) }
                 .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
                 if words.contains(where: { !$0.plain.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                    Text(InlineText.attributed(words, theme: theme, style: .callout))
+                    Text(InlineText.attributed(words, theme: theme, style: .callout, isolating: Bidi.direction(words) == .rightToLeft))
                         .background { mark(words, row: row, column: column) }
                 }
                 ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
@@ -581,6 +675,9 @@ struct CodeBlockView: View {
     var tone: Tone = .plain
     /// What Run types when the block shows more than the command: a tool's, under its `$ `.
     var command: String?
+    /// The way its lines read: code, a command and a tool's output left to right; a fence of
+    /// words in Hebrew or Arabic from the right (`Bidi.codeDirection`). Its buttons stay put.
+    var direction: TextDirection = .leftToRight
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
     @Environment(\.selectsAcross) private var selectsAcross
@@ -612,6 +709,7 @@ struct CodeBlockView: View {
                         .padding(.trailing, 4)
                         .padding(.vertical, 11)
                 }
+                .environment(\.layoutDirection, LayoutDirection(direction))
                 if let runs, let snippetRun {
                     Button {
                         Haptics.tap()
@@ -643,6 +741,8 @@ struct CodeBlockView: View {
         .overlay(alignment: .leading) {
             if tone == .command { RoundedRectangle(cornerRadius: 1.5).fill(theme.run.opacity(0.6)).frame(width: 3) }
         }
+        // Code is laid out left to right wherever it is (a Hebrew list's item, a quote).
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     /// The code: selectable by itself, or marked for the row's selection (`selectsAcross`), which

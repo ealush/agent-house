@@ -15,7 +15,7 @@
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
 // leaves it working, and ah answers did_not_stop (for the tray saying why it wasn't sent); /media sends attachments (pictures, a clip, a recording, a PDF, a log) as the app's
 // composer would, then a picture pasted into the terminal and one the agent reads; /recording links a clip it left in
-// ~/Videos as a file:// URL, as agents do (the app plays it); /pull links a pull request in review (a chip that opens it); /chips writes "#N" chips mid-line and starting lines; /wide answers with a code block wider than the message; /report writes a review to a Markdown file beside its
+// ~/Videos as a file:// URL, as agents do (the app plays it); /pull links a pull request in review (a chip that opens it); /chips writes "#N" chips mid-line and starting lines; /wide answers with a code block wider than the message; /rtl sends a message in Hebrew and answers in Hebrew and Arabic; /report writes a review to a Markdown file beside its
 // evidence and links it the same way (the app reads it as a page). A folder holding `.demo-untrusted` opens on the
 // folder-trust picker, as Claude Code does in a folder it hasn't been trusted in; trusting it removes the mark.
 // A folder holding `.demo-deaf` loses every Enter: what's typed stays typed and never goes in, as a
@@ -300,6 +300,7 @@ function next() {
   if (prompt.trim() === '/table') return tableReply();
   if (prompt.trim() === '/chips') return chipLines();
   if (prompt.trim() === '/quote') return quoteReply();
+  if (prompt.trim() === '/rtl') return rightToLeft();
   const sub = /^\/delegate(?:\s+(\d+))?$/.exec(prompt);
   if (sub) return delegate(sub[1] ? Number(sub[1]) : 60);
   const long = /^\/(stream|burst|stubborn|long)(?:\s+(\d+))?$/.exec(prompt);
@@ -557,6 +558,51 @@ function quoteReply() {
   clock = Math.max(clock, Date.now());
   user('/quote', 1);
   say(QUOTE_REPLY, 2);
+  box();
+  next();
+}
+
+/**
+ * `/rtl`: a message in Hebrew and a reply in Hebrew and Arabic: paragraphs, a heading, a list (one
+ * item in English), a quote, inline code and an @file chip mid-sentence, a code block holding a
+ * Hebrew string, a plain block of Hebrew words and a table, then an English paragraph. Each block
+ * reads its own way (the app's and the web's `dir="auto"`).
+ */
+function rightToLeft() {
+  clock = Math.max(clock, Date.now());
+  user('/rtl', 1);
+  user('אפשר לסכם את השינויים ב @src/router.ts? תודה!\n\nAnd one line in English.', 1);
+  say([
+    '## סיכום',
+    '',
+    'הקובץ @src/router.ts מגדיר את הנתיבים. הפונקציה `routes[\'/\']` מחזירה את `Dashboard`, ועכשיו גם את מסך הפתיחה (3 שלבים).',
+    '',
+    'مرحبا! هذا سطر باللغة العربية، مع `npm run dev` في وسطه، ثم الملف @README.md.',
+    '',
+    '- שלב ראשון: לתת שם לסביבת העבודה',
+    '- שלב שני: להזמין חבר צוות',
+    '- Step three: connect a repository',
+    '',
+    '> המסך מופיע רק בסביבת עבודה חדשה, ונעלם אחרי השלב האחרון.',
+    '>',
+    '> It shows only once.',
+    '',
+    '```ts',
+    "const greeting = 'שלום עולם'; // ברכה",
+    '```',
+    '',
+    '```',
+    'שורה ראשונה של טקסט',
+    'שורה שנייה, עם 42 מספרים.',
+    '```',
+    '',
+    '| שלב | מצב |',
+    '|---|---|',
+    '| שם | הושלם |',
+    '| הזמנה | בתהליך |',
+    '',
+    'And back to English: the welcome flow is done.',
+  ].join('\n'), 2);
   box();
   next();
 }

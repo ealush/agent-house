@@ -116,7 +116,7 @@ premium look:
 The design system is the source for DS-2 to DS-6; implementing it replaces
 `styles.css` + `site-theme.css` with one token file (A-17).
 
-## DS-9 · Right-to-left text — shipped (web)
+## DS-9 · Right-to-left text — shipped
 
 Hebrew, Arabic, Persian and every other right-to-left script read as they are
 written, in what people and agents write; the chrome keeps its own direction.
@@ -140,3 +140,6 @@ written, in what people and agents write; the chrome keeps its own direction.
   session's message) are isolated in their own direction.
 
 Web: `web/bidi.ts` (`test/bidi.test.ts`, `test/ui/rtl.test.ts`).
+App: `Sources/Markdown/TextDirection.swift` (`Tests/Core/TextDirectionTests.swift`), the
+same rules in the transcript's text (`SelectableProse`, `ContentViews`), your bubbles, the
+chips and the composer (`ComposerView`); `/rtl` in the demo agent draws them all.

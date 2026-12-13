@@ -415,6 +415,16 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
             let words = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
             words.removeAttribute(.kern, range: NSRange(location: 0, length: words.length))
             let start = ink.map { $0 - words.size().width }
+            if ProseText.rightToLeft(text, at: range.location) {
+                // Right to left, nothing inside the chip is kerned (`ProseText.text`): its rects on
+                // each line are its letters' own, whichever end it starts from.
+                for line in lines {
+                    let chip = MentionChip.view(MentionChip.box(baseline: MentionChip.baseline(line, font: font), left: line.minX + bearing, right: line.maxX - bearing, font: font), tint: tint)
+                    insertSubview(chip, at: 0)
+                    chips.append(chip)
+                }
+                return
+            }
             for (i, line) in lines.enumerated() {
                 var left = i == 0 ? line.minX + bearing : line.minX
                 if lines.count == 1, let start { left = max(left, start + bearing) }
@@ -611,15 +621,28 @@ struct ProseText {
                   MentionChip.isChip(url.absoluteString),
                   let font = out.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
             let ns = out.string as NSString
+            // Right to left, its own last letter may be at either end of it (a path reads from the
+            // left inside a Hebrew sentence): the letters outside it are kerned, the one before it
+            // for the room on its right and the one after it for the room on its left.
+            let rtl = Self.rightToLeft(out, at: range.location)
+            let sides = rtl
+                ? [(range.location - 1, range.location - 1), (NSMaxRange(range), NSMaxRange(range))]
+                : [(range.location - 1, range.location - 1), (NSMaxRange(range) - 1, NSMaxRange(range))]
             // The letter before it, kerned for the room it reaches into; and its own last letter, for
             // the letter after it. A "(" or "." right against it (no space) is kept off its edge.
-            for (i, neighbour) in [(range.location - 1, range.location - 1), (NSMaxRange(range) - 1, NSMaxRange(range))] where i >= 0 && i < out.length {
+            for (i, neighbour) in sides where i >= 0 && i < out.length && (!rtl || ns.character(at: i) != 0x0A) {
                 let spaced = neighbour >= ns.length || ns.substring(with: NSRange(location: neighbour, length: 1)).rangeOfCharacter(from: .whitespacesAndNewlines) != nil
                 room[i, default: 0] += MentionChip.reach(font.pointSize) + (spaced ? 0 : MentionChip.apart(font.pointSize))
             }
         }
         for (i, kern) in room { out.addAttribute(.kern, value: kern, range: NSRange(location: i, length: 1)) }
         return out
+    }
+
+    /// Whether the paragraph at `offset` reads right to left (`paragraph(direction:)`).
+    static func rightToLeft(_ text: NSAttributedString, at offset: Int) -> Bool {
+        guard offset < text.length else { return false }
+        return (text.attribute(.paragraphStyle, at: offset, effectiveRange: nil) as? NSParagraphStyle)?.baseWritingDirection == .rightToLeft
     }
 
     /// Marks the lines from `from` on as drawn from `source`.
@@ -637,11 +660,13 @@ struct ProseText {
         switch block {
         case .heading(let level, let inlines):
             let style: Font.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
-            let line = inline(inlines, style: style, weight: level <= 2 ? .bold : nil, color: UIColor(theme.text))
+            let direction = Bidi.direction(inlines)
+            let line = inline(inlines, style: style, weight: level <= 2 ? .bold : nil, color: UIColor(theme.text), rtl: direction == .rightToLeft)
             // BlockView pads a heading 4 points above.
-            lines.append(paragraph(line, before: before + 4, first: indent, rest: indent))
+            lines.append(paragraph(line, before: before + 4, first: indent, rest: indent, direction: direction))
         case .paragraph(let inlines):
-            lines.append(paragraph(inline(inlines, style: .body, color: UIColor(theme.text2)), before: before, first: indent, rest: indent))
+            let direction = Bidi.direction(inlines)
+            lines.append(paragraph(inline(inlines, style: .body, color: UIColor(theme.text2), rtl: direction == .rightToLeft), before: before, first: indent, rest: indent, direction: direction))
         case .list(let ordered, let start, let items):
             let font = AhType.uiFont(.body)
             for (index, item) in items.enumerated() {
@@ -659,12 +684,15 @@ struct ProseText {
                 let from = lines.count
                 defer { if let sources, sources.indices.contains(index) { mark(&lines, from: from, sources[index]) } }
                 var first = true
+                // The item reads its own way, its marker at the side it starts from (the web's
+                // `dir="auto"` on each item).
+                let direction = Bidi.direction(item)
                 for inner in item.blocks.isEmpty ? [.paragraph([])] : item.blocks {
                     if first, case .paragraph(let inlines) = inner {
                         let line = NSMutableAttributedString(attributedString: marker)
                         line.append(NSAttributedString(string: "\t", attributes: [.font: font]))
-                        line.append(inline(inlines, style: .body, color: UIColor(theme.text2)))
-                        lines.append(paragraph(line, before: itemBefore, first: indent, rest: textIndent, tab: textIndent))
+                        line.append(inline(inlines, style: .body, color: UIColor(theme.text2), rtl: direction == .rightToLeft))
+                        lines.append(paragraph(line, before: itemBefore, first: indent, rest: textIndent, tab: textIndent, direction: direction))
                     } else {
                         append(inner, to: &lines, before: first ? itemBefore : itemGap, indent: textIndent)
                     }
@@ -677,8 +705,21 @@ struct ProseText {
         }
     }
 
-    private func paragraph(_ text: NSAttributedString, before: CGFloat, first: CGFloat, rest: CGFloat, tab: CGFloat? = nil) -> NSAttributedString {
+    /// `direction`: the way its words read (`Bidi`), which sets its base direction and the side
+    /// it's aligned and indented from; nil keeps the view's own.
+    private func paragraph(_ text: NSAttributedString, before: CGFloat, first: CGFloat, rest: CGFloat, tab: CGFloat? = nil, direction: TextDirection? = nil) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
+        // `.natural` alignment follows the app's language, not the words: say both outright.
+        switch direction {
+        case .rightToLeft?:
+            style.baseWritingDirection = .rightToLeft
+            style.alignment = .right
+        case .leftToRight?:
+            style.baseWritingDirection = .leftToRight
+            style.alignment = .left
+        case nil:
+            break
+        }
         // Room between its lines for the chips on them (`MentionChip.leading`), as a fixed line
         // height with the letters raised to its middle. As spacing after each line it was measured
         // with the last line's and without it by turns, and a streaming turn's text views changed
@@ -707,7 +748,10 @@ struct ProseText {
         var mono = false
     }
 
-    private func inline(_ inlines: [MarkdownInline], style: Font.TextStyle, weight: UIFont.Weight? = nil, color: UIColor, face: Face = Face()) -> NSMutableAttributedString {
+    /// `rtl`: in a right-to-left paragraph, where code reads as one left-to-right run of its own
+    /// (an embedding, `.writingDirection`, so `foo.bar()` keeps its order and copies as written).
+    /// A chip is a run in its own words' direction in any paragraph.
+    private func inline(_ inlines: [MarkdownInline], style: Font.TextStyle, weight: UIFont.Weight? = nil, color: UIColor, face: Face = Face(), rtl: Bool = false) -> NSMutableAttributedString {
         let out = NSMutableAttributedString()
         for run in inlines {
             switch run {
@@ -716,26 +760,37 @@ struct ProseText {
             case .code(let s):
                 var code = face
                 code.mono = true
-                out.append(NSAttributedString(string: s, attributes: [.font: font(style, weight: weight, code), .foregroundColor: UIColor(theme.text), .backgroundColor: UIColor(theme.raised)]))
+                var attributes: [NSAttributedString.Key: Any] = [.font: font(style, weight: weight, code), .foregroundColor: UIColor(theme.text), .backgroundColor: UIColor(theme.raised)]
+                if rtl { attributes[.writingDirection] = Self.embedding(.leftToRight) }
+                out.append(NSAttributedString(string: s, attributes: attributes))
             case .emphasis(let children):
                 var italic = face
                 italic.italic = true
-                out.append(inline(children, style: style, weight: weight, color: color, face: italic))
+                out.append(inline(children, style: style, weight: weight, color: color, face: italic, rtl: rtl))
             case .strong(let children):
                 var bold = face
                 bold.bold = true
-                out.append(inline(children, style: style, weight: weight, color: color, face: bold))
+                out.append(inline(children, style: style, weight: weight, color: color, face: bold, rtl: rtl))
             case .strike(let children):
-                let struck = inline(children, style: style, weight: weight, color: color, face: face)
+                let struck = inline(children, style: style, weight: weight, color: color, face: face, rtl: rtl)
                 struck.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: struck.length))
                 out.append(struck)
             case .link(let children, let url):
                 guard let target = URL(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "") else {
-                    out.append(inline(children, style: style, weight: weight, color: color, face: face))
+                    out.append(inline(children, style: style, weight: weight, color: color, face: face, rtl: rtl))
                     continue
                 }
-                let link = inline(children, style: style, weight: weight, color: theme.uiAccent, face: face)
+                let link = inline(children, style: style, weight: weight, color: theme.uiAccent, face: face, rtl: rtl)
                 link.addAttribute(.link, value: target, range: NSRange(location: 0, length: link.length))
+                // A chip reads by itself, in its own words' way: a path from the left in a Hebrew
+                // sentence, a Hebrew session's name from the right in an English one.
+                if MentionChip.isChip(url) {
+                    let own = Bidi.direction(children) ?? .leftToRight
+                    if rtl || own == .rightToLeft {
+                        link.removeAttribute(.writingDirection, range: NSRange(location: 0, length: link.length))
+                        link.addAttribute(.writingDirection, value: Self.embedding(own), range: NSRange(location: 0, length: link.length))
+                    }
+                }
                 // An @file reads as the composer's chip did: ProseTextView lays one behind it.
                 out.append(link)
             case .image:
@@ -747,6 +802,13 @@ struct ProseText {
             }
         }
         return out
+    }
+
+    /// A `.writingDirection` value: an embedding in `direction`, what LRE/RLE … PDF would make,
+    /// without putting those characters in the words.
+    static func embedding(_ direction: TextDirection) -> [NSNumber] {
+        let way: NSWritingDirection = direction == .rightToLeft ? .rightToLeft : .leftToRight
+        return [NSNumber(value: way.rawValue | NSWritingDirectionFormatType.embedding.rawValue)]
     }
 
     private func font(_ style: Font.TextStyle, weight: UIFont.Weight?, _ face: Face) -> UIFont {
