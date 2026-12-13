@@ -63,17 +63,17 @@ test('a block ends at the next option, and prose is not a list', () => {
 test("a CLI's new permission modes appear, named, and its dropped ones go", () => {
   const claude = byId('claude');
   assert.equal(modeFlag(claude), '--permission-mode');
-  const out = adjust(claude, { version: '9', checkedAt: 0, changes: [], modeChoices: ['acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions'] });
+  const out = adjust(claude, { version: '9', checkedAt: 0, changes: [], modeChoices: ['acceptEdits', 'manual', 'dontAsk', 'reviewOnly', 'plan', 'bypassPermissions'] });
   const ids = out.modes!.map((m) => m.id);
   // "auto" left the list; "manual" is the CLI's default (Ask already stands for it);
   // bypassPermissions is a second way to skip approvals, so it isn't offered twice.
   assert.ok(!ids.includes('auto'));
-  assert.ok(ids.includes('dont-ask') && !ids.includes('manual') && !ids.includes('bypass-permissions'));
-  assert.deepEqual(out.modes!.find((m) => m.id === 'dont-ask')!.args, ['--permission-mode', 'dontAsk']);
-  assert.equal(out.modes!.find((m) => m.id === 'dont-ask')!.name, "Don't ask");
+  assert.ok(ids.includes('dont-ask') && ids.includes('review-only') && !ids.includes('manual') && !ids.includes('bypass-permissions'));
+  assert.deepEqual(out.modes!.find((m) => m.id === 'review-only')!.args, ['--permission-mode', 'reviewOnly']);
+  assert.equal(out.modes!.find((m) => m.id === 'review-only')!.name, 'Review only');
   // The ones it knew keep their names and descriptions.
   assert.equal(out.modes!.find((m) => m.id === 'plan')!.description, claude.modes!.find((m) => m.id === 'plan')!.description);
-  assert.deepEqual(describeChanges(claude, out), ["New mode: Don't ask", 'Mode gone: Auto']);
+  assert.deepEqual(describeChanges(claude, out), ['New mode: Review only', 'Mode gone: Auto']);
 });
 
 test('a risky new mode is marked dangerous when it is the only one', () => {

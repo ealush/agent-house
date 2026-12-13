@@ -13,6 +13,13 @@ import { parseMuseLine } from './adapters/muse.ts';
 import { loadOpencode } from './adapters/opencode.ts';
 import { loadHermes } from './adapters/hermes.ts';
 import { loadAgy } from './adapters/agy.ts';
+import { parseCopilotLine } from './adapters/copilot.ts';
+import { parsePiLine } from './adapters/pi.ts';
+import { loadGoose } from './adapters/goose.ts';
+import { parseKimiLine } from './adapters/kimi.ts';
+import { parseCursorLine } from './adapters/cursor.ts';
+import { parseDroidLine } from './adapters/droid.ts';
+import { parseVibeLine } from './adapters/vibe.ts';
 
 export type Adapter = (line: unknown, seq: number) => Entry | null;
 
@@ -24,6 +31,12 @@ export const ADAPTERS: Record<string, Adapter> = asTyped({
   codex: parseCodexLine,
   grok: parseGrokLine,
   muse: parseMuseLine,
+  copilot: parseCopilotLine,
+  pi: parsePiLine,
+  kimi: parseKimiLine,
+  cursor: parseCursorLine,
+  droid: parseDroidLine,
+  vibe: parseVibeLine,
 });
 
 /**
@@ -76,6 +89,7 @@ export const DOC_ADAPTERS: Record<string, DocAdapter> = Object.fromEntries(
     gemini: loadAgy,
     opencode: loadOpencode,
     hermes: loadHermes,
+    goose: loadGoose,
   } as Record<string, DocAdapter>).map(([name, load]) => [name, async (source: string) => (await load(source))?.map((e) => asTypedEntry(e)!) ?? null]),
 );
 

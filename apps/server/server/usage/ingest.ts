@@ -88,6 +88,80 @@ export function parseUsageLine(adapter: string, line: string, state: ParseState,
       limits,
     };
   }
+  if (adapter === 'pi') {
+    if (!line.includes('"model_change"') && !line.includes('"usage"')) return none;
+    let d: any;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      return none;
+    }
+    if (d?.type === 'model_change' && typeof d.modelId === 'string') {
+      state.model = d.modelId;
+      return none;
+    }
+    const msg = d?.type === 'message' ? (d.message ?? d.data) : null;
+    const u = msg?.role === 'assistant' ? msg.usage : null;
+    if (!u || typeof u !== 'object') return none;
+    const id = typeof d.id === 'string' ? d.id : null;
+    if (id) {
+      const seen = (state.seen ??= []);
+      if (seen.includes(id)) return none;
+      seen.push(id);
+      if (seen.length > 64) seen.splice(0, seen.length - 64);
+    }
+    return {
+      usage: {
+        day: dayOf(d.timestamp, now),
+        model: typeof msg.model === 'string' ? msg.model : (state.model ?? 'unknown'),
+        inputTokens: n(u.input ?? u.input_tokens),
+        outputTokens: n(u.output ?? u.output_tokens),
+        cacheReadTokens: n(u.cacheRead ?? u.cache_read_input_tokens),
+        cacheWriteTokens: n(u.cacheWrite ?? u.cache_creation_input_tokens),
+        reasoningTokens: n(u.reasoning ?? u.reasoning_output_tokens),
+      },
+      limits: [],
+    };
+  }
+  if (adapter === 'copilot') {
+    if (!line.includes('"session.model_change"') && !line.includes('"assistant.message"')) return none;
+    let d: any;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      return none;
+    }
+    const data = d?.data ?? {};
+    if (d?.type === 'session.model_change') {
+      const m = data.newModel ?? data.model;
+      if (typeof m === 'string' && m) state.model = m;
+      return none;
+    }
+    if (d?.type !== 'assistant.message') return none;
+    const u = data.usage && typeof data.usage === 'object' ? data.usage : null;
+    const out = n(u?.outputTokens ?? u?.output_tokens ?? data.outputTokens);
+    const inp = n(u?.inputTokens ?? u?.input_tokens ?? data.inputTokens);
+    if (!inp && !out) return none;
+    const id = typeof data.messageId === 'string' ? data.messageId : typeof d.id === 'string' ? d.id : null;
+    if (id) {
+      const seen = (state.seen ??= []);
+      if (seen.includes(id)) return none;
+      seen.push(id);
+      if (seen.length > 64) seen.splice(0, seen.length - 64);
+    }
+    return {
+      usage: {
+        day: dayOf(d.timestamp, now),
+        model: typeof data.model === 'string' ? data.model : (state.model ?? 'unknown'),
+        inputTokens: inp,
+        outputTokens: out,
+        cacheReadTokens: n(u?.cacheReadTokens ?? u?.cache_read_tokens),
+        cacheWriteTokens: n(u?.cacheWriteTokens ?? u?.cache_write_tokens),
+        reasoningTokens: n(u?.reasoningTokens ?? u?.reasoning_output_tokens),
+      },
+      limits: [],
+    };
+  }
   return none;
 }
 

@@ -324,6 +324,9 @@ export const TOOLS: Record<string, ToolView> = {
   terminal: Shell,
   search_files: Search,
   web_extract: { ...Web, summary: (c) => s((c.args.urls as unknown[] | undefined)?.join(', ') ?? c.args.url) },
+  // Goose (developer extension)
+  developer__shell: Shell,
+  developer__text_editor: Edit,
 };
 
 /** `mcp__server__tool` → "tool (server)"; otherwise the name as given. */

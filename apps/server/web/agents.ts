@@ -12,6 +12,11 @@ const LOOK: Record<string, { color: string; glyph: string; name: string }> = {
   copilot: { color: 'var(--c-copilot)', glyph: 'C', name: 'Copilot' },
   crush: { color: 'var(--c-crush)', glyph: 'C', name: 'Crush' },
   pi: { color: 'var(--c-pi)', glyph: 'P', name: 'pi' },
+  kimi: { color: 'var(--c-kimi)', glyph: 'K', name: 'Kimi' },
+  qwen: { color: 'var(--c-qwen)', glyph: 'Q', name: 'Qwen Code' },
+  goose: { color: 'var(--c-goose)', glyph: 'G', name: 'Goose' },
+  droid: { color: 'var(--c-droid)', glyph: 'D', name: 'Droid' },
+  vibe: { color: 'var(--c-vibe)', glyph: 'V', name: 'Mistral Vibe' },
 };
 
 export function look(agent: string | null) {
@@ -53,7 +58,7 @@ export function age(ts: number, now = Date.now()): string {
   return (monthDay ??= new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })).format(d);
 }
 
-const VENDOR = new Set(['claude', 'codex', 'openai', 'gpt', 'gemini', 'google', 'grok', 'xai', 'muse', 'meta', 'hermes', 'opencode', 'anthropic']);
+const VENDOR = new Set(['claude', 'codex', 'openai', 'gpt', 'gemini', 'google', 'grok', 'xai', 'muse', 'meta', 'hermes', 'opencode', 'anthropic', 'kimi', 'moonshot', 'qwen', 'mistral']);
 
 /**
  * The preset's choice for the model a session is running ("claude-haiku-4-5-20251001"

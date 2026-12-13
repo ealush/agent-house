@@ -5,7 +5,7 @@ import { blank, logoFor, OTHER, PROVIDERS, providerFor, switchProvider } from '.
 test('the common providers are there, each a full OpenAI-compatible setup', () => {
   assert.deepEqual(
     PROVIDERS.map((p) => p.id),
-    ['claude', 'openai', 'gemini', 'muse', 'groq'],
+    ['claude', 'openai', 'gemini', 'xai', 'muse', 'moonshot', 'deepseek', 'mistral', 'openrouter', 'groq'],
   );
   for (const p of PROVIDERS) {
     assert.match(p.baseUrl, /^https:\/\/[^/]+\/.+[^/]$/, `${p.id}: https, a path, no trailing slash`);

@@ -1,0 +1,5 @@
+{"sessionId":"dr-1","title":"Check server health","cwd":"/home/me/app","createdAt":"2026-12-12T10:00:00.000Z"}
+{"type":"prompt","id":"d1","timestamp":"2026-12-12T10:00:01.000Z","content":"Run unit tests"}
+{"type":"response","id":"d2","timestamp":"2026-12-12T10:00:03.000Z","thinking":"Execute pnpm test.","content":"Running unit tests.","toolCalls":[{"id":"dt-1","name":"bash","arguments":{"command":"pnpm test"}}]}
+{"type":"tool_result","id":"d3","timestamp":"2026-12-12T10:00:06.000Z","toolCallId":"dt-1","output":"12 passed","isError":false}
+{"type":"response","id":"d4","timestamp":"2026-12-12T10:00:08.000Z","content":"All 12 tests passed."}

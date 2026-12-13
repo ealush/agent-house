@@ -2,13 +2,18 @@
 // endpoint, a model to start with, and where to get a key. Picking one fills
 // the form; everything stays editable. "Other" is any OpenAI-compatible API.
 //
-// Sources (checked 2026-10-17):
+// Sources (checked 2026-12-12):
 // - Claude: platform.claude.com/docs/en/api/openai-sdk
 // - OpenAI: developers.openai.com/api/docs/models
-// - Gemini: ai.google.dev/gemini-api/docs/openai; Gemini 4 Hydrogen (checked 2026-11-21)
+// - Gemini: ai.google.dev/gemini-api/docs/openai; Gemini 4 Hydrogen
 //   is the Gemini 4 model on the free tier, and the one its examples use
+// - xAI (Grok): docs.x.ai (OpenAI-compatible endpoint at api.x.ai/v1)
 // - Muse: dev.meta.ai/docs/quickstart (Meta Model API)
-// - Groq: console.groq.com/docs/models (checked 2026-11-16); also speech to text
+// - Moonshot (Kimi): platform.moonshot.ai (api.moonshot.ai/v1)
+// - DeepSeek: api-docs.deepseek.com (api.deepseek.com/v1)
+// - Mistral: docs.mistral.ai (api.mistral.ai/v1)
+// - OpenRouter: openrouter.ai/docs (openrouter.ai/api/v1)
+// - Groq: console.groq.com/docs/models; also speech to text
 //   (whisper-large-v3-turbo) for Voice, docs/spec/14-voice.md
 
 export type Provider = {
@@ -40,7 +45,7 @@ export const PROVIDERS: Provider[] = [
     name: 'OpenAI',
     logo: 'codex',
     baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-6.1-sol',
+    model: 'gpt-6.2-sol',
     keyUrl: 'https://platform.openai.com/api-keys',
     envName: 'OPENAI_API_KEY',
   },
@@ -54,6 +59,15 @@ export const PROVIDERS: Provider[] = [
     envName: 'GEMINI_API_KEY',
   },
   {
+    id: 'xai',
+    name: 'Grok',
+    logo: 'grok',
+    baseUrl: 'https://api.x.ai/v1',
+    model: 'grok-4.7',
+    keyUrl: 'https://console.x.ai',
+    envName: 'XAI_API_KEY',
+  },
+  {
     id: 'muse',
     name: 'Muse',
     logo: 'muse',
@@ -61,6 +75,42 @@ export const PROVIDERS: Provider[] = [
     model: 'muse-spark-1.3',
     keyUrl: 'https://dev.meta.ai',
     envName: 'MODEL_API_KEY',
+  },
+  {
+    id: 'moonshot',
+    name: 'Kimi',
+    logo: 'kimi',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    model: 'kimi-k3.1-pro',
+    keyUrl: 'https://platform.moonshot.ai/console/api-keys',
+    envName: 'MOONSHOT_API_KEY',
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    logo: '',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-flash',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    envName: 'DEEPSEEK_API_KEY',
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    logo: '',
+    baseUrl: 'https://api.mistral.ai/v1',
+    model: 'devstral-latest',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    envName: 'MISTRAL_API_KEY',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    logo: '',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'anthropic/claude-sonnet-5-5',
+    keyUrl: 'https://openrouter.ai/keys',
+    envName: 'OPENROUTER_API_KEY',
   },
   {
     id: 'groq',
@@ -115,12 +165,13 @@ export function switchProvider(form: Form, to: string): Form {
  */
 export function logoFor(baseUrl: string, model: string): string | null {
   const p = PROVIDERS.find((x) => x.id === providerFor(baseUrl));
-  if (p) return p.logo || null;
+  if (p && p.id !== 'openrouter') return p.logo || null;
   const m = model.toLowerCase();
   if (m.includes('claude')) return 'claude';
   if (m.includes('gemini')) return 'gemini';
-  if (m.includes('muse') || m.includes('spark')) return 'muse';
+  if (m.includes('muse') || m.includes('spark') || m.includes('wonder') || m.includes('ember')) return 'muse';
   if (m.includes('grok')) return 'grok';
+  if (m.includes('kimi')) return 'kimi';
   if (/(^|\/)(gpt|o\d)/.test(m)) return 'codex';
   return null;
 }

@@ -26,6 +26,15 @@ test('parse: a Claude message counts once however many lines it spans; Codex spl
   assert.deepEqual([ev.usage?.model, ev.usage?.inputTokens, ev.usage?.cacheReadTokens, ev.usage?.outputTokens, ev.usage?.reasoningTokens], ['gpt-5.5-codex', 1000, 2000, 400, 100]);
   assert.equal(ev.limits[0].window, 'primary');
   assert.equal(ev.limits[0].resetsAt, Math.floor(Date.parse('2026-11-14T10:00:00Z') / 1000) + 3600);
+  // pi and copilot carry their model and per-turn tokens.
+  const piSt: ParseState = {};
+  parseUsageLine('pi', JSON.stringify({ type: 'model_change', modelId: 'gpt-6.3-astra' }), piSt);
+  const piEv = parseUsageLine('pi', JSON.stringify({ type: 'message', id: 'n1', timestamp: '2026-12-12T10:00:00Z', data: { role: 'assistant', usage: { input: 1200, output: 300, cacheRead: 400, cacheWrite: 0 } } }), piSt);
+  assert.deepEqual([piEv.usage?.model, piEv.usage?.inputTokens, piEv.usage?.outputTokens, piEv.usage?.cacheReadTokens], ['gpt-6.3-astra', 1200, 300, 400]);
+  const copSt: ParseState = {};
+  parseUsageLine('copilot', JSON.stringify({ type: 'session.model_change', data: { newModel: 'claude-sonnet-5-5' } }), copSt);
+  const copEv = parseUsageLine('copilot', JSON.stringify({ type: 'assistant.message', id: 'e4', timestamp: '2026-12-12T10:00:00Z', data: { messageId: 'm1', outputTokens: 250, inputTokens: 800 } }), copSt);
+  assert.deepEqual([copEv.usage?.model, copEv.usage?.inputTokens, copEv.usage?.outputTokens], ['claude-sonnet-5-5', 800, 250]);
   assert.equal(parseUsageLine('gemini', claude('z'), {}).usage, null, 'agents that record no usage: unknown, not zero');
 });
 
@@ -35,7 +44,10 @@ test('prices: list price with its basis, your price over it, and no price for wh
   assert.equal(opus?.basis, 'list_price');
   assert.equal(estimate(t, opus), 4 + 20 + 0.2 + 5);
   assert.equal(priceOf('claude-opus-4-8-20260101')?.price.input, 5, 'a dated id names its model');
-  assert.equal(priceOf('gpt-5.5-codex'), null, 'no built-in OpenAI prices');
+  assert.equal(priceOf('claude-fable-5-2')?.price.input, 8);
+  assert.equal(priceOf('gpt-6.3-astra')?.price.output, 40);
+  assert.equal(priceOf('gpt-6.3-astra')?.price.cacheRead, 0.4);
+  assert.equal(priceOf('gpt-5.5-codex'), null, 'unknown or legacy model has no built-in price');
   assert.equal(priceOf('gpt-5.5-codex', { 'gpt-5.5-codex': { input: 1, output: 8 } })?.basis, 'configured');
 });
 

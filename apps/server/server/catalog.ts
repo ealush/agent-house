@@ -34,13 +34,14 @@ async function tomlTop(path: string): Promise<Record<string, string>> {
   return out;
 }
 
-/** "muse-spark-1.3-contributor" → "Muse Spark 1.3 Contributor"; "gpt-6.1-sol" → "GPT-6.1 Sol". */
+/** "muse-spark-1.3-contributor" → "Muse Spark 1.3 Contributor"; "gpt-6.1-sol" → "GPT-6.1 Sol"; "claude-sonnet-5-5" → "Claude Sonnet 5.5". */
 export function prettyModel(id: string): string {
   return id
     .split('-')
     .map((w) => (/^gpt$/i.test(w) ? 'GPT' : /^\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1)))
     .join(' ')
-    .replace(/^GPT (\d)/, 'GPT-$1');
+    .replace(/^GPT (\d)/, 'GPT-$1')
+    .replace(/\b(\d+)\s+(\d+)\b/g, '$1.$2');
 }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -68,6 +69,24 @@ export function agyCatalog(list: string, saved?: unknown): Catalog {
   const chosen = pick ? models.find((m) => m.name === pick[1]) : typeof saved === 'string' ? models.find((m) => m.name === saved) : undefined;
   const effort = pick?.[2].toLowerCase();
   return { models, defaultModel: chosen?.id, defaultEffort: chosen && effort && chosen.efforts!.includes(effort) ? effort : undefined };
+}
+
+/**
+ * `opencode models` prints one `provider/model` id per line (e.g. "anthropic/claude-sonnet-5-5").
+ * Each valid line becomes a choice passing `-m <id>`.
+ */
+export function opencodeCatalog(list: string): Catalog {
+  const models: ModelChoice[] = [];
+  const seen = new Set<string>();
+  for (const line of list.split('\n')) {
+    const id = line.trim().split(/\s+/)[0];
+    if (!id || !id.includes('/') || !/^[\w.:/@-]+$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const [provider, ...rest] = id.split('/');
+    const short = rest.join('/');
+    models.push({ id, name: prettyModel(short), args: ['-m', id], description: provider });
+  }
+  return { models };
 }
 
 const readers: Record<string, (preset: Preset) => Promise<Catalog>> = {
@@ -101,13 +120,17 @@ const readers: Record<string, (preset: Preset) => Promise<Catalog>> = {
     return { models, defaultModel: cfg.model, defaultEffort: cfg.model_reasoning_effort };
   },
 
-  // Muse: the configured model (and the base model if that's a variant).
-  async muse() {
+  // Muse: the configured model (and its base variant), merged with the preset's lineup.
+  async muse(preset) {
     const settings = await json(join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json'));
     const def: string | undefined = settings?.model;
-    const ids = [...new Set([def, def?.replace(/-(contributor|preview)$/, '')].filter((x): x is string => !!x))];
+    const base = def?.replace(/-(contributor|preview)$/, '');
+    const models: ModelChoice[] = [...(preset.models ?? [])];
+    for (const id of [base, def]) {
+      if (id && !models.some((m) => m.id === id)) models.unshift({ id, name: prettyModel(id), args: ['--model', id] });
+    }
     return {
-      models: ids.map((id) => ({ id, name: prettyModel(id), args: ['--model', id] })),
+      models,
       defaultModel: def,
       defaultEffort: settings?.reasoning_effort,
     };
@@ -139,6 +162,13 @@ const readers: Record<string, (preset: Preset) => Promise<Catalog>> = {
       json(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json')),
     ]);
     return agyCatalog(stdout, settings?.model);
+  },
+
+  // opencode lists models from every configured provider via `opencode models`.
+  async opencode() {
+    if (process.env.AH_HARNESS_CHECK === '0') return { models: [] };
+    const { stdout } = await exec('opencode', ['models'], { timeout: 5000 }).catch(() => ({ stdout: '' }));
+    return opencodeCatalog(stdout);
   },
 };
 

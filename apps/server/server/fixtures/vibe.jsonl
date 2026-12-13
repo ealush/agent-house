@@ -1,0 +1,5 @@
+{"role":"system","content":"You are Mistral Vibe."}
+{"role":"user","timestamp":"2026-12-12T10:00:00.000Z","content":"List files in src"}
+{"role":"assistant","timestamp":"2026-12-12T10:00:02.000Z","reasoningContent":"Run ls src.","content":"Listing src.","toolCalls":[{"id":"vt-1","function":{"name":"bash","arguments":"{\"command\":\"ls src\"}"}}]}
+{"role":"tool","timestamp":"2026-12-12T10:00:04.000Z","toolCallId":"vt-1","content":"index.ts\napp.ts"}
+{"role":"assistant","timestamp":"2026-12-12T10:00:06.000Z","content":"src contains index.ts and app.ts."}

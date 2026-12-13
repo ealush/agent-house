@@ -57,7 +57,7 @@ before(async () => {
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh: not signed in (stand-in)" >&2\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
   // More agents than New session has buttons for, wherever the tests run.
-  for (const name of ['cursor-agent', 'crush', 'pi']) {
+  for (const name of ['cursor-agent', 'copilot', 'crush', 'pi']) {
     writeFileSync(join(bin, name), '#!/bin/sh\nexec sleep 600\n');
     chmodSync(join(bin, name), 0o755);
   }

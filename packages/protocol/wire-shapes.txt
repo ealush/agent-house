@@ -306,6 +306,7 @@ GET /api/state.presets[].mcp.configArgs[]: string
 GET /api/state.presets[].mcp.inlineArgs: array
 GET /api/state.presets[].mcp.inlineArgs[]: string
 GET /api/state.presets[].mcp: object
+GET /api/state.presets[].midTurnInput: boolean
 GET /api/state.presets[].modeCycle.detect.{*}: string
 GET /api/state.presets[].modeCycle.detect: object
 GET /api/state.presets[].modeCycle.key: string
@@ -618,6 +619,7 @@ SSE /api/events state.presets[].mcp.configArgs[]: string
 SSE /api/events state.presets[].mcp.inlineArgs: array
 SSE /api/events state.presets[].mcp.inlineArgs[]: string
 SSE /api/events state.presets[].mcp: object
+SSE /api/events state.presets[].midTurnInput: boolean
 SSE /api/events state.presets[].modeCycle.detect.{*}: string
 SSE /api/events state.presets[].modeCycle.detect: object
 SSE /api/events state.presets[].modeCycle.key: string

@@ -34,6 +34,8 @@ const EFFORT_HINT: Record<string, string> = {
   xhigh: 'Extended reasoning for long, agentic work',
   max: 'Maximum reasoning',
   ultra: 'Everything it has',
+  ultracode: 'Extra-high effort with multi-agent orchestration',
+  persistent: 'Runs autonomously for hours until verified',
 };
 
 const SHOWN = 5;

@@ -1,0 +1,4 @@
+{"role":"user","timestamp":"2026-12-12T10:00:00.000Z","message":{"content":[{"type":"text","text":"Read package.json"}]}}
+{"role":"assistant","timestamp":"2026-12-12T10:00:02.000Z","message":{"content":[{"type":"thinking","thinking":"Inspect package.json"},{"type":"text","text":"Reading package.json now."},{"type":"tool_use","id":"cu-1","name":"read_file","input":{"path":"package.json"}}]}}
+{"role":"user","timestamp":"2026-12-12T10:00:03.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"cu-1","content":"{\"name\":\"app\"}"}]}}
+{"role":"assistant","timestamp":"2026-12-12T10:00:05.000Z","message":{"content":[{"type":"text","text":"The package is named app."}]}}

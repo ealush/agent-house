@@ -21,16 +21,16 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "f0a30608",
+      "uid": "e3003eb7",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
       "command": "bash",
-      "cwd": "/repo/apps/server",
-      "project": "agent-house",
-      "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/claude-03f0",
+      "cwd": "/home/me/code/.worktrees/ah/gemini-6159",
+      "project": "ah",
+      "projectPath": "/home/me/code/ah",
+      "branch": "harnesses/1-server",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1796338810,
-      "createdAt": 1796338811,
+      "activity": 1797152321,
+      "createdAt": 1797152322,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -56,12 +56,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1796338810,
+      "contentAt": 1797152321,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 18,
+        "dirty": 0,
         "pull": null
       }
     },
@@ -71,7 +71,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "9f4c55a4",
+      "uid": "04918e34",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -91,8 +91,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1796338813,
-      "createdAt": 1796338811,
+      "activity": 1797152324,
+      "createdAt": 1797152322,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -106,13 +106,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1796338811,
-      "contentAt": 1796338813,
+      "busySince": 1797152322,
+      "contentAt": 1797152324,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1796338813385
+        "at": 1797152324247
       },
       "scm": {
         "dirty": 0,
@@ -126,7 +126,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "283f2c67",
+      "uid": "f16a2567",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -160,18 +160,18 @@
         ]
       },
       "answerable": true,
-      "askId": "539e51649438a990",
+      "askId": "2b48bc45ccea6421",
       "viewers": 0,
       "devices": [],
-      "activity": 1796338811,
-      "createdAt": 1796338811,
+      "activity": 1797152322,
+      "createdAt": 1797152322,
       "panes": 1,
       "pinned": false,
       "queued": 1,
       "unsent": 0,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1796338813
+        "since": 1797152324
       },
       "order": 200,
       "launch": null,
@@ -181,7 +181,7 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1796338813,
+      "contentAt": 1797152323,
       "terminal": null,
       "reply": null,
       "draft": null,
@@ -234,6 +234,7 @@
       "id": "claude",
       "name": "Claude Code",
       "command": "claude",
+      "midTurnInput": true,
       "modes": [
         {
           "id": "default",
@@ -265,6 +266,15 @@
             "auto"
           ],
           "description": "Routine actions run without prompts; Claude asks before anything risky."
+        },
+        {
+          "id": "dont-ask",
+          "name": "Don't ask",
+          "args": [
+            "--permission-mode",
+            "dontAsk"
+          ],
+          "description": "Runs pre-approved tools only; automatically denies anything that would prompt."
         },
         {
           "id": "dangerous",
@@ -309,7 +319,7 @@
         },
         {
           "id": "haiku",
-          "name": "Haiku 4.5",
+          "name": "Haiku 5.5",
           "args": [
             "--model",
             "haiku"
@@ -328,7 +338,8 @@
           "medium",
           "high",
           "xhigh",
-          "max"
+          "max",
+          "ultracode"
         ]
       },
       "catalog": "claude",
@@ -426,6 +437,14 @@
           "name": "Ask"
         },
         {
+          "id": "approve-for-me",
+          "name": "Auto review",
+          "args": [
+            "--approve-for-me"
+          ],
+          "description": "Routes approval requests through automatic review in the workspace-write sandbox."
+        },
+        {
           "id": "auto",
           "name": "Full auto",
           "args": [
@@ -446,6 +465,93 @@
           "description": "No approvals and no sandbox: runs any command anywhere."
         }
       ],
+      "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "args": [
+            "--model",
+            "gpt-6.3-astra"
+          ],
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent"
+          ],
+          "description": "Flagship reasoning and long-horizon agentic coding",
+          "isDefault": false
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra",
+          "args": [
+            "--model",
+            "gpt-6.2-astra"
+          ],
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "description": "Previous Astra flagship",
+          "isDefault": false
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "args": [
+            "--model",
+            "gpt-6.2-sol"
+          ],
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "description": "Fast everyday coding and editing",
+          "isDefault": false
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol",
+          "args": [
+            "--model",
+            "gpt-6.1-sol"
+          ],
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "description": "Cost-efficient workhorse",
+          "isDefault": false
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "args": [
+            "--model",
+            "gpt-6.1-terra"
+          ],
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Fast visual reasoning and writing",
+          "isDefault": false
+        }
+      ],
       "effort": {
         "args": [
           "-c",
@@ -458,7 +564,8 @@
           "high",
           "xhigh",
           "max",
-          "ultra"
+          "ultra",
+          "persistent"
         ]
       },
       "catalog": "codex",
@@ -514,7 +621,6 @@
           "mcp_servers.ah.env_vars={tomlEnvVars}"
         ]
       },
-      "models": [],
       "available": true
     },
     {
@@ -777,6 +883,28 @@
           "description": "Runs anything without asking."
         }
       ],
+      "models": [
+        {
+          "id": "grok-4.7",
+          "name": "Grok 4.7",
+          "args": [
+            "-m",
+            "grok-4.7"
+          ],
+          "description": "Flagship coding and reasoning model",
+          "isDefault": false
+        },
+        {
+          "id": "grok-4.6",
+          "name": "Grok 4.6",
+          "args": [
+            "-m",
+            "grok-4.6"
+          ],
+          "description": "Fast coding and codebase analysis",
+          "isDefault": false
+        }
+      ],
       "effort": {
         "args": [
           "--reasoning-effort",
@@ -833,7 +961,6 @@
           "{pointer}"
         ]
       },
-      "models": [],
       "available": true
     },
     {
@@ -844,6 +971,15 @@
         {
           "id": "default",
           "name": "Ask"
+        },
+        {
+          "id": "auto",
+          "name": "Full auto",
+          "args": [
+            "--approval-mode",
+            "never"
+          ],
+          "description": "Runs without asking while keeping the OS sandbox on."
         },
         {
           "id": "yolo",
@@ -857,12 +993,45 @@
           "description": "Disables approval and sandboxing, and trusts this workspace, for this run."
         }
       ],
+      "models": [
+        {
+          "id": "muse-wonder",
+          "name": "Muse Wonder",
+          "args": [
+            "--model",
+            "muse-wonder"
+          ],
+          "description": "Flagship reasoning and complex agentic workflows",
+          "isDefault": false
+        },
+        {
+          "id": "muse-spark-1.3",
+          "name": "Muse Spark 1.3",
+          "args": [
+            "--model",
+            "muse-spark-1.3"
+          ],
+          "description": "Multi-agent coding foundation model",
+          "isDefault": false
+        },
+        {
+          "id": "muse-ember-1.1",
+          "name": "Muse Ember 1.1",
+          "args": [
+            "--model",
+            "muse-ember-1.1"
+          ],
+          "description": "Fast, lightweight execution model",
+          "isDefault": false
+        }
+      ],
       "effort": {
         "args": [
           "--reasoning-effort",
           "{level}"
         ],
         "levels": [
+          "none",
           "minimal",
           "low",
           "medium",
@@ -910,7 +1079,6 @@
       "interruptKeys": [
         "Escape"
       ],
-      "models": [],
       "available": true
     },
     {
@@ -983,6 +1151,7 @@
       "id": "opencode",
       "name": "opencode",
       "command": "opencode",
+      "catalog": "opencode",
       "modelArgs": [
         "-m",
         "{model}"
@@ -997,6 +1166,7 @@
       "interruptKeys": [
         "Escape"
       ],
+      "models": [],
       "available": true
     },
     {
@@ -1027,6 +1197,15 @@
           "description": "Read-only: explains and answers questions."
         },
         {
+          "id": "debug",
+          "name": "Debug",
+          "args": [
+            "--mode",
+            "debug"
+          ],
+          "description": "Investigates and diagnoses failures before patching."
+        },
+        {
           "id": "auto-review",
           "name": "Auto-review",
           "args": [
@@ -1048,6 +1227,7 @@
         "--model",
         "{model}"
       ],
+      "feed": "cursor",
       "resume": "cursor-agent --continue",
       "resumeId": "cursor-agent --resume {id}",
       "match": "^cursor-agent$",
@@ -1070,6 +1250,14 @@
         {
           "id": "default",
           "name": "Ask"
+        },
+        {
+          "id": "autopilot",
+          "name": "Autopilot",
+          "args": [
+            "--autopilot"
+          ],
+          "description": "Continues autonomously through multi-step tasks without pausing between steps."
         },
         {
           "id": "allow-all",
@@ -1105,12 +1293,44 @@
             "auto"
           ],
           "description": "Copilot picks the model"
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "args": [
+            "--model",
+            "gpt-6.3-astra"
+          ],
+          "description": "OpenAI flagship reasoning and coding model"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Opus 5.5",
+          "args": [
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "description": "Deep work and long tasks"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Sonnet 5.5",
+          "args": [
+            "--model",
+            "claude-sonnet-5-5"
+          ],
+          "description": "Fast and capable"
         }
       ],
+      "settingsCommands": {
+        "model": "/model",
+        "effort": "/effort"
+      },
       "modelArgs": [
         "--model",
         "{model}"
       ],
+      "feed": "copilot",
       "resume": "copilot --continue",
       "resumeId": "copilot --resume {id}",
       "match": "^copilot$",
@@ -1185,6 +1405,7 @@
         "--model",
         "{model}"
       ],
+      "feed": "pi",
       "resume": "pi --continue",
       "resumeId": "pi --session {id}",
       "match": "^pi$",
@@ -1198,6 +1419,271 @@
         "Escape"
       ],
       "available": true
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi",
+      "command": "kimi",
+      "modes": [
+        {
+          "id": "default",
+          "name": "Ask"
+        },
+        {
+          "id": "yolo",
+          "name": "Ask when needed",
+          "args": [
+            "--yolo"
+          ],
+          "description": "Routine edits and commands run automatically; risky actions and sensitive files still ask."
+        },
+        {
+          "id": "auto",
+          "name": "Never ask",
+          "args": [
+            "--auto"
+          ],
+          "dangerous": true,
+          "description": "Approves actions automatically without prompting."
+        }
+      ],
+      "models": [
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro",
+          "args": [
+            "-m",
+            "kimi-k3.1-pro"
+          ],
+          "description": "Flagship Moonshot reasoning and coding model"
+        },
+        {
+          "id": "kimi-for-coding",
+          "name": "Kimi for Coding",
+          "args": [
+            "-m",
+            "kimi-for-coding"
+          ],
+          "description": "Default Moonshot coding model"
+        },
+        {
+          "id": "kimi-for-coding-highspeed",
+          "name": "Kimi Highspeed",
+          "args": [
+            "-m",
+            "kimi-for-coding-highspeed"
+          ],
+          "description": "Faster coding responses"
+        },
+        {
+          "id": "k3",
+          "name": "Kimi K3",
+          "args": [
+            "-m",
+            "k3"
+          ],
+          "description": "Kimi K3 reasoning model"
+        }
+      ],
+      "modelArgs": [
+        "-m",
+        "{model}"
+      ],
+      "settingsCommands": {
+        "model": "/model"
+      },
+      "feed": "kimi",
+      "resume": "kimi --continue",
+      "resumeId": "kimi --session {id}",
+      "match": "^kimi$",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": true
+    },
+    {
+      "id": "qwen",
+      "name": "Qwen Code",
+      "command": "qwen",
+      "modes": [
+        {
+          "id": "default",
+          "name": "Ask"
+        },
+        {
+          "id": "plan",
+          "name": "Plan",
+          "args": [
+            "--approval-mode",
+            "plan"
+          ],
+          "description": "Read-only: researches and plans without making changes."
+        },
+        {
+          "id": "auto-edit",
+          "name": "Auto edit",
+          "args": [
+            "--approval-mode",
+            "auto-edit"
+          ],
+          "description": "Edits files without asking; still asks before running shell commands."
+        },
+        {
+          "id": "auto",
+          "name": "Auto",
+          "args": [
+            "--approval-mode",
+            "auto"
+          ],
+          "description": "A classifier approves safe actions and asks before anything risky."
+        },
+        {
+          "id": "yolo",
+          "name": "YOLO",
+          "args": [
+            "--approval-mode",
+            "yolo"
+          ],
+          "dangerous": true,
+          "description": "Approves every tool call and shell command automatically."
+        }
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "resume": "qwen --continue",
+      "resumeId": "qwen --resume {id}",
+      "match": "^qwen$",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": true
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "command": "goose session",
+      "feed": "goose",
+      "resume": "goose session -r",
+      "resumeId": "goose session -r -n {id}",
+      "match": "^goose$",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": false
+    },
+    {
+      "id": "droid",
+      "name": "Droid",
+      "command": "droid",
+      "modes": [
+        {
+          "id": "default",
+          "name": "Ask"
+        },
+        {
+          "id": "auto-low",
+          "name": "Auto (low)",
+          "args": [
+            "--auto",
+            "low"
+          ],
+          "description": "Low-risk edits run automatically; commands still ask."
+        },
+        {
+          "id": "auto-medium",
+          "name": "Auto (medium)",
+          "args": [
+            "--auto",
+            "medium"
+          ],
+          "description": "Routine edits and local commands run without asking."
+        },
+        {
+          "id": "auto-high",
+          "name": "Auto (high)",
+          "args": [
+            "--auto",
+            "high"
+          ],
+          "dangerous": true,
+          "description": "High autonomy: runs commands and edits without prompting."
+        }
+      ],
+      "effort": {
+        "args": [
+          "--reasoning-effort",
+          "{level}"
+        ],
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "feed": "droid",
+      "resume": "droid --resume",
+      "resumeId": "droid --resume {id}",
+      "match": "^droid$",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": false
+    },
+    {
+      "id": "vibe",
+      "name": "Mistral Vibe",
+      "command": "vibe",
+      "models": [
+        {
+          "id": "devstral-latest",
+          "name": "Devstral",
+          "args": [
+            "--model",
+            "devstral-latest"
+          ],
+          "description": "Mistral agentic coding model"
+        },
+        {
+          "id": "mistral-large-2512",
+          "name": "Mistral Large",
+          "args": [
+            "--model",
+            "mistral-large-2512"
+          ],
+          "description": "General flagship reasoning model"
+        }
+      ],
+      "effort": {
+        "args": [
+          "--thinking",
+          "{level}"
+        ],
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "feed": "vibe",
+      "resume": "vibe --continue",
+      "resumeId": "vibe --resume {id}",
+      "match": "^vibe$",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": false
     },
     {
       "id": "test-asker",

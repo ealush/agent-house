@@ -2,18 +2,23 @@
 // A subscription plan bills differently (or not per token at all), so every estimate
 // says what it's based on, and a model ah has no price for is `unknown`, not zero.
 //
-// Built in: Anthropic's published list prices, as of 2026-10-06 (USD per million
-// tokens). Cache writes are the 5-minute rate (1.25x input); cache reads differ by
-// model. Configured prices (`usage.prices` in config) replace these by model id.
+// Built in: Anthropic and OpenAI published list prices, as of 2026-12-12 (USD per
+// million tokens). Anthropic cache writes are the 5-minute rate (1.25x input);
+// OpenAI charges no cache write fee. Configured prices (`usage.prices` in config)
+// replace these by model id.
 
 export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
 export type PriceBasis = 'list_price' | 'configured';
 
-export const LIST_PRICES_AS_OF = '2026-10-06';
+export const LIST_PRICES_AS_OF = '2026-12-12';
 
 const P = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
+const O = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: 0 });
 
 export const LIST_PRICES: Record<string, Price> = {
+  // Anthropic
+  'claude-fable-5-2': P(8, 40, 0.2),
+  'claude-mythos-5-2': P(8, 40, 0.2),
   'claude-fable-5-1': P(10, 50, 0.25),
   'claude-mythos-5-1': P(10, 50, 0.25),
   'claude-fable-5': P(10, 50, 1),
@@ -22,12 +27,19 @@ export const LIST_PRICES: Record<string, Price> = {
   'claude-opus-4-8': P(5, 25, 0.5),
   'claude-opus-4-7': P(5, 25, 0.5),
   'claude-opus-4-6': P(5, 25, 0.5),
-  'claude-sonnet-5-5': P(2, 10, 0.2),
+  'claude-sonnet-5-5': P(2, 10, 0.1),
   'claude-sonnet-5': P(2, 10, 0.2),
   'claude-sonnet-4-6': P(3, 15, 0.3),
   // Prompts up to 100K tokens; past that it's $0.50 / $2.50, which a daily total can't tell apart.
   'claude-haiku-5-5': P(0.1, 0.5, 0.01),
   'claude-haiku-4-5': P(1, 5, 0.1),
+  // OpenAI (standard context rates; requests >272K tokens carry higher tiered pricing)
+  'gpt-6.3-astra': O(8, 40, 0.4),
+  'gpt-6.2-astra': O(8, 40, 0.4),
+  'gpt-6.2-sol': O(2, 10, 0.1),
+  'gpt-6.1-sol': O(2, 10, 0.1),
+  'gpt-6.1-terra': O(1, 5, 0.05),
+  'gpt-6-luna': O(0.1, 0.5, 0.01),
 };
 
 /** Which provider a model id belongs to, for grouping (not for billing). */

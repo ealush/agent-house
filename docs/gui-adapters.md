@@ -82,9 +82,8 @@ descoped:
   when present).
 - Subagent transcripts nest under `<session>/subagent/<id>/` and carry no
   metadata record; discovery lists top-level sessions only.
-- Resume: no resume flags are wired in the preset yet. The CLI's session
-  store is its own; ah falls back to the generic resume path until the
-  flags are confirmed. This is the one acceptance gap for Muse.
+- Resume: `muse resume --last` and `muse resume <session-ref>`, verified against
+  local Muse Code 1.4.28 (`muse resume --help`).
 
 ## opencode: priority 3
 
@@ -110,6 +109,74 @@ descoped:
 - Resume: `opencode --session <id>`, `opencode --continue`. Session ids
   (`ses_...`) are the resume ids. Subagent sessions have `parent_id` set
   and are skipped in discovery.
+
+## Copilot (GitHub Copilot CLI)
+
+- Store: `~/.copilot/session-state/<session-id>/events.jsonl` (and legacy flat
+  `~/.copilot/session-state/<session-id>.jsonl`). Append-only JSONL of
+  `{ type, id, parentId, timestamp, data }` envelopes.
+- Mapped events: `session.start` (`sessionId`, `context.cwd`, `startTime` —
+  discovery), `session.model_change` (`newModel` / `model` — discovery),
+  `user.message` (`content`), `assistant.message` (`content`, `reasoningText`,
+  `toolRequests[]` with `toolCallId`, `name`, `arguments`),
+  `tool.execution_complete` (`toolCallId`, `success`, `result.content`), and
+  `session.compaction_complete`.
+- Resume: `copilot --continue`, `copilot --resume <id>`.
+
+## pi (`pi-coding-agent`)
+
+- Store: `~/.pi/agent/sessions/--<encoded-cwd>--/<timestamp>_<uuid>.jsonl`.
+  Append-only JSONL DAG starting with a `session` header (`id`, `cwd`,
+  `timestamp`), followed by `session_info` (`name`), `model_change` (`modelId`),
+  `message` (`user`, `assistant` with `thinking`/`text`/`toolCall` blocks,
+  `toolResult` with `toolCallId`, `result`/`content`, `isError`), and
+  `compaction`.
+- Resume: `pi --continue`, `pi --session <id>`.
+
+## Goose (Block / AAIF)
+
+- Store: `~/.local/share/goose/sessions/sessions.db` (`XDG_DATA_HOME` honored),
+  read-only SQLite via `node:sqlite`, polled as a document feed (`<db>#<id>`).
+  `sessions` holds `id`, `working_dir`, `name`, `description`,
+  `model_config_json`, `created_at`, `updated_at`, `parent_session_id`,
+  `archived_at`; `messages` holds `role` and `content_json` arrays of `text`,
+  `thinking`, `toolRequest`, and `toolResponse` blocks.
+- Resume: `goose session -r`, `goose session -r -n <id>`.
+
+## Kimi (Kimi Code CLI)
+
+- Store: `~/.kimi-code/sessions/<workDirKey>/<sessionId>/agents/main/wire.jsonl`
+  with sibling `state.json` (metadata: `title`, `cwd`/`work_dir`, `model`).
+- Mapped events: `turn.prompt` (`origin.kind == "user"`),
+  `context.append_message` (`user`/`assistant`/`tool`), and
+  `context.append_loop_event` (`think`/`text`/`tool_call`/`tool_result` parts).
+- Resume: `kimi --continue`, `kimi --session <id>`.
+
+## Cursor Agent (`cursor-agent`)
+
+- Store: `~/.cursor/projects/<project-slug>/agent-transcripts/<uuid>/<uuid>.jsonl`
+  (or flat `<uuid>.jsonl`). Append-only JSONL of `{ role, message: { content } }`
+  records with Anthropic-style `text`, `thinking`, `tool_use`, and `tool_result`
+  content blocks.
+- Resume: `cursor-agent --continue`, `cursor-agent --resume <id>`.
+
+## Factory Droid (`droid`)
+
+- Store: `~/.factory/sessions/<encoded-cwd>/<uuid>.jsonl` with sibling
+  `<uuid>.settings.json` sidecar (subagent runs with `callingSessionId` are
+  skipped in discovery). Append-only JSONL starting with a session header
+  (`sessionId`, `title`, `cwd`, `createdAt`), followed by `prompt`, `response`
+  (`thinking`, `content`, `toolCalls`), `tool_call`, `tool_result`, and
+  `compaction`.
+- Resume: `droid --resume`, `droid --resume <id>`.
+
+## Mistral Vibe (`vibe`)
+
+- Store: `~/.vibe/logs/session/<folder>/messages.jsonl` (and `sessions/`) with
+  sibling `meta.json` (`session_id`, `cwd`/`working_directory`, `model`).
+  Append-only JSONL of `LLMMessage` lines (`user`, `assistant` with
+  `reasoningContent`/`toolCalls`, and `tool` with `toolCallId`).
+- Resume: `vibe --continue`, `vibe --resume <id>`.
 
 ## Fixture policy
 

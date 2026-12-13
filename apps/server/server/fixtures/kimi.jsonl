@@ -1,0 +1,4 @@
+{"type":"turn.prompt","id":"k1","timestamp":"2026-12-12T10:00:00.000Z","payload":{"origin":{"kind":"user"},"text":"Check git status"}}
+{"type":"context.append_loop_event","id":"k2","timestamp":"2026-12-12T10:00:02.000Z","payload":{"content":{"parts":[{"type":"think","think":"Run git status first."},{"type":"text","text":"Checking status."},{"type":"tool_call","id":"kc-1","name":"bash","arguments":{"command":"git status"}}]}}}
+{"type":"context.append_loop_event","id":"k3","timestamp":"2026-12-12T10:00:04.000Z","payload":{"content":{"type":"tool_result","tool_call_id":"kc-1","output":"On branch main","is_error":false}}}
+{"type":"context.append_loop_event","id":"k4","timestamp":"2026-12-12T10:00:06.000Z","payload":{"content":{"part":{"type":"text","text":"Working tree is on main."}}}}
