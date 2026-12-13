@@ -17,7 +17,7 @@ import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
-import { isAgyQuestion, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
@@ -215,11 +215,11 @@ const QUESTION_DIALOG = /Enter to select/;
 /** The dialog's last step: a review with "1. Submit answers / 2. Cancel". */
 const isQuestionReview = (tail: string[]) => {
   const text = tail.join('\n');
-  return /Ready to submit your answers\?/.test(text) && /^\s*❯\s*\d\.\s+(Submit answers|Cancel)/m.test(text);
+  return (/Ready to submit your answers\?/.test(text) && /^\s*❯\s*\d\.\s+(Submit answers|Cancel)/m.test(text)) || isV2Review(tail);
 };
 export const isQuestionDialog = (tail: string[]) => {
   const text = tail.join('\n');
-  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail) || isAgyQuestion(tail);
+  return (QUESTION_DIALOG.test(text) && (/Type something/.test(text) || /n to add notes/.test(text))) || dialogBottom(tail) || isV2QuestionDialog(tail) || isAgyQuestion(tail);
 };
 /**
  * The dialog's own bottom rows: its numbered "Chat about this" under the options, and the footer
@@ -734,7 +734,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A question recorded at PreToolUse counts as waiting only while its dialog is
       // drawn: cancelling it with Esc sends no hook, and must not leave "needs you" stuck.
       let hookState = w.hookState;
-      if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail)) hookState = 'working';
+      // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
+      // and Esc takes the footer away with the dialog.
+      if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2') hookState = 'working';
       // A permission prompt is always a picker on screen. A hook that still says
       // "waiting" once the screen is quiet and shows none missed its next event:
       // don't keep the session on "needs you" for it.

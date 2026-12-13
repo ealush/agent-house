@@ -1,0 +1,14 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Extras   Submit
+
+  Which extras?
+  ❯ 1. [ ] Auth
+           Sign-in and accounts.
+    2. [ ] Search
+           Full-text search.
+    3. [ ] Billing
+           Plans and invoices.
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

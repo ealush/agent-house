@@ -1,0 +1,11 @@
+─────────────────────────────────────────────────
+  Ask  Color ✔   Extras   Submit
+
+  Which extras?
+  ❯ 1. [ ] Auth
+           Sign-in and accounts.
+  ↓ 2. [ ] Search
+           Full-text search.
+       Next
+  +2 more options
+  space to toggle · esc to cancel

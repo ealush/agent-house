@@ -5,6 +5,9 @@
 //              then the review), redrawn as keys arrive, like Claude's
 //   hijacked   the same, but after the first answer a different question takes
 //              over (input from elsewhere), so the rest must not be typed
+//   question2  the same dialog as Claude Code 2.1.346 draws it: an "Ask" header, lower-case
+//              keys in its footer; → only moves the cursor, Enter on "Next" moves on
+//   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
 //   permission / plain   static screens
 import { appendFileSync } from 'node:fs';
 
@@ -28,14 +31,39 @@ if (STATIC[mode]) console.log(STATIC[mode].join('\n'));
 // The dialog's state.
 const COLORS = ['Red', 'Green', 'Blue'];
 const TOPPINGS = ['Cheese', 'Olives', 'Basil'];
-let q = 0;
+const v2 = mode === 'question2' || mode === 'multi2';
+let q = mode === 'multi2' ? 1 : 0;
 let cursor = 1;
 let typing = false;
 let other = '';
 const picked = new Set();
 let color = '';
 
+/** 2.1.346's dialog (fixtures/question-dialog/claude-2.1.346-*), as a phone's pane draws it. */
+function screenV2() {
+  const one = mode === 'multi2';
+  const header = one ? '  Ask · Toppings' : `  Ask  Color${q > 0 ? ' ✔' : ''}   Toppings${q > 1 ? ' ✔' : ''}   Submit`;
+  const row = (n, text) => `  ${cursor === n ? '❯' : ' '} ${n}. ${text}`;
+  if (q === 0)
+    return [header, '', '  Pick a color', ...COLORS.map((c, i) => row(i + 1, c)), row(4, typing ? other : 'Type something else'), '', '  enter to select · esc to cancel'];
+  if (q === 1)
+    return [
+      header,
+      '',
+      '  Pick toppings',
+      ...TOPPINGS.map((t, i) => row(i + 1, `[${picked.has(i) ? '✔' : ' '}] ${t}`)),
+      row(4, `[${other ? '✔' : ' '}] ${other || 'Type something else'}`),
+      `  ${cursor === 5 ? '❯' : ' '}    ${one ? 'Submit' : 'Next'}`,
+      '',
+      `  ${cursor === 5 ? 'enter to confirm' : 'space to toggle'} · esc to cancel`,
+    ];
+  if (q === 2 && !one)
+    return [header, '', `  Color:     ${color}`, `  Toppings:  ${[...[...picked].sort().map((i) => TOPPINGS[i]), other].filter(Boolean).join(', ')}`, '', '  ❯ 1. Submit answers', '    2. Cancel', '', '  enter to select · esc to cancel'];
+  return ['SUBMITTED'];
+}
+
 function screen() {
+  if (v2) return screenV2();
   const tab = (done, name) => `${done ? '☒' : '☐'} ${name}`;
   const bar = `←  ${tab(q > 0, mode === 'hijacked' && q > 0 ? 'Planet' : 'Color')}  ${tab(q > 1, 'Toppings')}  ✔ Submit  →`;
   if (q === 0)
@@ -92,7 +120,8 @@ function key(s) {
       else picked.add(i);
     } else if (s === '\x1b[B' || s === '\x1bOB') cursor = Math.min(5, cursor + 1);
     else if (s === '\t') cursor = Math.min(5, cursor + 1);
-    else if (s === '\x1b[C' || s === '\x1bOC' || (s === '\r' && cursor === 5)) q = 2;
+    else if (v2 && (s === '\x1b[C' || s === '\x1bOC')) cursor = 5;
+    else if (s === '\x1b[C' || s === '\x1bOC' || (s === '\r' && cursor === 5)) q = mode === 'multi2' ? 3 : 2;
     else if (cursor === 4 && /^[ -~]+$/.test(s)) other += s;
   } else if (q === 2 && s === '1') q = 3;
 }

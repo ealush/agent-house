@@ -337,6 +337,9 @@ export function checkAnswers(questions: Question[], answers: Answer[]): void {
  *    Tab, Enter from the text row) moves on.
  *  - more than one question, or any multi choice, ends on a review tab: "1" submits.
  * The dialog opens on the first question with the cursor on its first option.
+ * 2.1.346 (`style` 'v2') keeps the digits, the free-text row and Tab; → only moves the cursor,
+ * so a multi choice goes ↓ to its Submit (one question) or Next row and Enter; only several
+ * questions end on a review, where "1" still submits.
  */
 export function claudeQuestionSteps(questions: Question[], answers: Answer[]): Step[] {
   return claudeQuestionGroups(questions, answers).flat();
@@ -348,7 +351,7 @@ export function claudeQuestionSteps(questions: Question[], answers: Answer[]): S
  * else (a terminal typing into the same pane) can't make the rest of the
  * answers land on a different question: it stops instead.
  */
-export function claudeQuestionGroups(questions: Question[], answers: Answer[]): Step[][] {
+export function claudeQuestionGroups(questions: Question[], answers: Answer[], style: DialogStyle = 'v1'): Step[][] {
   checkAnswers(questions, answers);
   const groups: Step[][] = questions.map((q, i) => {
     const a = answers[i];
@@ -358,10 +361,13 @@ export function claudeQuestionGroups(questions: Question[], answers: Answer[]): 
     if (!q.multiSelect) return text ? [{ keys: [String(n + 1)] }, { text }, { keys: ['Enter'] }] : [{ keys: [String(a.picked[0] + 1)] }];
     const steps: Step[] = [...a.picked].sort((x, y) => x - y).map((p) => ({ keys: [String(p + 1)] }));
     if (text) steps.push({ keys: Array(n).fill('Down') }, { text }, { keys: ['Tab'] }, { keys: ['Enter'] });
+    // 2.1.346: down past the free-text row to Submit (or Next), and Enter.
+    else if (style === 'v2') steps.push({ keys: Array(n + 1).fill('Down') }, { keys: ['Enter'] });
     else steps.push({ keys: ['Right'] });
     return steps;
   });
-  if (questions.length > 1 || questions.some((q) => q.multiSelect)) groups.push([{ keys: ['1'] }]);
+  // 2.1.346 reviews only several questions; one is sent by its own last key.
+  if (questions.length > 1 || (style === 'v1' && questions.some((q) => q.multiSelect))) groups.push([{ keys: ['1'] }]);
   return groups;
 }
 
@@ -385,7 +391,9 @@ function previewSteps(cursor: number, a: Answer): Step[] {
  * question's first row it's past the options, the free-text row and (multi choice) Submit;
  * a preview question has only its options above it (verified against v2.1.300).
  */
-export function chatSteps(q: Pick<Question, 'options' | 'multiSelect'> & { previews?: boolean }, cursor = 1): Step[] {
+export function chatSteps(q: Pick<Question, 'options' | 'multiSelect'> & { previews?: boolean }, cursor = 1, style: DialogStyle = 'v1'): Step[] {
+  // 2.1.346 has no such row: Esc declines the questions and hands the conversation back the same way.
+  if (style === 'v2') return [{ keys: ['Escape'] }];
   const rows = (q.previews ?? hasPreviews(q)) ? q.options.length : q.options.length + (q.multiSelect ? 2 : 1);
   const move = rows + 1 - cursor;
   return [...(move > 0 ? [{ keys: Array(move).fill('Down') }] : []), { keys: ['Enter'] }];
@@ -398,8 +406,9 @@ export function chatSteps(q: Pick<Question, 'options' | 'multiSelect'> & { previ
  */
 export function dialogAt(screen: string, questions: Question[], i: number): boolean {
   if (i === 0) return pickerAtStart(screen, questions);
-  if (i >= questions.length) return /Ready to submit your answers\?/.test(screen) && /^\s*❯\s*1\.\s+Submit answers/m.test(screen);
-  const d = parseQuestionDialog(screen.split('\n').map((l) => l.trimEnd()));
+  const lines = screen.split('\n').map((l) => l.trimEnd());
+  if (i >= questions.length) return (/Ready to submit your answers\?/.test(screen) || isV2Review(lines)) && /^\s*❯\s*1\.\s+Submit answers/m.test(screen);
+  const d = parseQuestionDialog(lines);
   if (d) return words(d.question).includes(words(questions[i].question).slice(0, 40)) && d.answered === i && d.cursor === 1 && !d.options.some((o) => o.checked);
   // A pane too short to show the question (a phone's terminal): its option rows say which it is.
   return untouchedAt(screen, questions) === i;
@@ -418,7 +427,7 @@ export function untouchedAt(screen: string, questions: Question[]): number {
   if (!/^\s*(?:[↑↓]\s*)?❯\s*1\.\s/m.test(screen) || /\[✔\]/.test(screen)) return -1;
   const rows = screen.split('\n').map((l) => l.match(ROW)).filter((m): m is RegExpMatchArray => !!m)
     .map((m) => ({ n: Number(m[2]), label: m[4] }))
-    .filter((r) => !/^(Type something\.?|Chat about this|Submit answers|Cancel)$/.test(r.label));
+    .filter((r) => !/^(Type something\.?|Type something else|Chat about this|Submit answers|Cancel)$/.test(r.label));
   if (!rows.length) return -1;
   const fits = questions.map((q, i) => (rows.every((r) => q.options[r.n - 1]?.label === r.label) ? i : -1)).filter((i) => i >= 0);
   return fits.length === 1 ? fits[0] : -1;
@@ -430,17 +439,20 @@ export function untouchedAt(screen: string, questions: Question[]): number {
  * terminal, a different dialog) must not get keys typed into it.
  */
 export function pickerAtStart(screen: string, questions: Question[]): boolean {
-  if (!/Enter to select/.test(screen)) return false;
+  const lines = screen.split('\n').map((l) => l.trimEnd());
+  if (!/Enter to select/.test(screen) && !isV2QuestionDialog(lines)) return false;
+  // Multi-question dialogs draw a tab bar: ☒ (2.1.300) or "Color ✔" (2.1.346) marks a question
+  // already answered.
+  const answered = /☒/.test(screen) || lines.some((l) => V2_HEADER.test(l) && / ✔(?:\s|$)/.test(l));
   if (!words(screen).includes(words(questions[0].question).slice(0, 40))) {
     // Another question on screen is another question, whatever its options. Only when none can
     // be read (scrolled out of a short pane) do the visible option rows say which it is.
-    if (parseQuestionDialog(screen.split('\n').map((l) => l.trimEnd()))) return false;
-    if (questions.length > 1 && /☒/.test(screen)) return false;
+    if (parseQuestionDialog(lines)) return false;
+    if (questions.length > 1 && answered) return false;
     return untouchedAt(screen, questions) === 0;
   }
   if (!/^\s*(?:[↑↓]\s*)?❯\s*1\.\s/m.test(screen)) return false;
-  // Multi-question dialogs draw a tab bar; ☒ marks a question already answered.
-  if (questions.length > 1 && /☒/.test(screen)) return false;
+  if (questions.length > 1 && answered) return false;
   return true;
 }
 
@@ -463,12 +475,147 @@ export type ScreenQuestion = {
 const ROW = /^\s*(?:[↑↓]\s*)?(❯\s*)?(\d{1,2})\.\s+(?:\[([ ✔])\]\s+)?(.*?)\s*$/;
 
 /**
+ * Claude Code 2.1.346 redrew the dialog (captured in fixtures/question-dialog/claude-2.1.346-*):
+ *  - an "Ask · Header" line over one question, "Ask  Color ✔   Extras   Submit" over several
+ *    (✔: answered), where 2.1.300 drew a ☐/☒ tab bar;
+ *  - "Type something else" for the free-text row, a single choice's pick marked "Green ✔", a
+ *    multiple choice's last row "Submit" (one question) or "Next" (more);
+ *  - no "Chat about this", no previews (it refuses them), and Esc declines the questions;
+ *  - a footer of lower-case keys ending "esc to cancel" ("↑/↓ to navigate · space to toggle ·
+ *    esc to cancel"): a narrow pane keeps only its last keys, or wraps it;
+ *  - a pane too short for it scrolls the whole dialog, marked "↑ 8 more lines · +3 more options",
+ *    and its options ("↓ 3 more", "+2 more options");
+ *  - one question has no review: Enter on "Submit" sends it. Several end on a review without its
+ *    old "Ready to submit your answers?" heading: "❯ 1. Submit answers / 2. Cancel".
+ */
+export type DialogStyle = 'v1' | 'v2';
+
+/** The last line drawn: a 2.1.346 dialog's footer ends it. Permission prompts end the same way. */
+const V2_FOOTER_END = /(?:^|\s·\s)esc to cancel$/;
+/** Keys only the question dialog's footer offers (a permission prompt's says "tab to amend"). */
+const V2_QUESTION_KEYS = /\b(?:space to toggle|←\/→ to switch|enter to select|enter to confirm)\b/;
+const V2_HEADER = /^\s*Ask(?: · \S.*|\s{2,}\S.*)$/;
+const V2_SCROLLED = /^\s*(?:↑ \d+ more lines?(?: · \+\d+ more options?)?|\+\d+ more options?)$/;
+const V2_LIST_CUT = /^\s*[↑↓] \d+ more$/;
+const V2_SUBMIT_ROW = /^\s*(❯\s*)?(?:Submit|Next)$/;
+
+/**
+ * A 2.1.346 dialog's footer: its first line (it wraps in a narrow pane), -1 when the screen
+ * doesn't end in one. The footer, not the rows, is what every size of the dialog keeps.
+ */
+function v2Footer(lines: string[]): number {
+  const last = lines.findLastIndex((l) => l.trim());
+  if (last < 0 || !V2_FOOTER_END.test(lines[last].trim())) return -1;
+  let start = last;
+  while (start > 0 && / · /.test(lines[start - 1]) && !ROW.test(lines[start - 1]) && !V2_SCROLLED.test(lines[start - 1])) start--;
+  return start;
+}
+
+/**
+ * What's drawn between the rule over the dialog and its footer: the conversation above that
+ * rule, whatever it quotes, isn't the dialog. A pane too short for the rule is all dialog.
+ */
+function v2Box(lines: string[], footer: number): string[] {
+  const rule = lines.findLastIndex((l, i) => i < footer && /^\s*─{10,}\s*$/.test(l));
+  return lines.slice(rule + 1, footer);
+}
+
+/** Which dialog the screen shows: 2.1.346's footer, or the older "Enter to select · … Esc to cancel". */
+export function dialogStyle(lines: string[]): DialogStyle {
+  return v2Footer(lines) >= 0 ? 'v2' : 'v1';
+}
+
+/**
+ * A 2.1.346 question dialog at any size: its footer at the bottom, and above it something only
+ * that dialog draws (its header, a checkbox, the free-text row, Submit or Next, the review, its
+ * scroll marks) or, in a pane too short for any of those, a footer with a question's keys over an
+ * option row. A permission prompt ends in "esc to cancel" too, but has none of them.
+ */
+export function isV2QuestionDialog(lines: string[]): boolean {
+  const footer = v2Footer(lines);
+  if (footer < 0) return false;
+  const keys = lines.slice(footer).join(' ');
+  const above = v2Box(lines, footer);
+  const own = above.some(
+    (l) =>
+      V2_HEADER.test(l) ||
+      V2_SUBMIT_ROW.test(l) ||
+      /^\s*(?:❯\s*)?1\.\s+Submit answers$/.test(l) ||
+      (ROW.exec(l)?.[3] !== undefined) ||
+      /^Type something else$/.test(ROW.exec(l)?.[4] ?? ''),
+  );
+  if (own) return true;
+  return V2_QUESTION_KEYS.test(keys) && (above.some((l) => ROW.test(l)) || above.some((l) => V2_SCROLLED.test(l)));
+}
+
+/** The 2.1.346 review: the answers, then "❯ 1. Submit answers / 2. Cancel" over its footer. */
+export function isV2Review(lines: string[]): boolean {
+  const footer = v2Footer(lines);
+  if (footer < 0) return false;
+  return v2Box(lines, footer).some((l) => /^\s*(?:❯\s*)?\d\.\s+(?:Submit answers|Cancel)$/.test(l));
+}
+
+/**
+ * The 2.1.346 dialog's question (see parseQuestionDialog). Null when what's on screen can't say
+ * the whole question and every option: its header scrolled off, its options cut ("↓ 3 more"),
+ * text typed over the free-text row.
+ */
+function parseV2Dialog(lines: string[]): ScreenQuestion | null {
+  const footer = v2Footer(lines);
+  if (footer < 0) return null;
+  const head = lines.findLastIndex((l, i) => i < footer && V2_HEADER.test(l));
+  if (head < 0) return null;
+  const bar = lines[head].trim().replace(/^Ask\s*/, '');
+  const tabs = bar.startsWith('· ') ? [bar.slice(2)] : bar.split(/\s{2,}/).filter((t) => t !== 'Submit');
+  const body = lines.slice(head + 1, footer);
+  const first = body.findIndex((l) => ROW.test(l));
+  if (first < 0) return null;
+  const question = body.slice(0, first).map((l) => l.trim().replace(/^│\s?/, '')).filter(Boolean).join(' ');
+  const options: ScreenQuestion['options'] = [];
+  let multiSelect = false;
+  let cursor = 0;
+  let other = false;
+  for (const line of body.slice(first)) {
+    if (!line.trim()) break; // a blank line closes the rows, over the scroll marks and the footer
+    if (V2_LIST_CUT.test(line) || V2_SCROLLED.test(line) || /^\s*[↑↓]/.test(line)) return null;
+    const m = line.match(ROW);
+    if (m) {
+      if (Number(m[2]) !== options.length + 1) return null;
+      if (m[3] !== undefined) multiSelect = true;
+      if (m[1]) cursor = Number(m[2]);
+      if (m[4] === 'Type something else') {
+        other = true;
+        continue;
+      }
+      if (other) return null;
+      // A single choice already picked (the dialog revisited) marks its row "Green ✔".
+      options.push({ label: m[3] === undefined ? m[4].replace(/ ✔$/, '') : m[4], ...(m[3] !== undefined ? { checked: m[3] === '✔' } : {}) });
+      continue;
+    }
+    const submit = line.match(V2_SUBMIT_ROW);
+    if (submit) {
+      if (submit[1]) cursor = options.length + 2;
+    } else if (options.length && !other) {
+      const last = options[options.length - 1];
+      last.description = [last.description, line.trim()].filter(Boolean).join(' ');
+    }
+  }
+  if (!question || !options.length || !cursor || !other) return null;
+  return { question, multiSelect, options, cursor, total: tabs.length, answered: tabs.filter((t) => / ✔$/.test(t)).length };
+}
+
+/**
  * Hookless sessions: the dialog's current question, its options and their state.
  * Claude writes the AskUserQuestion call to its transcript only once it's answered,
  * so the screen is the only source while it's open. Null when the screen isn't a
  * fresh-enough dialog to answer (text already typed into its free-text row).
  */
 export function parseQuestionDialog(lines: string[]): ScreenQuestion | null {
+  return parseV1Dialog(lines) ?? parseV2Dialog(lines);
+}
+
+/** Claude Code up to 2.1.300's dialog: a ☐/☒ tab bar, "Type something", "Enter to select · … Esc to cancel". */
+function parseV1Dialog(lines: string[]): ScreenQuestion | null {
   const footer = lines.findLastIndex((l) => /Enter to select/.test(l));
   if (footer < 0) return null;
   const bar = lines.findLastIndex((l, i) => i < footer && /[☐☒]/.test(l));
@@ -518,7 +665,7 @@ export function parseQuestionDialog(lines: string[]): ScreenQuestion | null {
 }
 
 /** Keys for the question on screen, from its current state (ticks and cursor). */
-export function dialogSteps(q: ScreenQuestion, a: Answer): Step[] {
+export function dialogSteps(q: ScreenQuestion, a: Answer, style: DialogStyle = 'v1'): Step[] {
   // Only the cursor's preview is on screen; the dialog's shape is what counts.
   const options = q.previews ? q.options.map((o) => ({ ...o, preview: o.preview ?? ' ' })) : q.options;
   checkAnswers([{ question: q.question, multiSelect: q.multiSelect, options }], [a]);
@@ -530,10 +677,17 @@ export function dialogSteps(q: ScreenQuestion, a: Answer): Step[] {
   q.options.forEach((o, i) => {
     if (!!o.checked !== a.picked.includes(i)) steps.push({ keys: [String(i + 1)] });
   });
-  if (text) {
-    const move = n + 1 - q.cursor;
+  const to = (row: number) => {
+    const move = row - q.cursor;
     if (move) steps.push({ keys: Array(Math.abs(move)).fill(move > 0 ? 'Down' : 'Up') });
+  };
+  if (text) {
+    to(n + 1);
     steps.push({ text }, { keys: ['Tab'] }, { keys: ['Enter'] });
+  } else if (style === 'v2') {
+    // → only moves the cursor to Submit (or Next) in 2.1.346; Enter there sends it.
+    to(n + 2);
+    steps.push({ keys: ['Enter'] });
   } else steps.push({ keys: ['Right'] });
   return steps;
 }

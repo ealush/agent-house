@@ -1,0 +1,9 @@
+           Make a real download-and-drag DMG
+           exist: script the one-time Developer
+           ID setup as far as it can go and
+           walk you through the Apple-side
+           clicks only you can do, then publish
+           mac/v1.1.4.
+       Submit
+ ↑ 13 more lines · +4 more options
+  space to toggle · esc to cancel

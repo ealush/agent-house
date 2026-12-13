@@ -1,0 +1,10 @@
+─────────────────────────────────────────────────
+  Ask  Color ✔   Extras ✔   Submit
+
+  Color:   Green
+  Extras:  Auth, Billing
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  enter to select · esc to cancel
