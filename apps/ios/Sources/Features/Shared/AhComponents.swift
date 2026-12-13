@@ -104,15 +104,23 @@ struct AhSectionHeader: View {
 /// A round control that gives under the finger, as the system's own do: a touch shrinks it a
 /// little, and letting go springs it back.
 struct AhPressStyle: ButtonStyle {
+    /// Off for a control that draws the pointer's wash on a part of itself (an agent tile: its
+    /// square, not the name under it).
+    var hover = true
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let pressed = configuration.label
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            // A pointer finds it, as it does the system buttons around it (Send, Stop, Queue,
-            // the agent tiles); on the Mac its wash is round as the control is (a circle is a
-            // capsule as wide as it's tall).
-            .ahHover(mac: Capsule())
+        if hover {
+            // A pointer finds it, as it does the system buttons around it (Send, Stop, Queue);
+            // on the Mac its wash is round as the control is (a circle is a capsule as wide as
+            // it's tall).
+            pressed.ahHover(mac: Capsule())
+        } else {
+            pressed
+        }
     }
 }
 
