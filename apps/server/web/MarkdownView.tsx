@@ -4,6 +4,8 @@ import { memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { rehypeDirection } from './bidi.ts';
+import { LinkMarkIcon } from './icons.tsx';
+import { linkMark } from './linkMarks.ts';
 
 const PLUGINS = [remarkGfm];
 // Each block in its own direction: a Hebrew or Arabic paragraph reads right to left (bidi.ts).
@@ -45,8 +47,10 @@ export const MarkdownView = memo(function MarkdownView({
         // A `file:` link means a file on the host; without a renderer that knows the host, it's text.
         const to = resolveHref ? resolveHref(href) : FILE.test(href) ? null : href;
         if (to === null || !to) return <>{children}</>;
+        const mark = linkMark(to);
         return (
           <a href={to} target="_blank" rel="noreferrer noopener" dir="auto">
+            {mark && <LinkMarkIcon mark={mark} />}
             {children}
           </a>
         );

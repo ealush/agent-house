@@ -10,7 +10,9 @@ import { useGui } from './context.ts';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
 import { findBarePulls, pullLabel, pullOf, remarkBarePulls, reviewable, useKnownPulls } from '../pullLinks.ts';
-import { Icon } from '../icons.tsx';
+import { Icon, LinkMarkIcon } from '../icons.tsx';
+import { linkMark } from '../linkMarks.ts';
+import { AgentLogo } from '../logos.tsx';
 import { reviewOf } from '../reviewLinks.ts';
 
 /**
@@ -101,7 +103,9 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
               }}
             >
               {info?.status && <span className={`dot ${info.status}`} />}
-              <span>{info?.role === 'chief' ? '♛ ' : '#'}{children}</span>
+              {/* Where it goes: that session, so its agent's logo (a Chief's crown). */}
+              {info?.role === 'chief' ? <span className="chip-mark">♛</span> : <AgentLogo id={info?.agent ?? null} size={13} />}
+              <span>{children}</span>
             </a>
           );
         }
@@ -145,11 +149,12 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const at = Number(named.slice(PICTURE.length));
           return (
             // The picture, in the gallery with the message's others.
-            <a dir="auto" className="mention-chip" href={href} role="button" onClick={(e) => {
+            <a dir="auto" className="mention-chip file-chip" href={href} role="button" onClick={(e) => {
               e.preventDefault();
               onPicture(at);
             }}>
-              {children}
+              <Icon name="picture" size={13} />
+              <span>{children}</span>
             </a>
           );
         }
@@ -157,12 +162,13 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
           const path = decodeURIComponent(href.slice(MENTION_HREF.length));
           return (
             // A link still: a new tab with a modifier, the preview with a plain click or tap.
-            <a dir="auto" className="mention-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
+            <a dir="auto" className="mention-chip file-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
               m.open(path);
             }}>
-              {children}
+              <Icon name={mediaKind(path) === 'image' ? 'picture' : 'file'} size={13} />
+              <span>{children}</span>
             </a>
           );
         }
@@ -178,6 +184,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
               e.preventDefault();
               media.open(path, e.currentTarget);
             }}>
+              <LinkMarkIcon mark={mediaKind(path) === 'image' ? 'picture' : 'file'} />
               {children}
             </a>
           );
@@ -190,14 +197,18 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
               e.preventDefault();
               m.open(path);
             }}>
+              <LinkMarkIcon mark="file" />
               {children}
             </a>
           );
         }
         const to = path ? gui.fileUrl(path) : href;
         if (!to) return <>{children}</>;
+        // Where it goes, before its words: GitHub, the web, a file.
+        const mark = path ? 'file' : linkMark(href);
         return (
           <a dir="auto" href={to} target="_blank" rel="noreferrer noopener">
+            {mark && <LinkMarkIcon mark={mark} />}
             {children}
           </a>
         );

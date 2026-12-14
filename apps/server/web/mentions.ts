@@ -92,7 +92,8 @@ export const MENTION_HREF = '#ah-mention:';
 /** Where a session chip's link points in rendered markdown (`#ah-session:<uid>`). */
 export const SESSION_HREF = '#ah-session:';
 
-export type SessionChipInfo = { uid: string; title: string; role?: string; status?: string };
+/** `agent`: the session's agent, whose logo its chip shows. */
+export type SessionChipInfo = { uid: string; title: string; role?: string; status?: string; agent?: string | null };
 
 const SESSION_REF =
   /\bhttps?:\/\/[^\s#<>()]+\/#([\w-]{4,40})(?:\?[^\s<>()]*)?|(?<=^|\s)#([\w-]{4,40})(?=$|[\s.,;:!?)\]}])|(?<=^|\s)(ah-[0-9a-f]{8}|[0-9a-f]{8})(?=$|[\s.,;:!?)\]}])/g;

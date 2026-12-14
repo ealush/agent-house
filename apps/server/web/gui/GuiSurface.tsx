@@ -6,6 +6,7 @@ import type { FeedPrompt, ToolResult } from '../../server/feed/schema.ts';
 import { AskPanel, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
 import type { HistoryItem, SnapshotInfo } from '../api.ts';
+import type { SessionChipInfo } from '../mentions.ts';
 import { askConfirm, showError, showNotice } from '../ask.tsx';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
@@ -657,11 +658,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // The context below changes only when what the transcript draws with it changes. It was new on
   // every state patch (the sessions list, App's callbacks), and every message's markdown drew again.
   // A chip's session, by what it shows: a patch that changed some other field keeps the lookup.
-  const sessionsKey = (hostSessions ?? []).map((s) => `${s.uid}\t${s.title || s.name}\t${s.supervision?.role ?? ''}\t${s.status}`).join('\n');
+  const sessionsKey = (hostSessions ?? []).map((s) => `${s.uid}\t${s.title || s.name}\t${s.supervision?.role ?? ''}\t${s.status}\t${s.agent ?? ''}`).join('\n');
   const sessionLookup = useMemo(() => {
-    const map = new Map<string, { uid: string; title: string; role?: string; status?: string }>();
+    const map = new Map<string, SessionChipInfo>();
     for (const s of hostSessions ?? []) {
-      map.set(s.uid, { uid: s.uid, title: s.title || s.name, role: s.supervision?.role, status: s.status });
+      map.set(s.uid, { uid: s.uid, title: s.title || s.name, role: s.supervision?.role, status: s.status, agent: s.agent });
     }
     return map;
   }, [sessionsKey]);
