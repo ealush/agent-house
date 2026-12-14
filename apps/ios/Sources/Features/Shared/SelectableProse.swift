@@ -784,7 +784,7 @@ struct ProseText {
                 // Where it goes, before its words: a pull request, a review, a session's agent, a
                 // file, GitHub, the web (`LinkMark`). Inside the link, so a chip takes it in.
                 if let mark = LinkMark.of(url), link.length > 0,
-                   let lead = LinkMarkImage.attachment(mark, font: font(style, weight: weight, face), tint: theme.uiAccent, ink: UIColor(theme.text)) {
+                   let lead = LinkMarkImage.attachment(mark, font: font(style, weight: weight, face), chip: MentionChip.isChip(url), tint: theme.uiAccent, ink: UIColor(theme.text)) {
                     link.insert(lead, at: 0)
                 }
                 link.addAttribute(.link, value: target, range: NSRange(location: 0, length: link.length))
