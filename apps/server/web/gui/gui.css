@@ -618,7 +618,8 @@
 }
 
 /* A pull request's chip: its glyph and name, a little apart from the brackets round it. */
-.gui .md a.pull-chip {
+.gui .md a.pull-chip,
+.gui .md a.review-chip {
   margin: 0 3px;
   overflow-wrap: normal;
 }

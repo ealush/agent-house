@@ -13672,6 +13672,40 @@ button.note-went {
   flex: none;
   align-self: center;
 }
+/* A review's link (web/reviewLinks.ts): its stack's glyph beside its name, as a pull request's.
+   Inline its glyph stood over the line, and the chip's outline broke round it. */
+.review-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: baseline;
+}
+.review-chip svg {
+  flex: none;
+}
+/* A session's chip leads with its agent's logo, a tile's corners rounded as in a row. */
+.session-chip > img {
+  flex: none;
+  border-radius: var(--radius-xs);
+}
+/* In words, an idle session's empty dot is only a gap before its logo: none. */
+.md .session-chip > .dot.idle {
+  display: none;
+}
+/* An @file's chip leads with a page (a picture's, a frame): inline, so a long path still wraps. */
+.file-chip > svg {
+  margin-inline-end: 3px;
+  vertical-align: -0.15em;
+}
+/* The mark before a link's words (icons.tsx LinkMarkIcon): where it goes, GitHub or the web,
+   at the size of the words it leads. */
+.link-mark {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  margin-inline-end: 0.25em;
+  vertical-align: -0.13em;
+}
 .chief-subsessions-bar {
   display: flex;
   flex-wrap: wrap;

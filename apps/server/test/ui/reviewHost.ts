@@ -40,7 +40,8 @@ export type ReviewHost = {
  * `extra` changes each pull request as GitHub has it. `agent`: an agent session in the
  * checkout (a stand-in that writes what it's sent to `agentInput()`), for sends to go to.
  * `says`: what that agent has said (`asks`: to what), a Claude Code-shaped transcript of one answer; "{stack}" in it
- * is the review's id and "{origin}" the host's address, for an answer that links the review.
+ * is the review's id, "{origin}" the host's address, for an answer that links the review, and
+ * "{self}" the agent's own session.
  * `args`: the browser's flags (a fake microphone, for dictation).
  */
 export async function reviewHost(extra: (p: Record<string, unknown>) => Record<string, unknown> = (p) => p, opts: { agent?: boolean; says?: string; asks?: string; viewer?: string; args?: string[] } = {}): Promise<ReviewHost> {
@@ -56,7 +57,7 @@ mkdirSync(dir, { recursive: true });
 const id = randomUUID();
 const write = (type, n, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: type + '-' + n, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n');
 write('user', 1, ${JSON.stringify(opts.asks ?? 'Where is the fix?')});
-write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysFile)}, 'utf8') }]);
+write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysFile)}, 'utf8').replaceAll('{self}', process.env.AH_SESSION_UID ?? '') }]);
 `
     : '';
   writeFileSync(agent, `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nimport { randomUUID } from 'node:crypto';\n${says}process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(heard)}, d));\nconsole.log('READY');\nsetInterval(() => {}, 1 << 30);\n`);
