@@ -170,7 +170,7 @@ struct SelectableProse: UIViewRepresentable {
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             let drawn = (textView.attributedText.string as NSString).substring(with: range)
-            let selected = TextMenu.Selected(markdown: Markdown.source(ofSelected: drawn), plain: drawn)
+            let selected = TextMenu.Selected(markdown: Markdown.source(ofSelected: drawn), plain: drawn.withoutLinkMarks)
             // Right after the system's Copy, ahead of Look Up, Translate and Share.
             return UIMenu(children: suggestedActions.prefix(1) + (menu?.items(selected) ?? []) + suggestedActions.dropFirst())
         }
@@ -781,6 +781,12 @@ struct ProseText {
                     continue
                 }
                 let link = inline(children, style: style, weight: weight, color: theme.uiAccent, face: face, rtl: rtl)
+                // Where it goes, before its words: a pull request, a review, a session's agent, a
+                // file, GitHub, the web (`LinkMark`). Inside the link, so a chip takes it in.
+                if let mark = LinkMark.of(url), link.length > 0,
+                   let lead = LinkMarkImage.attachment(mark, font: font(style, weight: weight, face), tint: theme.uiAccent, ink: UIColor(theme.text)) {
+                    link.insert(lead, at: 0)
+                }
                 link.addAttribute(.link, value: target, range: NSRange(location: 0, length: link.length))
                 // A chip reads by itself, in its own words' way: a path from the left in a Hebrew
                 // sentence, a Hebrew session's name from the right in an English one.

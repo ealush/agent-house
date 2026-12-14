@@ -126,6 +126,7 @@ struct SessionScreen: View {
             kept: session.files,
             mentions: session.mentionLookup,
             sessions: { [session] in session.sessionChipLabels() },
+            sessionAgents: { [session] in session.sessionChipAgents() },
             openSession: { [scene, session] uid in
                 scene.open(session.sessionKey(for: uid))
             },

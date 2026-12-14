@@ -58,7 +58,7 @@ enum SelectionText {
             switch piece {
             case .prose(let text):
                 row = nil
-                lines.append(text.replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{200B}", with: ""))
+                lines.append(text.replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{200B}", with: "").withoutLinkMarks)
             case .code(let text, _):
                 row = nil
                 var code = Substring(text)

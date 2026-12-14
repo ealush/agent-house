@@ -105,12 +105,18 @@ final class HubStore {
     /// every visible transcript cell, and reading `hub.rows` / `hub.review` / `hub.state` directly
     /// re-rendered every cell on every background session's SSE tick.
     private(set) var sessionLabelsByHost: [String: [String: String]] = [:]
+    /// Each session's agent, by host: the logo its chip leads with (`LinkMark`).
+    private(set) var sessionAgentsByHost: [String: [String: String]] = [:]
     private(set) var reviewBranches: [ReviewStateDTO.Branch]?
     private(set) var supportsReviewLinks = false
     private(set) var supportsKnownPulls = false
 
     func sessionChipLabels(forHost host: String?) -> [String: String] {
         sessionLabelsByHost[host ?? ""] ?? [:]
+    }
+
+    func sessionChipAgents(forHost host: String?) -> [String: String] {
+        sessionAgentsByHost[host ?? ""] ?? [:]
     }
 
     private func refreshSlots() {
@@ -121,14 +127,18 @@ final class HubStore {
             if slot.preset != preset { slot.preset = preset }
         }
         var labels: [String: [String: String]] = [:]
+        var agents: [String: [String: String]] = [:]
         for row in rows {
             let hostKey = row.isLocal ? "" : row.host
             if labels[hostKey]?[row.uid] == nil {
-                let prefix = row.dto.supervision?.role == .chief ? "♛ " : "#"
-                labels[hostKey, default: [:]][row.uid] = "\(prefix)\(row.title)"
+                // Its agent's logo leads it, where the "#" was; a Chief's crown.
+                let chief = row.dto.supervision?.role == .chief
+                labels[hostKey, default: [:]][row.uid] = chief ? "♛ \(row.title)" : row.title
+                if !chief, let agent = row.dto.agent { agents[hostKey, default: [:]][row.uid] = agent }
             }
         }
         if labels != sessionLabelsByHost { sessionLabelsByHost = labels }
+        if agents != sessionAgentsByHost { sessionAgentsByHost = agents }
         let branches = shownState?.review?.branches
         if branches != reviewBranches { reviewBranches = branches }
         let links = hub.state?.supports("reviewLinks") == true

@@ -156,9 +156,11 @@ struct MentionChipRenderer: TextRenderer {
                 let bounds = run.typographicBounds
                 let rect = bounds.rect
                 let right = rect.maxX - mark.trail - bearing
-                // Its runs' outer edges, whichever way they read (a path inside a Hebrew line).
+                // Its runs' outer edges, whichever way they read (a path inside a Hebrew line), on
+                // its letters' baseline: the mark before them (`LinkMark`) is set lower, and the
+                // last run is always letters.
                 if let found = ink {
-                    ink = (min(found.left, rect.minX + bearing), max(found.right, right), found.baseline)
+                    ink = (min(found.left, rect.minX + bearing), max(found.right, right), bounds.origin.y)
                 } else {
                     ink = (rect.minX + bearing, right, bounds.origin.y)
                 }

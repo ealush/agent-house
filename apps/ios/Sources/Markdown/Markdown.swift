@@ -245,6 +245,7 @@ enum Markdown {
                 return String(line)
             }
             .joined(separator: "\n")
+            .withoutLinkMarks
     }
 
     // MARK: Inline

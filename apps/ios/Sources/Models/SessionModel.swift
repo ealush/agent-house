@@ -136,6 +136,10 @@ final class SessionModel: Identifiable {
         hub.sessionChipLabels(forHost: host)
     }
 
+    func sessionChipAgents() -> [String: String] {
+        hub.sessionChipAgents(forHost: host)
+    }
+
     /// Resolves a session UID on this host to its navigation key (`uid` on local hub, `host/uid` on peer).
     func sessionKey(for uid: String) -> String {
         if let found = sameHostSessions.first(where: { $0.uid == uid }) { return found.key }
