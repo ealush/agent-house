@@ -54,6 +54,12 @@ enum MentionChip {
         return CGRect(x: left - side, y: top, width: right - left + 2 * side, height: bottom - top)
     }
 
+    /// How far over the baseline a chip's box has its middle (`box`): what a mark in it is
+    /// centred on.
+    static func middle(_ font: UIFont) -> CGFloat {
+        -box(baseline: 0, left: 0, right: 0, font: font).midY
+    }
+
     /// The leading between lines of text that can hold chips. A chip stands past its line, over
     /// the capitals and under the descenders, so chips on lines one under the other met, and the
     /// caret on a line ran into the chip under it: as much as they reach past their lines, and a

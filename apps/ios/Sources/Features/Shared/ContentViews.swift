@@ -401,7 +401,7 @@ enum InlineText {
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, tint: theme.accent, ink: theme.text) }
+            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: theme.accent, ink: theme.text) }
         }
         enum Part {
             case words(AttributedString)

@@ -41,13 +41,13 @@ enum LinkMarkImage {
     }
 
     /// The mark, then `gap`, for the start of a link's words in an attributed string: on their
-    /// line, centred on their capitals. `tint`: the link's colour; `ink`: the words', for a white
-    /// agent mark.
-    static func attachment(_ mark: LinkMark, font: UIFont, tint: UIColor, ink: UIColor) -> NSAttributedString? {
+    /// line, centred on their capitals, or in a chip on its box (`chip`). `tint`: the link's
+    /// colour; `ink`: the words', for a white agent mark.
+    static func attachment(_ mark: LinkMark, font: UIFont, chip: Bool, tint: UIColor, ink: UIColor) -> NSAttributedString? {
         guard let (image, template) = image(mark, font: font) else { return nil }
         let colour = sessionInk(mark, template: template) ? ink : tint
         let attachment = NSTextAttachment(image: template ? image.withTintColor(colour, renderingMode: .alwaysOriginal) : image)
-        attachment.bounds = bounds(image.size, font: font)
+        attachment.bounds = bounds(image.size, font: font, chip: chip)
         let out = NSMutableAttributedString(attachment: attachment)
         out.append(NSAttributedString(string: gap))
         // The link's font and colour from its first character on: a chip is laid out and
@@ -58,10 +58,10 @@ enum LinkMarkImage {
 
     /// The mark, then `gap`, as a `Text` to put before a link's words: a flat picture at the
     /// words' size (a symbol image in a chip's `Text` came out squeezed to a sliver), a
-    /// template one coloured as the text is, so it follows the theme.
-    static func text(_ mark: LinkMark, font: UIFont, tint: Color, ink: Color) -> Text? {
+    /// template one coloured as the text is, so it follows the theme. `chip`: as `attachment`.
+    static func text(_ mark: LinkMark, font: UIFont, chip: Bool, tint: Color, ink: Color) -> Text? {
         guard let (image, template) = image(mark, font: font) else { return nil }
-        let frame = bounds(image.size, font: font)
+        let frame = bounds(image.size, font: font, chip: chip)
         let flat = UIGraphicsImageRenderer(size: frame.size).image { _ in image.draw(in: CGRect(origin: .zero, size: frame.size)) }
         let picture = Image(uiImage: flat.withRenderingMode(template ? .alwaysTemplate : .alwaysOriginal))
         let drawn = template ? Text(picture).foregroundColor(sessionInk(mark, template: template) ? ink : tint) : Text(picture)
@@ -69,11 +69,15 @@ enum LinkMarkImage {
         return Text("\(drawn.baselineOffset(frame.minY))\(Text(verbatim: gap))")
     }
 
-    /// Its frame on the line: `height` tall at most, centred on the capitals.
-    private static func bounds(_ size: CGSize, font: UIFont) -> CGRect {
+    /// Its frame on the line: `height` tall at most. Beside a link's letters, centred on their
+    /// capitals; in a chip, on the chip's box (`MentionChip.middle`), which reaches down to the
+    /// descenders: there the eye measures it against the box, and on the capitals it sat high.
+    /// Never under the descenders, where it would make its line taller than the next.
+    static func bounds(_ size: CGSize, font: UIFont, chip: Bool) -> CGRect {
         let height = min(size.height, (font.capHeight * 1.45).rounded(.up))
         let width = size.height > 0 ? size.width * height / size.height : height
-        return CGRect(x: 0, y: ((font.capHeight - height) / 2).rounded(), width: width, height: height)
+        let middle = chip ? MentionChip.middle(font) : font.capHeight / 2
+        return CGRect(x: 0, y: max((middle - height / 2).rounded(), font.descender), width: width, height: height)
     }
 
     /// A shell's session: a terminal; an agent with no logo here: its initial, in a square.
