@@ -283,11 +283,13 @@ func invalidBaselineOrPatchCannotRemainActionable(_ payload: String) throws {
 @MainActor
 @Test func transcriptLinkMetadataHearsOnlyRelevantChanges() throws {
     func state(status: String, title: String = "docs") throws -> HubStateDTO {
-        try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"desk","windows":[{"id":"%1","uid":"u1","name":"fix","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"idle"},{"id":"%2","uid":"u2","name":"\#(title)","label":"\#(title)","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"\#(status)"}]}"#.utf8))
+        try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"desk","windows":[{"id":"%1","uid":"u1","name":"fix","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"idle"},{"id":"%2","uid":"u2","name":"\#(title)","label":"\#(title)","agent":"codex","statusSource":"hook","project":"ah","projectPath":"/p/ah","status":"\#(status)"}]}"#.utf8))
     }
     let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
     hub.useCache(HubStore.StateCache(load: { try? state(status: "idle") }, store: { _ in }))
-    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "#docs")
+    // Its name, led by its agent's logo where a "#" was (`LinkMark`).
+    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "docs")
+    #expect(hub.sessionChipAgents(forHost: nil) == ["u2": "codex"], "a shell has no agent")
     let told = Told()
     withObservationTracking {
         _ = hub.sessionChipLabels(forHost: nil)
@@ -301,7 +303,7 @@ func invalidBaselineOrPatchCannotRemainActionable(_ payload: String) throws {
     // Renaming a session updates the chip labels and notifies observers.
     hub.useCache(HubStore.StateCache(load: { try? state(status: "busy", title: "renamed") }, store: { _ in }))
     #expect(told.count == 1)
-    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "#renamed")
+    #expect(hub.sessionChipLabels(forHost: nil)["u2"] == "renamed")
 }
 
 @MainActor

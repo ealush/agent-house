@@ -112,6 +112,7 @@ final class ConversationController: UIViewController {
             kept: session.files,
             mentions: session.mentionLookup,
             sessions: { [session] in session.sessionChipLabels() },
+            sessionAgents: { [session] in session.sessionChipAgents() },
             openSession: { [scene, session] uid in scene.open(session.sessionKey(for: uid)) },
             pulls: { [hub = session.hub] in hub.reviewableRepos() },
             pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },

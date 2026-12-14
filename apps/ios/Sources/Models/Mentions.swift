@@ -130,14 +130,27 @@ enum SessionMentions {
         return r.location == NSNotFound ? nil : ns.substring(with: r)
     }
 
-    static func link(_ uid: String) -> String {
-        scheme + (uid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? uid)
+    /// A session chip's link; with `agent`, the agent whose logo it leads with (`LinkMark`).
+    static func link(_ uid: String, agent: String? = nil) -> String {
+        let base = scheme + (uid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? uid)
+        guard let agent, !agent.isEmpty else { return base }
+        return base + "?agent=" + (agent.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? agent)
     }
 
     static func uid(fromLink url: String) -> String? {
         guard url.hasPrefix(scheme) else { return nil }
-        let rest = String(url.dropFirst(scheme.count))
+        let rest = String(url.dropFirst(scheme.count).prefix { $0 != "?" })
         return rest.removingPercentEncoding ?? rest
+    }
+
+    /// The agent a session chip's link names, if it does.
+    static func agent(fromLink url: String) -> String? {
+        guard url.hasPrefix(scheme), let q = url.firstIndex(of: "?") else { return nil }
+        let pairs = url[url.index(after: q)...].split(separator: "&")
+        guard let pair = pairs.first(where: { $0.hasPrefix("agent=") }) else { return nil }
+        let value = String(pair.dropFirst("agent=".count))
+        let agent = value.removingPercentEncoding ?? value
+        return agent.isEmpty ? nil : agent
     }
 }
 

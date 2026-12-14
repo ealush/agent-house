@@ -19,6 +19,8 @@ struct HostFiles: Sendable {
     var mentions: MentionLookup? = nil
     /// Live sessions (`uid → display label`) for clickable session name chips (`#<uid>`, `<uid>`, URLs).
     var sessions: (@MainActor @Sendable () -> [String: String])? = nil
+    /// Their agents (`uid → agent`), whose logos their chips lead with.
+    var sessionAgents: (@MainActor @Sendable () -> [String: String])? = nil
     /// Opens a referenced session by uid.
     var openSession: (@MainActor @Sendable (String) -> Void)? = nil
     /// The repositories the host reviews (lowercased "owner/name"): a link to a pull request in
@@ -207,7 +209,7 @@ extension MarkdownView {
 
     private func linkingSessions(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
         guard let map = hostFiles?.sessions?(), !map.isEmpty else { return blocks }
-        return Markdown.linkingSessions(blocks, sessions: map)
+        return Markdown.linkingSessions(blocks, sessions: map, agents: hostFiles?.sessionAgents?() ?? [:])
     }
 
     /// A link to a review on the host: a chip named for its stack and layer, opening it.
@@ -395,10 +397,16 @@ enum InlineText {
     /// at whichever side its own words end.
     static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil) -> Text {
         let rtl = direction == .rightToLeft
-        guard inlines.contains(where: mentions) else { return Text(attributed(inlines, theme: theme, style: style, isolating: rtl)) }
+        guard inlines.contains(where: marked) else { return Text(attributed(inlines, theme: theme, style: style, isolating: rtl)) }
+        let font = AhType.uiFont(style)
+        /// Where a link goes, before its words (`LinkMark`).
+        func lead(_ url: String) -> Text? {
+            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, tint: theme.accent, ink: theme.text) }
+        }
         enum Part {
             case words(AttributedString)
-            case chip(AttributedString)
+            /// A chip's words, and the mark before them.
+            case chip(AttributedString, lead: Text?)
             case text(Text)
         }
         var parts: [Part] = []
@@ -408,12 +416,16 @@ enum InlineText {
                 // Its chip in place of the band an attributed background draws.
                 var words = attributed(inline, theme: theme, style: style)
                 words.backgroundColor = nil
-                parts.append(.chip(words))
-            case .emphasis(let children) where children.contains(where: mentions):
+                parts.append(.chip(words, lead: lead(url)))
+            case .link(_, let url) where LinkMark.of(url) != nil:
+                // A link that isn't a chip: its mark, then its words.
+                let words = attributed(inline, theme: theme, style: style, isolating: rtl)
+                parts.append(.text(lead(url).map { Text("\($0)\(Text(words))") } ?? Text(words)))
+            case .emphasis(let children) where children.contains(where: marked):
                 parts.append(.text(text(children, theme: theme, style: style, direction: direction).italic()))
-            case .strong(let children) where children.contains(where: mentions):
+            case .strong(let children) where children.contains(where: marked):
                 parts.append(.text(text(children, theme: theme, style: style, direction: direction).bold()))
-            case .strike(let children) where children.contains(where: mentions):
+            case .strike(let children) where children.contains(where: marked):
                 parts.append(.text(text(children, theme: theme, style: style, direction: direction).strikethrough()))
             default:
                 if case .words(let before) = parts.last {
@@ -426,7 +438,7 @@ enum InlineText {
         // A chip reaches past its letters at its sides: the letter before it and its own last
         // letter are kerned wider by as much (a space between two chips for both), and a "(" or
         // "." right against it (no space) a little more, off its edge.
-        let size = AhType.uiFont(style).pointSize
+        let size = font.pointSize
         let reach = MentionChip.reach(size)
         func room(_ neighbour: Character?) -> CGFloat {
             reach + (neighbour.map { $0.isWhitespace } ?? true ? 0 : MentionChip.apart(size))
@@ -464,17 +476,20 @@ enum InlineText {
             let piece: Text
             switch part {
             case .words(let words): piece = Text(words)
-            case .chip(let words) where rtl && !words.characters.isEmpty:
+            case .chip(let words, let lead) where rtl && !words.characters.isEmpty:
                 // Isolated, in its own words' direction (FSI … PDI), its letters unkerned.
-                piece = Text("\(Text(verbatim: Bidi.firstStrongIsolate))\(Text(words).customAttribute(MentionChipAttribute()))\(Text(verbatim: Bidi.popIsolate))")
-            case .chip(let words) where !words.characters.isEmpty:
+                let chip = lead.map { Text("\($0)\(Text(words))") } ?? Text(words)
+                piece = Text("\(Text(verbatim: Bidi.firstStrongIsolate))\(chip.customAttribute(MentionChipAttribute()))\(Text(verbatim: Bidi.popIsolate))")
+            case .chip(let words, let lead) where !words.characters.isEmpty:
                 // Its last letter apart, kerned, and marked so: the renderer ends the chip short of that.
                 let last = words.characters.index(before: words.endIndex)
                 let trail = after[i] ?? reach
                 var end = AttributedString(words[last..<words.endIndex])
                 end.kern = (end.kern ?? 0) + trail
-                piece = Text("\(Text(AttributedString(words[words.startIndex..<last])).customAttribute(MentionChipAttribute()))\(Text(end).customAttribute(MentionChipAttribute(trail: trail)))")
-            case .chip(let words): piece = Text(words)
+                let first = Text(AttributedString(words[words.startIndex..<last]))
+                let head = lead.map { Text("\($0)\(first)") } ?? first
+                piece = Text("\(head.customAttribute(MentionChipAttribute()))\(Text(end).customAttribute(MentionChipAttribute(trail: trail)))")
+            case .chip(let words, _): piece = Text(words)
             case .text(let text): piece = text
             }
             out = Text("\(out)\(piece)")
@@ -482,11 +497,11 @@ enum InlineText {
         return out
     }
 
-    /// Whether an @file or #session chip link is in it, at any depth.
-    private static func mentions(_ inline: MarkdownInline) -> Bool {
+    /// Whether a chip, or a link with a mark (`LinkMark`), is in it, at any depth.
+    private static func marked(_ inline: MarkdownInline) -> Bool {
         switch inline {
-        case .link(_, let url): MentionChip.isChip(url)
-        case .emphasis(let children), .strong(let children), .strike(let children): children.contains(where: mentions)
+        case .link(_, let url): MentionChip.isChip(url) || LinkMark.of(url) != nil
+        case .emphasis(let children), .strong(let children), .strike(let children): children.contains(where: marked)
         default: false
         }
     }
@@ -630,19 +645,28 @@ private struct TableBlock: View {
         .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
+    private func words(_ inlines: [MarkdownInline]) -> some View {
+        let direction = Bidi.direction(inlines)
+        let font = AhType.uiFont(.callout)
+        return InlineText.text(inlines, theme: theme, style: .callout, direction: direction)
+            .textRenderer(MentionChipRenderer(font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft))
+            .lineSpacing(MentionChip.leading(font))
+    }
+
     /// A cell's words, and under them its pictures (a table of screenshots, side by side).
     /// Row 0 is the header. Its words are marked for the row's selection (`selectsAcross`).
     @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
-            Text(InlineText.attributed(inlines, theme: theme, style: .callout, isolating: Bidi.direction(inlines) == .rightToLeft))
+            words(inlines)
                 .background { mark(inlines, row: row, column: column) }
                 .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
                 if words.contains(where: { !$0.plain.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                    Text(InlineText.attributed(words, theme: theme, style: .callout, isolating: Bidi.direction(words) == .rightToLeft))
+                    self.words(words)
                         .background { mark(words, row: row, column: column) }
                 }
                 ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
