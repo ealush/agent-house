@@ -99,7 +99,8 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   line, in order. Yours keep a turn each.
 - Per item: **Send now** (stops the turn, delivers this; a prompt the stop
   hands back unanswered, as Claude Code does stopped before its first word,
-  goes in again ahead of it, a blank line between, pictures and all; a message typed in the
+  goes in again ahead of it, a blank line between, pictures and all, and the conversation shows
+  each once, the urgent one with only its own words; a message typed in the
   5 s before that the stop ends unanswered, as Codex keeps one, goes back first in line, to
   go in after it), **Edit** (back into
   the composer), **Cancel**, and drag to reorder (two or more). **Cancel all**.

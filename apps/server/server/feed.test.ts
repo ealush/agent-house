@@ -12,7 +12,7 @@ import { parsePiLine } from './feed/adapters/pi.ts';
 import { gooseEntries, loadGoose } from './feed/adapters/goose.ts';
 import { opencodeEntries, loadOpencode } from './feed/adapters/opencode.ts';
 import { textParts, clip } from './feed/parts.ts';
-import { TranscriptFeed, DocumentFeed, ADAPTERS, DOC_ADAPTERS, FOLDS } from './feed/feed.ts';
+import { TranscriptFeed, DocumentFeed, ADAPTERS, DOC_ADAPTERS, FOLDS, RESENDS } from './feed/feed.ts';
 import { streamFeed, SNAPSHOT, type Resume } from './feed/stream.ts';
 import type { Entry, FeedMessage } from './feed/schema.ts';
 import { readFile } from 'node:fs/promises';
@@ -162,6 +162,54 @@ test('feed: a message waits for the note with its pictures\' paths, and shows wi
     assert.equal(feed.head, 7);
   } finally {
     Date.now = now;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('feed: a message Send Now typed again ahead of yours shows once, yours with only your words', async () => {
+  // As Claude Code 2.1.347 wrote it (2026-12-15): Send Now 9 s into the turn for "flat list", the
+  // stop before a word of answer dropped that turn and handed the prompt back; ah typed it again,
+  // a blank line, then the urgent one. The second hangs where the first did.
+  const dir = await mkdtemp(join(tmpdir(), 'ah-feed-'));
+  const file = join(dir, 's.jsonl');
+  const line = (o: object) => `${JSON.stringify({ timestamp: at, ...o })}\n`;
+  const user = (uuid: string, parentUuid: string, content: unknown, extra: object = {}) => line({ type: 'user', uuid, parentUuid, message: { role: 'user', content }, ...extra });
+  const said = (uuid: string, parentUuid: string, text: string) => line({ type: 'assistant', uuid, parentUuid, message: { content: [{ type: 'text', text }] } });
+  const flat = 'I think that since we turn off category navigation anyway a flat list could work well';
+  try {
+    await writeFile(file, [
+      said('a0', 'p0', 'Should I build it?'),
+      line({ type: 'system', subtype: 'turn_duration', uuid: 'd0', parentUuid: 'a0' }),
+      user('u1', 'd0', flat),
+      line({ type: 'api-request' }),
+      user('u2', 'd0', `${flat}\n\nAs in, search turns off nav`),
+      said('a1', 'u2', 'Checking.'),
+      // A tool's result hangs from the agent's call, never where your message did.
+      line({ type: 'assistant', uuid: 'a2', parentUuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }),
+      user('r1', 'a2', [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]),
+    ].join(''));
+    const feed = new TranscriptFeed(file, ADAPTERS.claude, 0, FOLDS.claude, RESENDS.claude);
+    await feed.update();
+    const shown = () => feed.entries.filter((e) => e.role === 'user').map((e) => [e.id, e.parts]);
+    assert.deepEqual(shown(), [['u1', [{ type: 'text', text: flat }]], ['u2', [{ type: 'text', text: 'As in, search turns off nav' }]]]);
+    assert.deepEqual(feed.entries.at(-1)!.parts.map((p) => p.type), ['tool_result']);
+
+    // A second Send Now right after: the one before is typed again, both of yours ahead of it.
+    await appendFile(file, user('u3', 'r1', 'first') + user('u4', 'r1', 'first\n\nsecond') + user('u5', 'r1', 'first\n\nsecond\n\nthird'));
+    // One with its pictures, typed again with them: compared as you see them, paths and all.
+    await appendFile(file, user('u6', 'x', '[Image #1] look') + user('m6', 'u6', '[Image: source: /up/a.png]', { isMeta: true }) + user('u7', 'x', '[Image #1] look\n\nand fix it') + user('m7', 'u7', '[Image: source: /up/a.png]', { isMeta: true }));
+    // Not a repeat (Escape, the prompt edited, Enter): as it is. Nor one on a line of its own.
+    await appendFile(file, user('u8', 'y', 'rename it') + user('u9', 'y', 'rename it to Picker') + user('u10', 'z', 'rename it to Picker\n\nthanks'));
+    await feed.update();
+    assert.deepEqual(shown().slice(2).map(([id, parts]) => [id, (parts as Array<{ text: string }>)[0].text]), [
+      ['u3', 'first'], ['u4', 'second'], ['u5', 'third'],
+      ['u6', '/up/a.png look'], ['u7', 'and fix it'],
+      ['u8', 'rename it'], ['u9', 'rename it to Picker'], ['u10', 'rename it to Picker\n\nthanks'],
+    ]);
+
+    // What a delivery is confirmed by reads the line as typed, both messages whole.
+    assert.equal((ADAPTERS.claude(JSON.parse(user('u2', 'd0', `${flat}\n\nAs in`)), 5)!.parts[0] as { text: string }).text, `${flat}\n\nAs in`);
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

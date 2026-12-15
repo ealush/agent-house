@@ -6,7 +6,7 @@ import { open, stat } from 'node:fs/promises';
 import type { Entry } from './schema.ts';
 import { withoutLinkHints } from '../sessionLinks.ts';
 import { unwrapMessage } from '../envelope.ts';
-import { claudeAwaitsImageSources, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
+import { claudeAwaitsImageSources, claudePromptParent, claudeTypedAgain, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
 import { parseCodexLine } from './adapters/codex.ts';
 import { parseGrokLine } from './adapters/grok.ts';
 import { parseMuseLine } from './adapters/muse.ts';
@@ -48,6 +48,18 @@ export type Fold = { waits: (e: Entry) => boolean; into: (e: Entry, line: unknow
 export const FOLDS: Record<string, Fold> = {
   /** Where the pictures came from that Claude Code took out of your message. */
   claude: { waits: claudeAwaitsImageSources, into: withClaudeImageSources },
+};
+
+/**
+ * A message of yours that took the place of one the agent dropped unanswered: `parent` says where
+ * a line hangs in the conversation (two of yours on the same one: the second replaced the first),
+ * `rest` gives the second as shown when it repeats the first (null: as it is).
+ */
+export type Resend = { parent: (line: unknown) => string | null; rest: (was: Entry, e: Entry) => Entry | null };
+
+export const RESENDS: Record<string, Resend> = {
+  /** Send Now's stop hands back a prompt Claude Code never answered; it goes in again ahead of the urgent one. */
+  claude: { parent: claudePromptParent, rest: claudeTypedAgain },
 };
 
 /**
@@ -106,8 +118,10 @@ export class TranscriptFeed {
   floor = 0;
   /** Line number of the last complete line read. */
   private read = 0;
-  /** An entry waiting for the line that may finish it (`Fold`), and since when. */
-  private held: { entry: Entry; since: number } | null = null;
+  /** An entry waiting for the line that may finish it (`Fold`), since when, and where its line hangs (`Resend`). */
+  private held: { entry: Entry; since: number; parent: string | null } | null = null;
+  /** Your last message as read, and where its line hangs (`Resend`). */
+  private prompt: { entry: Entry; parent: string } | null = null;
   private offset = 0;
   private rest = Buffer.alloc(0);
   private ino = 0;
@@ -118,12 +132,14 @@ export class TranscriptFeed {
   /** Lines before this one aren't this conversation's (a spawned Codex thread's copy of its parent's history). */
   private readonly from: number;
   private readonly fold: Fold | undefined;
+  private readonly resend: Resend | undefined;
 
-  constructor(file: string, adapter: Adapter, from = 0, fold?: Fold) {
+  constructor(file: string, adapter: Adapter, from = 0, fold?: Fold, resend?: Resend) {
     this.file = file;
     this.adapter = adapter;
     this.from = from;
     this.fold = fold;
+    this.resend = resend;
   }
 
   /** Line number of the last line read, short of an entry still held: readers carry on from it. */
@@ -199,20 +215,29 @@ export class TranscriptFeed {
     if (this.held) {
       const folded = this.fold?.into(this.held.entry, json);
       if (folded) {
+        const { parent } = this.held;
         this.held = null;
-        this.entries.push(folded);
+        this.push(folded, parent);
         return;
       }
       this.release();
     }
     const entry = this.adapter(json, seq);
-    if (entry && this.fold?.waits(entry)) this.held = { entry, since: Date.now() };
-    else if (entry) this.entries.push(entry);
+    const parent = this.resend?.parent(json) ?? null;
+    if (entry && this.fold?.waits(entry)) this.held = { entry, since: Date.now(), parent };
+    else if (entry) this.push(entry, parent);
   }
 
   private release() {
-    if (this.held) this.entries.push(this.held.entry);
+    if (this.held) this.push(this.held.entry, this.held.parent);
     this.held = null;
+  }
+
+  /** In order; a message that took the place of the last one, repeating it, shows only what it adds. */
+  private push(entry: Entry, parent: string | null) {
+    const was = parent && this.prompt?.parent === parent ? this.prompt.entry : null;
+    if (parent && entry.role === 'user' && entry.step === 'message') this.prompt = { entry, parent };
+    this.entries.push((was && this.resend?.rest(was, entry)) || entry);
   }
 
   private reset() {
@@ -220,6 +245,7 @@ export class TranscriptFeed {
     this.offset = 0;
     this.read = 0;
     this.held = null;
+    this.prompt = null;
     this.floor = 0;
     this.rest = Buffer.alloc(0);
     this.generation++;
@@ -334,7 +360,7 @@ export function feedFor(file: string, adapter: string, from = 0): AnyFeed | null
   let feed = feeds.get(key);
   if (feed) feeds.delete(key);
   else if (doc && !parse) feed = new DocumentFeed(file, doc);
-  else feed = new TranscriptFeed(file, parse!, from, FOLDS[adapter]);
+  else feed = new TranscriptFeed(file, parse!, from, FOLDS[adapter], RESENDS[adapter]);
   feeds.set(key, feed); // most recently used last
   while (feeds.size > KEEP) feeds.delete(feeds.keys().next().value!);
   return feed;

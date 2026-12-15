@@ -105,6 +105,29 @@ export function withClaudeImageSources(e: Entry, line: any): Entry | null {
   return k ? { ...e, parts } : null;
 }
 
+/**
+ * Where a message of yours hangs in Claude Code's conversation: the line it answers to. Two with
+ * the same one are a message and the one that took its place (Claude Code stopped before its first
+ * word drops the turn, and what's typed next hangs where it did).
+ */
+export function claudePromptParent(line: any): string | null {
+  return line?.type === 'user' && !line.isMeta && !line.isSidechain && typeof line.parentUuid === 'string' ? line.parentUuid : null;
+}
+
+/**
+ * The words you added, when a message took the place of one of yours Claude Code dropped
+ * unanswered by typing it again ahead of them, a blank line between: what Send Now does with the
+ * prompt its stop hands back (server/core.ts). Both were sent once each, so each shows once, the
+ * second without the first. Null when `e` isn't that.
+ */
+export function claudeTypedAgain(was: Entry, e: Entry): Entry | null {
+  if (e.role !== 'user' || e.step !== 'message' || was.role !== 'user' || was.parts.length !== 1 || e.parts.length !== 1) return null;
+  const [w, p] = [was.parts[0], e.parts[0]];
+  if (w.type !== 'text' || p.type !== 'text' || !p.text.startsWith(`${w.text}\n\n`)) return null;
+  const rest = p.text.slice(w.text.length).trim();
+  return rest ? { ...e, parts: [{ ...p, text: rest }] } : null;
+}
+
 export function parseClaudeLine(d: any, seq: number): Entry | null {
   if (!d || typeof d !== 'object' || d.isSidechain) return null;
   return parseClaudeEntry(d, seq);
