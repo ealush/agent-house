@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Icon } from '../icons.tsx';
+import { haptic } from '../haptic.ts';
+import { REACTIONS, react, reactionWords, type Reaction } from '../reactions.ts';
+import { BLOCKS, reacts } from './swipeQuote.ts';
+
+// Reacting to a reply's block (VIEW-5), as the app's reaction bar: the reactions (reactions.ts) in
+// a pill over the block, one tapped sent at once with the block quoted. A finger opens it with a
+// swipe left (swipeQuote.ts). A pointer resting on a block shows two buttons at its end, Quote and
+// React: Quote puts the block in the box (as a swipe right does), React opens the reactions.
+
+/** The two buttons' size, for placing them. */
+const ACTS = { w: 56, h: 26 };
+/** The reactions' pill, for placing it. */
+const BAR = { w: 5 * 40 + 10, h: 46 };
+/** The gap between a pill and the block it's for. */
+const GAP = 6;
+
+/** The block a pointer is on, if it can react: a reply's paragraph, item, code or table. */
+function blockUnder(target: EventTarget | null, scroller: HTMLElement): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const block = target.closest<HTMLElement>(BLOCKS);
+  if (!block || !scroller.contains(block) || !reacts(block)) return null;
+  return block.innerText.trim() ? block : null;
+}
+
+/** Where a block's words end: its last line's right end, or a wide block's bottom right corner. */
+function endOf(block: HTMLElement): { x: number; top: number; bottom: number; wide: boolean } {
+  const box = block.getBoundingClientRect();
+  if (block.matches('pre, table')) return { x: box.right, top: box.bottom - ACTS.h, bottom: box.bottom, wide: true };
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  const last = lines.at(-1) ?? box;
+  return { x: last.right, top: last.top, bottom: last.bottom, wide: false };
+}
+
+/** The buttons' place: after the block's last word, else over its top right corner. */
+function actsAt(block: HTMLElement, scroller: HTMLElement): { left: number; top: number } {
+  const room = scroller.getBoundingClientRect().right - 8;
+  const end = endOf(block);
+  if (end.wide) return { left: Math.min(end.x, room) - ACTS.w - GAP, top: end.bottom - ACTS.h - GAP };
+  if (end.x + GAP + ACTS.w <= room) return { left: end.x + GAP, top: (end.top + end.bottom) / 2 - ACTS.h / 2 };
+  const box = block.getBoundingClientRect();
+  return { left: Math.min(box.right, room) - ACTS.w, top: box.top - ACTS.h / 2 };
+}
+
+/** The reactions' place: over the block, at its start; under it when there's no room above. */
+function barAt(block: HTMLElement, scroller: HTMLElement): { left: number; top: number } {
+  const box = block.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const left = Math.max(view.left + 8, Math.min(box.left - 4, view.right - BAR.w - 8));
+  const above = box.top - BAR.h - GAP;
+  const top = above >= view.top + 4 ? above : Math.min(box.bottom + GAP, view.bottom - BAR.h - 4);
+  return { left, top };
+}
+
+/**
+ * The hover buttons and the reactions for a session's feed. `openFor` shows the reactions over a
+ * block (a swipe's); `node` is what to draw.
+ */
+export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: string) {
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  // The block the reactions are open over, and whether the keyboard opened them (they take it).
+  const [open, setOpen] = useState<{ block: HTMLElement; keys: boolean } | null>(null);
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stay = () => clearTimeout(leaving.current);
+  const leave = () => {
+    clearTimeout(leaving.current);
+    leaving.current = setTimeout(() => setHover(null), 180);
+  };
+
+  // A pointer (not a finger) resting on a block: its buttons.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      // Pressed: selecting words, not reaching for a button.
+      if (e.buttons) return setHover(null);
+      if (e.target instanceof Element && e.target.closest('.block-acts')) return stay();
+      const block = blockUnder(e.target, el);
+      if (block) {
+        stay();
+        setHover(block);
+      } else leave();
+    };
+    const away = () => setHover(null);
+    el.addEventListener('pointermove', move, { passive: true });
+    el.addEventListener('pointerleave', leave, { passive: true });
+    el.addEventListener('scroll', away, { passive: true });
+    return () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerleave', leave);
+      el.removeEventListener('scroll', away);
+      clearTimeout(leaving.current);
+    };
+  }, [scroller]);
+
+  // The reactions open: the block lit under them; a scroll, Esc or a press elsewhere puts them away.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!open || !el) return;
+    const { block } = open;
+    block.classList.add('reacting');
+    const close = () => setOpen(null);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    const press = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.reaction-bar')) close();
+    };
+    el.addEventListener('scroll', close, { passive: true });
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('pointerdown', press, true);
+    return () => {
+      block.classList.remove('reacting');
+      el.removeEventListener('scroll', close);
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('pointerdown', press, true);
+    };
+  }, [open, scroller]);
+
+  const openFor = useCallback((block: HTMLElement, keys = false) => {
+    setHover(null);
+    setOpen({ block, keys });
+  }, []);
+
+  const pick = (block: HTMLElement, r: Reaction) => {
+    haptic('tap');
+    react(uidRef.current, block.innerText.trim(), r);
+    setOpen(null);
+  };
+
+  const view = scroller.current;
+  const node = view && (
+    <>
+      {hover && !open && hover.isConnected && (
+        <BlockActs
+          at={actsAt(hover, view)}
+          onEnter={stay}
+          onLeave={leave}
+          onQuote={() => {
+            window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind: 'quote', body: hover.innerText.trim() } }));
+            setHover(null);
+          }}
+          onReact={(keys) => openFor(hover, keys)}
+        />
+      )}
+      {open && open.block.isConnected && <ReactionBar at={barAt(open.block, view)} keys={open.keys} onPick={(r) => pick(open.block, r)} />}
+    </>
+  );
+  return { openFor, node };
+}
+
+function BlockActs({ at, onEnter, onLeave, onQuote, onReact }: { at: { left: number; top: number }; onEnter: () => void; onLeave: () => void; onQuote: () => void; onReact: (keys: boolean) => void }) {
+  return (
+    <div className="block-acts" style={{ left: at.left, top: at.top }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
+      {/* The words under the pointer stay selected while a button is pressed. */}
+      <button className="block-act" aria-label="Quote in Reply" title="Quote in reply" onMouseDown={(e) => e.preventDefault()} onClick={onQuote}>
+        <Icon name="reply" size={13} />
+      </button>
+      <button className="block-act" aria-label="React" title="React" aria-haspopup="true" onMouseDown={(e) => e.preventDefault()} onClick={(e) => onReact(e.detail === 0)}>
+        <Icon name="smile" size={13} />
+      </button>
+    </div>
+  );
+}
+
+/** The reactions; opened from the keyboard, the first takes it. ← and → move between them. */
+function ReactionBar({ at, keys, onPick }: { at: { left: number; top: number }; keys: boolean; onPick: (r: Reaction) => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (keys) bar.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [keys]);
+  const arrows = (e: React.KeyboardEvent) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const all = [...(bar.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[(i + step + all.length) % all.length]?.focus();
+  };
+  return (
+    <div ref={bar} className="reaction-bar" role="toolbar" aria-label="React" style={{ left: at.left, top: at.top }} onKeyDown={arrows}>
+      {REACTIONS.map((r) => (
+        <button key={r.label} className="reaction" aria-label={reactionWords(r)} title={r.label} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(r)}>
+          <span aria-hidden>{r.emoji}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

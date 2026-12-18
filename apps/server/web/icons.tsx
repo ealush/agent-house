@@ -43,6 +43,8 @@ const PATHS: Record<string, string> = {
   'chevron-down': 'M6 10l6 6 6-6',
   'arrow-down': 'M12 5v14M6 13l6 6 6-6',
   reply: 'M9 14 4 9l5-5M4 9h8.5a6 6 0 0 1 6 6v4',
+  // A face, smiling: a reaction.
+  smile: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
   ban: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M7 7l10 10',
   view: 'M4 4h16v16H4zM4 12h16M7.5 7.2l2.4 1.6-2.4 1.6M8 15.5h8',
   // Two corners out: a larger editor.

@@ -30,6 +30,7 @@ import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
 import { installSwipeQuote } from './swipeQuote.ts';
+import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
 import './gui.css';
 import { every } from '../poll.ts';
@@ -876,11 +877,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // A finger swiping a message right quotes it (a reply's block) or reuses it (yours): a chip in the box (SES-05).
   const uidRef = useRef(w.uid);
   uidRef.current = w.uid;
+  // To the left, a reply's block reacts: the reactions over it (VIEW-5). A pointer resting on a block
+  // shows its Quote and React at its end.
+  const reactions = useBlockReactions(scroller, w.uid);
+  const openReactions = reactions.openFor;
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    return installSwipeQuote(el, (kind, body) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind, body } })));
-  }, []);
+    return installSwipeQuote(el, (kind, body, block) => {
+      if (kind === 'react') openReactions(block);
+      else window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind, body } }));
+    });
+  }, [openReactions]);
   // A finger dragging the conversation down into the box puts the keyboard away (the app's interactive
   // dismiss, its keyboardDismissPadding the box's height).
   useEffect(() => {
@@ -1109,6 +1117,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           items={messageMenu(menu.block)}
         />
       )}
+      {reactions.node}
       {pill && (
         // Over the selection: Quote, and where the session has a terminal, Run (the app's "Send to terminal" on selected words).
         <div className="gui-sel-pills" style={{ left: pill.x, top: pill.y }}>

@@ -29,6 +29,7 @@ import { isMac } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
+import { reactionMessage, type Reaction } from './reactions.ts';
 
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
@@ -303,6 +304,16 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:snippet', onSnippet);
     return () => window.removeEventListener('ah:snippet', onSnippet);
   }, [target]);
+  // A reaction to a reply's block (reactions.ts): sent at once, the block quoted over it, past the box.
+  useEffect(() => {
+    const onReact = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; quote: string; reaction: Reaction }>).detail;
+      if (d.uid !== target) return;
+      latest.current.submit(false, undefined, reactionMessage(d.quote, d.reaction));
+    };
+    window.addEventListener('ah:react', onReact);
+    return () => window.removeEventListener('ah:react', onReact);
+  }, [target]);
   // The unsent text also lives on the host, so it follows you to your next device (and a
   // reload): as the message it would send, each uploaded file's path where its chip is, so
   // the box that takes it back has the files again, not chips naming files it doesn't have.
@@ -496,11 +507,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }
 
   /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
-  function submit(now = false, resend?: string) {
-    // `resend`: a message sent again as it was (Send Again), from an empty box.
-    const typed = resend ?? text;
-    const sentFiles = resend === undefined ? files : [];
-    const sentSnippets = resend === undefined ? snippets : [];
+  function submit(now = false, resend?: string, aside?: { snippets: Snippet[]; words: string }) {
+    // `resend`: a message sent again as it was (Send Again), from an empty box. `aside`: one sent
+    // past the box (a reaction): what's in the box stays there, as it was.
+    const typed = aside?.words ?? resend ?? text;
+    const sentFiles = resend === undefined && !aside ? files : [];
+    const sentSnippets = aside?.snippets ?? (resend === undefined ? snippets : []);
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     haptic('tap');
     setTrayOpen(false);
@@ -519,20 +531,22 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
     // 3 lines, no files or chips, not while the agent works, never under Reduce Motion).
     const field = area.current?.getBoundingClientRect();
-    const flies = !!field && !resend && !isShell && !working && !landing && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
+    const flies = !!field && !resend && !aside && !isShell && !working && !landing && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
     const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', again?.text === draft ? again.id : undefined);
     if (flies && field) flights.set(id, { left: field.left, bottom: field.bottom, at: performance.now() });
     const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
     let at = Date.now();
     // The host names the message by our id (`sendId`): asking again with it never types it twice.
     const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
-    recent.current = [draft, ...recent.current.filter((r) => r !== draft)];
-    cursor.current = -1;
-    setText('');
-    setJustSent(true);
-    editFiles(target, () => []);
-    editSnippets(target, () => []);
-    draftSync.saveNow('');
+    if (!aside) {
+      recent.current = [draft, ...recent.current.filter((r) => r !== draft)];
+      cursor.current = -1;
+      setText('');
+      setJustSent(true);
+      editFiles(target, () => []);
+      editSnippets(target, () => []);
+      draftSync.saveNow('');
+    }
     sending.current = sending.current.then(async () => {
       if (waitFor.length) {
         try {

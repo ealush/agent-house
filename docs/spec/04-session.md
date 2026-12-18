@@ -96,6 +96,20 @@ older pages on demand). Same live session; switching views restarts nothing.
   scrolling the conversation at its edges; Copy and Quote in Reply give it as
   Markdown (code in its fence, cells as the table's rows). Where there's nothing to quote, and from the
   screen's left edge, a swipe right is Back.
+- **Reacting to a reply**: a few common answers to one block of a reply (a
+  paragraph, a list's item, a code block, a table), each sent at once, as your
+  message: 👍 Agree, 👎 Disagree, ❓ Explain, ✅ Do it, 🚢 Ship it, in that order
+  everywhere. The message is the block quoted (`> ` lines), then the reaction's
+  emoji and word under it, so the agent reads what it's about and what you
+  mean; what's in the box stays there. In the app, and on a phone in the
+  browser, a swipe left on a block slides it (a face fills in behind it once
+  letting go reacts), and letting go puts the reactions over it; one tapped
+  sends, a tap anywhere else puts them away. On a desktop, the pointer resting
+  on a block shows two small buttons at its end: **Quote** (into the box, as a
+  swipe right does) and **React** (the reactions, over the block). In the app a
+  message's menu and selected words' menu have **React** too, for all of it
+  (or the words), as do VoiceOver's actions. Your own bubble and a tool's step
+  have no reactions. Not in a session that has ended.
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown
   document reads rendered, its own Markdown look at a page's width, with
