@@ -393,3 +393,29 @@ private struct LostAnswerTaken: HTTPTransport {
     #expect(Attachment.placed("[Image #1] [Image #2]", media: [picture, picture]).rest == "")
     #expect(Attachment.placed("[Image #1] what is this").rest == "[Image #1] what is this")
 }
+
+@MainActor
+@Test func aReactionSendsTheBlockQuotedWithItsWordsAndLeavesTheBox() async throws {
+    let host = SlowHost()
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: SlowUploads(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let outbox = Outbox()
+    let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
+    // Half a message in the box, with a quote of its own.
+    composer.text = "half a thought"
+    composer.addSnippet(kind: .quote, body: "Another block")
+    #expect(Reaction.all.map(\.words) == ["👍 Agree", "👎 Disagree", "❓ Explain", "✅ Do it", "🚢 Ship it"], "the web's, in its order")
+    #expect(!composer.react(to: "  \n ", with: Reaction.all[0], working: false), "nothing to react to")
+    #expect(composer.react(to: "  What OKF adds beyond plain Markdown.\n\nA second line. ", with: Reaction.all[2], working: false))
+    let item = try #require(outbox.items.first)
+    #expect(item.text == "> What OKF adds beyond plain Markdown.\n>\n> A second line.\n\n❓ Explain")
+    #expect(item.state == .sending, "your message, at once")
+    await composer.settle()
+    #expect(await host.sent == ["> What OKF adds beyond plain Markdown.\n>\n> A second line.\n\n❓ Explain"])
+    #expect(outbox.items.first?.state == .sent)
+    // The box as it was.
+    #expect(composer.text == "half a thought")
+    #expect(composer.snippets.map(\.body) == ["Another block"])
+    // While the agent works it's queued behind the turn, as a message from the box is.
+    #expect(composer.react(to: "Ship it?", with: Reaction.all[4], working: true))
+    #expect(outbox.items.last?.text == "> Ship it?\n\n🚢 Ship it" && outbox.items.last?.state == .queued)
+}

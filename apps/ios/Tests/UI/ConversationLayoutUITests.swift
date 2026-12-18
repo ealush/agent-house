@@ -683,6 +683,47 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
     }
 
+    /// 41. A reply swiped to the left reacts to the block under the finger (VIEW-5): letting go puts
+    /// the reactions over it, a touch elsewhere puts them away, and one tapped is sent at once, the
+    /// block quoted, while what's in the box stays there.
+    func test41SwipeLeftReactsToTheBlock() async throws {
+        try await host.send(Self.main, ["/long 2"])
+        open(Self.main)
+        settle(1.5)
+        // Half a message in the box, the keyboard put away again.
+        focusComposer()
+        composer.typeText("Half a thought")
+        dismissKeyboardByTap()
+        settle(1)
+        func swipeLeft() throws {
+            let shown = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
+            let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.93))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            settle(1)
+        }
+        let bar = app.descendants(matching: .any)["reactions"]
+        try swipeLeft()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "letting go past the mark put no reactions over the block")
+        let labels = Reaction.labels.map { app.buttons["reaction-\($0)"] }
+        XCTAssertTrue(labels.allSatisfy(\.exists), "not all five reactions: \(labels.map(\.exists))")
+        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-quote"].exists, "a swipe left quoted the block into the box")
+        XCTAssertGreaterThan(bar.frame.minY, topEdge, "the reactions are under the top bar: \(bar.frame)")
+        XCTAssertLessThan(bar.frame.maxY, dock.frame.minY, "the reactions are under the box: \(bar.frame)")
+        keep("reactions-over-a-block")
+        // A touch elsewhere: they go, and nothing is sent.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "a touch elsewhere didn't put the reactions away")
+        try swipeLeft()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the second swipe put no reactions over the block")
+        app.buttons["reaction-Agree"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the reactions stayed after one was picked")
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:' AND label CONTAINS '👍 Agree' AND label CONTAINS 'Point'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "no message of yours with the block and 👍 Agree")
+        settle(1)
+        keep("reaction-sent")
+        XCTAssertEqual(composer.value as? String, "Half a thought", "the box didn't keep what was in it")
+    }
+
     /// 31. A code block wider than the message scrolls under a swipe: left, to show its end; right,
     /// back while it has more to show on its left. At its start, a swipe right quotes it, fence and
     /// all (the demo agent's `/wide`).
@@ -1427,6 +1468,11 @@ final class ConversationLayoutUITests: XCTestCase {
 }
 
 /// The demo host's API, with its local token: what another device would do to the session.
+/// The reactions a swipe left offers (the app's `Reaction.all`), by the label each button is named by.
+enum Reaction {
+    static let labels = ["Agree", "Disagree", "Explain", "Do it", "Ship it"]
+}
+
 struct DemoHost {
     let origin: URL
     let token: String
