@@ -1633,9 +1633,18 @@ class ComposerTextView: UITextView {
     /// The chip being dragged: its copy under the finger, the caret where it would land.
     private var chipDrag: (mention: Mention, ghost: UIView, caret: UIView, to: Int?)?
     private var chips: [UIView] = []
-    /// What the chips were laid out for: done again only when the text, its width, its insets,
-    /// its laid-out height or the mentions change.
-    private var chipsFor: (text: String, width: CGFloat, size: CGFloat, inset: UIEdgeInsets, height: CGFloat)?
+    /// What the chips were laid out for: done again when the text, its width, its insets, its
+    /// laid-out height or the mentions change, or any chip's letters are somewhere else.
+    private var chipsFor: ChipsKey?
+    private struct ChipsKey: Equatable {
+        let text: String
+        let width: CGFloat
+        let size: CGFloat
+        let inset: UIEdgeInsets
+        let height: CGFloat
+        /// Where each chip's first and last letters are now, read on every layout pass.
+        let ends: [CGPoint]
+    }
     /// The kerning on the space between two chips side by side, at the font size it was measured
     /// at: what stands their boxes `MentionChip.gap` apart (`layoutChips`).
     private var between: (size: CGFloat, kern: CGFloat)?
@@ -1788,8 +1797,10 @@ class ComposerTextView: UITextView {
         // The text moves without its words changing: + and Send take room at its sides
         // (`textContainerInset`), and TextKit 2 places lines it hasn't laid out yet from an
         // estimate, then moves everything under them once it does (a long message, scrolled).
-        // The chips stayed where the estimate had the words, a line or more over them.
-        let key = (text: text ?? "", width: bounds.width, size: font?.pointSize ?? 0, inset: textContainerInset, height: contentSize.height)
+        // The chips stayed where the words had been, a line over or under them (2026-12-18, on
+        // a phone, twice). So each pass asks where every chip's ends are now, a few rects, and
+        // lays them out again when one of them moved, whatever moved it.
+        let key = ChipsKey(text: text ?? "", width: bounds.width, size: font?.pointSize ?? 0, inset: textContainerInset, height: contentSize.height, ends: chipEnds())
         if let done = chipsFor, done == key { return }
         chipsFor = key
         chips.forEach { $0.removeFromSuperview() }
@@ -1867,6 +1878,17 @@ class ComposerTextView: UITextView {
             }
         }
         standChipsApart(boxes, size: size)
+    }
+
+    /// Where each chip's first and last letters are, as the text system has them now.
+    private func chipEnds() -> [CGPoint] {
+        let length = (text as NSString).length
+        let ranges = (mentions.map(\.range) + pulls.map(\.range)).filter { $0.length > 0 && NSMaxRange($0) <= length }
+        return ranges.flatMap { range in
+            [range.location, NSMaxRange(range) - 1].compactMap { offset in
+                position(from: beginningOfDocument, offset: offset).map { caretRect(for: $0).origin }
+            }
+        }
     }
 
     /// Where a letter's ink ends, short of its kerning: where it starts, as wide as it is.
@@ -1985,6 +2007,10 @@ class ComposerTextView: UITextView {
         placeholderLabel.isAccessibilityElement = false
         addSubview(placeholderLabel)
         NotificationCenter.default.addObserver(self, selector: #selector(textChanged), name: UITextView.textDidChangeNotification, object: self)
+        // Any edit can move a chip's letters: its words, or only how they're laid out (a
+        // paragraph's room, kerning), which leaves the box as tall as it was and asks for no
+        // layout pass by itself. The next pass sees where the chips' letters are now.
+        NotificationCenter.default.addObserver(self, selector: #selector(storageEdited), name: NSTextStorage.didProcessEditingNotification, object: textStorage)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -2057,6 +2083,8 @@ class ComposerTextView: UITextView {
     }
 
     @objc private func textChanged() { placeholderLabel.isHidden = !text.isEmpty }
+
+    @objc private func storageEdited() { if !mentions.isEmpty || !pulls.isEmpty { setNeedsLayout() } }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         // Composing with an input method (Japanese, Pinyin): Return picks the candidate, the
