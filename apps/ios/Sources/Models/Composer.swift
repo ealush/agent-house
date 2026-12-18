@@ -808,14 +808,21 @@ final class ComposerModel {
     ///
     /// `steer`: while the agent works, don't wait for the turn to end: send this now (the turn
     /// stops, as a queued message's Send now does). ⌘Return in the box.
+    ///
+    /// `aside`: a message sent past the box (a reaction): what's in the box stays there, as it
+    /// was. Should it fail, it comes back into the box, if the box is empty, to send again.
     @discardableResult
-    func submit(working: Bool, steer: Bool = false) -> Bool {
-        let typed = text
-        let sentFiles = attachments
-        let sentSnippets = snippets
-        guard !isEmpty else { return false }
-        let requeueBefore = requeueBefore
-        self.requeueBefore = nil
+    func submit(working: Bool, steer: Bool = false, aside: (snippets: [Snippet], words: String)? = nil) -> Bool {
+        let typed = aside?.words ?? text
+        let sentFiles = aside == nil ? attachments : []
+        let sentSnippets = aside?.snippets ?? snippets
+        if let aside {
+            guard !aside.snippets.isEmpty || !aside.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        } else {
+            guard !isEmpty else { return false }
+        }
+        let requeueBefore = aside == nil ? requeueBefore : nil
+        if aside == nil { self.requeueBefore = nil }
         let words = Self.combining(sentSnippets, with: typed)
         // Each file's path where its chip is; one without a chip in the words goes in front.
         func compose(_ paths: [Int: String]) -> String { Uploads.placing(sentFiles.compactMap { file in paths[file.id].map { (file.token, $0) } }, in: words) }
@@ -827,19 +834,21 @@ final class ComposerModel {
         // The server decides; this only picks where it shows until the server says.
         let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
         let id = outbox.add(key: key, text: message, state: state, waitingOn: sentFiles.filter { tasks[$0.id] != nil }.compactMap(\.upload))
-        recent = [message] + recent.filter { $0 != message }
-        cursor = -1
-        text = ""
-        attachments = []
-        snippets = []
-        justSent = true
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
-            self?.justSent = false
+        if aside == nil {
+            recent = [message] + recent.filter { $0 != message }
+            cursor = -1
+            text = ""
+            attachments = []
+            snippets = []
+            justSent = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(700))
+                self?.justSent = false
+            }
+            // The host's draft is cleared now, not after the sends before this one: what's typed
+            // meanwhile (a resume can take seconds) was saved and then wiped by that late clear.
+            Task { [drafts] in await drafts.saveNow("") }
         }
-        // The host's draft is cleared now, not after the sends before this one: what's typed
-        // meanwhile (a resume can take seconds) was saved and then wiped by that late clear.
-        Task { [drafts] in await drafts.saveNow("") }
         let previous = chain
         chain = Task { [weak self, api, uid, outbox, key] in
             // The bubble is the outbox's, not this box's: its state is set through the outbox
@@ -988,6 +997,16 @@ final class ComposerModel {
         let snippet = Snippet(id: nextSnippet, kind: kind, source: source, body: trimmed)
         snippets.append(snippet)
         return snippet
+    }
+
+    /// Sends a reaction to a block of a reply at once (VIEW-5): the block quoted, the reaction
+    /// under it. What's in the box stays there. False when there's no block to react to.
+    @discardableResult
+    func react(to block: String, with reaction: Reaction, working: Bool) -> Bool {
+        let quote = block.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !quote.isEmpty else { return false }
+        nextSnippet += 1
+        return submit(working: working, aside: ([Snippet(id: nextSnippet, kind: .quote, body: quote)], reaction.words))
     }
 
     /// Updates a snippet's text from its popover editor, or removes it if cleared.

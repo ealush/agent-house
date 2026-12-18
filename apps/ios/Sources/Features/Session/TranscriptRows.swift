@@ -284,6 +284,7 @@ extension BlockRow {
                     scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
+                items.append(MessageActions.reactions(to: selected.markdown, session: session))
             }
             if session.isLive && !session.isShell && scene.attachedTerminal(session) {
                 items.append(UIAction(title: "Send to terminal", image: UIImage(systemName: "terminal")) { _ in
@@ -1228,6 +1229,7 @@ enum MessageActions {
                     scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 })
+                items.append(reactions(to: block.text, session: session))
             } else {
                 items.append(UIAction(title: "Edit & Send Again", image: UIImage(systemName: "pencil")) { _ in
                     session.composer.addSnippet(kind: .reuse, body: block.text)
@@ -1238,5 +1240,16 @@ enum MessageActions {
         items.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { _ in scene.copyLink(to: place) })
         items.append(UIAction(title: "Share Link…", image: UIImage(systemName: "square.and.arrow.up")) { _ in scene.shareLink(to: place) })
         return items
+    }
+
+    /// The reactions to `text` (VIEW-5), as a swipe left on a block offers them: one picked is
+    /// sent at once, the text quoted over it.
+    @MainActor
+    static func reactions(to text: String, session: SessionModel) -> UIMenu {
+        UIMenu(title: "React", image: UIImage(systemName: "face.smiling"), children: Reaction.all.map { reaction in
+            UIAction(title: reaction.words) { _ in
+                if session.composer.react(to: text, with: reaction, working: session.working) { Haptics.tap() }
+            }
+        })
     }
 }
