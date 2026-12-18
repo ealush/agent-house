@@ -171,13 +171,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: apt-get update && apt-get install -y tmux build-essential python3 git curl libsqlite3-dev
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11
+      # Node first: pnpm/action-setup installs pnpm with `npm ci`, and the swift image has no npm
+      # (since its 2026-12 rebuild: "spawn npm ENOENT"). The pnpm store is cached by pnpm's own
+      # action, as setup-node's `cache: pnpm` needs pnpm before it runs.
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+          cache: true
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/integration.sh
         working-directory: apps/ios
