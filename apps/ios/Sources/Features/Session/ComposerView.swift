@@ -1633,8 +1633,9 @@ class ComposerTextView: UITextView {
     /// The chip being dragged: its copy under the finger, the caret where it would land.
     private var chipDrag: (mention: Mention, ghost: UIView, caret: UIView, to: Int?)?
     private var chips: [UIView] = []
-    /// What the chips were laid out for: done again only when the text, its width or the mentions change.
-    private var chipsFor: (text: String, width: CGFloat, size: CGFloat)?
+    /// What the chips were laid out for: done again only when the text, its width, its insets,
+    /// its laid-out height or the mentions change.
+    private var chipsFor: (text: String, width: CGFloat, size: CGFloat, inset: UIEdgeInsets, height: CGFloat)?
     /// The kerning on the space between two chips side by side, at the font size it was measured
     /// at: what stands their boxes `MentionChip.gap` apart (`layoutChips`).
     private var between: (size: CGFloat, kern: CGFloat)?
@@ -1784,11 +1785,19 @@ class ComposerTextView: UITextView {
     }
 
     private func layoutChips() {
-        let key = (text: text ?? "", width: bounds.width, size: font?.pointSize ?? 0)
+        // The text moves without its words changing: + and Send take room at its sides
+        // (`textContainerInset`), and TextKit 2 places lines it hasn't laid out yet from an
+        // estimate, then moves everything under them once it does (a long message, scrolled).
+        // The chips stayed where the estimate had the words, a line or more over them.
+        let key = (text: text ?? "", width: bounds.width, size: font?.pointSize ?? 0, inset: textContainerInset, height: contentSize.height)
         if let done = chipsFor, done == key { return }
         chipsFor = key
         chips.forEach { $0.removeFromSuperview() }
         chips = []
+        // Where the words really are, not the estimate: a box's message is short.
+        if !mentions.isEmpty || !pulls.isEmpty, let manager = textLayoutManager {
+            manager.ensureLayout(for: manager.documentRange)
+        }
         let size = font?.pointSize ?? 17
         let symbolSize = max(9, size * 0.55)
         let symbol = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold))
