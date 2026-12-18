@@ -1505,9 +1505,9 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private var idleInk: UIColor = .secondaryLabel
     private var swipeArmed = false
     private var swipeInstalled = false
-    /// Where the badge is held while a drag is under way: by the finger, and in the gap the drag
-    /// opens on the left. Nil at rest.
-    private var badgeTouchY: CGFloat?
+    /// The height the badge is held at: the dragged block's middle (nil: the message's), kept
+    /// inside what's on screen. It stays through the snap-back, so the badge never jumps as it goes.
+    private var badgeMidY: CGFloat?
     private var badgeX: CGFloat = 22
     /// The block a swipe drags, drawn over its place while the rest of the message stays: a
     /// picture of it, its place in the row cut out under it (`contentView`'s mask).
@@ -1528,8 +1528,13 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         /// and how far a chip in it reaches past it (left behind in its place).
         var drawn: Double = 0
         var chipOut: CGFloat = 0
+        /// The farthest the badge's middle was from the dragged block's, from the drag's start to
+        /// the end of its snap-back (none: it stays in the block's vertical middle).
+        var drift: CGFloat = 0
     }
     static var lastSwipe: SwipeTrace?
+    /// Between letting go and the snap-back's end, when the badge's drift goes on `lastSwipe`.
+    private var snapping = false
     /// What `lift` drew, for the trace that starts after it.
     private var liftedDrawn: Double = 0
     private var liftedChipOut: CGFloat = 0
@@ -1635,7 +1640,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         putBack()
         swipeTarget = nil
         swipeArmed = false
-        badgeTouchY = nil
+        badgeMidY = nil
         badgeX = 22
     }
 
@@ -1689,21 +1694,26 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if swipeInstalled { positionBadge() }
     }
 
-    /// Keeps the leading indicator visible inside the collection view's current viewport even on
-    /// multi-screen agent replies, anchored near the touch point while a drag is under way.
+    /// Keeps the badge in the vertical middle of the block it drags, and inside the collection
+    /// view's current viewport even on multi-screen agent replies.
     private func positionBadge() {
-        let touchY = badgeTouchY
-        var cy = bounds.height / 2
+        let middle = badgeMidY ?? bounds.height / 2
+        var cy = middle
         if let collection = superview as? UICollectionView {
             let visibleInCollection = collection.bounds.inset(by: collection.adjustedContentInset)
             let visibleInCell = convert(visibleInCollection, from: collection).intersection(bounds)
             if !visibleInCell.isNull, visibleInCell.height > 20 {
-                let preferred = touchY ?? visibleInCell.midY
-                cy = min(visibleInCell.maxY - 24, max(visibleInCell.minY + 24, preferred))
+                cy = min(visibleInCell.maxY - 24, max(visibleInCell.minY + 24, middle))
             }
         }
         cy = min(max(24, bounds.height - 24), max(24, cy))
         badgeView.center = CGPoint(x: badgeX, y: cy)
+        #if DEBUG
+        if let badgeMidY {
+            let off = abs(cy - badgeMidY)
+            if let drift = trace?.drift { trace?.drift = max(drift, off) } else if snapping, let drift = Self.lastSwipe?.drift { Self.lastSwipe?.drift = max(drift, off) }
+        }
+        #endif
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1919,6 +1929,18 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         swipeWay > 0 ? gapStart + max(16, travel / 2) : gapEnd - max(16, travel / 2)
     }
 
+    /// The badge held where it shows, its pop (or a fill on the way) stopped there: what comes
+    /// next starts from what's on screen, instead of the pop going on under it.
+    private func settleBadge() {
+        guard badgeView.layer.animationKeys()?.isEmpty == false else { return }
+        let shown = badgeView.layer.presentation()
+        let transform = shown?.affineTransform() ?? badgeView.transform
+        let fill = shown?.backgroundColor.map(UIColor.init(cgColor:)) ?? badgeView.backgroundColor
+        badgeView.layer.removeAllAnimations()
+        badgeView.transform = transform
+        badgeView.backgroundColor = fill
+    }
+
     /// The dragged block back in its place, the message whole again.
     private func putBack() {
         lifted?.removeFromSuperview()
@@ -1930,7 +1952,8 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         switch pan.state {
         case .began:
             swipeArmed = false
-            badgeTouchY = pan.location(in: self).y
+            settleBadge()
+            badgeMidY = swipeTarget?.rect?.midY
             if let rect = swipeTarget?.rect { lift(rect, copy: swipeTarget?.copy) } else { putBack() }
             badgeIcon.image = UIImage(systemName: swipeWay > 0 ? swipeSymbol : "face.smiling", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
             badgeX = badgeSpot(travel: 0)
@@ -1979,6 +2002,8 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                     UIView.animate(springDuration: 0.30, bounce: 0.48) {
                         self.badgeView.transform = CGAffineTransform(scaleX: 1.22, y: 1.22)
                     } completion: { _ in
+                        // Not once the swipe is let go or backed off: that would pop it up again.
+                        guard self.swipeArmed else { return }
                         UIView.animate(springDuration: 0.22, bounce: 0.22) {
                             self.badgeView.transform = .identity
                         }
@@ -1986,6 +2011,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                 }
             } else if swipeArmed && raw < Self.disarmDistance {
                 swipeArmed = false
+                settleBadge()
                 Haptics.selection()
                 UIView.animate(withDuration: 0.14) {
                     self.badgeView.backgroundColor = self.idleFill
@@ -2002,13 +2028,16 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             let reacts = swipeWay < 0
             swipeTarget = nil
             swipeArmed = false
-            badgeTouchY = nil
+            settleBadge()
             #if DEBUG
             Self.lastSwipe = trace
             trace = nil
+            snapping = true
             swipeEnded?()
             #endif
             let lifted = self.lifted, rest = badgeSpot(travel: 0)
+            // Where a layout during the snap-back puts it, too.
+            badgeX = rest
             let reset = {
                 self.contentView.transform = .identity
                 lifted?.transform = .identity
@@ -2019,7 +2048,12 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                 self.badgeIcon.tintColor = self.idleInk
             }
             // The block back in its place, unless another swipe has lifted one since.
-            let done: (Bool) -> Void = { _ in if self.lifted === lifted { self.putBack() } }
+            let done: (Bool) -> Void = { _ in
+                #if DEBUG
+                self.snapping = false
+                #endif
+                if self.lifted === lifted { self.putBack() }
+            }
             if UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.18, animations: reset, completion: done)
             } else {
