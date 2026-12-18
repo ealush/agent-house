@@ -825,6 +825,99 @@ test('phone: a finger swiping a reply’s paragraph to the right quotes that par
   await ctx.close();
 });
 
+test('desktop: a pointer on a reply’s paragraph shows Quote and React at its end; a reaction sends that paragraph quoted, the box left as it was', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Reactions');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.fill('Half a thought');
+  const para = page.locator('.gui-feed > .msg.agent').last().locator('.md p').first();
+  await para.scrollIntoViewIfNeeded();
+  await para.hover({ position: { x: 20, y: 6 } });
+  const acts = page.locator('.block-acts');
+  await acts.waitFor({ timeout: 3000 });
+  // At the paragraph's end: beside its last line, not over its words.
+  const [p, a] = [(await para.boundingBox())!, (await acts.boundingBox())!];
+  assert.ok(a.y + a.height / 2 > p.y && a.y + a.height / 2 < p.y + p.height, 'level with the paragraph');
+  const end = await para.evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return [...r.getClientRects()].at(-1)!.right;
+  });
+  assert.ok(a.x >= end, `after its last word (${a.x} ≥ ${end})`);
+  if (shots) await page.screenshot({ path: join(shots, 'reactions-hover-1440-light.png') });
+  // Quote: into the box as a card, the words typed staying.
+  await acts.getByRole('button', { name: 'Quote in Reply' }).click();
+  await page.locator('.snippet.quote', { hasText: 'Step 30 is done.' }).waitFor();
+  await page.locator('.snippet.quote').getByRole('button', { name: /^Remove/ }).click();
+  // React: the five over the paragraph, which lights; Esc puts them away.
+  await para.hover({ position: { x: 20, y: 6 } });
+  await acts.getByRole('button', { name: 'React' }).click();
+  const bar = page.getByRole('toolbar', { name: 'React' });
+  await bar.waitFor();
+  assert.deepEqual(await bar.getByRole('button').evaluateAll((b) => b.map((el) => el.getAttribute('aria-label'))), ['👍 Agree', '👎 Disagree', '❓ Explain', '✅ Do it', '🚢 Ship it']);
+  assert.ok(await para.evaluate((el) => el.classList.contains('reacting')), 'the paragraph is lit');
+  // Where it lands, once it has popped in.
+  await bar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  assert.ok((await bar.boundingBox())!.y + 46 <= (await para.boundingBox())!.y + 1, 'over the paragraph');
+  if (shots) await page.screenshot({ path: join(shots, 'reactions-bar-1440-light.png') });
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'detached' });
+  assert.ok(await para.evaluate((el) => !el.classList.contains('reacting')));
+  // A reaction: sent at once, the paragraph quoted over it.
+  await para.hover({ position: { x: 20, y: 6 } });
+  await acts.getByRole('button', { name: 'React' }).click();
+  const sent = nextSend(page);
+  await bar.getByRole('button', { name: '👍 Agree' }).click();
+  assert.equal((await sent).text, '> Step 30 is done. I read the module and moved the sort out of the render path.\n\n👍 Agree');
+  await bar.waitFor({ state: 'detached' });
+  assert.equal(await box.inputValue(), 'Half a thought', 'the box keeps what was in it');
+  await page.locator('.gui-feed > .msg.user', { hasText: '👍 Agree' }).first().waitFor({ timeout: 10_000 });
+  // Not on your own message, nor on a step.
+  await page.locator('.gui-feed > .msg.user .bubble').first().hover();
+  await page.waitForTimeout(300);
+  assert.equal(await acts.count(), 0, 'your bubble has no reactions');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a finger swiping a reply’s paragraph to the left puts the reactions over it; one tapped sends it; a short swipe or a tap elsewhere, nothing', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Swipe reactions');
+  const { ctx, page, errors } = await open(phone, uid);
+  const swipe = async (el: import('playwright-core').Locator, dx: number) => {
+    const b = (await el.boundingBox())!;
+    const x = b.x + b.width - 40;
+    const y = b.y + Math.min(b.height / 2, 12);
+    await touchPath(page, Array.from({ length: 9 }, (_, i) => ({ x: x + (dx * i) / 8, y })), 16);
+    await page.waitForTimeout(400);
+  };
+  const para = page.locator('.gui-feed > .msg.agent').last().locator('.md p').last();
+  await para.scrollIntoViewIfNeeded();
+  const bar = page.getByRole('toolbar', { name: 'React' });
+  await swipe(para, -30);
+  assert.equal(await bar.count(), 0, 'a short swipe does nothing');
+  await swipe(para, -90);
+  await bar.waitFor({ timeout: 3000 });
+  assert.equal(await para.evaluate((el) => el.style.transform), '', 'it slides back');
+  assert.equal(await page.locator('.snippet').count(), 0, 'nothing goes into the box');
+  if (shots) await page.screenshot({ path: join(shots, 'reactions-swipe-390-light.png') });
+  // A tap elsewhere puts them away.
+  await page.locator('.gui-feed > .msg.user .bubble').last().tap();
+  await bar.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await swipe(para, -90);
+  await bar.waitFor({ timeout: 3000 });
+  const sent = nextSend(page);
+  await bar.getByRole('button', { name: '❓ Explain' }).tap();
+  assert.match((await sent).text, /^> Lorem ipsum dolor sit amet[^\n]*\n\n❓ Explain$/);
+  // Your own message swiped left: nothing.
+  const mine = page.locator('.gui-feed > .msg.user .bubble').first();
+  await mine.scrollIntoViewIfNeeded();
+  await swipe(mine, -90);
+  assert.equal(await bar.count(), 0, 'your bubble has no reactions');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a finger swiping down on the box puts the keyboard away', { skip, timeout: 60_000 }, async () => {
   const uid = await quiet();
   const { ctx, page, errors } = await open(phone, uid);
