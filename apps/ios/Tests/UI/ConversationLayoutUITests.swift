@@ -647,8 +647,10 @@ final class ConversationLayoutUITests: XCTestCase {
 
     /// 30. A reply swiped to quote it quotes the block under the finger, not all of it: a swipe on
     /// the last item of one of the demo's lists ("### After step …", then "- Point …") puts that
-    /// item alone in the box. A swipe on a tool's step, a few points under the words before it,
-    /// quotes nothing: it's Back, as a swipe right anywhere without a block under it is.
+    /// item alone in the box, the badge held in the item's vertical middle (not the finger's height)
+    /// from the drag's start to the end of its snap-back. A swipe on a tool's step, a few points
+    /// under the words before it, quotes nothing: it's Back, as a swipe right anywhere without a
+    /// block under it is.
     func test30SwipeQuotesTheBlockUnderTheFinger() async throws {
         try await host.send(Self.main, ["/long 2"])
         open(Self.main)
@@ -662,6 +664,7 @@ final class ConversationLayoutUITests: XCTestCase {
         let quoted = swipe?["quoted"] as? Int ?? 0, whole = swipe?["whole"] as? Int ?? 0
         XCTAssertGreaterThan(quoted, 0, "the swipe quoted nothing (\(swipe ?? [:]))")
         XCTAssertLessThan(quoted, whole / 4, "the swipe quoted \(quoted) of the reply's \(whole) characters, not one block (\(swipe ?? [:]))")
+        XCTAssertEqual(swipe?["drift"] as? Double ?? -1, 0, accuracy: 1, "the badge left the block's vertical middle (\(swipe ?? [:]))")
         let chip = app.descendants(matching: .any)["snippet-chip-quote"]
         XCTAssertTrue(chip.waitForExistence(timeout: 5), "letting go past the mark put no quote in the box")
         XCTAssertTrue(chip.label.contains("- Point "), "the quote isn't the list's item: \(chip.label)")
@@ -683,8 +686,8 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
     }
 
-    /// 41. A reply swiped to the left reacts to the block under the finger (VIEW-5): letting go puts
-    /// the reactions over it, a touch elsewhere puts them away, and one tapped is sent at once, the
+    /// 41. A reply swiped to the left reacts to the block under the finger (VIEW-5), its badge in the
+    /// block's vertical middle: letting go puts the reactions over it, a touch elsewhere puts them away, and one tapped is sent at once, the
     /// block quoted, while what's in the box stays there.
     func test41SwipeLeftReactsToTheBlock() async throws {
         try await host.send(Self.main, ["/long 2"])
@@ -704,6 +707,8 @@ final class ConversationLayoutUITests: XCTestCase {
         let bar = app.descendants(matching: .any)["reactions"]
         try swipeLeft()
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "letting go past the mark put no reactions over the block")
+        let swipe = (probe()?.json["transcript"] as? [String: Any])?["swipe"] as? [String: Any]
+        XCTAssertEqual(swipe?["drift"] as? Double ?? -1, 0, accuracy: 1, "the badge left the block's vertical middle (\(swipe ?? [:]))")
         let labels = Reaction.labels.map { app.buttons["reaction-\($0)"] }
         XCTAssertTrue(labels.allSatisfy(\.exists), "not all five reactions: \(labels.map(\.exists))")
         XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-quote"].exists, "a swipe left quoted the block into the box")
