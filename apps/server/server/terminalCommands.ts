@@ -11,8 +11,11 @@ import { dirname, join } from 'node:path';
 import { shellPromptCommand } from './sessions.ts';
 import { tmux } from './tmux.ts';
 
-/** The line a command was typed on, prompt and all, as tmux joins it (`-J`), and how many lines it took. */
-type Mark = { line: string; lines: number };
+/**
+ * The line a command was typed on, prompt and all, as tmux joins it (`-J`), and how many lines it
+ * took. `prompt`: what stood before it, when ah typed the command itself and so can tell.
+ */
+type Mark = { line: string; lines: number; prompt?: string };
 
 const KEPT = 20;
 const SCROLLBACK = 5000;
@@ -31,7 +34,7 @@ function marks(): Map<string, Mark[]> {
     const file = marksFile();
     if (existsSync(file)) {
       for (const [id, kept] of Object.entries(JSON.parse(readFileSync(file, 'utf8')) as Record<string, Mark[]>)) {
-        if (Array.isArray(kept)) loaded.set(id, kept.filter((m) => typeof m?.line === 'string').map((m) => ({ line: m.line, lines: Math.max(1, Number(m.lines) || 1) })));
+        if (Array.isArray(kept)) loaded.set(id, kept.filter((m) => typeof m?.line === 'string').map((m) => ({ line: m.line, lines: Math.max(1, Number(m.lines) || 1), ...(typeof m.prompt === 'string' && m.prompt ? { prompt: m.prompt } : {}) })));
       }
     }
   } catch {
@@ -93,16 +96,19 @@ async function linesTo(windowId: string, from: number, y: number): Promise<strin
  * Notes the command about to run: called just before a Return reaches a companion shell.
  * At its prompt the cursor's line is the command as typed; anywhere else (a program
  * reading input, vim, a REPL) the Return isn't a shell command and nothing is kept.
- * `lines`: how many lines the command takes (a pasted snippet's), the cursor on its last.
+ * `typed`: the command, when ah typed it (a snippet's, of one line or more, the cursor on its last).
  */
-export async function markCommand(windowId: string, lines = 1): Promise<void> {
+export async function markCommand(windowId: string, typed?: string): Promise<void> {
   try {
     const at = await cursor(windowId);
     if (!at.atPrompt) return;
     const line = (await linesTo(windowId, at.y - 30, at.y)).pop() ?? '';
     if (!line.trim()) return;
     const kept = marks().get(windowId) ?? [];
-    kept.push({ line, lines: Math.max(1, lines) });
+    const words = typed?.trimEnd();
+    const lines = words ? words.split('\n').length : 1;
+    const prompt = words && lines === 1 && line.endsWith(words) ? line.slice(0, -words.length).trimEnd() : '';
+    kept.push({ line, lines, ...(prompt ? { prompt } : {}) });
     marks().set(windowId, kept.slice(-KEPT));
     save();
   } catch {
@@ -161,6 +167,14 @@ export function sharedPrompt(line: string, other: string): string | null {
 }
 
 /**
+ * The prompt on the cursor's line, less what's typed there and not run yet, where a command ah
+ * typed showed which part is the prompt; else the whole line.
+ */
+function promptOn(line: string, kept: Mark[]): string {
+  return kept.findLast((m) => m.prompt && (line === m.prompt || line.startsWith(`${m.prompt} `)))?.prompt ?? line;
+}
+
+/**
  * The newest command run in the window and its output. From the commands ah saw run
  * (newest first, skipping a bare Return at an empty prompt, kept across restarts); without
  * any (typed while ah wasn't watching), at the prompt, the last earlier line that starts
@@ -171,11 +185,13 @@ export async function lastCommand(windowId: string): Promise<LastCommand | null>
   const lines = await linesTo(windowId, -SCROLLBACK, at.y);
   // At the prompt the cursor's line is the next command's, not output; while a command
   // runs, everything to the cursor is what it has printed.
-  const prompt = at.atPrompt ? lines[lines.length - 1] : null;
+  const kept = marks().get(windowId) ?? [];
+  const here = at.atPrompt ? lines[lines.length - 1] : null;
+  const prompt = here === null ? null : promptOn(here, kept);
   let end = at.atPrompt ? lines.length - 1 : lines.length;
   let found: { index: number; lines: number } | null = null;
   let before = end;
-  for (const mark of [...(marks().get(windowId) ?? [])].reverse()) {
+  for (const mark of [...kept].reverse()) {
     const index = Math.max(lines.lastIndexOf(mark.line, before - 1), gluedAt(lines, mark.line, before - 1, at.width));
     if (index < 0) break; // scrolled out of the history, or cleared: older ones are too
     if (lines[index] !== mark.line) {
@@ -223,8 +239,10 @@ export async function lastCommand(windowId: string): Promise<LastCommand | null>
   }
   // The shortest prompt shared with another command's line: two commands that start
   // alike ("git commit …") share more than the prompt, and the prompt is in every one.
-  const shared = (marks().get(windowId) ?? []).filter((m) => m.line !== typed[0]).map((m) => sharedPrompt(typed[0], m.line)).filter((p): p is string => p !== null);
-  const known = prompt ?? shared.sort((a, b) => a.length - b.length)[0] ?? null;
-  const command = [typedOn(typed[0], known), ...typed.slice(1)].join('\n').trim();
+  const shared = [...kept.map((m) => m.line), ...(here ? [here] : [])].filter((l) => l !== typed[0]).map((l) => sharedPrompt(typed[0], l)).filter((p): p is string => p !== null);
+  // The cursor's line may be more than the prompt: something typed there, not run. The same command
+  // again would leave this one no name, and another one wouldn't come off it.
+  const named = [prompt, shared.sort((a, b) => a.length - b.length)[0]].map((p) => typedOn(typed[0], p ?? null)).find((c) => c && c !== typed[0].trim());
+  const command = [named ?? typed[0].trim(), ...typed.slice(1)].join('\n').trim();
   return { command, line: typed.join('\n'), output, running: !at.atPrompt, truncated };
 }
