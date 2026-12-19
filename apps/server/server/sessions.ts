@@ -80,6 +80,11 @@ export type WindowView = {
   /** Messages typed in that its conversation never showed: listed with the queue, flagged `unsent`. */
   unsent: number;
   /**
+   * The message typed in last, while its conversation doesn't show it yet: no longer queued, not
+   * there either. Its words, cut to what a list shows. Null when there is none.
+   */
+  delivering: { id: string; text: string; at: number } | null;
+  /**
    * Why what's queued isn't going in now (server/queue.ts, `queueHeld`), and since when the
    * oldest of it has waited (epoch seconds). Null when nothing is queued, or it's going in.
    */
@@ -921,6 +926,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         pinned: !!rec.meta['ah.pinned'],
         queued: (rec.meta['ah.queue'] as unknown[] | undefined)?.length ?? 0,
         unsent: 0,
+        delivering: null,
         queueHeld: null,
         order: typeof rec.meta['ah.order'] === 'number' ? (rec.meta['ah.order'] as number) : null,
         launch,

@@ -122,4 +122,49 @@ describe('turns after the first', { concurrency: true }, () => {
     await until(async () => ['attention', 'idle'].includes((await win(uid)).status) && (await win(uid)).subagents?.active === 1, 10_000);
     await until(async () => (await win(uid)).subagents?.active === 0, 15_000);
   });
+
+  // What you sent is always somewhere you can see, whatever becomes of it: waiting in the queue, on
+  // its way (`delivering`), not sent, or in the conversation.
+  const places = async (uid: string, text: string) => {
+    // Read in the order a message moves, so one can't move past the reading; and the queue again
+    // last, as one the agent swallowed goes back there.
+    const queued = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue?unsent=1`)).json().filter((q: any) => q.text === text).length;
+    const before = await queued();
+    const w = await win(uid);
+    const inQueue = before || (await queued());
+    return { inQueue, delivering: w.delivering?.text === text ? 1 : 0, said: (await said(uid)).filter((t: string) => t === text).length };
+  };
+
+  test('messages sent in a row during a turn keep their order, each in sight until the conversation has it', async () => {
+    const uid = await secondTurn();
+    await send(uid, 'slow 7');
+    const texts = ['one', 'two', 'three'];
+    for (const t of texts) assert.equal((await send(uid, t)).outcome, 'queued');
+    assert.deepEqual((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().map((q: any) => q.text), texts);
+    const end = Date.now() + 45_000;
+    for (;;) {
+      const all = await Promise.all(texts.map((t) => places(uid, t)));
+      for (const [i, p] of all.entries()) assert.ok(p.inQueue + p.delivering + p.said >= 1, `"${texts[i]}" is nowhere: ${JSON.stringify(p)}`);
+      if (all.every((p) => p.said)) break;
+      assert.ok(Date.now() < end, 'all of them go in');
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    assert.deepEqual((await said(uid)).filter((t: string) => texts.includes(t)), texts, 'in order, once each');
+  });
+
+  test('a message the agent swallowed is on its way until ah types it again, and goes in once', async () => {
+    const uid = await secondTurn();
+    assert.equal((await send(uid, 'lost words')).outcome, 'delivered');
+    await until(async () => (await win(uid)).delivering?.text === 'lost words', 5000);
+    const end = Date.now() + 45_000;
+    for (;;) {
+      const p = await places(uid, 'lost words');
+      assert.ok(p.inQueue + p.delivering + p.said >= 1, `it's nowhere: ${JSON.stringify(p)}`);
+      if (p.said) break;
+      assert.ok(Date.now() < end, 'it goes in');
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    await until(async () => (await win(uid)).delivering === null, 10_000);
+    assert.equal((await said(uid)).filter((t: string) => t === 'lost words').length, 1);
+  });
 });

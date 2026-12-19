@@ -82,6 +82,8 @@ export type Win = {
   queued: number;
   /** Messages typed in that the agent never took (listed first in its queue). */
   unsent: number;
+  /** The message typed in last, while its conversation doesn't show it yet (`features.unsent` 2). */
+  delivering: { id: string; text: string; at: number } | null;
   /** Why what's queued isn't going in now, and since when its oldest has waited (`queueHeld`). */
   queueHeld?: QueueHold | null;
   order: number | null;
@@ -564,11 +566,20 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
+const OUTLIVES_MAX = 48 * 1024;
+
+/**
+ * `outlives`: it goes through though the page ends meanwhile (a reload, a closed tab), which drops
+ * any other request still on its way out: a message you sent, when the box is already empty.
+ */
+export async function request<T>(method: string, path: string, body?: unknown, { outlives = false } = {}): Promise<T> {
+  const sent = body === undefined ? undefined : JSON.stringify(body);
   const res = await fetch(path, {
     method,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: sent,
+    ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
@@ -649,7 +660,7 @@ function postFileWithProgress(url: string, file: File, progress: (fraction: numb
  * at "/h/<name>" (it proxies HTTP, events and terminals), so the browser has one origin.
  */
 export function hostApi(base: string) {
-  const r = <T>(method: string, path: string, body?: unknown) => request<T>(method, base + path, body);
+  const r = <T>(method: string, path: string, body?: unknown, how?: { outlives?: boolean }) => request<T>(method, base + path, body, how);
   return {
     base,
     state: () => r<State>('GET', '/api/state'),
@@ -754,7 +765,7 @@ export function hostApi(base: string) {
     /** `id`: the message's name, so asking again after a lost answer never types it twice. */
     send: async (ref: string, text: string, enter: boolean, id?: string) => {
       try {
-        const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter, ...(id ? { id } : {}) });
+        const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter, ...(id ? { id } : {}) }, { outlives: true });
         clientLog.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter, ...messageDetail(text) });
         return out;
       } catch (e) {
@@ -994,6 +1005,7 @@ export function normalize(s: State): State {
       answerable: w.answerable ?? false,
       queued: w.queued ?? 0,
       unsent: w.unsent ?? 0,
+      delivering: w.delivering ?? null,
       pinned: w.pinned ?? false,
       order: w.order ?? null,
       launch: w.launch ?? null,

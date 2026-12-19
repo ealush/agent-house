@@ -67,7 +67,7 @@ import { useSideSwipe } from './useSideSwipe.ts';
 import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
 import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
-import { calm, DUR, glide, SPRINGS, transition, type Heading } from './motion.ts';
+import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord } from './status.ts';
 import { Keycaps, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
@@ -436,8 +436,12 @@ export function App({ onLock }: { onLock: () => void }) {
    * up the current place (an upgraded link) replaces it, and a popstate has
    * already moved the URL.
    */
+  const going = useRef({ page, selected });
   function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string } = {}) {
+    // From where navigation has got to, drawn or not: a switch still on its way counts.
+    const { page, selected } = going.current;
     const route = { page: next.page ?? page, selected: next.selected === undefined ? selected : next.selected };
+    going.current = route;
     const hash = route.selected ?? (route.page === 'inbox' ? '' : (how.path ?? route.page));
     const mode = how.history ?? (sameRoute(route, { page, selected }) ? 'replace' : 'push');
     const url = hash ? `#${hash}` : location.pathname;
@@ -445,8 +449,10 @@ export function App({ onLock }: { onLock: () => void }) {
     else if (mode === 'replace') history.replaceState({ ...history.state, ah: route }, '', url);
     // A phone's Settings is a sheet that rises over the page (sheet.tsx), not a page to fade to.
     const sheet = narrow && (route.page === 'settings') !== (page === 'settings');
-    if (how.still || sheet || (route.page === page && route.selected === selected)) setRoute(route);
-    else transition(() => setRoute(route), heading(route));
+    if (how.still || sheet || (route.page === page && route.selected === selected)) {
+      landOwed();
+      setRoute(route);
+    } else transition(() => setRoute(route), heading(route));
   }
   /**
    * A view's own Back (the chevron, an edge swipe, closing Settings): the
@@ -461,7 +467,10 @@ export function App({ onLock }: { onLock: () => void }) {
     if (prev && sameRoute(prev, target)) {
       // A still step (a swipe that has already carried the view off) lands now: the
       // popstate comes a beat later (longer on iOS), and the old view would be back in between.
-      if (how.still) setRoute(target);
+      if (how.still) {
+        landOwed();
+        setRoute((going.current = target));
+      }
       popStill.current = !!how.still;
       // A Settings section opened from its list sits on the list's entry (settingsMenu.ts): past both.
       history.go(history.state?.section ? -2 : -1);

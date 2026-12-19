@@ -310,7 +310,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);
-    return w ? t.inputBox(w.id) : null;
+    return w ? core.inputBox(w.id) : null;
   },
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),

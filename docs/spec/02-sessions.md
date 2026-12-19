@@ -70,9 +70,16 @@ taken as a newline mid-paste, a redraw, tmux's scrollback), so every message
 typed into an agent whose conversation ah reads (any with a chat view) is
 watched until that conversation shows it from the user; the next one waits
 behind it. One the agent settles without gets one more Enter; still not seen,
-it is shown as **not sent** (first in the queue, `unsent: true`, for a client
-that asks with `?unsent=1`): Send now types
-it again, Cancel lets it go, and it goes on its own once the conversation has it.
+it is shown as **not confirmed** (first in the queue, `unsent: true`, for a client
+that asks with `?unsent=1`), folded tray or not: "We couldn't confirm this was
+delivered. It may already be in the session." **Send again** looks in the
+conversation once more and lets it go if it's there; else it goes first in line
+(a turn that runs, or a question, isn't stopped for it), and what's left of the first
+one in the agent's box is taken out before it's typed. Cancel lets it go, out of
+a box ah can read too, and it goes on its own once the conversation has it.
+**One message, one place:** queued, on its way (the window's `delivering`, a
+bubble that says Sending…), in the conversation, or not confirmed. Each move is
+said as it happens, and every one of them survives a reload and ah restarting.
 An agent ah can't read (a shell, a custom command) is typed into unwatched.
 
 ## SES-6 · Queue — shipped

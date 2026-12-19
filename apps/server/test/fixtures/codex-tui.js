@@ -7,6 +7,7 @@
 //   slow N        works N seconds
 //   escalate      asks to run a command outside its sandbox; approved, it writes $CODEX_HOME/approved
 //   delegate N M  starts a subagent that works N seconds, and goes on itself for M
+//   lost …        swallowed: gone from the box, no turn, the first time it's sent
 //   anything      answers at once
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ let root = null;
 let box = '';
 let history = [];
 let working = null; // when the turn began
+const lost = new Set();
 let asking = null; // resolves with whether it was approved
 
 const RULE = '─'.repeat(Math.max(20, (process.stdout.columns || 80) - 2));
@@ -60,7 +62,7 @@ function draw() {
   const turn = working === null ? [] : [`• Working (${Math.floor((Date.now() - working) / 1000)}s • esc to interrupt)`, ''];
   const foot = asking
     ? ['  Would you like to run the following command?', '', '  Environment: local', '', '  Reason: List the runtimes outside the sandbox?', '', '  $ xcrun simctl list runtimes', '', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `xcrun simctl` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
-    : [...turn, RULE, `› ${box || 'Ask Codex to do anything'}`, RULE, '  GPT-6.2-Sol default · ~/proj', '  ← for agents · ? for shortcuts'];
+    : [...turn, RULE, box ? `\x1b[1m›\x1b[0m ${box}` : '\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m', RULE, '  GPT-6.2-Sol default · ~/proj', '  ← for agents · ? for shortcuts'];
   process.stdout.write(`\x1b[2J\x1b[H${[...history.slice(-12), '', ...foot].join('\r\n')}`);
 }
 
@@ -143,6 +145,10 @@ process.stdin.on('data', (d) => {
       else if (c === '\r' && box.trim()) {
         const text = box;
         box = '';
+        if (text.startsWith('lost') && !lost.has(text)) {
+          lost.add(text);
+          continue;
+        }
         void turn(text);
       }
     }

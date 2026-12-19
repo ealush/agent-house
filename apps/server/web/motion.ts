@@ -15,10 +15,23 @@ export type Heading = 'down' | 'up' | 'push' | 'pop' | 'next' | 'prev';
  * running, so rapid switching never queues animations.
  */
 let running = false;
+/** A navigation the browser hasn't applied yet: it takes the old view's picture first. */
+let owed: (() => void) | null = null;
+/**
+ * Applies it now. Navigations land in the order they were made: whatever goes somewhere next calls
+ * this first, or the one before would land last and leave the page where you no longer are.
+ */
+export const landOwed = () => owed?.();
 export function transition(fn: () => void, heading?: Heading | null) {
   const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  landOwed();
   if (!d.startViewTransition || running || document.hidden || calm()) return fn();
   running = true;
+  const land = (owed = () => {
+    if (owed !== land) return;
+    owed = null;
+    fn();
+  });
   const root = document.documentElement;
   if (heading) root.dataset.vt = heading;
   // Names the main area for this transition even where it's otherwise unnamed (styles.css).
@@ -29,14 +42,14 @@ export function transition(fn: () => void, heading?: Heading | null) {
     delete root.dataset.vtRun;
   };
   try {
-    const t = d.startViewTransition(() => flushSync(fn));
+    const t = d.startViewTransition(() => flushSync(land));
     // One the browser gives up on (its DOM update ran past the browser's limit, as on a busy
     // machine) still lands the update, without the animation: `ready` rejects, and that's fine.
     t.ready.catch(() => {});
     t.finished.then(done, done);
   } catch {
     done();
-    fn();
+    land();
   }
 }
 

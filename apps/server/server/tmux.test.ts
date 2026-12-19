@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, pendingInput } from './tmux.ts';
+import { livePath, codexInput, pendingInput } from './tmux.ts';
 
 const dialogs = fileURLToPath(new URL('./fixtures/question-dialog', import.meta.url));
 
@@ -23,6 +23,17 @@ test("pendingInput reads what's typed but not sent in Claude Code's input box", 
   assert.equal(pendingInput(claude(['❯ Reply with just the word PONG.[Pasted text #1 +89 lines]'])), 'Reply with just the word PONG.[Pasted text #1 +89 lines]');
   assert.equal(pendingInput(claude(['❯ first line', '  second line'])), 'first line second line');
   assert.equal(pendingInput(claude(['❯ fix it'], ['  /model   Set the AI model', '  /mcp     Manage MCP servers'])), 'fix it', 'an open menu below the box');
+});
+
+test("codexInput reads Codex's box: its hint is only dimmer than what's typed", () => {
+  // Captured with its styles (`capture-pane -e`) from Codex 0.179.
+  const grey = `\x1b[38;2;128;128;128m${rule}`;
+  const box = (...lines: string[]) => ['\x1b[2m⠉⠛\x1b[0m', grey, ...lines, grey, '\x1b[39m  \x1b[38;2;246;226;183mGPT-6.2-Sol default\x1b[39m · ~/proj', '  \x1b[1m←\x1b[0m for agents'].join('\n');
+  assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m')), '');
+  assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m Ask Codex to do anything')), 'Ask Codex to do anything', 'typed, it counts');
+  assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m first line', '  second line')), 'first line second line');
+  assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m \x1b[38;5;6m[Pasted Content 2001 chars]\x1b[39m')), '[Pasted Content 2001 chars]');
+  assert.equal(codexInput(['  Would you like to run the following command?', '› 1. Yes, proceed (y)', '  2. No'].join('\n')), null, 'its dialog is no box');
 });
 
 test('pendingInput is null without an input box: shells, dialogs, other TUIs', () => {
