@@ -41,6 +41,24 @@ async function fakeApple(answer: (path: string) => [number, string?] = () => [20
   return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
 }
 
+/** Once what it has to write is on disk, however slow that is. */
+const written = (apns: InstanceType<typeof Apns>) => (apns as any).writing as Promise<void>;
+
+/** From here on, what it sends is kept track of: waits until all of it is answered and dealt with. */
+function answered(apns: InstanceType<typeof Apns>): () => Promise<void> {
+  const going = new Set<Promise<unknown>>();
+  const send = (apns as any).transport;
+  (apns as any).transport = (...a: unknown[]) => {
+    const one = send(...a).finally(() => going.delete(one));
+    going.add(one);
+    return one;
+  };
+  return async () => {
+    while (going.size) await Promise.allSettled(going);
+    await new Promise((r) => setImmediate(r));
+  };
+}
+
 const device = (token: string, events = { waiting: true, done: true }, preview: 'full' | 'private' = 'full') => ({ token, environment: 'sandbox' as const, events, preview, sessionId: `s-${token[0]}`, deviceId: 'd1', label: 'iPhone' });
 
 test('the provider token is an ES256 JWT Apple can verify with the key', () => {
@@ -213,7 +231,8 @@ test('a Live Activity follows its session: working, needs you, then ends lingeri
     const file = join(dir, 'act-follow.json');
     const apns = new Apns(config, { file });
     apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
-    const tick = async (w: any) => (apns.follow([w, view('other', 'busy')], askLine), await new Promise((r) => setTimeout(r, 20)));
+    const sent = answered(apns);
+    const tick = async (w: any) => (apns.follow([w, view('other', 'busy')], askLine), await sent());
     await tick(view('u1', 'attention'));
     assert.equal(apple.seen.length, 0, 'the message has not reached it yet: nothing ends it');
     await tick(view('u1', 'busy', { detail: 'Reading files' }));
@@ -254,8 +273,9 @@ test('private previews keep what it is doing off the Lock Screen; dead activity 
     const apns = new Apns(config, { file: join(dir, 'act-private.json') });
     apns.register({ ...device(TOKEN, { waiting: true, done: true }, 'private'), sessionId: 's1' });
     apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
+    const sent = answered(apns);
     apns.follow([view('u1', 'busy', { detail: 'Editing secrets.ts' })], askLine);
-    await new Promise((r) => setTimeout(r, 30));
+    await sent();
     assert.equal(apple.seen[0].body.aps['content-state'].detail, null);
     assert.equal(apns.activityCount('s1'), 0, 'Apple said the activity is gone');
   } finally {
@@ -271,7 +291,7 @@ test('activities survive a host restart, and a session that is gone ends its act
   const before = new Apns(config, { file, transport });
   before.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
   before.follow([view('u1', 'busy')], askLine);
-  await new Promise((r) => setTimeout(r, 50)); // let the write land
+  await written(before);
   const after = new Apns(config, { file, transport });
   assert.equal(after.activityCount('s1'), 1);
   after.follow([], askLine);
@@ -378,7 +398,6 @@ test('registrations land whole: a reader never sees half a file, whatever is mid
     apns.registerActivity({ uid: `u${i}`, token: hex.split('').reverse().join(''), environment: 'sandbox', sessionId: `s${i}` });
     await new Promise((r) => setImmediate(r));
   }
-  // Until the last writes land (queued one after another; slower on a busy machine).
   const count = (f: string) => {
     try {
       return JSON.parse(readFileSync(f, 'utf8')).length;
@@ -386,7 +405,7 @@ test('registrations land whole: a reader never sees half a file, whatever is mid
       return -1;
     }
   };
-  for (let t = Date.now(); Date.now() - t < 15_000 && (count(file) !== 150 || count(activities) !== 150); ) await new Promise((r) => setTimeout(r, 20));
+  await written(apns);
   writing = false;
   await reader;
   assert.ok(reads > 50, `read while writing (${reads})`);
