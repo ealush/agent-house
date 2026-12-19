@@ -13,7 +13,7 @@ import { AgentLogo } from '../logos.tsx';
 import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { adopt, flights, isDelivering, removeOutgoing, sameText, uploadWords, useOutbox, type Outgoing } from '../outbox.ts';
+import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, uploadWords, useOutbox, type Outgoing } from '../outbox.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
@@ -495,18 +495,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (o.state !== 'sent') continue;
     for (let i = blocks.length - 1; i >= 0 && i >= blocks.length - 6; i--) {
       const b = blocks[i];
-      if (b.kind === 'user' && (!b.at || b.at >= o.at - 10_000) && !landedAt.current.has(b.key) && sameText(blockText(b), o.text)) landedAt.current.set(b.key, Date.now());
+      if (b.kind === 'user' && (!b.at || b.at >= o.at - 10_000) && !landedAt.current.has(b.key) && asSaid(blockText(b), o.text)) landedAt.current.set(b.key, Date.now());
     }
   }
+  const answered = useRef(new Map<string, string>());
   useEffect(() => {
     const sent = outgoing.filter((o) => o.state === 'sent');
     if (!sent.length) return;
-    // Only user turns from around then on: an older identical message is not this one.
-    const users = blocks.filter((b) => b.kind === 'user');
+    const here = new Set(arrived(sent, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current));
     // Never one the host still looks for, nor while the tray has rows to load: it ends in the
     // conversation, or there (QueueTray takes its bubble away as it draws its row).
     const late = (o: Outgoing) => Date.now() - o.at > 30_000 && !isDelivering(o, delivering) && !w.queued && !w.unsent;
-    const done = sent.filter((o) => late(o) || users.some((b) => (!b.at || b.at >= o.at - 10_000) && sameText(blockText(b), o.text)));
+    const done = sent.filter((o) => late(o) || here.has(o.id));
     removeOutgoing(done.map((o) => o.id));
     const t = setTimeout(() => removeOutgoing(sent.filter(late).map((o) => o.id)), 30_000);
     return () => clearTimeout(t);
