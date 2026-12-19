@@ -2043,7 +2043,7 @@ export class Core {
     const w = await this.askingWindow(uid);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
-    const asked = agy ? await agyAskingFor(this.config, w.agent!, w.harnessId) : null;
+    const asked = agy ? await this.agyAsked(w) : null;
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
@@ -2070,7 +2070,7 @@ export class Core {
     const w = await this.askingWindow(uid);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
-    const asked = agy ? await agyAskingFor(this.config, w.agent!, w.harnessId) : null;
+    const asked = agy ? await this.agyAsked(w) : null;
     let steps: Step[] = [];
     await this.typeChecked(w, [
       {
@@ -2086,6 +2086,23 @@ export class Core {
         stale: 'the question on screen has changed; try again',
       },
     ]);
+  }
+
+  /**
+   * The questions agy's conversation says it's asking. A conversation that just began may not be
+   * found yet (the passes look every few seconds), and its question, unnamed, would be refused as
+   * changed: look again now. Twice, as a look already under way may have begun before it was written.
+   */
+  private async agyAsked(w: WindowView) {
+    let asked = await agyAskingFor(this.config, w.agent!, w.harnessId);
+    for (let i = 0; i < 2 && !asked; i++) {
+      const transcripts = await discover(0).catch(() => []);
+      // On copies: the windows here are the ones just told to every page.
+      const windows = (await this.current()).windows.map((x) => ({ ...x }));
+      adoptTranscripts(windows, transcripts, this.registry);
+      asked = await agyAskingFor(this.config, w.agent!, windows.find((x) => x.uid === w.uid)?.harnessId);
+    }
+    return asked;
   }
 
   private async askingWindow(uid: string) {
