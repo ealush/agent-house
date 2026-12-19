@@ -11,7 +11,7 @@ import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.
 import { usePullRefresh } from './pull.ts';
 import { useNotes } from './useNotes.ts';
 import { canShare, shareLink } from './share.ts';
-import { holdKeyboard } from './keepKeyboard.ts';
+import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
 import { usePressMenu, type PressItem } from './PressMenu.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 import { announce } from './announce.ts';
@@ -183,7 +183,7 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession, 
     holdKeyboard();
     const n = book.create();
     go(n.id);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-text')?.focus());
+    focusWhenThere('.note-text');
   };
   // A finger held on a row: the note's menu; swiped left: Delete (as the app's list).
   const { bind, menu } = usePressMenu();

@@ -41,6 +41,7 @@ const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
     [['Esc'], 'done'],
   ],
 };
+import { focusWhenThere } from './keepKeyboard.ts';
 import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
@@ -560,7 +561,7 @@ export function App({ onLock }: { onLock: () => void }) {
       setFocusPath(null);
       go({ page: 'notes', selected: null }, { path });
     }
-    if (o.focus) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.note-text')?.focus(), 350);
+    if (o.focus) focusWhenThere('.note-text', 350);
   };
 
   const focusPane = (dir: PaneDir) => {
