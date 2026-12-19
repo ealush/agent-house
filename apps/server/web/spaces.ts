@@ -5,16 +5,19 @@ import { useCallback, useEffect, useState } from 'react';
 import type { HostApi, SpaceView, SpacesList, State } from './api.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 
+/** Opens New Space (App.tsx), from a project when one's given: the one form there is, wherever it's asked for. */
+export const newSpace = (from: { project?: string; host?: string } = {}) => window.dispatchEvent(new CustomEvent('ah:new-space', { detail: from }));
+
 export type HostSpaces = { host: string; list: SpacesList };
 
 /** Every host's Spaces list that answered, and a way to read them again now. */
-export function useSpaces(state: State, clientFor: (host: string) => HostApi): { lists: HostSpaces[]; reload: () => void } {
+export function useSpaces(state: State | null, clientFor: (host: string) => HostApi): { lists: HostSpaces[]; reload: () => void } {
   const [lists, setLists] = useState<HostSpaces[]>([]);
   const [bump, setBump] = useState(0);
-  const hosts = state.hosts.filter((h) => h.online).map((h) => h.name);
+  const hosts = (state?.hosts ?? []).filter((h) => h.online).map((h) => h.name);
   // The hub's own list is offered only when it says it has one; a peer is asked and may not.
-  const asked = hosts.filter((h) => h !== state.hostname || (state.features?.spaces ?? 0) > 0);
-  const key = `${state.spaces?.revision ?? ''}|${asked.join(',')}|${bump}`;
+  const asked = hosts.filter((h) => h !== state?.hostname || (state.features?.spaces ?? 0) > 0);
+  const key = `${state?.spaces?.revision ?? ''}|${asked.join(',')}|${bump}`;
   useEffect(() => {
     let live = true;
     void Promise.all(asked.map((host) => clientFor(host).spaces().then((list) => ({ host, list }), () => null))).then((got) => {

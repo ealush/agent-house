@@ -13139,7 +13139,73 @@ button.note-went {
   min-width: 250px;
 }
 
+/* The sidebar's Spaces when there are none: what's under them is projects. */
+.side-none {
+  margin: 0;
+  padding: 2px 10px 4px;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+
+/* The folder browser (NewDialog.tsx): where you are, then what's above and inside. */
+.folder-path {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  font-size: var(--type-13);
+  overflow-wrap: anywhere;
+}
+.folder-path button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.folder-browser .hint {
+  margin: 6px 10px;
+}
+.folder-row {
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+}
+.folder-row svg {
+  flex: none;
+  color: var(--faint);
+}
+.folder-row .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-path {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+
 /* Spaces (docs/spec/17-spaces.md): New Space and a Space's settings. */
+.space-rename {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+}
+.space-rename .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.space-dialog .form-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .space-settings-dialog {
   width: min(640px, calc(100vw - 24px));
   overflow: auto;

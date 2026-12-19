@@ -37,7 +37,7 @@ export function SpacesPanel() {
       <div className="sec-card">
         <h2>Spaces</h2>
         <p className="hint">
-          A Space is where sessions belong: a repository, a folder, or a plain Space with no repository, whose agents share its preferences and memory. Plain Spaces are folders in{' '}
+          A Space is one you make, for the sessions about one thing: its agents share its preferences and memory. The folders they work in are projects, which you can attach to it. Spaces are folders in{' '}
           <code>{list?.root ?? '~/spaces'}</code> (<code>spaces.root</code> in the host's config). Make one from the Inbox's title menu.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -57,7 +57,7 @@ export function SpacesPanel() {
             ))}
           </ul>
         ) : (
-          <p className="hint">No plain Spaces yet.</p>
+          <p className="hint">No Spaces yet.</p>
         ))}
       </div>
       <div className="sec-card">

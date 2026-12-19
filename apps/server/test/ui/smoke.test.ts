@@ -613,13 +613,13 @@ test('desktop: New session\'s place menu chooses a folder by browsing the host',
   await page.locator('.ns-place').click();
   await page.getByRole('button', { name: 'Choose a folder…' }).click();
   const sheet = page.getByRole('dialog', { name: 'Choose a folder' });
-  await sheet.getByRole('button', { name: 'Use This Folder' }).waitFor();
-  const first = sheet.locator('.folder-browser .picker-name').filter({ hasNotText: 'Up' }).first();
+  await sheet.getByRole('button', { name: 'Use files', exact: true }).waitFor();
+  const first = sheet.locator('.folder-browser .picker-name').filter({ hasNotText: 'Up to' }).first();
   await first.waitFor();
   const name = ((await first.textContent()) ?? '').trim();
   await first.click();
-  await sheet.locator('.picker-title', { hasText: name }).waitFor();
-  await sheet.getByRole('button', { name: 'Use This Folder' }).click();
+  await sheet.locator('[aria-current]', { hasText: name }).waitFor();
+  await sheet.getByRole('button', { name: `Use ${name}`, exact: true }).click();
   await page.locator('.ns-place-name', { hasText: name }).waitFor();
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
