@@ -37,8 +37,15 @@ export type SpaceCatalogEntry = {
   roots?: string[];
   /** Attached projects (SpaceView.projects). */
   projects?: string[];
+  /** Its folder's name in the Spaces folder, once it was renamed: the folder stays where it is (SPC-9). */
+  folder?: string;
+  /** The names it had: what a session started before a rename has in $AH_SPACE. */
+  was?: string[];
   createdAt: number;
 };
+
+/** A folder sessions run or ran in (a worktree's repository), and the Space it's attached to, if any (`spaces` 4). */
+export type ProjectView = { name: string; path: string; live: number; conversations: number; space: string | null };
 
 /** A Space taken off the list (SPC-5), as spaces.json keeps it. */
 export type Removed = {
@@ -106,11 +113,14 @@ export type SpaceContextView = {
   markdown: string;
 };
 
-const NAME = /^[A-Za-z0-9_-][A-Za-z0-9 ._-]{0,63}$/;
+/** Letters and digits of any script: a Space is named in its owner's language. */
+const NAME = /^[\p{L}\p{N}_-][\p{L}\p{M}\p{N} ._-]{0,63}$/u;
 const MEMORY_FILE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,76}\.md$/;
 
 /** A plain Space's name, which is also its folder's. */
-export function spaceName(v: unknown): string {
+export function spaceName(given: unknown): string {
+  // One spelling of a letter with its marks, whichever keyboard typed it.
+  const v = typeof given === 'string' ? given.normalize('NFC') : given;
   if (typeof v !== 'string' || !NAME.test(v) || v.endsWith(' ') || v.includes('..')) {
     throw new SpaceError(400, 'invalid_space_name', 'a Space is named with 1–64 letters, digits, spaces, ".", "_" or "-", not starting with "." or a space');
   }

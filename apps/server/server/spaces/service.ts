@@ -33,6 +33,7 @@ import {
   stillRemoved,
   upsertMemoryIndex,
   type Placed,
+  type ProjectView,
   type Removed,
   type RemovedView,
   type SpaceArtifact,
@@ -91,6 +92,9 @@ export type MemoryFile = { name: string; text: string; bytes: number; updatedAt:
 
 const ARCHIVE = '.archive';
 
+/** A project as people say it: its folder's own name. */
+const projectLabel = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+
 export class SpacesService {
   private removed: Removed[] = [];
   private catalog = new Map<string, SpaceCatalogEntry>();
@@ -138,7 +142,7 @@ export class SpacesService {
   private reindex(): void {
     const next = new Map<string, string>();
     for (const c of this.catalog.values()) {
-      if (!c.projects?.length || this.removed.some((r) => r.name === c.name) || !this.d.fs.exists(join(this.d.root, c.name))) continue;
+      if (!c.projects?.length || this.removed.some((r) => r.name === c.name) || !this.d.fs.exists(this.dirOf(c.name))) continue;
       for (const p of c.projects) if (!next.has(p)) next.set(p, c.name);
     }
     this.attached = next;
@@ -156,13 +160,33 @@ export class SpacesService {
     return spaceFor(chosen, projectPath, this.attached);
   }
 
+  /** A Space's folder, absolute: named as it was made (a rename leaves it where sessions are working). */
+  private dirOf(name: string): string {
+    return join(this.d.root, this.catalog.get(name)?.folder ?? name);
+  }
+
+  /** The Space whose folder is `folder` in the Spaces folder: the one that was renamed, else its name. */
+  private nameOfFolder(folder: string): string {
+    for (const c of this.catalog.values()) if (c.folder === folder) return c.name;
+    return folder;
+  }
+
+  /** What a Space called `name` is called now: a session started before a rename still has the old name. */
+  nameNow(name: string): string {
+    if (this.catalog.has(name)) return name;
+    for (const c of this.catalog.values()) if (c.was?.includes(name)) return c.name;
+    return name;
+  }
+
   /** The Space whose own folder `path` (short) is, if it's one listed now. */
-  private ownSpace(path: string): string | null {
+  ownSpace(path: string): string | null {
     const root = this.d.shortPath(this.d.root);
     if (!path.startsWith(`${root}/`)) return null;
-    const name = path.slice(root.length + 1);
-    if (!name || name.includes('/') || name.startsWith('.') || this.removed.some((r) => r.name === name)) return null;
-    return this.d.fs.exists(join(this.d.root, name)) && !this.d.isRepo(join(this.d.root, name)) ? name : null;
+    const folder = path.slice(root.length + 1);
+    if (!folder || folder.includes('/') || folder.startsWith('.')) return null;
+    const name = this.nameOfFolder(folder);
+    if (this.removed.some((r) => r.name === name)) return null;
+    return this.d.fs.exists(join(this.d.root, folder)) && !this.d.isRepo(join(this.d.root, folder)) ? name : null;
   }
 
   /** The Space a session started in `dir` (absolute) is in when it chooses none: its project's. */
@@ -254,7 +278,7 @@ export class SpacesService {
     return this.d.shortPath(this.d.root);
   }
 
-  async list(): Promise<{ root: string; spaces: SpaceView[]; removed: RemovedView[] }> {
+  async list(): Promise<{ root: string; spaces: SpaceView[]; projects: ProjectView[]; removed: RemovedView[] }> {
     const [now, folders] = await Promise.all([this.d.current(), this.d.fs.folders(this.d.root).catch(() => [])]);
     // A repository cloned into the Spaces folder is a project (attach it to a Space), not a Space.
     const plain = folders.filter((f) => !this.d.isRepo(join(this.d.root, f.name)));
@@ -267,7 +291,7 @@ export class SpacesService {
       set.add(item.projectPath);
     }
     const base = listSpaces({
-      plain: plain.map((p) => ({ name: p.name, path: this.d.shortPath(join(this.d.root, p.name)), at: p.at })),
+      plain: plain.map((p) => ({ name: this.nameOfFolder(p.name), path: this.d.shortPath(join(this.d.root, p.name)), at: p.at })),
       live: now.live,
       history: now.history,
       removed: this.removed,
@@ -279,7 +303,18 @@ export class SpacesService {
       const roots = [...new Set([...projects, ...(rootsBySpace.get(s.name) ?? [])].filter((r) => r !== s.path))];
       return { ...s, id: entry.id, contextPath: s.path, roots, projects };
     });
-    return { root: this.rootShort(), spaces, removed: [...this.removed].sort((a, b) => b.removedAt - a.removedAt).map(removedView) };
+    // Where sessions run that is no Space: what a person sees their sessions grouped by otherwise.
+    const projects = new Map<string, ProjectView>();
+    for (const [items, count] of [[now.live, 'live'], [now.history, 'conversations']] as const) {
+      for (const { projectPath: path } of items) {
+        if (!path || this.ownSpace(path)) continue;
+        let p = projects.get(path);
+        if (!p) projects.set(path, (p = { name: projectLabel(path), path, live: 0, conversations: 0, space: this.attached.get(path) ?? null }));
+        p[count]++;
+      }
+    }
+    const byUse = [...projects.values()].sort((a, b) => b.live - a.live || b.conversations - a.conversations || a.path.localeCompare(b.path));
+    return { root: this.rootShort(), spaces, projects: byUse, removed: [...this.removed].sort((a, b) => b.removedAt - a.removedAt).map(removedView) };
   }
 
   /**
@@ -305,7 +340,42 @@ export class SpacesService {
   }
 
   private async find(name: string): Promise<SpaceView | undefined> {
-    return (await this.list()).spaces.find((s) => s.name === name);
+    const now = this.nameNow(name);
+    return (await this.list()).spaces.find((s) => s.name === now);
+  }
+
+  /**
+   * Renames a Space (`spaces` 4): its name, not its folder, which sessions are working in and
+   * agents keep their conversations by. Its id, projects, files and sessions stay; `moved` writes
+   * the new name where the old one was kept (a session's choice, a Chief's scope, tasks, jobs).
+   */
+  async rename(nameIn: unknown, toIn: unknown, moved: (from: string, to: string) => Promise<void>): Promise<SpaceView> {
+    if (typeof nameIn !== 'string' || !nameIn) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
+    const s = await this.find(nameIn);
+    if (!s) throw new SpaceError(404, 'space_not_found', `no Space called ${nameIn} on this host`);
+    const to = spaceName(toIn);
+    if (to === s.name) return s;
+    const low = to.toLowerCase();
+    const others = [...(await this.list()).spaces, ...this.removed].filter((x) => x.name !== s.name);
+    if (others.some((x) => x.name.toLowerCase() === low)) throw new SpaceError(409, 'space_exists', `there's already a Space called ${to} on this host`);
+    const entry = this.ensureCatalog(s.name, s.kind, s.path);
+    const folder = entry.folder ?? s.name;
+    this.catalog.delete(s.name);
+    entry.was = [...new Set([...(entry.was ?? []), s.name])].filter((n) => n !== to);
+    entry.name = to;
+    if (folder === to) delete entry.folder;
+    else entry.folder = folder;
+    this.forget(to);
+    this.catalog.set(to, entry);
+    this.changed();
+    await moved(s.name, to);
+    await this.d.refresh();
+    return (await this.find(to)) ?? { ...s, name: to };
+  }
+
+  /** `name` is a Space's own from now on: no other answers to it as one it had. */
+  private forget(name: string): void {
+    for (const c of this.catalog.values()) if (c.was?.includes(name)) c.was = c.was.filter((n) => n !== name);
   }
 
   /** Returns the Space-owned context directory (absolute) for any Space (`space`, `repo`, or `folder`). */
@@ -313,7 +383,7 @@ export class SpacesService {
     if (typeof name !== 'string' || !name || name.length > 200) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
     const s = await this.find(name);
     if (!s) throw new SpaceError(404, 'space_not_found', `no Space called ${name} on this host`);
-    return { space: s, dir: join(this.d.root, s.name) };
+    return { space: s, dir: this.dirOf(s.name) };
   }
 
   async create(nameIn: unknown, preferencesIn?: unknown, projectsIn?: unknown): Promise<SpaceView> {
@@ -324,12 +394,18 @@ export class SpacesService {
     if (taken || this.removed.some((r) => r.name.toLowerCase() === name.toLowerCase())) {
       throw new SpaceError(409, 'space_exists', `there's already a Space called ${name} on this host${taken ? '' : ' (removed: restore it, or pick another name)'}`);
     }
-    const dir = join(this.d.root, name);
+    // A folder a renamed Space still has isn't in the way: this one's is numbered.
+    let folder = name;
+    for (let n = 2; this.nameOfFolder(folder) !== folder; n++) folder = `${name} ${n}`;
+    const dir = join(this.d.root, folder);
     if ((await this.d.fs.makeDir(dir)) === 'exists') throw new SpaceError(409, 'space_exists', `${this.d.shortPath(dir)} is already there`);
     for (const f of startingFiles(name, preferences)) await this.d.fs.write(join(dir, f.file), f.text);
     // Create artifacts/ folder up front so Space deliverables always have a home.
     await this.d.fs.makeDir(join(dir, 'artifacts'));
+    this.forget(name);
     const entry = this.ensureCatalog(name, 'space', this.d.shortPath(dir));
+    if (folder !== name) entry.folder = folder;
+    else delete entry.folder;
     this.changed();
     if (Array.isArray(projectsIn) && projectsIn.length) return this.setProjects(name, projectsIn);
     await this.d.refresh();
@@ -359,7 +435,7 @@ export class SpacesService {
     if (typeof nameIn !== 'string' || !nameIn || nameIn.length > 200) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
     const found = await this.find(nameIn);
     if (!found) throw new SpaceError(404, 'space_not_found', `no Space called ${nameIn} on this host`);
-    const dir = join(this.d.root, found.name);
+    const dir = this.dirOf(found.name);
     if (initIfMissing) {
       // A Space made by hand (a folder dropped in the Spaces folder) gets what a new one starts with.
       for (const f of startingFiles(found.name)) if (!this.d.fs.exists(join(dir, f.file))) await this.d.fs.write(join(dir, f.file), f.text);
@@ -623,9 +699,9 @@ export class SpacesService {
 
   async remove(nameIn: unknown): Promise<RemovedView> {
     if (typeof nameIn !== 'string' || !nameIn || nameIn.length > 200) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
-    const name = nameIn;
-    const s = await this.find(name);
-    if (!s) throw new SpaceError(404, 'space_not_found', `no Space called ${name} on this host`);
+    const s = await this.find(nameIn);
+    if (!s) throw new SpaceError(404, 'space_not_found', `no Space called ${nameIn} on this host`);
+    const name = s.name;
     // Its sessions elsewhere just leave it; the ones working in its folder would lose it.
     const inside = (await this.d.current()).live.filter((w) => w.projectPath === s.path).length;
     if (inside > 0) throw new SpaceError(409, 'space_busy', `${name} has ${inside === 1 ? 'a session' : `${inside} sessions`} running in its folder: end ${inside === 1 ? 'it' : 'them'} first`);
@@ -633,7 +709,7 @@ export class SpacesService {
     const refs = await this.d.refsIn(name);
     let archive: string | null = null;
     if (s.kind === 'space') {
-      const from = join(this.d.root, name);
+      const from = this.dirOf(name);
       if (await this.d.fs.isDir(from)) {
         const shelf = join(this.d.root, ARCHIVE);
         await this.d.fs.makeDir(shelf);
@@ -652,7 +728,7 @@ export class SpacesService {
     const r = this.removed.find((x) => x.name === nameIn);
     if (!r) throw new SpaceError(404, 'space_not_found', 'no removed Space by that name');
     if (r.archive) {
-      const to = join(this.d.root, r.name);
+      const to = this.dirOf(r.name);
       if (this.d.fs.exists(to)) throw new SpaceError(409, 'space_exists', `${this.d.shortPath(to)} was made since: move it, then restore`);
       if (this.d.fs.exists(r.archive)) await this.d.fs.move(r.archive, to);
     }

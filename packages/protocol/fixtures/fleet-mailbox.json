@@ -1,9 +1,9 @@
 {
   "messages": [
     {
-      "id": "mb-8ade689b",
+      "id": "mb-cb5426af",
       "fromUid": null,
-      "toUid": "033e8bc8",
+      "toUid": "3ee71d50",
       "threadId": null,
       "kind": "report",
       "subject": "Ready",
@@ -11,7 +11,7 @@
       "meta": {},
       "readAt": null,
       "ackedAt": null,
-      "createdAt": 1797690072
+      "createdAt": 1797690982
     }
   ]
 }

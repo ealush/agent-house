@@ -117,7 +117,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, spaces, termin
       const uid = core.registry.freshId();
       const explicitSpace =
         typeof body.space === 'string' && body.space.trim()
-          ? spaceName(body.space.trim())
+          ? spaces.nameNow(spaceName(body.space.trim()))
           : undefined;
       if (explicitSpace && !(await spaces.has(explicitSpace))) throw new HttpError(404, `no Space called ${explicitSpace} on this host`, 'space_not_found');
       const requestedSup = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision)

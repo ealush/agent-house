@@ -41,10 +41,11 @@ menu, made from its sessions and History; a client offers none of the below.
 | `spaces` | 1 | `GET`/`POST /api/spaces`, `POST /api/spaces/remove`, `POST /api/spaces/restore`, `GET`/`PUT /api/spaces/:name/preferences`, `GET /api/spaces/:name/memory`, `PUT`/`DELETE /api/spaces/:name/memory/:file` |
 | `spaces` | 2 | Adds `PUT /api/sessions/:uid/space`, `POST /api/spaces/:name/knowledge/promote`, `GET /api/spaces/:name/brief`, `GET /api/spaces/:name/context`, Space-owned `contextPath`, stable `id` & `roots`, optimistic concurrency (`expectedUpdatedAt` → `409 space_conflict`), and automatic harness Space context & artifacts injection |
 | `spaces` | 3 | Only made Spaces are listed (a repository or folder is a project); `PUT /api/spaces/:name/projects` and `POST /api/spaces` `projects`; `space` on sessions and History is the Space each is in; `PUT /api/sessions/:uid/space` `''` takes a session out of every Space |
+| `spaces` | 4 | `projects` (and, asked by a session, `you`) in the list; `PUT /api/spaces/:name/name` (SPC-9); names in any script |
 
 ## SPC-1 The list
 
-`GET /api/spaces` answers `{ root, spaces, removed }`:
+`GET /api/spaces` answers `{ root, spaces, projects, removed, you? }`:
 
 - `root`: the Spaces folder, as a short path (`~/spaces`).
 - `spaces`: every Space made in the Spaces folder (a folder there that is a git repository is a
@@ -53,6 +54,12 @@ menu, made from its sessions and History; a client offers none of the below.
   its folder (short), `projects` the projects attached to it (SPC-8), `roots` the folders its
   sessions work in besides its own, `live` the sessions in it, `conversations` the History in
   it, `lastActivityAt` seconds (0 for an empty Space).
+- `projects` (4): the folders sessions run or ran in that are no Space, most used first, each
+  `{ name, path, live, conversations, space }`: `space` the one it's attached to, or null. It's
+  what a client groups its sessions by when they're in no Space, so the list is never empty
+  beside a screen that isn't.
+- `you` (4): for a call made by a session (`X-AH-Session`), where it is: `{ uid, title, space,
+  project, projectPath }`, `space` null in none.
 - `removed`: the Spaces taken off the list (SPC-5), newest first, each
   `{ name, kind, path, removedAt, conversations, archived }`.
 
@@ -60,7 +67,7 @@ menu, made from its sessions and History; a client offers none of the below.
 
 `POST /api/spaces` `{ name, preferences?, projects? }` makes `<root>/<name>` (and attaches
 `projects`, SPC-8) and answers **201**
-`{ space }`. A name is 1–64 characters of letters, digits, spaces, `.`, `_` and `-`, not
+`{ space }`. A name is 1–64 characters of letters and digits (of any script), spaces, `.`, `_` and `-`, not
 starting with `.` or a space and not ending with a space (`invalid_space_name`, 400). A name
 that is already a Space on this host (whatever its case), a removed Space's (restore it
 instead), or a folder already in the Spaces folder is **409 `space_exists`**.
@@ -248,6 +255,25 @@ or a fork inheriting its parent's), else the Space its project is attached to, e
 too); `{ space: null }` returns it to its project's. Putting one in a Space that isn't there:
 **404 `space_not_found`**. Resume, relaunch and fork keep the choice.
 
+## SPC-9 A new name
+
+`PUT /api/spaces/:name/name` `{ name }` renames a Space and answers `{ space }`; a name that's
+taken, by a Space or a removed one, is **409 `space_exists`**. The folder stays where it was
+made: sessions are working in it, and agents find their conversations by it. So its `id`,
+`path`, projects, files, sessions and History stay, and the new name is written wherever the old
+one was kept (a session's own choice, a Chief's and its workers' scope, tasks, jobs). A session
+started before has the old name in `$AH_SPACE`: the routes above take any name a Space had,
+until another Space is made with it (in a folder of its own, numbered if the first still has it).
+
+## From a terminal
+
+`ah spaces` lists the Spaces, then the projects in none, says where the session that asked is,
+and with a project in no Space, the command that makes one of it (`--json`: the list above, and
+`note`, the difference in words). `ah space new <name> --project <folder>` makes a Space with the
+project's sessions in it; `ah space rename <name> <new name>`. `ah space context` and
+`ah space artifacts` are the Space the session is in *now*: it may have been put in one, or its
+Space renamed, since it started.
+
 ## Wording
 
 *Space* replaces *project* (README's vocabulary) everywhere a person reads it: the Inbox's
@@ -259,4 +285,4 @@ the API's `project` fields, `/api/projects`, the `new-project` command id, the s
 
 ## Not yet in scope
 
-Renaming a Space, a Space spanning multiple hosts, a project in more than one Space, and full-text memory search.
+A Space spanning multiple hosts, a project in more than one Space, and full-text memory search.

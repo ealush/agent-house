@@ -18,7 +18,7 @@ import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, uidOfRef, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -129,6 +129,10 @@ export type CoreViews = {
   spaceFor?: (chosen: string | null | undefined, projectPath: string | null) => string | null;
   /** Whether a Space by that name is on this host now. */
   hasSpace?: (name: string) => Promise<boolean>;
+  /** What a Space is called now: a session started before a rename has its old name. */
+  spaceNameNow?: (name: string) => string;
+  /** The Space whose own folder this is (short path), if any: the folder keeps its first name through a rename. */
+  ownSpace?: (projectPath: string) => string | null;
   interruptions: () => InterruptionsState | null;
   /** A session's recovery, if any (server/recovery). */
   recoveryOf: (s: { uid: string; agent?: string | null; harness?: string; harnessId: string | null }) => RecoveryView | null;
@@ -591,6 +595,7 @@ export class Core {
         const space = this.placeSpace(chosenSpace(this.registry.get(w.uid)?.meta), w.projectPath);
         if (space) w.space = space;
         else delete w.space;
+        w.project = this.views.ownSpace?.(w.projectPath) ?? w.project;
       }
       // Where a conversation is, from its choice and folder: asked again for every ended one below.
       const placed = new Map<string, string | null>();
@@ -602,6 +607,7 @@ export class Core {
       this.claimForChiefs(windows, placeDir);
       const inSpace = this.views.historyFilter(windows);
       const history = await buildHistory(this.registry, windows, (h) => !this.hidden.has(h.ref) && inSpace(h), 150, placeDir);
+      for (const h of history) if (h.cwd) h.project = this.views.ownSpace?.(shortPath(h.cwd)) ?? h.project;
       for (const h of history) if (h.kind === 'ended') h.recovery = this.views.recoveryOf({ uid: h.ref, harness: h.harness, harnessId: h.harnessId });
       const state: State = {
         api: API_VERSION,
@@ -1791,7 +1797,7 @@ export class Core {
     this.assertControl(actorUid, uid, 'supervision');
     const actorSup = actorUid ? this.supervisionGraph().get(actorUid) : null;
     if (space) {
-      const trimmed = space.trim();
+      const trimmed = this.views.spaceNameNow?.(space.trim()) ?? space.trim();
       if (!trimmed || trimmed.length > 64 || trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) {
         throw new CoreError(400, 'invalid space name', 'invalid_space_name');
       }
@@ -1808,6 +1814,14 @@ export class Core {
     }
     await this.tick().catch(() => {});
     return this.spaceOf(uid);
+  }
+
+  /** A Space's new name wherever a session keeps it: the one it was put in, a Chief's or a worker's scope. */
+  renameSpace(from: string, to: string): void {
+    const all = this.registry.all();
+    this.registry.setMetaMany('ah.space', new Map(all.filter((r) => chosenSpace(r.meta) === from).map((r) => [r.id, to])));
+    const scoped = all.map((r) => [r.id, supervisionOf(r.meta)] as const).filter(([, s]) => s?.space === from);
+    this.registry.setMetaMany('ah.supervision', new Map(scoped.map(([id, s]) => [id, { ...s, space: to }])));
   }
 
   /** Updates a session's supervision metadata (role, managedBy, space, muteAlerts, escalateAfterSeconds, tags). */

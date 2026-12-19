@@ -10,6 +10,10 @@ export type SpacesRouteDeps = {
   audit: Audit;
   spaces: SpacesService;
   graph?: () => SupervisionGraph;
+  /** Where a session is, told to itself (`you`). */
+  whereIs?: (uid: string) => Promise<{ uid: string; title: string; space: string | null; project: string; projectPath: string } | null>;
+  /** Writes a renamed Space's new name wherever the old one was kept. */
+  renamed?: (from: string, to: string) => Promise<void>;
   sessionsInSpace?: (spaceName: string) => Promise<Array<{ uid: string; title: string; agent: string | null; status: string }>>;
 };
 
@@ -75,8 +79,8 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
   }
 }
 
-/** A Space's name from the path: percent-encoded (names may hold spaces). */
-function named(seg: string): string {
+/** A name or a file from the path: percent-encoded (names may hold spaces). */
+function decoded(seg: string): string {
   try {
     return decodeURIComponent(seg);
   } catch {
@@ -84,9 +88,15 @@ function named(seg: string): string {
   }
 }
 
-export function spacesRoutes({ audit, spaces, graph, sessionsInSpace }: SpacesRouteDeps): Route[] {
+export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, renamed }: SpacesRouteDeps): Route[] {
+  // A session started before a rename asks by the name it was given.
+  const named = (seg: string) => spaces.nameNow(decoded(seg));
   return [
-    route('GET', /^\/api\/spaces$/, async ({ res }) => send(res, 200, await spaces.list())),
+    route('GET', /^\/api\/spaces$/, async ({ req, res }) => {
+      const actor = actorUid(req);
+      const you = actor ? await whereIs?.(actor) : null;
+      return send(res, 200, { ...(await spaces.list()), ...(you ? { you } : {}) });
+    }),
     route('POST', /^\/api\/spaces$/, async ({ req, res }) => {
       assertSpaceWriteAllowed(req, graph, null, true);
       const body = await json(req);
@@ -101,6 +111,14 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace }: SpacesRo
       const body = await json(req);
       const space = await spaces.setProjects(name, body.projects);
       audit(req, 'space.projects', { name, projects: space.projects ?? [] });
+      return send(res, 200, { space });
+    }),
+    route('PUT', /^\/api\/spaces\/([^/]{1,600})\/name$/, async ({ req, res, m }) => {
+      const from = named(m[1]);
+      assertSpaceWriteAllowed(req, graph, from, true);
+      const body = await json(req);
+      const space = await spaces.rename(from, body.name, async (a, b) => renamed?.(a, b));
+      audit(req, 'space.rename', { name: from, to: space.name });
       return send(res, 200, { space });
     }),
     route('POST', /^\/api\/spaces\/remove$/, async ({ req, res }) => {
@@ -141,14 +159,14 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace }: SpacesRo
       assertSpaceWriteAllowed(req, graph, name);
       const body = await json(req);
       const expected = typeof body.expectedUpdatedAt === 'number' ? body.expectedUpdatedAt : undefined;
-      const file = await spaces.setMemory(name, named(m[2]), body.text, expected);
+      const file = await spaces.setMemory(name, decoded(m[2]), body.text, expected);
       audit(req, 'space.memory.save', { name, file: file.name });
       return send(res, 200, file);
     }),
     route('DELETE', /^\/api\/spaces\/([^/]{1,600})\/memory\/([^/]{1,200})$/, async ({ req, res, m }) => {
       const name = named(m[1]);
       assertSpaceWriteAllowed(req, graph, name);
-      const file = named(m[2]);
+      const file = decoded(m[2]);
       await spaces.deleteMemory(name, file);
       audit(req, 'space.memory.delete', { name, file });
       return send(res, 200, { ok: true });
