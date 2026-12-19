@@ -1,5 +1,5 @@
 import { useNotes } from './useNotes.ts';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
@@ -42,8 +42,10 @@ type Props = {
   onNew: (where?: { cwd: string; host: string; spaceContext?: { name: string; host: string; chiefs: Win[] } }) => void;
   /** Open a Space's Portal directly from its sidebar header. */
   onOpenSpace?: (name: string, host: string) => void;
-  /** Create a folder and start a session in it. */
-  onNewProject: () => void;
+  /** Make a Space (docs/spec/17-spaces.md), from this project when one is named. */
+  onNewSpace: (from?: { project: string; host: string }) => void;
+  /** The Spaces made on this host, the empty ones too. */
+  made: string[];
   onWorktrees: () => void;
   /** Persist a sparse order key (F43). */
   onReorder: (uid: string, host: string, order: number) => void;
@@ -83,7 +85,7 @@ function subdir(w: Win): string {
   return w.cwd.startsWith(`${w.projectPath}/`) ? w.cwd.slice(w.projectPath.length + 1) : w.cwd;
 }
 
-export function Sidebar({ workspaces, onWorkspace, state, error, page, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewProject, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse, handoff }: Props) {
+export function Sidebar({ workspaces, onWorkspace, state, error, page, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse, handoff }: Props) {
   useShortcutRevision();
   const windows = state?.windows ?? [];
   const visible = new Set(visibleKeys);
@@ -100,7 +102,8 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
 
   const sort = useSessionSort();
   const folded = useFoldedGroups();
-  const sections = sidebarSections(windows, multiHost, savedGroups, sort);
+  const sections = sidebarSections(windows, multiHost, savedGroups, sort, made);
+  const firstProject = sections.find((s) => s.kind === 'project')?.id;
   const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'));
 
   function dropSession(group: Win[], target: Win, after: boolean) {
@@ -293,11 +296,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
           </>
         )}
         <div className="side-label projects-label">
-          <span className="grow">{sort === 'recent' ? 'Recent' : 'Spaces'}</span>
-          <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={onNewProject}>
+          <span className="grow">{sort === 'recent' ? 'Recent' : multiHost ? 'Sessions' : 'Spaces'}</span>
+          <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
             <Icon name="plus" size={12} />
           </button>
         </div>
+        {/* None yet is said: what's below is projects, which are no Spaces. */}
+        {sort !== 'recent' && !multiHost && !sections.some((s) => s.kind === 'space') && <p className="side-none">None yet</p>}
         {sections.map((section) => {
           const group = section.id;
           const ws = section.windows;
@@ -308,8 +313,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
           const dragging = drag?.kind === 'group' && drag.id === group;
           const over = overGroup === group && !dragging;
           return (
+            <Fragment key={group}>
+            {group === firstProject && (
+              <div className="side-label projects-label">
+                <span className="grow" title="Folders your sessions run in. Make one a Space to share preferences and memory between its sessions.">Projects</span>
+              </div>
+            )}
             <section
-              key={group}
               className={`side-block${dragging ? ' dragging' : ''}${over ? (overAfter ? ' drop-after' : ' drop') : ''}`}
               onDragOver={(e) => {
                 if (drag?.kind !== 'group' || drag.id === group) return;
@@ -345,9 +355,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                 <button
                   type="button"
                   className={`side-fold${shut ? ' shut' : ''}`}
-                  aria-label={`Fold ${group}`}
+                  aria-label={`Fold ${section.name}`}
                   aria-expanded={!shut}
-                  title={shut ? `Show ${group}'s sessions` : `Fold ${group}`}
+                  title={shut ? `Show ${section.name}'s sessions` : `Fold ${section.name}`}
                   draggable={false}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => toggleFolded(group)}
@@ -355,39 +365,47 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                   <Icon name="chevron-down" size={12} />
                 </button>
                 {multiHost && <span className="dot online" />}
-                {!multiHost && onOpenSpace && ((state?.features?.spaces ?? 0) < 3 || ws.some((w) => w.space === group)) ? (
+                {onOpenSpace && section.kind === 'space' ? (
                   <button
                     type="button"
                     className="side-space-btn"
-                    title={`Open ${group} Space Portal`}
+                    title={`Open the Space ${section.name}`}
                     draggable={false}
                     onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => onOpenSpace(group, ws[0]?.host ?? state?.hostname ?? '')}
+                    onClick={() => onOpenSpace(section.name, ws[0]?.host ?? state?.hostname ?? '')}
                   >
-                    {group}
+                    {section.name}
                   </button>
                 ) : (
-                  <span className="grow" title={group}>{group}</span>
+                  <span className="grow" title={section.name}>{section.name}</span>
+                )}
+                {section.kind === 'project' && (
+                  <button
+                    type="button"
+                    className="label-add"
+                    title={`Make ${section.name} a Space: its sessions share preferences and memory`}
+                    aria-label={`Make ${section.name} a Space`}
+                    draggable={false}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => onNewSpace({ project: ws[0].projectPath, host: ws[0].host })}
+                  >
+                    <Icon name="folder-plus" size={13} />
+                  </button>
                 )}
                 {!multiHost && (
                   <button
                     type="button"
                     className="label-add"
-                    title={`New session in ${group}`}
-                    aria-label={`New session in ${group}`}
+                    title={`New session in ${section.name}`}
+                    aria-label={`New session in ${section.name}`}
                     draggable={false}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       const home = ws.find((w) => !w.worktree) ?? ws[0];
-                      const chiefs = windows.filter(
-                        (w) =>
-                          w.host === home.host &&
-                          w.supervision?.role === 'chief' &&
-                          (w.supervision.space ? w.supervision.space === group : (w.space || w.project) === group),
-                      );
-                      // spaces 3: a block of sessions in no Space is their project's, which is no Space.
-                      const isSpace = (state?.features?.spaces ?? 0) < 3 || ws.some((w) => w.space === group);
-                      onNew({ cwd: home.projectPath, host: home.host, ...(isSpace ? { spaceContext: { name: group, host: home.host, chiefs } } : {}) });
+                      const host = home?.host ?? state?.hostname ?? '';
+                      const chiefs = windows.filter((w) => w.host === host && w.supervision?.role === 'chief' && (w.supervision.space ?? w.space) === section.name);
+                      // A Space with nothing in it yet: New session finds its folder by its name.
+                      onNew({ cwd: home?.projectPath ?? '~', host, ...(section.kind === 'space' ? { spaceContext: { name: section.name, host, chiefs } } : {}) });
                     }}
                   >
                     <Icon name="plus" size={12} />
@@ -401,6 +419,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
               </div>
               {!shut && ws.map((w) => row(w))}
             </section>
+            </Fragment>
           );
         })}
       </div>

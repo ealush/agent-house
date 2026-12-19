@@ -37,8 +37,6 @@ type Props = {
   initialPrompt?: string;
   /** Preselect an agent (Continue in…). */
   initialPreset?: string;
-  /** Opened as "New project": start by naming a new folder in the projects root. */
-  newProject?: boolean;
   /** Optional initial supervision metadata (e.g., launching inside a Space Portal). */
   initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
@@ -55,13 +53,13 @@ const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The first message as it was left, New session's and New project's each: closed to go and
+ * The first message as it was left: closed to go and
  * read another session, it opens again as it was, its words and files (an upload still
  * under way lands in it, open or not). Kept until it starts a session. The files are on
  * `host` only.
  */
 type Kept = { host: string; prompt: string; files: Attachment[] };
-type DraftKey = 'session' | 'project';
+type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
@@ -186,8 +184,8 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, newProject = false, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
-  const draftKey: DraftKey = newProject ? 'project' : 'session';
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
+  const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
     const draft = initialPrompt ? undefined : kept.get(draftKey);
@@ -215,7 +213,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   };
   // Nothing to go on (no focused session, nothing started from this device): the project of
   // the session that was active last, rather than the home folder.
-  const [cwd, setCwd] = useState(() => (newProject ? '' : initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
+  const [cwd, setCwd] = useState(() => (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
   const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? '');
   // Until the Space is picked here, it follows the folder (spaces 3: the Space its project is attached to).
   const [spaceTouched, setSpaceTouched] = useState(!!spaceContext);
@@ -308,7 +306,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
   const cwdInput = useRef<HTMLInputElement>(null);
   const caretToEnd = useRef(false);
-  const projectPending = useRef(newProject);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const screenRef = useRef<HTMLElement>(null);
@@ -356,12 +353,6 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           if (!live) return;
           setPlace({ host, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
           setRoot(d.root);
-          // New project: once the host says where projects live, prefill it and wait for a name.
-          if (projectPending.current) {
-            projectPending.current = false;
-            caretToEnd.current = true;
-            setCwd(`${d.root.replace(/\/$/, '')}/`);
-          }
         })
         .catch(() => live && setPlace(null)); // an older peer can't say
     const t = setTimeout(check, place ? 150 : 0);
@@ -652,7 +643,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               <Icon name="back" size={22} />
             </button>
           )}
-          <h2>{newProject || isNew || naming ? 'New Space' : 'New session'}</h2>
+          <h2>New session</h2>
           {hosts.length > 1 && (
             <div className="seg" role="radiogroup" aria-label="Machine">
               {hosts.map((h) => (
@@ -668,7 +659,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         {/* On its screen New session is the stage the conversation will be on (CMP-06, the app's
             NewSessionScreen): who's starting and where, over the choices, the first message's box at
             the foot, and that message in place while it starts. */}
-        {!isNew && !newProject && (
+        {!isNew && (
           <div className="ns-stage">
             <span className="chip xl" style={{ '--agent': look(preset?.id ?? null).color } as React.CSSProperties}>
               <AgentLogo id={preset?.id ?? null} size={28} />
@@ -744,7 +735,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                       close();
                     }}
                   >
-                    <span>{p.split('/').pop() || p}</span>
+                    <span>{p === '~' ? 'Home' : p.split('/').pop() || p}</span>
+                    <span className="picker-path mono">{p}</span>
                     {p === path && <span className="check">✓</span>}
                   </button>
                 </div>
@@ -765,7 +757,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               </label>
               {root && (
                 <button type="button" className={`picker-name ${naming || isNew ? 'on' : ''}`} onClick={newFolder}>
-                  <span>New folder…</span>
+                  <span>New folder in {root}…</span>
                 </button>
               )}
             </div>
@@ -940,7 +932,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           </p>
         )}
         {browsing && createPortal(
-          <FolderBrowser client={client} start={path} onPick={(p) => (setCwd(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
+          <FolderBrowser client={client} home={state.home} start={path} onPick={(p) => (setCwd(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
           document.body,
         )}
         {more && createPortal(
@@ -1029,42 +1021,100 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   );
 }
 
-/** The iPhone's folder browser: the folders of the host, one level at a time, and "Use This Folder". */
-function FolderBrowser({ client, start, onPick, onClose }: { client: HostApi; start: string; onPick: (path: string) => void; onClose: () => void }) {
+/**
+ * The host's folders, one level at a time: where you are (each step of the way a button), what's
+ * above it by name, the folders in it, and a button that says which one it takes. At the top of
+ * what ah may open, the other places it may, and how to reach a folder outside them.
+ */
+function FolderBrowser({ client, home, start, onPick, onClose }: { client: HostApi; home: string; start: string; onPick: (path: string) => void; onClose: () => void }) {
   const [at, setAt] = useState(start && start !== '~' ? start : '');
   const [listing, setListing] = useState<FsListing | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    client.fs
-      .list(at, false)
-      .then((l) => live && (setListing(l), setError('')))
-      .catch((e) => live && setError(errorText(e)));
+    client.fs.list(at, false).then(
+      (l) => live && setListing(l),
+      (e) => {
+        if (!live) return;
+        // One it can't open (outside its folders, or gone): say so, and show the ones it can.
+        setError(at && (e as { status?: number }).status === 403 ? `${at} is outside the folders ah can browse. Type its path under “Where it starts” to use it.` : errorText(e));
+        if (at) setAt('');
+      },
+    );
     return () => {
       live = false;
     };
   }, [client, at]);
+  const go = (path: string) => {
+    setError('');
+    setAt(path);
+  };
+  const short = (p: string) => (p === home ? '~' : p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
+  const nameOf = (p: string) => (p === home || p === '~' ? 'Home' : p.split('/').filter(Boolean).pop() || '/');
   const folders = (listing?.entries ?? []).filter((e) => e.type === 'dir');
-  const here = listing?.path ?? at;
+  const here = listing?.path ?? '';
+  const roots = (listing?.roots ?? []).filter((r) => !r.includes('/.cache/') && r !== short(here));
+  // Each folder down to this one, from the first that can be opened.
+  const steps = short(here)
+    .split('/')
+    .map((name, i, all) => ({ name: name || '/', path: all.slice(0, i + 1).join('/') || '/' }))
+    .filter((s, i) => i === 0 || s.name !== '/');
+  const open = (p: string) => (listing?.roots ?? []).some((r) => p === r || p.startsWith(`${r}/`));
   return (
     <Sheet label="Choose a folder" title="Choose a folder" onClose={onClose}>
+      <header className="composer-options-head">
+        <h2>Choose a folder</h2>
+      </header>
       <div className="picker folder-browser" aria-label="Folders">
-        <div className="picker-title mono">{here}</div>
+        {error && <p className="note" role="status">{error}</p>}
+        {listing && (
+          <nav className="folder-path mono" aria-label="Where you are">
+            {steps.map((s, i) => (
+              <span key={s.path}>
+                {i > 0 && s.path !== `/${s.name}` && <span className="dim">/</span>}
+                {i === steps.length - 1 ? (
+                  <strong aria-current="location">{s.name}</strong>
+                ) : open(s.path) ? (
+                  <button type="button" onClick={() => go(s.path)}>
+                    {s.name}
+                  </button>
+                ) : (
+                  <span className="dim">{s.name}</span>
+                )}
+              </span>
+            ))}
+          </nav>
+        )}
         {listing?.parent && (
-          <button type="button" className="picker-name" onClick={() => setAt(listing.parent!)}>
-            <span>↑ Up</span>
+          <button type="button" className="picker-name folder-row" onClick={() => go(listing.parent!)}>
+            <Icon name="up" size={15} />
+            <span>Up to {nameOf(listing.parent)}</span>
           </button>
         )}
-        {error && <p className="hint">{error}</p>}
         {folders.map((f) => (
-          <button type="button" key={f.name} className="picker-name" onClick={() => setAt(`${here.replace(/\/$/, '')}/${f.name}`)}>
-            <span>{f.name}</span>
+          <button type="button" key={f.name} className="picker-name folder-row" aria-label={`Open ${f.name}`} onClick={() => go(`${here.replace(/\/$/, '')}/${f.name}`)}>
+            <Icon name="files" size={15} />
+            <span className="grow">{f.name}</span>
+            <Icon name="chevron-right" size={13} />
           </button>
         ))}
-        {listing && folders.length === 0 && <p className="hint">No folders in here.</p>}
+        {listing && folders.length === 0 && <p className="hint">No folders inside {nameOf(here)}.</p>}
+        {listing && !listing.parent && (
+          <>
+            {roots.length > 0 && <div className="picker-title">Other places</div>}
+            {roots.map((r) => (
+              <button type="button" key={r} className="picker-name folder-row" aria-label={`Open ${r}`} onClick={() => go(r)}>
+                <Icon name="files" size={15} />
+                <span className="grow mono">{r}</span>
+                <Icon name="chevron-right" size={13} />
+              </button>
+            ))}
+            {!error && <p className="hint">These are the folders ah can browse. For one anywhere else, type its path under “Where it starts”.</p>}
+          </>
+        )}
         <div className="actions">
-          <button type="button" className="btn primary" disabled={!here} onClick={() => onPick(here)}>
-            Use This Folder
+          <button type="button" className="btn primary" disabled={!here} title={short(here)} onClick={() => onPick(short(here))}>
+            Use {here ? nameOf(here) : 'this folder'}
           </button>
         </div>
       </div>

@@ -9,7 +9,7 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'cycle-prev': 'The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.',
   'cycle-next': 'The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.',
   'new-session': 'Open the new-session dialog.',
-  'new-project': 'Create a folder and start a session in it.',
+  'new-project': 'A place for sessions from any projects, sharing preferences and a memory.',
   'toggle-sidebar': 'Show or hide the sidebar.',
   'go-inbox': 'Leave the session or split and show the inbox.',
   'go-review': 'Open Review: your pull request stacks, one layer at a time.',

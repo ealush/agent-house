@@ -27,10 +27,9 @@ import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import { SpaceMenu, SpacePortal, spaceAbilities, type SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spacePortal.ts';
-import { plainSpaces, spaceOn, useSpaces } from './spaces.ts';
+import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
 // Dialogs: loaded when one opens, not with the page.
-const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.SpaceSettingsDialog })));
 // Search's results: asked for once the Inbox is up, so the field's first tap doesn't wait on them.
 const loadSearch = () => import('./SearchResults.tsx');
@@ -123,7 +122,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
-  const [spaceDialog, setSpaceDialog] = useState<'new' | 'settings' | null>(null);
+  const [spaceDialog, setSpaceDialog] = useState<'settings' | null>(null);
   // The hosts that say which Space each session is in (`spaces` 3): there a project is never a Space.
   const spaced = new Set(all.hosts.map((h) => h.name).filter((h) => ((hostStateFor?.(h) ?? (h === all.hostname ? all : null))?.features?.spaces ?? 0) >= 3));
   const projects = inboxProjects(all.windows, all.history, plainSpaces(spaces.lists), spaced);
@@ -324,7 +323,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
               multiHost={all.hosts.length > 1}
               narrow={narrow}
               onPick={(p) => setProject(storedProject(p))}
-              onNewSpace={hubSpaces ? () => setSpaceDialog('new') : undefined}
+              onNewSpace={hubSpaces ? () => newSpace() : undefined}
             />
           </h1>
           )}
@@ -360,20 +359,6 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
       </header>
       {/* Outside the title: a dialog there would wear the heading's type. */}
       <Suspense fallback={null}>
-      {spaceDialog === 'new' && hubSpaces && (
-        <NewSpaceDialog
-          client={clientFor(all.hostname)}
-          root={hubSpaces.list.root}
-          withProjects={spaced.has(all.hostname)}
-          extra={all.windows.filter((w) => w.host === all.hostname).map((w) => w.projectPath)}
-          onClose={() => setSpaceDialog(null)}
-          onMade={(s) => {
-            setSpaceDialog(null);
-            setProject(storedProject({ name: s.name, host: all.hostname }));
-            spaces.reload();
-          }}
-        />
-      )}
       {spaceDialog === 'settings' && chosen && chosenSpace && (
         <SpaceSettingsDialog
           client={clientFor(chosen.host)}
@@ -384,6 +369,15 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
           extra={all.windows.filter((w) => w.host === chosen.host).map((w) => w.projectPath)}
           onChanged={() => spaces.reload()}
           onClose={() => setSpaceDialog(null)}
+          onRenamed={
+            ((hostStateFor?.(chosen.host) ?? all).features?.spaces ?? 0) >= 4
+              ? (name) => {
+                  setSpaceDialog(null);
+                  setProject(storedProject({ name, host: chosen.host }));
+                  spaces.reload();
+                }
+              : undefined
+          }
           onRemoved={() => {
             setSpaceDialog(null);
             setProject('');
@@ -794,7 +788,7 @@ function Grouped({ windows, allWindows, by, multiHost, narrow, onOpen, below }: 
       {sections.map((section, i) => (
         <section key={section.id}>
           <h2 className={`section-label ${i === 0 && !below ? 'first' : ''}`} data-flip={`h:${section.id}`}>
-            <span className="section-name" title={section.id}>{section.id}</span> <span className="count">{section.windows.length}</span>
+            <span className="section-name" title={section.name}>{section.name}</span> <span className="count">{section.windows.length}</span>
           </h2>
           <Rows windows={section.windows} allWindows={allWindows} multiHost={multiHost && by !== 'host'} narrow={narrow} onOpen={onOpen} inProject={by === 'project'} />
         </section>

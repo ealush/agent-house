@@ -61,7 +61,7 @@ and on 18 November for scratchpads ([15](15-scratchpads.md)), on 20 November for
 | 14 | [Voice](14-voice.md) | `VOX` | dictation into the composer: speech through a host subscription (or on the device), optional cleanup, the Voice settings; the app reading a message aloud |
 | 15 | [Scratchpads](15-scratchpads.md) | `SCR` | Markdown notes as sessions of their own: written offline, synced by revision with tombstones, filed under a project, saved as a file, handed to an agent |
 | 16 | [Subagents](16-subagents.md) | `SUB` | The agents a session's agent spawned as sessions of their own: a tree with nested children, lifecycle, read-only capabilities by harness, each child's transcript live and after the fact |
-| 17 | [Spaces](17-spaces.md) | `SPC` | Where sessions belong (a repository, a folder, or a plain Space): plain Spaces with shared preferences (`AGENTS.md`) and memory (`memory/`), removing a Space and restoring it |
+| 17 | [Spaces](17-spaces.md) | `SPC` | Spaces you make, with the projects attached to them: shared preferences (`AGENTS.md`) and memory (`memory/`), removing a Space and restoring it |
 | 18 | [Checkouts](18-checkouts.md) | `CHK` | Concurrent agent workspaces: automatic worktree isolation, exclusive writer ownership, runtime port/temp allocation, overlap & merge-tree integration checks, and automatic disk-pressure-aware reclamation |
 | — | [Security](../../SECURITY.md) | `SEC` | threat model and tested invariants (kept in SECURITY.md; summarised in 01) |
 | — | [Audit](audit.md) | `A` | parity matrix, vocabulary, findings, and their resolution |
@@ -76,7 +76,8 @@ One word per thing, everywhere: UI, CLI help, docs, notifications.
 | **Agent** | A coding-agent CLI (Claude Code, Codex…). Internally a *harness* with a *preset*. | harness (in the UI), bot |
 | **Shell** | A session with no agent. | terminal (the terminal is a *view*) |
 | **Conversation** | An agent's transcript, keyed by `harness:harnessId`. Outlives sessions: resume brings it back. | chat (that is the side chat), thread |
-| **Space** | Where a session belongs: a repository (its git root), a folder (the cwd's name), or a plain Space ah made in the Spaces folder ([17](17-spaces.md)). Was *project*; the API's field names keep that word. | repo, workspace |
+| **Space** | A place you made for the sessions about one thing, with shared preferences and memory ([17](17-spaces.md)). A session is in one, or in none. | repo, workspace, project |
+| **Project** | The folder a session runs in: a repository (its git root), or the folder itself. It can be attached to one Space. | Space |
 | **Host** | A machine running ah. The one you opened is the *hub*. | server, node, peer (in the UI) |
 | **Device** | A browser that signed in (iPhone, Desk). Named in Security. | client |
 | **Status** | `needs you` · `working` · `done` (agents) / `new output` (shells) · `idle` · `limited` | waiting, busy, attention, running (in the UI) |

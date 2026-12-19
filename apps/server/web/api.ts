@@ -735,6 +735,7 @@ export function hostApi(base: string) {
     createSpace: (name: string, preferences?: string, projects?: string[]) =>
       r<{ space: SpaceView }>('POST', '/api/spaces', { name, ...(preferences ? { preferences } : {}), ...(projects?.length ? { projects } : {}) }),
     setSpaceProjects: (name: string, projects: string[]) => r<{ space: SpaceView }>('PUT', `/api/spaces/${enc(name)}/projects`, { projects }),
+    renameSpace: (name: string, to: string) => r<{ space: SpaceView }>('PUT', `/api/spaces/${enc(name)}/name`, { name: to }),
     removeSpace: (name: string) => r<{ removed: RemovedSpace }>('POST', '/api/spaces/remove', { name }),
     restoreSpace: (name: string) => r<{ space: SpaceView | null }>('POST', '/api/spaces/restore', { name }),
     spacePreferences: (name: string) => r<SpacePreferences>('GET', `/api/spaces/${enc(name)}/preferences`),
@@ -944,7 +945,9 @@ export type SpaceView = {
   lastActivityAt: number;
 };
 export type RemovedSpace = { name: string; kind: SpaceKind; path: string | null; removedAt: number; conversations: number; archived: boolean };
-export type SpacesList = { root: string; spaces: SpaceView[]; removed: RemovedSpace[] };
+/** A folder sessions run in, and the Space it's attached to, if any (`spaces` 4). */
+export type ProjectView = { name: string; path: string; live: number; conversations: number; space: string | null };
+export type SpacesList = { root: string; spaces: SpaceView[]; projects?: ProjectView[]; removed: RemovedSpace[] };
 export type SpacePreferences = { text: string; file: string; updatedAt: number };
 export type MemoryFile = { name: string; text: string; bytes: number; updatedAt: number; truncated?: boolean };
 export type SpaceContext = {

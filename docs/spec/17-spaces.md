@@ -142,12 +142,22 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
 
 ## SPC-6 The clients
 
+- **One New Space**, the same form wherever it's pressed (the sidebar's +, the command, the
+  Inbox's menu, a project's block, Move to Space): it makes a Space, starts no session, and
+  then shows it. From a project it's named after it and has it attached, and says how many of
+  its running sessions join and which Space it leaves, if any. A name that's taken is refused
+  with **Open <name>**, so pressing it twice never makes two.
+- **The sidebar** lists **Spaces** (the empty ones too; *None yet* when there are none), then
+  **Projects**: the folders that sessions in no Space run in. A project's block has **Make
+  <name> a Space**, and no Space's page behind its name. A Space and a project of the same name
+  are two blocks. With several hosts the blocks are the hosts, under *Sessions*.
 - **The Inbox's menu** lists *All sessions*, then the Spaces (an empty one too, each with
   its projects beside it), then *Not in a Space* when a session is in none; then **New
   Space…** (a name, the projects to attach, optional preferences; then the new Space is the
   one shown) and, with a Space shown, **Space settings…**. A project, a worktree or a cache
   folder is never an entry.
-- **Space settings** (web: a dialog; app: a sheet): the Space's name and folder, its
+- **Space settings** (web: a dialog; app: a sheet): the Space's name (**Rename**, `spaces` 4:
+  its folder keeps its first name) and folder, its
   **Projects** (attach one from the projects sessions have used, or any folder; detach),
   its live sessions and conversations, Preferences (the text of `AGENTS.md`, saved on
   demand) and Memory (each file, opened, edited or deleted); **Remove Space…** with what it
@@ -277,7 +287,8 @@ Space renamed, since it started.
 ## Wording
 
 *Space* replaces *project* (README's vocabulary) everywhere a person reads it: the Inbox's
-menu and its Space grouping, New session's Space field and New Space, the sidebar's Spaces,
+menu and its Space grouping, New session's Space field and New Space, the sidebar's Spaces
+(sessions in none are under *Projects*, the one place that word is for folders),
 a note's Space, Run in Space, Review's Start from a Space, Settings, the CLI's SPACE
 column. What programs read keeps its name, so installed apps and scripts go on working:
 the API's `project` fields, `/api/projects`, the `new-project` command id, the switcher's

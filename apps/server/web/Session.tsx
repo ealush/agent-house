@@ -1454,6 +1454,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         <Suspense fallback={null}>
         <MoveToSpaceDialog
           client={client}
+          host={w.host}
           uid={w.uid}
           title={w.title || w.name}
           current={w.space ?? null}
