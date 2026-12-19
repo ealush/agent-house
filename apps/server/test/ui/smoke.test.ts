@@ -959,6 +959,8 @@ test('iPad: a finger held on a session row, or a secondary click, opens its menu
   const { page, errors } = await open(ctx);
   const row = page.locator('.side-row', { hasText: 'zz-idle' }).first();
   await row.waitFor();
+  // The sidebar's sessions run on below the screen: a finger holds one it can see.
+  await row.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => location.hash);
   // Held still: the menu, and the lift opens nothing.
   const b = (await row.boundingBox())!;

@@ -237,7 +237,12 @@ async function withWorker(hash: string) {
     const real = reg.showNotification.bind(reg);
     reg.showNotification = async (title: string, o: any = {}) => {
       await real(title, o);
-      const [n] = await reg.getNotifications({ tag: o.tag });
+      // A headless browser drops an alert on its own within a moment, now and then before it's read back.
+      let [n] = await reg.getNotifications({ tag: o.tag });
+      for (let i = 0; !n && o.tag && i < 20; i++) {
+        await real(title, o);
+        [n] = await reg.getNotifications({ tag: o.tag });
+      }
       if (n) g.kept[o.tag] = n;
       g.shownLog.push({ title, tag: o.tag ?? '', silent: !!o.silent });
       g.options = { ...(g.options ?? {}), [o.tag]: { requireInteraction: !!o.requireInteraction, timestamp: o.timestamp ?? null } };
