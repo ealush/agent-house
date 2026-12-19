@@ -90,6 +90,10 @@ const overlayRoom = (el: HTMLElement | null) => {
 
 /** A scroll counts as yours this long after a wheel, a key or a finger (a flick's momentum included). */
 const INTENT_MS = 1500;
+/** The feed lets your scroll up run this long after it last moved before it follows the end again. */
+const LEAVING_MS = 200;
+/** Latest's way down to the end. */
+const GLIDE_MS = 350;
 
 /** A question counts as seen once this much of it is in the room (the app's 24 pt). */
 const ASK_SEEN = 24;
@@ -575,6 +579,46 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // When you last scrolled it yourself: only that takes the feed off its end (SES-08).
   const intent = useRef(-Infinity);
   const touching = useRef(false);
+  // A wheel's scroll up is smooth: its first frames are still by the end, where output arriving
+  // used to put the feed back on it and end the scroll. While you move up, the end waits.
+  const lastTop = useRef(0);
+  const leaving = useRef(-Infinity);
+  const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Latest's way down, a frame at a time. Not the browser's smooth scroll: while one runs it drops
+  // your wheel, so a scroll up before it was quite there was lost.
+  const glide = useRef(0);
+  const stopGlide = () => {
+    cancelAnimationFrame(glide.current);
+    glide.current = 0;
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(later.current);
+      stopGlide();
+    },
+    [],
+  );
+  const noteMove = (el: HTMLElement) => {
+    const top = el.scrollTop;
+    const yours = touching.current || performance.now() - intent.current < INTENT_MS;
+    // On the end it was the feed that got shorter, not you.
+    if (yours && top < lastTop.current - 1 && top < el.scrollHeight - el.clientHeight - 1) leaving.current = performance.now();
+    lastTop.current = top;
+  };
+  /** Onto the end, while the feed follows it and you aren't on your way up. */
+  const followEnd = () => {
+    const el = scroller.current;
+    // On its way there already, to wherever the end is by then.
+    if (!el || !stick.current || glide.current) return;
+    noteMove(el);
+    clearTimeout(later.current);
+    if (performance.now() - leaving.current < LEAVING_MS) {
+      later.current = setTimeout(followEnd, LEAVING_MS);
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
+  };
   // When the rail last sent you to a message. Its smooth scroll is yours and owns the feed while it
   // runs: its first frames are still at the end, and the feed following the end again (or holding a
   // place read mid-way) would pull it back there at the next render or resize.
@@ -602,13 +646,23 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   function jumpLatest() {
     stick.current = true;
     // Asked for the end: the smooth scroll there is no scroll of the reader's own, whatever the wheel did just before.
-    intent.current = -Infinity;
+    intent.current = leaving.current = -Infinity;
     setUnseen(false);
     const el = scroller.current;
     if (!el) return;
     // Mobile insets can resize as the writing field loses focus. Land at the
     // current end immediately instead of finishing a smooth scroll at a stale end.
-    el.scrollTo({ top: el.scrollHeight, behavior: el.closest('.mobile-chat') ? 'instant' : 'smooth' });
+    stopGlide();
+    if (el.closest('.mobile-chat') || calm()) return el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+    const from = el.scrollTop;
+    const began = performance.now();
+    const step = () => {
+      const left = 1 - Math.min(1, (performance.now() - began) / GLIDE_MS);
+      const end = el.scrollHeight - el.clientHeight;
+      el.scrollTo({ top: end - (end - from) * left ** 3, behavior: 'instant' });
+      glide.current = left ? requestAnimationFrame(step) : 0;
+    };
+    glide.current = requestAnimationFrame(step);
   }
 
   const askRef = useRef<AskHandle>(null);
@@ -790,9 +844,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!el) return;
     const first = shown[0] ? parseInt(shown[0].key, 10) : undefined;
     // Your own message brings you back down to it.
-    if (outgoing.length > prevOut.current) stick.current = true;
+    if (outgoing.length > prevOut.current) {
+      stick.current = true;
+      intent.current = leaving.current = -Infinity;
+    }
     prevOut.current = outgoing.length;
-    if (stick.current) el.scrollTop = el.scrollHeight;
+    if (stick.current) followEnd();
     else if (anchor.current) holdAnchor();
     else if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current) el.scrollTop += el.scrollHeight - prevHeight.current;
     // New output while you read above.
@@ -826,6 +883,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
   const onScroll = () => {
     const el = scroller.current!;
+    noteMove(el);
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     // Off the end only by your own hand: a script's or a focus's scroll leaves the feed following.
     if (atBottom && !jumping()) stick.current = true;
@@ -865,7 +923,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const el = scroller.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const follow = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
+      if (stick.current) followEnd();
       else holdAnchor();
       measureAsk();
     });
@@ -909,6 +967,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!el) return;
     const mark = () => (intent.current = performance.now());
     const down = () => {
+      stopGlide();
       touching.current = true;
       mark();
     };
@@ -917,11 +976,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       mark();
     };
     const opts = { passive: true };
+    for (const type of ['wheel', 'keydown'] as const) el.addEventListener(type, stopGlide, opts);
     for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.addEventListener(type, mark, opts);
     el.addEventListener('touchstart', down, opts);
     el.addEventListener('touchend', up, opts);
     el.addEventListener('touchcancel', up, opts);
     return () => {
+      for (const type of ['wheel', 'keydown'] as const) el.removeEventListener(type, stopGlide);
       for (const type of ['wheel', 'keydown', 'pointerdown', 'touchmove'] as const) el.removeEventListener(type, mark);
       el.removeEventListener('touchstart', down);
       el.removeEventListener('touchend', up);
