@@ -1202,6 +1202,11 @@ const server: Server = createServer(handle);
 // No whole-request deadline: a long upload over a phone's link must not be cut at
 // five minutes. Small bodies have their own timeout (readBody), uploads an idle one.
 server.requestTimeout = 0;
+// Whoever calls lets an idle connection go, never ah under them: closed after Node's 5 s, one could
+// be closing as the app's next request went out on it, which then failed ("Connection reset by
+// peer") and, a POST, wasn't tried again. Longer than callers keep one (curl, under the app on
+// Linux, 118 s; Go's proxies, as Tailscale Serve is, 90 s).
+server.keepAliveTimeout = 125_000;
 await mkdir(UPLOAD_DIR, { recursive: true, mode: 0o700 }).catch(() => {});
 void sweepParts(UPLOAD_DIR).catch(() => {});
 server.on('upgrade', upgrade);
