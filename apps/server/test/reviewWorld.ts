@@ -94,7 +94,12 @@ else if (a[0] === 'api' && a[1] === '--include') {
     if (onto) { onto.prs.push(...prs); save(); http(200, stackView(onto)); }
     const s = { number: 40 + (st.stacks || []).length, prs }; st.stacks = [...(st.stacks || []), s]; save(); http(201, stackView(s));
   }
-  if (parts[3] === 'stacks') { if (st.stacksOff) http(404, { message: 'Not Found' }); http(200, (st.stacks || []).map(stackView)); }
+  if (parts[3] === 'stacks') {
+    if (st.stacksOff) http(404, { message: 'Not Found' });
+    // Read, then answered late: what GitHub had when it was asked.
+    if (st.stacksSlow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, st.stacksSlow);
+    http(200, (st.stacks || []).map(stackView));
+  }
   if (parts[3] === 'pulls' && parts[5] === 'reviews' && method === 'POST') {
     const input = JSON.parse(fs.readFileSync(rest[rest.indexOf('--input') + 1], 'utf8'));
     const n = Number(parts[4]);

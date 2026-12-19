@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensureMigrated, getDb } from './db.ts';
@@ -1060,6 +1061,27 @@ test('review: a stack remembers the session that made it, and the reviewer reads
   });
 });
 
+test("review: GitHub's stacks asked for before they changed don't come back over the new ones", async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    await writeFile(join(t.w.local, '.git', 'gh-stack'), JSON.stringify({ schemaVersion: 1, stacks: [] }));
+    const log = `${process.env.AH_GH_STATE}.log`;
+    const asks = () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n').filter((l: string) => /repos\/me\/proj\/stacks\?/.test(l)).length;
+    // GitHub is slow to answer, and has no stack yet.
+    await t.setState((st) => void Object.assign(st, { stacks: [], stacksSlow: 1500 }));
+    t.svc.forgetNative(t.w.local);
+    const before = asks();
+    const late = t.svc.sessionStack('u-agent');
+    while (asks() === before) await new Promise((r) => setTimeout(r, 20));
+    // Meanwhile they become one, and it's asked again.
+    await t.setState((st) => void Object.assign(st, { stacks: [{ number: 7, prs: [1, 2, 3] }], stacksSlow: 0 }));
+    t.svc.forgetNative(t.w.local);
+    assert.equal((await t.svc.sessionStack('u-agent')).ghStack, 7);
+    assert.equal((await late).ghStack, 7, 'the one that asked first is told the new ones too');
+    assert.equal((await t.svc.sessionStack('u-agent')).ghStack, 7, 'still');
+  });
+});
+
 test("review: a session sees the stack it's building, from gh stack or its PRs, and starts its review", async () => {
   const t = await setup();
   await withGh(t.w, async () => {
@@ -1091,7 +1113,7 @@ test("review: a session sees the stack it's building, from gh stack or its PRs, 
     await t.setState((st) => {
       Object.assign(st, { stacks: [{ number: 7, prs: [1, 2, 3] }] });
     });
-    (t.svc as unknown as { native: Map<string, unknown> }).native.clear();
+    t.svc.forgetNative(t.w.local);
     s = await t.svc.sessionStack('u-agent');
     assert.equal(s.ghStack, 7);
     assert.deepEqual(s.start, { native: 7 });
