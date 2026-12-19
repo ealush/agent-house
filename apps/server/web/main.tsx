@@ -14,6 +14,7 @@ import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installSwitch } from './switch.ts';
+import { installCaretDirection } from './caretDir.ts';
 import { hostAnswers, lazyRetry } from './hostReach.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
@@ -33,6 +34,8 @@ installWindowControls();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
 installSwitch();
+// The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
+installCaretDirection();
 // A radio group or a row of tabs is one Tab stop (rove.ts); a control's title shows to the keyboard too (tooltip.ts).
 installTabStops();
 installTooltips();

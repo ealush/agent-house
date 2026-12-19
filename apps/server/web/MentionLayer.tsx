@@ -113,7 +113,7 @@ export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }:
     const restyled = new MutationObserver((records) => {
       if (records.some((r) => !el.contains(r.target))) fit();
     });
-    restyled.observe(scope, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true });
+    restyled.observe(scope, { attributes: true, attributeFilter: ['class', 'style', 'dir'], childList: true, subtree: true });
     box.addEventListener('scroll', follow, { passive: true });
     scope.addEventListener('focusin', fit);
     scope.addEventListener('focusout', fit);

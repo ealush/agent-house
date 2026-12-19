@@ -201,3 +201,54 @@ for (const [name, options] of [
     await ctx.close();
   });
 }
+
+test("the box's direction is the line the caret is in: typed, erased, arrowed between lines, selected; its hint and buttons stay where they were", { skip, timeout: 120_000 }, async () => {
+  await http(host.ah, 'PUT', `/api/sessions/${host.agentUid}/draft`, { body: { text: '' } });
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, host.agentUid!, 'light');
+  const box = page.locator('textarea').last();
+  await box.waitFor({ timeout: 20_000 });
+  await box.click();
+  const dir = () => box.evaluate((el: HTMLTextAreaElement) => el.dir);
+  /** The mic and the menu beside the box, the box itself, and its hint's direction. */
+  const around = () =>
+    page.locator('.composer').last().evaluate((el) => ({
+      at: [...el.querySelectorAll('button')].filter((b) => /dictat|attach|add|voice|mic/i.test(b.getAttribute('aria-label') ?? '')).map((b) => Math.round(b.getBoundingClientRect().left)),
+      box: Math.round(el.querySelector('textarea')!.getBoundingClientRect().left),
+    }));
+  const empty = await around();
+  assert.ok(empty.at.length > 0, 'the buttons beside the box');
+  assert.equal(await dir(), '', 'empty: the page\'s own');
+
+  await page.keyboard.type('שלום');
+  assert.equal(await dir(), 'rtl');
+  assert.deepEqual((await around()).box, empty.box);
+  await page.keyboard.type(' npm test');
+  assert.equal(await dir(), 'rtl', 'English inside a Hebrew line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('hello');
+  assert.equal(await dir(), 'ltr', 'an English line under it');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await dir(), 'rtl', 'back up to the Hebrew one');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await dir(), 'ltr');
+  assert.equal(await box.inputValue(), 'שלום npm test\nhello', 'the words are as they were typed');
+
+  // A selection from one line to the other, its moving end in the Hebrew one, and erased.
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, el.value.length, 'backward'));
+  await page.waitForFunction(() => document.activeElement?.getAttribute('dir') === 'rtl', null, { timeout: 5000 });
+  await page.keyboard.press('Backspace');
+  assert.equal(await box.inputValue(), 'שלום');
+  assert.equal(await dir(), 'rtl');
+  // In a Hebrew line the left arrow goes on, and the right one back.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart), 1);
+  await page.keyboard.press('End');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+  assert.equal(await dir(), '');
+  assert.deepEqual(await around(), empty, 'empty again: everything where it was');
+  await page.keyboard.type('ok');
+  assert.equal(await dir(), 'ltr', 'and English after it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
