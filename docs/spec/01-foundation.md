@@ -188,6 +188,8 @@ It works with ah down and never fails loudly. Any CLI can report:
   `host/uid` for peers.
 - Open: resuming a conversation on another host, and moving a session between
   hosts (F7, F31).
+- A machine that runs sessions for this ah, rather than one of its own, is a joined
+  host, not a peer: [20 One House](20-one-house.md).
 
 ## FND-14 · Configuration and state — shipped
 

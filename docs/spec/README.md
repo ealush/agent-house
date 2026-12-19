@@ -39,7 +39,7 @@ the spec ([12 Review](12-review.md), SET-6) and the audit's second pass
 A change that adds a capability needs the freeze lifted, and an entry here first.
 The owner lifted it on 14 November 2026 for the conductor work ([13](13-conductor.md)).
 On 16 November 2026 the owner lifted it for voice dictation ([14](14-voice.md)),
-and on 18 November for scratchpads ([15](15-scratchpads.md)), on 20 November for subagents ([16](16-subagents.md)), on 21 November for Spaces ([17](17-spaces.md)), on 22 November for Checkouts ([18](18-checkouts.md)), and on 28 November for the app reading a message aloud ([14 VOX-5](14-voice.md#vox-5-read-aloud)).
+and on 18 November for scratchpads ([15](15-scratchpads.md)), on 20 November for subagents ([16](16-subagents.md)), on 21 November for Spaces ([17](17-spaces.md)), on 22 November for Checkouts ([18](18-checkouts.md)), on 28 November for the app reading a message aloud ([14 VOX-5](14-voice.md#vox-5-read-aloud)), and on 20 December for sessions on other machines ([20](20-one-house.md)).
 
 ## Spec files
 
@@ -64,6 +64,7 @@ and on 18 November for scratchpads ([15](15-scratchpads.md)), on 20 November for
 | 17 | [Spaces](17-spaces.md) | `SPC` | Spaces you make, with the projects attached to them: shared preferences (`AGENTS.md`) and memory (`memory/`), removing a Space and restoring it |
 | 18 | [Checkouts](18-checkouts.md) | `CHK` | Concurrent agent workspaces: automatic worktree isolation, exclusive writer ownership, runtime port/temp allocation, overlap & merge-tree integration checks, and automatic disk-pressure-aware reclamation |
 | 19 | [Saved prompts](19-saved-prompts.md) | `PRM` | **Proposed, not built**: words you send often, kept on the hub and offered in the composer |
+| 20 | [One House, multiple hosts](20-one-house.md) | `HSE` | **In progress**: one hub, sessions on any machine that joined it; host identity, joining, placement, and what each layer still lacks |
 | — | [Security](../../SECURITY.md) | `SEC` | threat model and tested invariants (kept in SECURITY.md; summarised in 01) |
 | — | [Audit](audit.md) | `A` | parity matrix, vocabulary, findings, and their resolution |
 
