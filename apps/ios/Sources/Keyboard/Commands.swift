@@ -223,7 +223,7 @@ enum CommandCatalog {
             Command("cycle-prev", .navigate, "Previous session", "The previous session in sidebar order. From the inbox, this opens the last one. Also works while a text field is focused.", chords: onMac ? [c("[", meta: true, shift: true), c("ArrowUp", alt: true)] : [c("[", meta: true), c("ArrowUp", alt: true)]),
             Command("cycle-next", .navigate, "Next session", "The next session in sidebar order. From the inbox, this opens the first one. Also works while a text field is focused.", chords: onMac ? [c("]", meta: true, shift: true), c("ArrowDown", alt: true)] : [c("]", meta: true), c("ArrowDown", alt: true)]),
             Command("new-session", .navigate, "New session", "Open the new-session dialog.", chords: [c("n", meta: true), c("Enter", ctrl: true, shift: true)]),
-            Command("new-project", .navigate, "New Space", "Create a folder and start a session in it."),
+            Command("new-project", .navigate, "New Space", "A place for sessions from any projects, sharing preferences and a memory."),
             Command("toggle-sidebar", .navigate, "Toggle sidebar", "Show or hide the sidebar.", chords: [c("s", meta: true, ctrl: true), c("e", ctrl: true, shift: true)]),
             Command("go-inbox", .navigate, "Inbox", "Leave the session or split and show the inbox.", chords: [c("1", ctrl: true, shift: true)]),
             Command("go-review", .navigate, "Review", "Open Review: your pull request stacks, one layer at a time.", chords: [c("4", ctrl: true, shift: true)]),

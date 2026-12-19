@@ -2508,7 +2508,7 @@ struct QueueTrayView: View {
                 .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(Uploads.summary(item.text)).font(.ah(.callout)).lineLimit(2)
-                Text("Not sent · it may still be in the terminal’s box").font(.ah(.caption2)).foregroundStyle(theme.danger).lineLimit(1)
+                Text("Not sent · Edit it, send it again or let it go").font(.ah(.caption2)).foregroundStyle(theme.danger).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if queue.sending.contains(item.id) {

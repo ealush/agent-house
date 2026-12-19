@@ -222,6 +222,19 @@ final class SpaceSettingsModel {
         }
     }
 
+    /// The Space as it's called now, or nil when the host refused (`error` says why).
+    func rename(to new: String) async -> String? {
+        busy = true
+        defer { busy = false }
+        do {
+            let space = try await settled { [api, name] in try await api.renameSpace(name, to: new) }
+            return space.name
+        } catch {
+            self.error = APIError.wrap(error).message
+            return nil
+        }
+    }
+
     func remove() async -> Bool {
         busy = true
         defer { busy = false }
