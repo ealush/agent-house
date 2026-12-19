@@ -1025,6 +1025,37 @@ test('desktop: New session is the stage the conversation will be on: who and whe
   await ctx.close();
 });
 
+test("New session's words sit inside their box, clear of its edge and level with Send, on a phone and a desktop", { skip, timeout: 90_000 }, async () => {
+  const uid = await quiet();
+  for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const) {
+    const { ctx, page, errors } = await open(options, uid);
+    if (name === 'phone') {
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /New session/ }).first().tap();
+    } else await page.keyboard.press('Control+Shift+Enter');
+    const words = page.locator('.ns-dock #ns-prompt');
+    await words.waitFor({ timeout: 15_000 });
+    await page.waitForFunction(() => document.querySelector('.ns-screen')?.getAnimations({ subtree: true }).every((a) => a.playState !== 'running'));
+    const at = await words.evaluate((el) => {
+      const box = el.closest('.ns-prompt')!.getBoundingClientRect();
+      const send = el.closest('.ns-prompt')!.querySelector('.send-btn')!.getBoundingClientRect();
+      const area = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        before: area.left + parseFloat(style.paddingLeft) - box.left,
+        above: send.top - box.top,
+        below: box.bottom - send.bottom,
+        line: area.top + area.height / 2 - (box.top + box.height / 2),
+      };
+    });
+    assert.ok(at.before >= 14, `${name}: the words start ${at.before}px into the box`);
+    assert.ok(Math.abs(at.above - at.below) <= 1, `${name}: Send is level in the box: ${at.above}px over it, ${at.below}px under`);
+    assert.ok(Math.abs(at.line) <= 1, `${name}: the line is level in the box, off by ${at.line}px`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('screenshots: New session as it is', { skip: skip || (!shots && 'set AH_SESSION_SHOTS'), timeout: 120_000 }, async () => {
   const uid = await quiet();
   for (const [w, options] of [['390', phone], ['1440', desktop]] as const) {
