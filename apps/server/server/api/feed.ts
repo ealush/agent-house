@@ -1,7 +1,7 @@
 // A session's conversation as a feed (docs/gui.md): a page of it, its prompts, and a
 // server-sent stream that resumes from what the client already has (feed/stream.ts).
 import { SNAPSHOT, feedPage, feedPrompts, streamFeed } from '../feed/stream.ts';
-import { HttpError, eventStream, send } from '../http.ts';
+import { HttpError, eventStream, pinging, send } from '../http.ts';
 import { addViewer, clientId } from '../terminal.ts';
 import type { Auth } from '../auth.ts';
 import type { Core } from '../core.ts';
@@ -20,7 +20,7 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
       const ref = m[1];
       const stream = eventStream(req, res);
       const done = new AbortController();
-      const ping = setInterval(() => stream.send(': ping\n\n'), 25_000);
+      const quiet = pinging(stream);
       const untrack = auth.track(caller, { close: () => stream.end() });
       // Reading the GUI is looking at the session, the same as its terminal.
       const device = (url.searchParams.get('device') ?? '').slice(0, 60) || 'browser';
@@ -31,7 +31,7 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
       });
       req.on('close', () => {
         done.abort();
-        clearInterval(ping);
+        quiet();
         untrack();
         leave?.();
       });
