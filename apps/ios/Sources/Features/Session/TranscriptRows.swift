@@ -701,10 +701,12 @@ struct ToolRowView: View {
                     Text(view.label).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text)
                     Text(view.summary).font(.ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
                     Spacer(minLength: 0)
-                    if view.status == .running || view.status == .awaiting || view.status == .stopped {
-                        Text(view.status == .awaiting ? "Waiting for you" : view.status == .stopped ? "No result" : "Running…")
+                    if let state = view.state {
+                        Text(state)
                             .font(.ah(.caption2))
                             .foregroundStyle(view.status == .awaiting ? theme.accent : theme.faint)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                     Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
@@ -716,7 +718,7 @@ struct ToolRowView: View {
             }
             .buttonStyle(.plain)
             .ahHover()
-            .accessibilityLabel("\(view.label) \(view.summary), \(view.status.accessibilityLabel)")
+            .accessibilityLabel("\(view.label) \(view.summary), \(view.state ?? view.status.accessibilityLabel)")
             .accessibilityHint(open ? "Collapses the details" : "Shows the details")
             if open {
                 ToolBodyView(body: view.body)
@@ -749,7 +751,7 @@ struct ToolRowView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
     }
 
-    /// The row's state as ah's dot: green done, a cyan ring running, pink waiting on you, red
+    /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
     /// failed, an empty ring when it ended without a result.
     @ViewBuilder
     private var statusMark: some View {
@@ -761,7 +763,7 @@ struct ToolRowView: View {
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
             case .error: Image(systemName: "xmark").font(.system(size: 7, weight: .black)).foregroundStyle(theme.danger).frame(width: 8, height: 8)
-            case .done: Circle().fill(theme.done)
+            case .done: Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(theme.done)
             }
         }
         .frame(width: 8, height: 8)
