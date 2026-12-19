@@ -571,6 +571,27 @@ test('desktop: an attached picture is a tile and a chip where the caret was; it 
   await ctx.close();
 });
 
+// Claude Code writes "[Image #1]" where the picture's path was and keeps the picture: the page didn't
+// know its own message in that, and drew it a second time, dimmed, for half a minute.
+test('desktop: a message with a picture is there once, as soon as the conversation has it', { skip, timeout: 60_000 }, async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  await input.fill('PICTURED ');
+  await input.press('End');
+  await composer.locator('input[type=file]').setInputFiles({ name: 'box.png', mimeType: 'image/png', buffer: png });
+  await composer.locator('.composer-file.image:not(.uploading)').waitFor();
+  await input.press('End');
+  await input.pressSequentially(' its words are outside');
+  await input.press('Enter');
+  const mine = page.locator('.msg.user').filter({ hasText: 'its words are outside' });
+  await mine.filter({ hasText: '@Picture' }).waitFor({ timeout: 15_000 });
+  await page.locator('.gui-feed').getByText('Seen 1.').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(500);
+  assert.deepEqual((await mine.allInnerTexts()).map((t) => t.match(/@\S+/)?.[0]), ['@Picture'], 'once, as the conversation has it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']]] as const) {
   test(`${name}: a chip drags to another place in the text, and a drag doesn't open it`, { skip, timeout: 60_000 }, async () => {
     writeFileSync(join(ah.dir, 'files', 'notes.md'), '# Notes\n');

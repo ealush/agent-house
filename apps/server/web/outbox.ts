@@ -96,6 +96,34 @@ export const uploadWords = (o: Pick<Outgoing, 'upload' | 'uploads'>) =>
 
 export const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
+const PICTURE = /(?<=^|\s)(?:'[^'\n]*\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?)'|(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp|heic|heif|bmp|tiff?))(?=\s|$)/gi;
+const MARK = /\s*\[Image #\d+\]\s*/g;
+const marked = (s: string) => s.replace(PICTURE, '[Image #0]').replace(MARK, ' [Image] ');
+
+/**
+ * Whether `shown`, a turn of yours in the conversation, is the message `sent`. Claude Code and Codex
+ * write "[Image #7]" where a picture's path was, and keep the picture: the words and the pictures'
+ * places are what's left to tell it by. Pure.
+ */
+export const asSaid = (shown: string, sent: string) => sameText(shown, sent) || (/\[Image #\d+\]/.test(shown) && sameText(marked(shown), marked(sent)));
+
+/**
+ * The sent bubbles the conversation has now, by your turns in it (`turns`, oldest first). Each turn
+ * answers for one bubble, kept in `answered` (turn → bubble): two pictures sent one after the other
+ * read the same, and the first one's turn isn't the second's. Pure but for `answered`.
+ */
+export function arrived(sent: readonly Outgoing[], turns: ReadonlyArray<{ key: string; at: number; text: string }>, answered: Map<string, string>): string[] {
+  const done: string[] = [];
+  for (const o of [...sent].sort((a, b) => a.at - b.at)) {
+    // Only turns from around then on: an older identical message is not this one.
+    const t = turns.find((t) => (answered.get(t.key) ?? o.id) === o.id && (!t.at || t.at >= o.at - 10_000) && asSaid(t.text, o.text));
+    if (!t) continue;
+    answered.set(t.key, o.id);
+    done.push(o.id);
+  }
+  return done;
+}
+
 /**
  * Bubbles of messages the host's queue lists after all (waiting, or never confirmed): which to take
  * away, so each message is in one place. By its id where the host took ours, else by its words. Pure.
@@ -112,7 +140,7 @@ export function misplaced(outbox: readonly Outgoing[], listed: Array<{ id: strin
 export function adopt(uid: string, delivering: { id: string; text: string; at: number }, shown: Array<{ at: number; text: string }>): void {
   const at = delivering.at * 1000;
   if (items.some((o) => o.uid === uid && o.state !== 'queued' && isDelivering(o, delivering))) return;
-  if (shown.some((s) => (!s.at || s.at >= at - 10_000) && sameText(s.text, delivering.text))) return;
+  if (shown.some((s) => (!s.at || s.at >= at - 10_000) && asSaid(s.text, delivering.text))) return;
   set([...items.filter((o) => !(o.uid === uid && o.id === delivering.id)), { id: delivering.id, uid, text: delivering.text, at, state: 'sent', adopted: true }]);
 }
 
@@ -156,7 +184,7 @@ export async function landed(client: HostApi, uid: string, o: Pick<Outgoing, 'te
     if (queued?.some((q) => q.at * 1000 >= o.at - 10_000 && sameText(q.text, o.text))) return 'queued';
     const page = await client.feedPage(uid, Infinity, 20).catch(() => null);
     const said = (e: { parts: Array<{ type: string; text?: string }> }) => e.parts.map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('');
-    if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && sameText(said(e), o.text))) return 'sent';
+    if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && asSaid(said(e), o.text))) return 'sent';
   }
   return null;
 }

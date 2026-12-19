@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, type HostApi } from '../web/api.ts';
-import { landed, sendAgain, adopt, allOutgoing, isDelivering, misplaced } from '../web/outbox.ts';
+import { landed, sendAgain, adopt, allOutgoing, arrived, asSaid, isDelivering, misplaced } from '../web/outbox.ts';
 
 const SENT = 1_800_000_000_000;
 const turn = (text: string, at: number, from?: unknown) => ({ seq: 1, id: '1', role: 'user', step: 'message', at, parts: [{ type: 'text', text }], ...(from ? { from } : {}) });
@@ -61,4 +61,26 @@ test("one message, one place: a bubble here, the host's word that it's on its wa
   adopt('u', { id: 'h1', text: 'ship it', at }, []);
   assert.deepEqual(mine(), ['h1'], 'the same words ten minutes ago are another message');
   assert.ok(allOutgoing().find((o) => o.id === 'h1')?.adopted, 'not one just sent from here: the view stays where you read');
+});
+
+test('a message with a picture is the turn that has "[Image #7]" in the place of its path', () => {
+  const path = '/home/me/.cache/ah/uploads/2026-01-02T03-04-05-678Z-image.png';
+  assert.equal(asSaid('[Image #7]  check this box', `${path}  check this box`), true);
+  assert.equal(asSaid('look at [Image #8]', `look at ${path}`), true);
+  assert.equal(asSaid('[Image #3]push this', `${path} push this`), true, 'glued, as Claude Code writes it');
+  assert.equal(asSaid('[Image #1] [Image #2] which', `'/up/ah/uploads/my shot.png' ${path} which`), true);
+  assert.equal(asSaid('[Image #7] check that box', `${path} check this box`), false, 'other words');
+  assert.equal(asSaid('[Image #1] [Image #2] which', `${path} which`), false, 'another picture');
+  assert.equal(asSaid('check this box', `${path} check this box`), false, 'no picture in the turn');
+  assert.equal(asSaid('[Image #1] read it', '/up/ah/uploads/notes.txt read it'), false, 'a file is no picture');
+});
+
+test('each turn answers for one bubble: two pictures alone, one after the other, are two messages', () => {
+  const b = (id: string, at: number, file: string) => ({ id, uid: 'u', text: `/up/ah/uploads/${file}.png`, at, state: 'sent' as const });
+  const answered = new Map<string, string>();
+  const first = { key: 't1', at: SENT + 900, text: '[Image #1]' };
+  assert.deepEqual(arrived([b('a', SENT, 'one')], [first], answered), ['a']);
+  assert.deepEqual(arrived([b('b', SENT + 3000, 'two')], [first], answered), [], "the first one's turn isn't the second's");
+  assert.deepEqual(arrived([b('b', SENT + 3000, 'two')], [first, { key: 't2', at: SENT + 3900, text: '[Image #2]' }], answered), ['b']);
+  assert.deepEqual(arrived([b('c', SENT + 60_000, 'one')], [first], new Map()), [], 'one from long before');
 });
