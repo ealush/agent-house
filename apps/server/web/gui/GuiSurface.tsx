@@ -1029,7 +1029,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       if (b.kind !== 'agent') continue;
       for (let j = b.items.length - 1; j >= 0; j--) {
         const it = b.items[j];
-        const open = it.kind === 'tools' ? it.calls.findLast((c) => !state.results[c.id]) : undefined;
+        const open = it.kind === 'tools' ? it.calls.findLast((c) => !state.results[c.id] || state.results[c.id].running) : undefined;
         if (open) return open.id;
       }
     }
