@@ -1104,6 +1104,14 @@ export class Scheduler {
   }
 
   /** Rebinds jobs owned by or targeting `oldUid` when a session/Chief is relaunched as `newUid`. */
+  async renameSpace(from: string, to: string): Promise<void> {
+    for (const j of await this.db.job.findMany({ where: { state: { in: ['scheduled', 'waiting', 'paused'] } } })) {
+      const trigger = parse<Trigger>(j.triggerJson, { kind: 'manual' });
+      if (trigger.kind !== 'session' || trigger.space !== from) continue;
+      await this.db.job.update({ where: { id: j.id }, data: { triggerJson: JSON.stringify({ ...trigger, space: to }), updatedAt: now() } });
+    }
+  }
+
   async rekey(oldUid: string, newUid: string): Promise<void> {
     if (!oldUid || !newUid || oldUid === newUid) return;
     await Promise.all([

@@ -226,6 +226,12 @@ export class TaskStore {
     this.onChange?.();
   }
 
+  /** A renamed Space's tasks stay its own. */
+  async renameSpace(from: string, to: string): Promise<void> {
+    await this.db.fleetTask.updateMany({ where: { space: from }, data: { space: to } });
+    this.onChange?.();
+  }
+
   /** Rebinds task ownership/assignment when a session or Chief is relaunched under a new uid. */
   async rekey(oldUid: string, newUid: string): Promise<void> {
     if (!oldUid || !newUid || oldUid === newUid) return;

@@ -8,8 +8,8 @@
       "exists": true,
       "live": 1,
       "conversations": 0,
-      "lastActivityAt": 1797690071,
-      "id": "sp-eec1b99f",
+      "lastActivityAt": 1797690980,
+      "id": "sp-3a28918b",
       "contextPath": "~/spaces/Contract",
       "roots": [
         "/home/me/ah-host/repo"
@@ -17,6 +17,29 @@
       "projects": [
         "/home/me/ah-host/repo"
       ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "agent-house",
+      "path": "/home/me/code/agent-house",
+      "live": 1,
+      "conversations": 0,
+      "space": null
+    },
+    {
+      "name": "files",
+      "path": "/home/me/ah-host/files",
+      "live": 1,
+      "conversations": 0,
+      "space": null
+    },
+    {
+      "name": "repo",
+      "path": "/home/me/ah-host/repo",
+      "live": 1,
+      "conversations": 0,
+      "space": "Contract"
     }
   ],
   "removed": []
