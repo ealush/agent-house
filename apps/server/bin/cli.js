@@ -147,8 +147,10 @@ export const HELP = `usage: ah <command>
   verify <target> <cmd…> [--timeout SECS] [--task ID] [--json]
                                               run an independent verification command in a session's companion shell
   subagents <target> [--json]                 tree of subagents spawned by a session
-  spaces [--json] | space new|remove|restore|prefs|memory|projects|move|chief … [--json]
-                                              Spaces, shared AGENTS.md preferences, and shared memory files
+  spaces [--json]                             the Spaces here, the projects in none, and where this session is
+  space new <name> [--project FOLDER]… [--prefs "…" | --file FILE] | space rename <name> <new name>
+  space remove|restore|prefs|memory|projects|move|context|artifacts|chief … [--json]
+                                              Spaces: sessions with shared AGENTS.md preferences and memory
   notes [--json] | note show|new|edit|handoff|export|delete … [--json]
                                               Scratchpad notes synced across devices and handed off to agents
   search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts|chats] [--lineage REF] [-n N] [--json]
@@ -257,6 +259,17 @@ function flag(args, name) {
   if (i >= 0) args.splice(i, 1);
   return i >= 0;
 }
+
+/** The Space this session is in now: it may have been put in one, or its Space renamed, since it started ($AH_SPACE). */
+async function mySpace() {
+  const you = currentSessionUid() ? (await call('GET', '/api/spaces')).you : null;
+  if (you?.space) return you.space;
+  if (!you && process.env.AH_SPACE) return process.env.AH_SPACE;
+  fail(you ? `this session is in the project ${you.project}, in no Space, so there's nothing shared to show (ah spaces says how to make one)` : 'which Space? name one (ah spaces lists them), or run this inside a session that is in one');
+}
+
+/** A word as a shell reads it back: quoted only if it has to be, and never so `~` stops being home. */
+const shellWord = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `"${s.replace(/^~(?=\/)/, '$HOME').replace(/(["\\`])/g, '\\$1')}"`);
 
 /** The uid of the ah session running this CLI, if any (env set on launch, or tmux window option). */
 function currentSessionUid() {
@@ -2124,24 +2137,51 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
     case 'spaces': {
       const json = flag(args, '--json');
       const out = await call('GET', '/api/spaces');
-      if (json) return console.log(JSON.stringify(out, null, 2));
-      if (!out.spaces?.length) return console.log('no spaces');
-      table([
-        ['NAME', 'LIVE', 'HISTORY', 'PROJECTS', 'PATH'],
-        ...out.spaces.map((s) => [s.name, s.live, s.conversations, (s.projects ?? []).join(', '), s.path ?? '']),
-      ]);
+      // Sessions are grouped by project wherever they're in no Space: named here, so a screen
+      // full of sessions under a folder's name isn't answered with an empty list.
+      const loose = (out.projects ?? []).filter((p) => !p.space);
+      const first = loose.find((p) => p.path === out.you?.projectPath) ?? loose[0];
+      const way = first && `ah space new ${JSON.stringify(first.name)} --project ${shellWord(first.path)}`;
+      const note =
+        'A project is a folder sessions run in, not a Space. A Space is made by a person, and shares preferences, memory and files between the sessions of the projects attached to it.' +
+        (way ? ` To make one from ${first.name}: ${way}` : '');
+      if (json) return console.log(JSON.stringify(loose.length || !out.spaces?.length ? { ...out, note } : out, null, 2));
+      if (out.you) {
+        const { title, space, project } = out.you;
+        console.log(`You're in "${title}", in ${space ? `the Space ${space}${project === space ? '' : ` (project ${project})`}` : `the project ${project}, in no Space`}.\n`);
+      }
+      if (out.spaces?.length) {
+        table([
+          ['SPACE', 'LIVE', 'HISTORY', 'PROJECTS', 'PATH'],
+          ...out.spaces.map((s) => [s.name, s.live, s.conversations, (s.projects ?? []).join(', '), s.path ?? '']),
+        ]);
+      } else console.log('No Spaces yet.');
+      if (loose.length) {
+        console.log('');
+        table([['PROJECT (in no Space)', 'LIVE', 'HISTORY', 'PATH'], ...loose.map((p) => [p.name, p.live, p.conversations, p.path])]);
+      }
+      if (loose.length || !out.spaces?.length) console.log(`\n${note}`);
       return;
     }
     case 'space': {
       const json = flag(args, '--json');
       const sub = args.shift();
       if (sub === 'new') {
-        const name = args.shift() || fail('usage: ah space new <name> [--prefs "…" | --file FILE]');
+        const name = args.shift() || fail('usage: ah space new <name> [--project FOLDER]… [--prefs "…" | --file FILE]');
+        const projects = opts(args, '--project').map((p) => (/^[/~]/.test(p ?? '') ? p : resolve(p ?? '.')));
         const file = opt(args, '--file', undefined);
         const prefs = file ? readFileSync(file, 'utf8') : opt(args, '--prefs', undefined);
-        const out = await call('POST', '/api/spaces', { name, ...(prefs !== undefined ? { preferences: prefs } : {}) });
+        const out = await call('POST', '/api/spaces', { name, ...(prefs !== undefined ? { preferences: prefs } : {}), ...(projects.length ? { projects } : {}) });
         if (json) return console.log(JSON.stringify(out, null, 2));
-        return console.log(`created space "${out.space.name}" at ${out.space.path}`);
+        const { live } = out.space;
+        return console.log(`created space "${out.space.name}" at ${out.space.path}${projects.length ? `, with ${live === 1 ? '1 session' : `${live} sessions`} in it` : ''}`);
+      }
+      if (sub === 'rename') {
+        const [from, to] = args;
+        if (!from || !to || args.length > 2) fail('usage: ah space rename <name> <new name>');
+        const out = await call('PUT', `/api/spaces/${encodeURIComponent(from)}/name`, { name: to });
+        if (json) return console.log(JSON.stringify(out, null, 2));
+        return console.log(`"${from}" is now "${out.space.name}"`);
       }
       if (sub === 'remove' || sub === 'restore') {
         const name = args.join(' ').trim() || fail(`usage: ah space ${sub} <name>`);
@@ -2258,7 +2298,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return;
       }
       if (sub === 'context') {
-        const name = args.shift() || process.env.AH_SPACE || fail('usage: ah space context [space] [--json] (defaults to $AH_SPACE)');
+        const name = args.shift() || (await mySpace());
         const out = await call('GET', `/api/spaces/${encodeURIComponent(name)}/context`);
         if (json) return console.log(JSON.stringify(out, null, 2));
         return process.stdout.write(out.markdown.endsWith('\n') ? out.markdown : `${out.markdown}\n`);
@@ -2269,7 +2309,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           args.shift();
           const src = args.shift() || fail('usage: ah space artifacts add <file> [space] [--name <as>] [--json]');
           const asName = opt(args, '--name', undefined);
-          const name = args.shift() || process.env.AH_SPACE || fail('specify a Space or run inside a Space session ($AH_SPACE)');
+          const name = args.shift() || (await mySpace());
           const ctx = await call('GET', `/api/spaces/${encodeURIComponent(name)}/context`);
           const baseName = asName || src.split('/').pop();
           if (!baseName || baseName.includes('/') || baseName.includes('..') || baseName.startsWith('.')) {
@@ -2305,7 +2345,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           console.log(`artifact saved → ${item.path} (${item.bytes} B)`);
           return;
         }
-        const name = args.shift() || process.env.AH_SPACE || fail('usage: ah space artifacts [space] [--json] | ah space artifacts add <file> [space] [--name N]');
+        const name = args.shift() || (await mySpace());
         const ctx = await call('GET', `/api/spaces/${encodeURIComponent(name)}/context`);
         if (json) return console.log(JSON.stringify({ space: ctx.space, artifactsDir: ctx.artifactsDir, artifacts: ctx.artifacts }, null, 2));
         if (!ctx.artifacts.length) return console.log(`no artifacts in ${ctx.space} (${ctx.artifactsDir})`);

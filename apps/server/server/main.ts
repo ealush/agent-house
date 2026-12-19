@@ -716,6 +716,8 @@ core.connect({
     historyFilter: (live) => spaces.historyFilter(live),
     spaceFor: (chosen, projectPath) => spaces.spaceFor(chosen, projectPath),
     hasSpace: (name) => spaces.has(name),
+    spaceNameNow: (name) => spaces.nameNow(name),
+    ownSpace: (projectPath) => spaces.ownSpace(projectPath),
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
   },
@@ -768,6 +770,14 @@ const { auth: authTable, routes } = apiRoutes({
       .filter((w) => w.space === spaceName)
       .map((w) => ({ uid: w.uid, title: w.title, agent: w.agent, status: w.status }));
   },
+  whereIs: async (uid) => {
+    const w = (await core.current()).windows.find((x) => x.uid === uid);
+    return w ? { uid, title: w.title, space: w.space ?? null, project: w.project, projectPath: w.projectPath } : null;
+  },
+  renamed: async (from, to) => {
+    core.renameSpace(from, to);
+    await Promise.all([fleetTasks.renameSpace(from, to), scheduler.renameSpace(from, to)]);
+  },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
@@ -810,6 +820,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
     tasks: fleetTasks,
     graph: () => core.supervisionGraph(),
     spaceOf: (uid) => core.spaceOf(uid),
+    spaceNow: (name) => spaces.nameNow(name),
     wake: async (uid, text, actor, from) => {
       // Never type a mail wake-up note directly into a session currently waiting on a prompt/gate.
       const live = (await core.current()).windows.find((w) => w.uid === uid);

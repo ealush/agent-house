@@ -15,7 +15,7 @@ const list = async (ah: { port: number }) => (await http(ah as any, 'GET', '/api
 test('a plain Space: made with its files, preferences and memory, sessions in it, removed and restored', async () => {
   let ah = await startBed();
   try {
-    assert.equal((await http(ah, 'GET', '/api/hello')).json().features.spaces, 3);
+    assert.equal((await http(ah, 'GET', '/api/hello')).json().features.spaces, 4);
     const rev0 = (await state(ah)).spaces.revision;
     const home = join(ah.dir, 'home');
 

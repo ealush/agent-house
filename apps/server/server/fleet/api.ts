@@ -62,6 +62,8 @@ export async function fleetApi(
     tasks: TaskStore;
     graph?: () => SupervisionGraph;
     spaceOf?: (uid: string) => string | null;
+    /** What a Space is called now, by any name it had. */
+    spaceNow?: (name: string) => string;
     wake?: (uid: string, text: string, actorUid: string | null, from?: Sender) => Promise<void>;
     audit: Audit;
   },
@@ -194,7 +196,8 @@ export async function fleetApi(
 
   // ---------- tasks
   if (route('GET', '/tasks')) {
-    let spaceFilter = url.searchParams.get('space') ?? undefined;
+    const asked = url.searchParams.get('space');
+    let spaceFilter = asked ? (o.spaceNow?.(asked) ?? asked) : (asked ?? undefined);
     if (actor) {
       const g = supGraph();
       const actorSup = g.get(actor);
@@ -219,7 +222,8 @@ export async function fleetApi(
     const body = await readJson(req, 256 * 1024);
     const g = supGraph();
     const assignedUid = typeof body.assignedUid === 'string' && body.assignedUid.trim() ? body.assignedUid.trim() : null;
-    const requestedSpace = typeof body.space === 'string' && body.space.trim() ? body.space.trim() : null;
+    const named = typeof body.space === 'string' && body.space.trim() ? body.space.trim() : null;
+    const requestedSpace = named ? (o.spaceNow?.(named) ?? named) : null;
     if (actor) {
       const actorSup = g.get(actor);
       if (actorSup?.role === 'chief' && actorSup.space && requestedSpace && requestedSpace !== actorSup.space) {
