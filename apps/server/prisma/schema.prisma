@@ -25,11 +25,19 @@ datasource db {
 
 // A machine sessions run on (server/hosts, docs/spec/20-one-house.md). `id` is random, made once
 // and never changed; `name` is a label. One row of kind "local" is this machine.
+// Kind "runner" joined this hub: `tokenHash` is of its credential, which only it has.
 model Host {
-  id        String @id
-  kind      String @default("local")
-  name      String @default("")
-  createdAt Int    @default(0)
+  id         String  @id
+  kind       String  @default("local")
+  name       String  @default("")
+  createdAt  Int     @default(0)
+  os         String  @default("")
+  tokenHash  String?
+  lastSeenAt Int?
+  revokedAt  Int?
+  draining   Boolean @default(false)
+  generation Int     @default(0)
+  infoJson   String?
 }
 
 model Session {

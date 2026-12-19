@@ -72,6 +72,11 @@ import { fleetApi } from './fleet/api.ts';
 import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
 import { CheckoutsService } from './checkouts/service.ts';
+import { HostStore } from './hosts/store.ts';
+import { HostLinks } from './hosts/hub.ts';
+import { readJoined, type Joined } from './hosts/joined.ts';
+import { FRAME_MAX } from './hosts/protocol.ts';
+import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
 import { resolveSpawnSupervision, supervisionOf } from './supervision.ts';
@@ -124,6 +129,17 @@ try {
   console.error(`Can't read ah's auth state: ${(err as Error).message}`);
   process.exit(1);
 }
+// A host of another House (server/hosts, docs/spec/20-one-house.md)? Then it runs sessions for
+// that hub, and has no peers, pairing or first-device code of its own.
+let joined: Joined | null;
+try {
+  joined = readJoined(STATE_DIR);
+} catch (err) {
+  console.error(`Can't read what this machine joined: ${(err as Error).message}`);
+  process.exit(1);
+}
+const hosts = new HostStore(getDb());
+const hostLinks = new HostLinks(hosts);
 // What ah types for another session is signed with this host's key (server/envelope.ts).
 setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
@@ -699,7 +715,8 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
   });
 }
 
-const peers = new Peers(config.peers, PORT);
+const peers = new Peers(joined ? [] : config.peers, PORT);
+hostLinks.changed = () => sessions.changed();
 // Every context exists now: what sessions report about them, and hand to them.
 core.connect({
   harnesses,
@@ -713,6 +730,7 @@ core.connect({
     spaces: () => spaces.state(),
     checkouts: () => checkouts.state(),
     fleet: () => ({ revision: fleetRevision }),
+    executionHosts: () => hostLinks.state(),
     historyFilter: (live) => spaces.historyFilter(live),
     spaceFor: (chosen, projectPath) => spaces.spaceFor(chosen, projectPath),
     hasSpace: (name) => spaces.has(name),
@@ -761,7 +779,7 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, address: () => serveAddress(), audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
@@ -785,7 +803,7 @@ const { auth: authTable, routes } = apiRoutes({
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   let method = req.method ?? 'GET';
-  if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features() });
+  if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
   if (path.startsWith('/api/auth/')) {
     const hit = match(authTable, method, path);
@@ -1070,6 +1088,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+/** Joined hosts' connections (server/hosts/hub.ts), which keep their own heartbeat. */
+const hostWss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
 
 // Heartbeat: a device that went away without closing (slept, lost its network)
 // leaves a half-open socket, and its terminal (a tmux client and a viewer that
@@ -1101,6 +1121,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   try {
     url = new URL(req.url ?? '/', 'http://x');
   } catch {}
+  const runner = hosts.byToken(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]);
   const admission = admitUpgrade({
     path: url && safeDecode(url.pathname),
     origin: req.headers.origin !== undefined,
@@ -1109,8 +1130,13 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     signedIn: !!caller,
     native: auth.isNative(caller),
     self: hostName(),
+    runner: !!runner,
   });
-  if (admission.kind === 'reject' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
+  if (admission.kind === 'runner' && runner) return hostWss.handleUpgrade(req, socket, head, (ws) => {
+    ws.on('error', (err) => console.warn(`host ${runner.name}: socket closed on error: ${err.message}`));
+    hostLinks.accept(ws, runner);
+  });
+  if (admission.kind !== 'terminal' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
   const { host, windowId } = admission;
   const peer = host ? peers.get(host) : null;
   if (host && !peer) return reject('502 Bad Gateway');
@@ -1192,6 +1218,7 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
+await hosts.load();
 await core.loadPrompts();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
@@ -1230,13 +1257,14 @@ server.listen(PORT, HOST, async () => {
     .then((commit) => devlog.started({ port, host: HOST, commit, systemd: !!process.env.INVOCATION_ID }));
   if (!auth.enabled) {
     console.warn('⚠ auth is off ("auth": {"mode": "off"}): anyone who can reach this port gets a shell.');
-  } else if (!auth.enrolled) {
+  } else if (!auth.enrolled && !joined) {
     const code = auth.issueCode('startup');
     console.log(`\n  Set up your first device: open ah and enter this one-time code (valid 10 minutes):\n\n      ${code}\n\n  Need another later? Run \`node bin/ah.js auth code\` on this machine.\n`);
   }
   const exposed = await serveStatus(port);
   console.log(exposed ? `Reachable on your tailnet at ${exposed} (tailscale serve)` : 'Not on your tailnet yet: run `node bin/ah.js setup tailscale` once.');
   console.log(`config: ${CONFIG_PATH}`);
+  runner?.start();
   if (process.env.AH_PREVIEW_PUBLISH !== '0') await removeStaleMappings(config.preview.ports);
   await syncPreviews().catch((err) => console.warn('previews:', err));
   setInterval(() => void syncPreviews().catch(() => {}), 15_000).unref();
@@ -1248,6 +1276,24 @@ server.listen(PORT, HOST, async () => {
   }
 });
 
+/** This machine's connection to the hub it joined. */
+const runner = joined
+  ? new Runner({
+      joined,
+      info: async () => ({
+        name: joined.name || hostName(),
+        os: process.platform,
+        version: await promisify(execFile)('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, timeout: 3000 }).then((r) => r.stdout.trim(), () => null),
+        features: features(),
+        agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
+        roots: joined.roots.map(shortPath),
+      }),
+      ops: {
+        ping: async () => ({ status: 200, body: { ok: true } }),
+      },
+    })
+  : null;
+
 let stopping = false;
 // Graceful shutdown is part of crash persistence: session records are written
 // fire-and-forget during ticks, so exiting in 200ms could truncate the very
@@ -1258,6 +1304,8 @@ async function shutdown(sig: string) {
   console.log(`ah shutting down (${sig})`);
   devlog.stopping(sig);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');
+  runner?.stop();
+  hostLinks.close();
   server.close();
   core.stop();
   checkouts.stop();

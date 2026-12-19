@@ -12,7 +12,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | Layer | What it brings | State |
 |---|---|---|
 | HSE-1 Host identity | every session knows its host by a stable id | built |
-| HSE-2 Joining | pairing, the runner's connection, the host list | not built |
+| HSE-2 Joining | pairing, the runner's connection, the host list | built |
 | HSE-3 Run on | explicit placement; open, answer, stop a session there | not built |
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | not built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |

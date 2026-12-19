@@ -107,6 +107,7 @@ export class Auth {
   readonly config: AuthConfig;
   private store: Store;
   private codes = new Map<string, number>(); // code → expiry
+  private hostCodes = new Map<string, number>();
   private challenges = new Map<string, { challenge: string; rpID: string; origin: string; expires: number; enrollCode?: string; sessionId?: string; native?: 'enroll' | 'login' }>();
   /** Failure timestamps per "mechanism:source" bucket, plus one global bucket per mechanism. */
   private failures = new Map<string, number[]>();
@@ -324,21 +325,36 @@ export class Auth {
 
   /** A one-time code that lets one new device create a passkey. Printed on the host. */
   issueCode(by: string): string {
+    return this.newCode(this.codes, 'auth.code_issued', by);
+  }
+
+  /** A one-time code for a machine to join this House (server/hosts). Never good for a device, nor the reverse. */
+  issueHostCode(by: string): string {
+    return this.newCode(this.hostCodes, 'auth.host_code_issued', by);
+  }
+
+  /** Spends a host's code, or refuses (and counts it, like any wrong code). */
+  spendHostCode(req: IncomingMessage, input: string): void {
+    this.throttle('code', req);
+    if (!this.takeCode(input, true, this.hostCodes)) this.fail('that code is wrong or no longer valid', req, 'code');
+  }
+
+  private newCode(codes: Map<string, number>, event: string, by: string): string {
     // Unambiguous alphabet, 10 chars ≈ 50 bits, grouped for reading aloud.
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = randomBytes(10);
     const code = [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
     const pretty = `${code.slice(0, 5)}-${code.slice(5)}`;
-    this.codes.set(code, now() + CODE_TTL_MS);
-    this.audit('auth.code_issued', { by });
+    codes.set(code, now() + CODE_TTL_MS);
+    this.audit(event, { by });
     return pretty;
   }
 
-  private takeCode(input: string, consume: boolean): string | null {
+  private takeCode(input: string, consume: boolean, codes = this.codes): string | null {
     const code = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const exp = this.codes.get(code);
+    const exp = codes.get(code);
     if (!exp || exp < now()) return null;
-    if (consume) this.codes.delete(code);
+    if (consume) codes.delete(code);
     return code;
   }
 

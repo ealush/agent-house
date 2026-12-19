@@ -41,6 +41,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import { StateStream } from './stateStream.ts';
@@ -109,6 +110,11 @@ export type State = {
   checkouts?: CheckoutsState | null;
   /** Fleet coordination (server/fleet): when `revision` moves, Space tasks / mailbox changed. */
   fleet?: { revision: number } | null;
+  /**
+   * The machines sessions run on (server/hosts), once another joined this one; null before. Not
+   * `hosts`, which are this ah and its peers.
+   */
+  executionHosts?: HostView[] | null;
 };
 
 /** `key` is the client's session key (a uid, or "<host>/<uid>" for a peer's session). */
@@ -120,6 +126,7 @@ export type CoreViews = {
   spaces: () => SpacesState | null;
   checkouts?: () => CheckoutsState | null;
   fleet?: () => { revision: number } | null;
+  executionHosts?: () => HostView[] | null;
   /** Which of History's conversations to show this pass: a removed Space's are hidden (server/spaces). */
   historyFilter: (live: Array<{ space?: string | null; createdAt: number }>) => (h: HistoryItem) => boolean;
   /**
@@ -609,6 +616,7 @@ export class Core {
       const history = await buildHistory(this.registry, windows, (h) => !this.hidden.has(h.ref) && inSpace(h), 150, placeDir);
       for (const h of history) if (h.cwd) h.project = this.views.ownSpace?.(shortPath(h.cwd)) ?? h.project;
       for (const h of history) if (h.kind === 'ended') h.recovery = this.views.recoveryOf({ uid: h.ref, harness: h.harness, harnessId: h.harnessId });
+      const executionHosts = this.views.executionHosts?.();
       const state: State = {
         api: API_VERSION,
         hostname: hostName(),
@@ -636,6 +644,7 @@ export class Core {
         spaces: this.views.spaces(),
         checkouts: this.views.checkouts?.() ?? null,
         fleet: this.views.fleet?.() ?? null,
+        ...(executionHosts ? { executionHosts } : {}),
       };
       this.state = state;
       this.stream.publish(state);

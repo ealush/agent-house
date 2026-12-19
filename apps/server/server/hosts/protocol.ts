@@ -1,0 +1,91 @@
+// What a hub and a host that joined it say to each other (docs/spec/20-one-house.md, HSE-2).
+// Pure: frames, their validation and the version they agree on. The sockets are hub.ts and
+// runner.ts. This is between two servers of ours; clients never see it, and API_VERSION has
+// nothing to do with it.
+
+/** The runner protocol versions this build speaks. */
+export const RUNNER_PROTOCOL = { min: 1, max: 1 } as const;
+export type Range = { min: number; max: number };
+
+/** Why a host's socket was closed (4000–4999 are ours). */
+export const CLOSE = {
+  /** It didn't introduce itself, or no protocol version is common to both. */
+  incompatible: 4400,
+  /** Its credential was revoked. */
+  revoked: 4401,
+  /** A newer connection of the same host took over. */
+  replaced: 4409,
+} as const;
+
+/** The largest frame on a host's sockets. A message for an agent fits many times over. */
+export const FRAME_MAX = 4 * 1024 * 1024;
+
+export type HostAgent = { id: string; name: string; available: boolean };
+
+/** What a host says of itself as it connects. */
+export type HostInfo = {
+  name: string;
+  os: string;
+  /** The joined host's checkout (short commit), or null. */
+  version: string | null;
+  features: Record<string, number>;
+  agents: HostAgent[];
+  /** The folders sessions may start in there (`ah join --root`), as it shows paths. */
+  roots: string[];
+};
+
+export type Hello = { t: 'hello'; protocol: Range; info: HostInfo };
+export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generation: number; pingMs: number };
+/** One operation asked of a host. `args` is the operation's own shape, checked by whoever runs it. */
+export type Call = { t: 'call'; id: string; op: string; args: unknown };
+export type Result = { t: 'result'; id: string; status: number; body: unknown };
+
+export type ToRunner = Welcome | Call;
+export type ToHub = Hello | Result;
+
+/** The highest version both speak, or null. */
+export function negotiate(a: Range, b: Range): number | null {
+  const v = Math.min(a.max, b.max);
+  return v >= Math.max(a.min, b.min) ? v : null;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, '').slice(0, max) : '');
+
+/** A frame, or null when it isn't one (dropped, never thrown on). */
+export function parseFrame(raw: string): ({ t: string } & Record<string, unknown>) | null {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return isObject(v) && typeof v.t === 'string' ? (v as { t: string }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A host's name as others see and type it (`--on <name>`). */
+export function hostLabel(v: unknown): string {
+  return text(v, 64).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/** The hello of a connecting host, every field checked and bounded; null when it isn't one. */
+export function parseHello(frame: Record<string, unknown> | null): Hello | null {
+  if (!frame || frame.t !== 'hello' || !isObject(frame.protocol) || !isObject(frame.info)) return null;
+  const { min, max } = frame.protocol;
+  if (!Number.isInteger(min) || !Number.isInteger(max)) return null;
+  const info = frame.info;
+  const features: Record<string, number> = {};
+  if (isObject(info.features)) for (const [k, v] of Object.entries(info.features).slice(0, 200)) if (typeof v === 'number') features[k.slice(0, 64)] = v;
+  const agents = (Array.isArray(info.agents) ? info.agents : []).slice(0, 100).filter(isObject).map((a) => ({ id: text(a.id, 48), name: text(a.name, 80), available: a.available === true }));
+  return {
+    t: 'hello',
+    protocol: { min: min as number, max: max as number },
+    info: {
+      name: hostLabel(info.name),
+      os: text(info.os, 40),
+      version: text(info.version, 40) || null,
+      features,
+      agents: agents.filter((a) => a.id),
+      roots: (Array.isArray(info.roots) ? info.roots : []).slice(0, 50).map((r) => text(r, 1024)).filter(Boolean),
+    },
+  };
+}

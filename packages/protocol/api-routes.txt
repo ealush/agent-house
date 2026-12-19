@@ -11,6 +11,7 @@ POST   ^\/api\/auth\/native\/enroll\/options$  [public]
 POST   ^\/api\/auth\/native\/enroll\/verify$  [public]
 POST   ^\/api\/auth\/native\/login\/options$  [public]
 POST   ^\/api\/auth\/native\/login\/verify$  [public]
+POST   ^\/api\/auth\/host\/join$  [public]
 POST   ^\/api\/auth\/logout$  [public]
 POST   ^\/api\/auth\/cache-key$
 GET    ^\/api\/auth\/overview$
@@ -37,6 +38,11 @@ PUT    ^\/api\/sessions\/([\w-]{1,40})\/supervision$
 PUT    ^\/api\/sessions\/([\w-]{1,40})\/space$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/order$
 DELETE ^\/api\/sessions\/([\w:.-]{1,80})$
+GET    ^\/api\/hosts$
+POST   ^\/api\/hosts\/pair$
+PATCH  ^\/api\/hosts\/([\w-]{1,40})$
+POST   ^\/api\/hosts\/([\w-]{1,40})\/test$
+DELETE ^\/api\/hosts\/([\w-]{1,40})$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/send$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/answer$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/commands$

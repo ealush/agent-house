@@ -1,0 +1,68 @@
+// The hosts of this House (server/hosts, docs/spec/20-one-house.md): listing them, pairing a
+// new one, renaming, draining, testing and revoking. Yours to do, never an agent's. A host
+// joins with its code at /api/auth/host/join (api/auth.ts), the one public step.
+import type { Auth } from '../auth.ts';
+import type { HostLinks } from '../hosts/hub.ts';
+import type { HostStore } from '../hosts/store.ts';
+import { actorUid, HttpError, readJson, send, str } from '../http.ts';
+import type { IncomingMessage } from 'node:http';
+import { route, type Audit, type Route } from './router.ts';
+
+export type HostsRouteDeps = {
+  audit: Audit;
+  auth: Auth;
+  hosts: HostStore;
+  hostLinks: HostLinks;
+  /** Whether this ah is itself a host of another House. */
+  joinedElsewhere: boolean;
+};
+
+function yours(req: IncomingMessage) {
+  if (actorUid(req)) throw new HttpError(403, 'only you may manage hosts, not a session', 'upward_control_denied');
+}
+
+export function hostsRoutes({ audit, auth, hosts, hostLinks, joinedElsewhere }: HostsRouteDeps): Route[] {
+  const full = (id: string) => {
+    const h = hosts.get(id)!;
+    return { ...hostLinks.view(h), createdAt: h.createdAt, version: h.info?.version ?? null, features: h.info?.features ?? {}, agents: h.info?.agents ?? [], roots: h.info?.roots ?? [] };
+  };
+  return [
+    route('GET', /^\/api\/hosts$/, ({ res }) => send(res, 200, { hosts: hosts.list().map((h) => full(h.id)) })),
+    route('POST', /^\/api\/hosts\/pair$/, ({ req, res, caller }) => {
+      yours(req);
+      if (joinedElsewhere) throw new HttpError(409, 'this machine is a host of another House: pair with its hub', 'host_not_hub');
+      const code = auth.issueHostCode(caller.kind === 'session' ? `device ${caller.session.label}` : 'host CLI');
+      audit(req, 'host.pair');
+      return send(res, 200, { code, ttlMinutes: 10 });
+    }),
+    route('PATCH', /^\/api\/hosts\/([\w-]{1,40})$/, async ({ req, res, m }) => {
+      yours(req);
+      const body = await readJson(req);
+      if (body.draining !== undefined && typeof body.draining !== 'boolean') throw new HttpError(400, 'draining must be a boolean');
+      if (body.name !== undefined) await hosts.rename(m[1], str(body.name, 'name', 64));
+      if (body.draining !== undefined) await hosts.setDraining(m[1], body.draining);
+      audit(req, 'host.change', { host: m[1], ...(body.name !== undefined ? { name: hosts.get(m[1])?.name } : {}), ...(body.draining !== undefined ? { draining: body.draining } : {}) });
+      hostLinks.changed();
+      return send(res, 200, full(m[1]));
+    }),
+    // Is it there, and how long does it take to say so?
+    route('POST', /^\/api\/hosts\/([\w-]{1,40})\/test$/, async ({ req, res, m }) => {
+      yours(req);
+      const h = hosts.get(m[1]);
+      if (!h || h.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
+      const t0 = performance.now();
+      if (h.kind === 'runner') await hostLinks.call(h.id, 'ping', {}, 5000);
+      audit(req, 'host.test', { host: h.id });
+      return send(res, 200, { ok: true, ms: Math.round(performance.now() - t0) });
+    }),
+    route('DELETE', /^\/api\/hosts\/([\w-]{1,40})$/, async ({ req, res, m }) => {
+      yours(req);
+      const h = await hosts.revoke(m[1]);
+      hostLinks.drop(h.id);
+      audit(req, 'host.revoke', { host: h.id, name: h.name });
+      hostLinks.changed();
+      // Its credential is gone; what runs there wasn't, and can't be, stopped from here.
+      return send(res, 200, { ok: true, processesStopped: false });
+    }),
+  ];
+}

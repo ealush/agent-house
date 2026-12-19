@@ -3,6 +3,7 @@
 // rule is in auth.ts. Only the sign-in routes are public (admission.ts PUBLIC_ROUTES).
 import type { ServerResponse } from 'node:http';
 import { clearCookies, type Auth } from '../auth.ts';
+import type { HostStore } from '../hosts/store.ts';
 import { HttpError, readJson, send, str } from '../http.ts';
 import { publicRoute, route, type Route } from './router.ts';
 
@@ -10,6 +11,9 @@ export type AuthRouteDeps = {
   auth: Auth;
   /** Where another device opens ah (Security → Add a device), or null off the tailnet. */
   address: () => Promise<string | null>;
+  /** The machines that joined this House (server/hosts). */
+  hosts: HostStore;
+  joinedElsewhere: boolean;
 };
 
 const label = (b: Record<string, unknown>) => String(b.label ?? '').replace(/[^\w .·()-]/g, '').slice(0, 60);
@@ -19,7 +23,7 @@ function signedIn(res: ServerResponse, cookie: { cookie: string } | null) {
   return send(res, 200, { ok: true });
 }
 
-export function authRoutes({ auth, address }: AuthRouteDeps): Route[] {
+export function authRoutes({ auth, address, hosts, joinedElsewhere }: AuthRouteDeps): Route[] {
   return [
     publicRoute('GET', /^\/api\/auth\/status$/, ({ res, caller }) => send(res, 200, { enabled: auth.enabled, enrolled: auth.enrolled, authenticated: !!caller, password: auth.hasPassword })),
     publicRoute('POST', /^\/api\/auth\/register\/options$/, async ({ req, res, caller }) => {
@@ -51,6 +55,17 @@ export function authRoutes({ auth, address }: AuthRouteDeps): Route[] {
     publicRoute('POST', /^\/api\/auth\/native\/login\/verify$/, async ({ req, res }) => {
       const body = await readJson(req);
       return send(res, 200, auth.nativeLoginVerify(req, str(body.challengeId, 'challenge', 40), str(body.deviceId, 'deviceId', 20), str(body.signature, 'signature', 200), label(body)));
+    }),
+    // A machine joining this House trades its pairing code for a credential of its own, said once.
+    publicRoute('POST', /^\/api\/auth\/host\/join$/, async ({ req, res }) => {
+      const body = await readJson(req);
+      if (joinedElsewhere) throw new HttpError(409, 'this machine is itself a host of another House', 'host_not_hub');
+      const name = str(body.name, 'name', 64);
+      const os = str(body.os ?? '', 'os', 40);
+      auth.spendHostCode(req, str(body.code, 'code', 40));
+      const { host, token } = await hosts.enroll({ name, os });
+      auth.audit('host.joined', { host: host.id, name: host.name, os });
+      return send(res, 201, { hostId: host.id, name: host.name, token });
     }),
     publicRoute('POST', /^\/api\/auth\/logout$/, ({ res, caller }) => {
       if (caller?.kind === 'session') auth.endSession(caller.session.id, 'signed out');

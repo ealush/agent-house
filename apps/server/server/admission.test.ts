@@ -70,7 +70,7 @@ test('everything else is a read-only static file', () => {
   assert.deepEqual(admitRequest({ ...anon, method: 'GET', path: '/apix' }).kind, 'static');
 });
 
-const ws: UpgradeFacts = { path: '/ws/@3', origin: true, cookie: true, sameOrigin: true, signedIn: true, native: false, self: 'box' };
+const ws: UpgradeFacts = { path: '/ws/@3', origin: true, cookie: true, sameOrigin: true, signedIn: true, native: false, self: 'box', runner: false };
 
 test('a terminal WebSocket needs ah’s exact Origin, or the native app with nothing ambient', () => {
   assert.deepEqual(admitUpgrade(ws), { kind: 'terminal', host: null, windowId: '@3' });
@@ -90,4 +90,27 @@ test('a terminal WebSocket: the path, then the sign-in', () => {
   assert.deepEqual(admitUpgrade({ ...ws, sameOrigin: false, path: '/nope' }), { kind: 'reject', status: '403 Forbidden' });
   assert.deepEqual(admitUpgrade({ ...ws, path: '/h/box/ws/@3' }), { kind: 'terminal', host: null, windowId: '@3' });
   assert.deepEqual(admitUpgrade({ ...ws, path: '/h/other/ws/@3' }), { kind: 'terminal', host: 'other', windowId: '@3' });
+});
+
+test('a joined host opens its own connection with its credential, and nothing else', () => {
+  const host: UpgradeFacts = { path: '/ws/host', origin: false, cookie: false, sameOrigin: false, signedIn: false, native: false, self: 'box', runner: true };
+  assert.deepEqual(admitUpgrade(host), { kind: 'runner' });
+  assert.deepEqual(admitUpgrade({ ...host, runner: false }), { kind: 'reject', status: '401 Unauthorized' }, 'no credential, or a revoked one');
+  // Anything a browser adds refuses it, and a person's sign-in isn't a host's.
+  assert.deepEqual(admitUpgrade({ ...host, origin: true, sameOrigin: true }), { kind: 'reject', status: '403 Forbidden' });
+  assert.deepEqual(admitUpgrade({ ...host, cookie: true }), { kind: 'reject', status: '403 Forbidden' });
+  assert.deepEqual(admitUpgrade({ ...host, runner: false, signedIn: true, native: true }), { kind: 'reject', status: '401 Unauthorized' });
+  // Its credential is no sign-in: no terminal, no peer's, no API.
+  assert.equal(admitUpgrade({ ...host, path: '/ws/@3' }).kind, 'reject');
+  assert.equal(admitUpgrade({ ...host, path: '/h/other/ws/host' }).kind, 'reject');
+  assert.deepEqual(admitRequest({ ...anon, method: 'GET', path: '/api/state', origin: false, sameOrigin: false }), signIn);
+});
+
+test('joining is a write from no page: X-AH, and never with a cookie or through a peer', () => {
+  const join: RequestFacts = { ...anon, path: '/api/auth/host/join', origin: false, sameOrigin: false };
+  assert.equal(admitRequest(join).kind, 'api');
+  assert.deepEqual(admitRequest({ ...join, csrfHeader: false }), forbidden);
+  assert.deepEqual(admitRequest({ ...join, cookie: true }), forbidden);
+  assert.deepEqual(admitRequest({ ...join, origin: true }), forbidden);
+  assert.notEqual(admitRequest({ ...join, path: '/h/other/api/auth/host/join' }).kind, 'peer');
 });
