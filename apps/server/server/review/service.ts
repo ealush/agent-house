@@ -393,6 +393,9 @@ export class ReviewService {
   private lastPoll = 0;
   private alerted = new Set<string>();
   private native = new Map<string, { at: number; stacks: NativeStack[] }>();
+  /** Which asking of GitHub's stacks is the newest known of, per repo: an older one's answer, come late, isn't kept. */
+  private nativeFrom = new Map<string, number>();
+  private nativeAsked = 0;
   /** Stack merges GitHub is still running, by `stackId:pr` of the PR asked for. */
   private merging = new Map<string, { stackId: string; root: string; repo: string; pr: number; prs: number[]; uuid: string }>();
   /** When ah last merged in a stack: GitHub's retarget and rebase of the rest follow it. */
@@ -456,10 +459,20 @@ export class ReviewService {
   private async nativeStacks(root: string, repo: string, force = false): Promise<NativeStack[] | null> {
     const hit = this.native.get(root);
     if (hit && !force && now() - hit.at < NATIVE_STALE_S) return hit.stacks;
+    const asked = ++this.nativeAsked;
     const stacks = await listStacks(root, repo);
     if (!stacks) return hit?.stacks ?? null;
+    // Another asked since has answered, or they changed (forgetNative): this one is the past.
+    if (asked < (this.nativeFrom.get(root) ?? 0)) return this.native.get(root)?.stacks ?? this.nativeStacks(root, repo, force);
+    this.nativeFrom.set(root, asked);
     this.native.set(root, { at: now(), stacks });
     return stacks;
+  }
+
+  /** GitHub's stacks changed: what was asked before now doesn't say how. */
+  forgetNative(root: string): void {
+    this.native.delete(root);
+    this.nativeFrom.set(root, ++this.nativeAsked);
   }
 
   private async ghStackHere(root: string): Promise<boolean> {
@@ -2258,7 +2271,7 @@ export class ReviewService {
     if (!plan.ok) throw new ReviewError(409, plan.why ?? "these pull requests can't be a stack on GitHub");
     const ns = await this.gh(() => linkStack(s.repoRoot, s.repo, plan.prs, plan.onto));
     await this.db.reviewStack.update({ where: { id }, data: { source: 'native', ghStack: ns.number } });
-    this.native.delete(s.repoRoot);
+    this.forgetNative(s.repoRoot);
     await this.sync(id, true).catch(() => {});
     return this.view(id);
   }
