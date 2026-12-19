@@ -1254,6 +1254,44 @@ test('review: a pull request for a stacked branch is based on the branch under i
   });
 });
 
+test('review: Refresh while one runs reads GitHub again after it, once for all who asked; looking joins the one running', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id, true);
+    const title = async () => (await t.svc.view(v.id)).layers.find((l) => l.pr === 2)!.title;
+    // One that has read GitHub already, and is held there.
+    const svc = t.svc as unknown as { nativeStacks: (...a: unknown[]) => Promise<unknown> };
+    const read = svc.nativeStacks;
+    let reads = 0;
+    let held!: () => void;
+    const reached = new Promise<void>((r) => (held = r));
+    let letGo!: () => void;
+    const gate = new Promise<void>((r) => (letGo = r));
+    svc.nativeStacks = async function (...a) {
+      if (++reads === 1) {
+        held();
+        await gate;
+      }
+      return read.apply(this, a);
+    };
+    const running = t.svc.sync(v.id);
+    await reached;
+    await t.setState((s) => {
+      s.prs.find((p) => p.number === 2)!.title = 'Renamed since';
+    });
+    const looked = t.svc.sync(v.id);
+    const asked = [t.svc.sync(v.id, true), t.svc.sync(v.id, true)];
+    letGo();
+    await running;
+    await looked;
+    assert.notEqual(await title(), 'Renamed since', 'the one running had read it before');
+    await Promise.all(asked);
+    assert.equal(await title(), 'Renamed since');
+    assert.equal(reads, 2, 'one more, for both');
+  });
+});
+
 test('review: fixes can go to a new agent session, in a worktree at the layer, told why the stack exists', async () => {
   const t = await setup();
   t.transcripts.set('u-agent', { prompts: [{ at: Date.parse('2026-10-16T09:00:00Z'), text: 'Stack the relationships work; keep the planner pure.' }], entries: [] });

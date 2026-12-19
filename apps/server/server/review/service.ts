@@ -1295,12 +1295,23 @@ export class ReviewService {
     }
   }
 
-  /** Refresh one stack from GitHub and fetch its revisions. One at a time per stack. */
+  /** The refresh that starts once the one running is over, for whoever asked meanwhile. */
+  private next = new Map<string, Promise<void>>();
+
+  /**
+   * Refresh one stack from GitHub and fetch its revisions. One at a time per stack. `force`: from now
+   * on, so never one already running, which may have read GitHub before what this is asked after.
+   */
   sync(id: string, force = false): Promise<void> {
     // Refresh from GitHub reads each layer's context again too: comments and labels change without a push.
     // (Marked stale, not dropped: when GitHub then fails to answer, the last answer is still there to show.)
     if (force) for (const [k, v] of this.contexts) if (k.startsWith(`${id}:`)) v.at = 0;
     const running = this.syncs.get(id);
+    if (running && force) {
+      const next = this.next.get(id) ?? running.catch(() => {}).then(() => (this.next.delete(id), this.sync(id, true)));
+      this.next.set(id, next);
+      return next;
+    }
     if (running) return running;
     const task = this.doSync(id, force).finally(() => this.syncs.delete(id));
     this.syncs.set(id, task);
