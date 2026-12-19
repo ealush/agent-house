@@ -7,7 +7,7 @@ import type { Entry } from './schema.ts';
 import { withoutLinkHints } from '../sessionLinks.ts';
 import { unwrapMessage } from '../envelope.ts';
 import { claudeAwaitsImageSources, claudePromptParent, claudeTypedAgain, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
-import { parseCodexLine } from './adapters/codex.ts';
+import { codexWaits, parseCodexLine } from './adapters/codex.ts';
 import { parseGrokLine } from './adapters/grok.ts';
 import { parseMuseLine } from './adapters/muse.ts';
 import { loadOpencode } from './adapters/opencode.ts';
@@ -105,6 +105,17 @@ export const DOC_ADAPTERS: Record<string, DocAdapter> = Object.fromEntries(
   } as Record<string, DocAdapter>).map(([name, load]) => [name, async (source: string) => (await load(source))?.map((e) => asTypedEntry(e)!) ?? null]),
 );
 
+/**
+ * Calls that are one thing to a person and several lines to the agent: made once for a feed, it
+ * gives each entry as it reads with those before it (null: it only adds to an earlier one).
+ */
+export type Join = () => (e: Entry) => Entry | null;
+
+export const JOINS: Record<string, Join> = {
+  /** Codex waits for a slow command with calls of their own: they're that command's. */
+  codex: codexWaits,
+};
+
 const CHUNK = 4 * 1024 * 1024;
 /** How long an entry waits for the line that would finish it (`Fold`) before it shows as it is. */
 const HOLD_MS = 1500;
@@ -133,9 +144,15 @@ export class TranscriptFeed {
   private readonly from: number;
   private readonly fold: Fold | undefined;
   private readonly resend: Resend | undefined;
+  private readonly join: Join | undefined;
+  private joined: ((e: Entry) => Entry | null) | undefined;
+  /** When each call still without its result was made. */
+  private calledAt = new Map<string, number>();
 
-  constructor(file: string, adapter: Adapter, from = 0, fold?: Fold, resend?: Resend) {
+  constructor(file: string, adapter: Adapter, from = 0, fold?: Fold, resend?: Resend, join?: Join) {
     this.file = file;
+    this.join = join;
+    this.joined = join?.();
     this.adapter = adapter;
     this.from = from;
     this.fold = fold;
@@ -222,10 +239,27 @@ export class TranscriptFeed {
       }
       this.release();
     }
-    const entry = this.adapter(json, seq);
+    const read = this.adapter(json, seq);
+    const entry = read && this.timed(this.joined ? this.joined(read) : read);
     const parent = this.resend?.parent(json) ?? null;
     if (entry && this.fold?.waits(entry)) this.held = { entry, since: Date.now(), parent };
     else if (entry) this.push(entry, parent);
+  }
+
+  /** Its results with how long they took, from their call's time to theirs. */
+  private timed(e: Entry | null): Entry | null {
+    if (!e?.at) return e;
+    let took = false;
+    const parts = e.parts.map((p) => {
+      if (p.type === 'tool_call') this.calledAt.set(p.call.id, e.at);
+      if (p.type !== 'tool_result') return p;
+      const from = this.calledAt.get(p.result.callId);
+      if (from === undefined || p.result.running) return p;
+      this.calledAt.delete(p.result.callId);
+      took = true;
+      return { ...p, result: { ...p.result, ms: Math.max(0, e.at - from) } };
+    });
+    return took ? { ...e, parts } : e;
   }
 
   private release() {
@@ -246,6 +280,8 @@ export class TranscriptFeed {
     this.read = 0;
     this.held = null;
     this.prompt = null;
+    this.joined = this.join?.();
+    this.calledAt.clear();
     this.floor = 0;
     this.rest = Buffer.alloc(0);
     this.generation++;
@@ -360,7 +396,7 @@ export function feedFor(file: string, adapter: string, from = 0): AnyFeed | null
   let feed = feeds.get(key);
   if (feed) feeds.delete(key);
   else if (doc && !parse) feed = new DocumentFeed(file, doc);
-  else feed = new TranscriptFeed(file, parse!, from, FOLDS[adapter], RESENDS[adapter]);
+  else feed = new TranscriptFeed(file, parse!, from, FOLDS[adapter], RESENDS[adapter], JOINS[adapter]);
   feeds.set(key, feed); // most recently used last
   while (feeds.size > KEEP) feeds.delete(feeds.keys().next().value!);
   return feed;

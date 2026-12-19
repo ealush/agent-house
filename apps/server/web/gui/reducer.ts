@@ -35,11 +35,12 @@ function merge(a: Entry[], b: Entry[]): Entry[] {
   return [...bySeq.values()].sort((x, y) => x.seq - y.seq);
 }
 
-function withResults(results: Record<string, ToolResult>, entries: Entry[]): Record<string, ToolResult> {
+/** `older`: from before what's here, so a result already known is the later one (a command's end, over what it had so far). */
+function withResults(results: Record<string, ToolResult>, entries: Entry[], older = false): Record<string, ToolResult> {
   let out = results;
   for (const e of entries) {
     for (const p of e.parts) {
-      if (p.type !== 'tool_result') continue;
+      if (p.type !== 'tool_result' || (older && results[p.result.callId])) continue;
       if (out === results) out = { ...results };
       out[p.result.callId] = p.result;
     }
@@ -67,7 +68,7 @@ export function reduce(s: FeedState, a: Action): FeedState {
     case 'append':
       return { ...s, status: 'live', entries: merge(s.entries, a.entries), results: withResults(s.results, a.entries) };
     case 'older':
-      return { ...s, entries: merge(s.entries, a.entries), results: withResults(s.results, a.entries), hasOlder: a.hasOlder };
+      return { ...s, entries: merge(s.entries, a.entries), results: withResults(s.results, a.entries, true), hasOlder: a.hasOlder };
     case 'unavailable':
       return { ...initialFeed, status: 'unavailable', reason: a.reason, epoch: s.epoch + 1 };
     case 'cached':

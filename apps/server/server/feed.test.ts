@@ -598,7 +598,7 @@ test('copilot: events.jsonl fixture parses user, reasoning, tool requests and re
     { type: 'text', text: 'Running the build now.' },
     { type: 'tool_call', call: { id: 'tc-1', name: 'bash', args: { command: 'pnpm build' } } },
   ]);
-  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'tc-1', text: 'Build succeeded', isError: false } }]);
+  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'tc-1', text: 'Build succeeded', isError: false, ms: 4_000 } }]);
   assert.deepEqual(feed.entries[3].parts, [{ type: 'text', text: 'The build passed.' }]);
   assert.deepEqual(parseCopilotLine({ type: 'session.compaction_complete', timestamp: at }, 9)!.parts, [{ type: 'notice', kind: 'compacted', text: 'Conversation compacted' }]);
 });
@@ -613,7 +613,7 @@ test('pi: JSONL DAG fixture parses user, thinking, toolCall and toolResult', asy
     { type: 'text', text: 'Opening README.md.' },
     { type: 'tool_call', call: { id: 'call-1', name: 'read', args: { path: 'README.md' } } },
   ]);
-  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'call-1', text: '# App', isError: false } }]);
+  assert.deepEqual(feed.entries[2].parts, [{ type: 'tool_result', result: { callId: 'call-1', text: '# App', isError: false, ms: 1_000 } }]);
   assert.deepEqual(feed.entries[3].parts, [{ type: 'text', text: 'README.md has a single heading.' }]);
   assert.deepEqual(parsePiLine({ type: 'compaction', timestamp: at }, 9)!.parts, [{ type: 'notice', kind: 'compacted', text: 'Conversation compacted' }]);
 });
@@ -656,7 +656,7 @@ test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls
     { type: 'text', text: 'Checking status.' },
     { type: 'tool_call', call: { id: 'kc-1', name: 'bash', args: { command: 'git status' } } },
   ]);
-  assert.deepEqual(kimi.entries[2].parts, [{ type: 'tool_result', result: { callId: 'kc-1', text: 'On branch main', isError: false } }]);
+  assert.deepEqual(kimi.entries[2].parts, [{ type: 'tool_result', result: { callId: 'kc-1', text: 'On branch main', isError: false, ms: 2_000 } }]);
   assert.deepEqual(kimi.entries[3].parts, [{ type: 'text', text: 'Working tree is on main.' }]);
 
   const cursor = new TranscriptFeed(fixture('cursor.jsonl'), ADAPTERS.cursor);
@@ -669,7 +669,7 @@ test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls
     { type: 'tool_call', call: { id: 'cu-1', name: 'read_file', args: { path: 'package.json' } } },
   ]);
   assert.equal(cursor.entries[2].role, 'tool');
-  assert.deepEqual(cursor.entries[2].parts, [{ type: 'tool_result', result: { callId: 'cu-1', text: '{"name":"app"}', isError: false } }]);
+  assert.deepEqual(cursor.entries[2].parts, [{ type: 'tool_result', result: { callId: 'cu-1', text: '{"name":"app"}', isError: false, ms: 1_000 } }]);
   assert.deepEqual(cursor.entries[3].parts, [{ type: 'text', text: 'The package is named app.' }]);
 
   const droid = new TranscriptFeed(fixture('droid.jsonl'), ADAPTERS.droid);
@@ -681,7 +681,7 @@ test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls
     { type: 'text', text: 'Running unit tests.' },
     { type: 'tool_call', call: { id: 'dt-1', name: 'bash', args: { command: 'pnpm test' } } },
   ]);
-  assert.deepEqual(droid.entries[2].parts, [{ type: 'tool_result', result: { callId: 'dt-1', text: '12 passed', isError: false } }]);
+  assert.deepEqual(droid.entries[2].parts, [{ type: 'tool_result', result: { callId: 'dt-1', text: '12 passed', isError: false, ms: 3_000 } }]);
   assert.deepEqual(droid.entries[3].parts, [{ type: 'text', text: 'All 12 tests passed.' }]);
 
   const vibe = new TranscriptFeed(fixture('vibe.jsonl'), ADAPTERS.vibe);
@@ -693,6 +693,6 @@ test('kimi, cursor, droid and vibe fixtures parse prompts, reasoning, tool calls
     { type: 'text', text: 'Listing src.' },
     { type: 'tool_call', call: { id: 'vt-1', name: 'bash', args: { command: 'ls src' } } },
   ]);
-  assert.deepEqual(vibe.entries[2].parts, [{ type: 'tool_result', result: { callId: 'vt-1', text: 'index.ts\napp.ts', isError: false } }]);
+  assert.deepEqual(vibe.entries[2].parts, [{ type: 'tool_result', result: { callId: 'vt-1', text: 'index.ts\napp.ts', isError: false, ms: 2_000 } }]);
   assert.deepEqual(vibe.entries[3].parts, [{ type: 'text', text: 'src contains index.ts and app.ts.' }]);
 });

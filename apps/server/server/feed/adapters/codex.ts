@@ -29,11 +29,109 @@ function questionReply(text: string): string | null {
   return m[1].trim() || null;
 }
 
+/** A string literal of a script at `from`: what it says, or null when it isn't one whole string. */
+function literal(script: string, from: number): string | null {
+  const m = script.slice(from).match(/^(?:String\.raw)?("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|`(?:[^`\\]|\\[\s\S])*`)\s*(?=[,})\]\n]|$)/);
+  if (!m) return null;
+  const raw = m[1].slice(1, -1);
+  if (m[0].startsWith('String.raw')) return raw;
+  if (m[1][0] === '`' && /(^|[^\\])\$\{/.test(raw)) return null; // made at run time
+  return raw.replace(/\\(u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|\r?\n|[\s\S])/g, (_, all: string, long?: string, four?: string, two?: string) => {
+    const hex = long ?? four ?? two;
+    if (hex) return String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff));
+    if (/^\r?\n$/.test(all)) return '';
+    return ({ n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' } as Record<string, string>)[all] ?? all;
+  });
+}
+
+/** A property's string in a script's object: `cmd:"…"`, `"cmd":"…"`. */
+function property(script: string, name: string): string | null {
+  const m = new RegExp(`[{,]\\s*["']?${name}["']?\\s*:\\s*`).exec(script);
+  return m ? literal(script, m.index + m[0].length) : null;
+}
+
+/**
+ * Codex calls its tools from a script (`exec`): `text(await tools.exec_command({cmd:"git status"}))`.
+ * The call is what the script runs: its commands, a patch, one tool. The script stays in `input`, and is
+ * all there is when what it runs can't be read from it.
+ */
+function scripted(script: string): { name: string; args: Record<string, unknown> } {
+  const args = parseArgs(script);
+  const found = [...script.matchAll(/\btools\.(\w+)\(/g)];
+  const runs = found.map((m, i) => ({ tool: m[1], at: m.index + m[0].length, text: script.slice(m.index + m[0].length, found[i + 1]?.index) }));
+  const commands = runs.filter((r) => r.tool === 'exec_command');
+  if (commands.length) {
+    const read = commands.map((r) => property(r.text, 'cmd'));
+    if (read.some((c) => !c)) return { name: 'exec', args };
+    const why = commands.map((r) => property(r.text, 'justification')).find(Boolean);
+    return { name: 'exec', args: { ...args, ...parseArgs({ command: read.join('\n'), ...(read.length > 1 ? { commands: read.length } : {}), ...(why ? { description: why } : {}) }) } };
+  }
+  const only = runs.length === 1 ? runs[0] : null;
+  if (only?.tool === 'apply_patch') {
+    const patch = literal(script, only.at);
+    if (patch) return { name: 'apply_patch', args: parseArgs({ input: patch }) };
+  }
+  // Nothing typed: a look at what a command still running has printed.
+  if (runs.length && runs.every((r) => r.tool === 'write_stdin' && property(r.text, 'chars') === '')) return { name: 'wait', args };
+  if (only && only.tool !== 'write_stdin') return { name: only.tool, args };
+  return { name: 'exec', args };
+}
+
+/** What a script printed for one of its calls: the command's own output, and how it ended. */
+function printed(text: string): { text: string; failed: boolean } {
+  if (!text.startsWith('{')) return { text, failed: false };
+  try {
+    const v = JSON.parse(text);
+    const r = v?.status === 'fulfilled' ? v.value : v;
+    if (v?.status === 'rejected') return { text: typeof v.reason === 'string' ? v.reason : JSON.stringify(v.reason ?? 'Failed'), failed: true };
+    if (r && typeof r.output === 'string') return { text: r.output, failed: typeof r.exit_code === 'number' && r.exit_code !== 0 };
+  } catch {}
+  return { text, failed: false };
+}
+
+const SCRIPT = /^Script (completed|failed|running with cell ID (\S+))\nWall time [\d.]+ seconds\nOutput:\n?/;
+
+/** Which script each `running` result is of, by the ids the results were made with (codexWaits). */
+const cells = new WeakMap<object, string>();
+
+/**
+ * A script that takes long hands back a cell, and the agent calls `wait` on it until it ends. Those
+ * calls are no work of their own: they go, and what each brings joins the command's own result.
+ */
+export function codexWaits(): (e: Entry) => Entry | null {
+  const running = new Map<string, { callId: string; text: string }>();
+  const waits = new Map<string, string>();
+  return (e) => {
+    const part = e.parts.length === 1 ? e.parts[0] : null;
+    if (part?.type === 'tool_call' && part.call.name === 'wait') {
+      const cell = String(part.call.args.cell_id ?? '');
+      if (!running.has(cell)) return e;
+      waits.set(part.call.id, cell);
+      return null;
+    }
+    if (part?.type !== 'tool_result') return e;
+    const waited = waits.get(part.result.callId);
+    waits.delete(part.result.callId);
+    const was = waited === undefined ? undefined : running.get(waited);
+    const callId = was?.callId ?? part.result.callId;
+    const joined = toolResult(callId, [was?.text, part.result.text].filter(Boolean).join('\n'), part.result.isError) as Extract<Part, { type: 'tool_result' }>;
+    const cell = cells.get(part.result);
+    if (waited !== undefined && cell !== waited) running.delete(waited);
+    if (cell !== undefined) running.set(cell, { callId, text: joined.result.text });
+    if (!was) return e;
+    return { ...e, parts: [{ ...part, result: { ...part.result, ...joined.result } }] };
+  };
+}
+
 /** Codex wraps shell output as JSON `{output, metadata: {exit_code}}`, or plain text. */
-function output(raw: unknown): { text: string; isError: boolean; data?: Record<string, unknown>; images: string[] } {
+function output(raw: unknown): { text: string; isError: boolean; data?: Record<string, unknown>; images: string[]; cell?: string } {
   if (Array.isArray(raw)) {
     const images = raw.filter((c) => c?.type === 'input_image').map((c) => (typeof c.image_url === 'string' && c.image_url.startsWith('data:image/') ? c.image_url : null)).filter(Boolean) as string[];
-    return { text: texts(raw, 'input_text').join('\n'), isError: false, images };
+    const said = texts(raw, 'input_text');
+    const head = said[0]?.match(SCRIPT);
+    if (!head) return { text: said.join('\n'), isError: false, images };
+    const each = [said[0].slice(head[0].length), ...said.slice(1)].filter(Boolean).map(printed);
+    return { text: each.map((r) => r.text).join('\n'), isError: head[1] === 'failed' || each.some((r) => r.failed), images, ...(head[2] ? { cell: head[2] } : {}) };
   }
   const text = typeof raw === 'string' ? raw : '';
   try {
@@ -98,8 +196,9 @@ export function parseCodexLine(d: any, seq: number): Entry | null {
     case 'function_call':
     case 'custom_tool_call': {
       if (typeof p.call_id !== 'string') return null;
-      const args = parseArgs(p.type === 'function_call' ? p.arguments : p.input);
-      return entry('assistant', 'tool_execution', [{ type: 'tool_call', call: { id: p.call_id, name: String(p.name ?? 'tool'), args } }]);
+      const name = String(p.name ?? 'tool');
+      const call = name === 'exec' && typeof p.input === 'string' ? scripted(p.input) : { name, args: parseArgs(p.type === 'function_call' ? p.arguments : p.input) };
+      return entry('assistant', 'tool_execution', [{ type: 'tool_call', call: { id: p.call_id, ...call } }]);
     }
     case 'local_shell_call': {
       if (typeof p.call_id !== 'string') return null;
@@ -119,7 +218,9 @@ export function parseCodexLine(d: any, seq: number): Entry | null {
     case 'local_shell_call_output': {
       if (typeof p.call_id !== 'string') return null;
       const o = output(p.output);
-      return entry('tool', 'observation', [toolResult(p.call_id, o.text, o.isError, { ...(o.data ? { data: o.data } : {}), ...(o.images.length ? { images: o.images } : {}) })]);
+      const part = toolResult(p.call_id, o.text, o.isError, { ...(o.data ? { data: o.data } : {}), ...(o.images.length ? { images: o.images } : {}), ...(o.cell ? { running: true } : {}) });
+      if (o.cell && part.type === 'tool_result') cells.set(part.result, o.cell);
+      return entry('tool', 'observation', [part]);
     }
   }
   return null;
