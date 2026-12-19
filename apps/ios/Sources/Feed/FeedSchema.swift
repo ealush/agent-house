@@ -149,6 +149,15 @@ struct ToolResult: Codable, Equatable, Sendable {
     let data: [String: JSONValue]?
     let images: [String]?
     let truncated: Bool?
+    /// What it has so far: the command is still going.
+    var running: Bool? = nil
+    /// From the call to this result, in milliseconds, where the host's transcript says.
+    var ms: Double? = nil
+}
+
+extension [String: ToolResult] {
+    /// The call is over: it has a result, and not only what a running command printed so far.
+    func finished(_ id: String) -> Bool { self[id].map { $0.running != true } ?? false }
 }
 
 /// An `ah-widget` object: `type` plus whatever fields it carries, kept as data.

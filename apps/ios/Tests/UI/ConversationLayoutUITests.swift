@@ -676,7 +676,7 @@ final class ConversationLayoutUITests: XCTestCase {
         transcript.swipeDown()
         settle(1.5)
 
-        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH ', Completed'")).allElementsBoundByIndex
+        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '.*, Done( in .*)?'")).allElementsBoundByIndex
         let step = steps.last { $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.width > 0 }
         let tool = try XCTUnwrap(step, "no tool's step on screen to swipe: \(steps.map { "\($0.elementType.rawValue) \($0.frame) \($0.label)" })")
         let from = tool.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
@@ -1332,7 +1332,7 @@ final class ConversationLayoutUITests: XCTestCase {
     }
 
     /// What the transcript says in view, top to bottom: its texts, its steps (a step's row is a
-    /// button: "Ran npm test, Completed") and its prose (a text view, `SelectableProse`, whose words
+    /// button: "Ran npm test, Done") and its prose (a text view, `SelectableProse`, whose words
     /// are its value). With the keyboard up the view is a few lines tall, and often it holds only
     /// steps and prose: counting texts alone, it said nothing before or after.
     private func transcriptWords() -> [String] {

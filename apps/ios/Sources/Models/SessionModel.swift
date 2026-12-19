@@ -310,7 +310,7 @@ final class SessionModel: Identifiable {
         guard waiting else { return nil }
         for entry in feed.entries.reversed() {
             for part in entry.parts.reversed() {
-                if case .toolCall(let call) = part, feed.results[call.id] == nil { return call.id }
+                if case .toolCall(let call) = part, !feed.results.finished(call.id) { return call.id }
             }
         }
         return nil
@@ -321,7 +321,7 @@ final class SessionModel: Identifiable {
         guard working else { return nil }
         for entry in feed.entries.reversed() {
             for part in entry.parts.reversed() {
-                if case .toolCall(let call) = part, feed.results[call.id] == nil {
+                if case .toolCall(let call) = part, !feed.results.finished(call.id) {
                     return ToolKind(name: call.name)
                 }
             }

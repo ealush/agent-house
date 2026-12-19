@@ -5,6 +5,8 @@ import Foundation
 /// `ToolPresentation`; adding a view is adding a case here.
 enum ToolKind: Equatable, Sendable {
     case shell, edit, write, patch, read, search, web, webSearch, webExtract, todos, question, plan, agent, generic
+    /// Codex looking in on a command that's still running, when that command isn't in view to carry it.
+    case waiting
 
     init(name: String) {
         switch name {
@@ -21,26 +23,28 @@ enum ToolKind: Equatable, Sendable {
         case "AskUserQuestion": self = .question
         case "ExitPlanMode", "exit_plan_mode": self = .plan
         case "Task", "Agent": self = .agent
+        case "wait": self = .waiting
         default: self = .generic
         }
     }
 
-    /// What the agent did ("Ran"), and the present form while it has no result ("Run").
-    var verbs: (done: String, now: String?) {
+    /// What the agent did ("Ran a command"), what it's doing ("Running a command"), and what it wants
+    /// to do or never got to ("Run a command"): in words anyone reads, as the web's rows.
+    var verbs: (done: String, now: String?, ask: String?) {
         switch self {
-        case .shell: return ("Ran", "Run")
-        case .edit: return ("Edited", "Edit")
-        case .write: return ("Wrote", "Write")
-        case .patch: return ("Patched", "Patch")
-        case .read: return ("Read", nil)
-        case .search: return ("Searched", "Search")
-        case .web, .webExtract: return ("Fetched", "Fetch")
-        case .webSearch: return ("Searched the web", "Fetch")
-        case .todos: return ("Updated the plan", "Update the plan")
-        case .question: return ("Asked", nil)
-        case .plan: return ("Proposed a plan", "Propose a plan")
-        case .agent: return ("Delegated", "Delegate")
-        case .generic: return ("", nil)
+        case .shell: return ("Ran", "Running", "Run")
+        case .edit, .patch: return ("Edited", "Editing", "Edit")
+        case .write: return ("Wrote", "Writing", "Write")
+        case .read: return ("Read", nil, nil)
+        case .search: return ("Searched", "Searching", "Search")
+        case .web, .webExtract: return ("Fetched", "Fetching", "Fetch")
+        case .webSearch: return ("Searched the web", "Searching the web", "Search the web")
+        case .todos: return ("Updated the plan", "Updating the plan", "Update the plan")
+        case .question: return ("Asked", nil, nil)
+        case .plan: return ("Proposed a plan", "Propose a plan", "Propose a plan")
+        case .agent: return ("Delegated", "Delegating", "Delegate")
+        case .waiting: return ("Waited for a command", "Waiting for a command", "Wait for a command")
+        case .generic: return ("", nil, nil)
         }
     }
 
@@ -94,10 +98,10 @@ enum ToolStatus: String, Equatable, Sendable {
     var accessibilityLabel: String {
         switch self {
         case .awaiting: return "Waiting for you"
-        case .stopped: return "No result"
+        case .stopped: return "Didn’t finish"
         case .running: return "Running"
         case .error: return "Failed"
-        case .done: return "Completed"
+        case .done: return "Done"
         }
     }
 }
@@ -162,6 +166,8 @@ struct ToolPresentation: Equatable, Sendable {
     let summary: String
     let status: ToolStatus
     let truncated: Bool
+    /// How it stands, in words, at the row's end; nil for one done in no time.
+    let state: String?
     private let call: ToolCall
     private let result: ToolResult?
 
@@ -176,27 +182,51 @@ struct ToolPresentation: Equatable, Sendable {
     init(call: ToolCall, result: ToolResult?, awaiting: Bool = false, turnLive: Bool = true) {
         let kind = ToolKind(name: call.name)
         self.kind = kind
-        let running = result == nil
+        // A command that handed back what it had so far is still going.
+        let running = result == nil || result?.running == true
         let verbs = kind.verbs
-        let shown = (running ? verbs.now : nil) ?? verbs.done
-        label = shown.isEmpty ? ToolPresentation.displayName(call.name) : shown
+        let going = !awaiting && turnLive
+        let shown = (running ? (going ? verbs.now : verbs.ask) : nil) ?? verbs.done
+        label = shown.isEmpty ? ToolPresentation.displayName(call.name) : kind == .shell ? "\(shown) \(ToolPresentation.runs(call))" : shown
         summary = ToolPresentation.summary(kind: kind, call: call, result: result)
         if running {
             status = awaiting ? .awaiting : (turnLive ? .running : .stopped)
         } else {
-            status = result!.isError ? .error : .done
+            status = result?.isError == true ? .error : .done
+        }
+        let took = result?.ms.flatMap { $0 >= 1000 ? ToolPresentation.took($0) : nil }
+        switch status {
+        // A quick one says nothing more than its mark: that it's done is what's expected.
+        case .done: state = took.map { "Done in \($0)" }
+        case .error: state = took.map { "Failed after \($0)" } ?? "Failed"
+        default: state = status.accessibilityLabel
         }
         truncated = result?.truncated ?? false
         self.call = call
         self.result = result
     }
 
-    /// `mcp__server__tool` → "tool (server)".
+    /// "a command", "3 commands", or "a script" when what it runs can't be told from it (Codex).
+    static func runs(_ call: ToolCall) -> String {
+        if case .number(let n)? = call["commands"] { return "\(Int(n)) commands" }
+        return (call["command"] ?? call["cmd"]) != nil || call["input"] == nil ? "a command" : "a script"
+    }
+
+    /// "6s", "2m 5s", "1h 2m".
+    static func took(_ ms: Double) -> String {
+        let s = Int((ms / 1000).rounded())
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m" + (s % 60 > 0 ? " \(s % 60)s" : "") }
+        return "\(s / 3600)h" + (s % 3600 / 60 > 0 ? " \(s % 3600 / 60)m" : "")
+    }
+
+    /// `mcp__server__some_tool` → "some tool (server)"; a tool's name as words otherwise.
     static func displayName(_ name: String) -> String {
-        guard name.hasPrefix("mcp__") else { return name }
+        func words(_ s: some StringProtocol) -> String { s.split(separator: "_").joined(separator: " ") }
+        guard name.hasPrefix("mcp__") else { return words(name) }
         let rest = name.dropFirst(5)
-        guard let split = rest.range(of: "__") else { return name }
-        return "\(rest[split.upperBound...]) (\(rest[..<split.lowerBound]))"
+        guard let split = rest.range(of: "__") else { return words(name) }
+        return "\(words(rest[split.upperBound...])) (\(words(rest[..<split.lowerBound])))"
     }
 
     static func base(_ path: String) -> String {
@@ -212,7 +242,11 @@ struct ToolPresentation: Equatable, Sendable {
 
     static func summary(kind: ToolKind, call: ToolCall, result: ToolResult?) -> String {
         switch kind {
-        case .shell: return firstLine((call["command"] ?? call["cmd"] ?? call["input"]).text)
+        // What it's for when the agent said, else the command; a script's own text is a tap away.
+        case .shell:
+            let why = call["description"].text
+            return firstLine(why.isEmpty ? (call["command"] ?? call["cmd"]).text : why)
+        case .waiting: return ""
         case .edit, .write, .read: return base(pathArg(call))
         case .patch:
             let files = DiffParser.patchLines((call["input"] ?? call["patch"]).text).filter { $0.kind == .file }.map { base($0.text) }
@@ -296,7 +330,7 @@ struct ToolPresentation: Equatable, Sendable {
         case .agent:
             let prompt = call["prompt"].text
             return .delegated(prompt: prompt.isEmpty ? nil : prompt, result: result?.text)
-        case .generic:
+        case .generic, .waiting:
             return .generic(arguments: call.args.isEmpty ? nil : JSONValue.object(call.args).json(pretty: true), output: result)
         }
     }
@@ -313,7 +347,7 @@ struct ToolGroupSummary: Equatable, Sendable {
 
     init(calls: [ToolCall], results: [String: ToolResult], awaitingCall: String?, turnLive: Bool) {
         count = calls.count
-        running = turnLive && calls.contains { results[$0.id] == nil }
+        running = turnLive && calls.contains { !results.finished($0.id) }
         failed = calls.count { results[$0.id]?.isError == true }
         asking = calls.contains { call in
             call.id == awaitingCall || (ToolKind(name: call.name) == .question && results[call.id] == nil && turnLive)
