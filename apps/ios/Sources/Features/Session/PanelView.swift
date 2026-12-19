@@ -847,7 +847,7 @@ private struct QueuePanel: View {
                 } header: {
                     Text("Not Sent")
                 } footer: {
-                    Text("Typed in, but the agent never took it. It may still be in the terminal’s box.")
+                    Text("The agent didn’t take it. Send it again, or remove it.")
                 }
             }
             ForEach(session.queue.items) { item in

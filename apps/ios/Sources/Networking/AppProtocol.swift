@@ -36,7 +36,7 @@ enum AppProtocol {
         "reviewVerdict": 1,
         "serverUpdate": 1,
         "spaceChief": 1,
-        "spaces": 3,
+        "spaces": 4,
         "subagents": 1,
         "supervision": 1,
         "unsent": 1,

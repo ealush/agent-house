@@ -39,7 +39,7 @@ struct SceneSheet: View {
         case .noteDelete: EmptyState(symbol: "note.text", title: "That Note Is Gone", message: "It was deleted while this was opening.")
         case .subagents(let key): sessionSheet(key) { SubagentsSheet(session: $0, scene: scene) }
         case .commits(let key): sessionSheet(key) { SessionCommitsSheet(session: $0, scene: scene) }
-        case .newSpace: NewSpaceSheet(scene: scene)
+        case .newSpace(let project): NewSpaceSheet(scene: scene, project: project)
         case .spaceSettings(let project): SpaceSettingsSheet(scene: scene, project: project)
         case .startChief(let project): StartChiefSheet(scene: scene, project: project)
         case .spacePortal(let project, let tab): SpacePortalSheet(scene: scene, project: project, tab: tab)
@@ -263,7 +263,7 @@ struct NewSessionSheet: View {
                     TextField("Extra arguments", text: $extraArgs).font(.ahMono(.body)).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
             }
-            .navigationTitle(context.project ? "New Space" : "New Session")
+            .navigationTitle(context.project ? "New Project" : "New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
@@ -454,9 +454,12 @@ struct FolderPicker: View {
         NavigationStack {
             List {
                 if let listing = model.listing {
+                    // Where this is, whole: the title has room for its last folder only.
+                    Text(listing.path).font(.ahMono(.caption)).foregroundStyle(theme.muted).lineLimit(2).truncationMode(.head)
+                        .accessibilityIdentifier("folder-path")
                     if let parent = listing.parent {
                         Button { Task { await model.open(parent) } } label: {
-                            Label((parent as NSString).lastPathComponent.isEmpty ? "/" : (parent as NSString).lastPathComponent, systemImage: "arrow.turn.left.up")
+                            Label("Up to \(SpacePlacement.name(parent))", systemImage: "arrow.turn.left.up")
                         }
                     }
                     ForEach(listing.entries.filter { $0.type == .dir }, id: \.name) { entry in
@@ -475,6 +478,17 @@ struct FolderPicker: View {
                     if !listing.entries.contains(where: { $0.type == .dir }) {
                         Text("No folders inside.").foregroundStyle(theme.muted)
                     }
+                    // The top of what the host lets ah browse: its other places.
+                    if listing.parent == nil {
+                        let others = (listing.roots ?? []).filter { $0 != listing.path && !$0.contains("/.cache/") }
+                        if !others.isEmpty {
+                            Section("Other Places") {
+                                ForEach(others, id: \.self) { root in
+                                    Button { Task { await model.open(root) } } label: { Label(root, systemImage: "folder") }
+                                }
+                            }
+                        }
+                    }
                 } else if let error = model.error {
                     Banner(text: error, tone: .error)
                 } else {
@@ -486,7 +500,7 @@ struct FolderPicker: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Choose") {
+                    Button(model.listing.map { "Use \(SpacePlacement.name($0.path))" } ?? "Use") {
                         if let path = model.listing?.path { pick(path) }
                         dismiss()
                     }.keyboardShortcut(.return, modifiers: .command)
