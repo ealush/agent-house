@@ -421,13 +421,19 @@ export class Core {
         const at = file ? Math.max(...(await Promise.all([file, `${file}-wal`].map((f) => stat(f).then((s) => s.mtimeMs, () => 0))))) : 0;
         return Date.now() - at < WRITING_MS;
       },
-      inputBox: (windowId) => t.inputBox(windowId),
+      inputBox: (windowId) => this.inputBox(windowId),
       still: (windowId) => screenSettles(windowId, 1200, 3000),
-      clearInput: (windowId) => t.clearInput(windowId, 1000),
+      clearInput: (windowId) => t.clearInput(windowId, 1000, this.boxReader(windowId)),
       press: (windowId) => t.sendKeys(windowId, 'Enter'),
       agentGone: (w) => this.agentGone(w),
       midTurn: (w) => !!w.agent && !!this.config.presets.find((p) => p.id === w.agent)?.midTurnInput,
       maxWait: () => this.config.queue?.maxWait ?? 0,
+      // Said as it happens, not on the next pass: between the two a message would be in no place.
+      moved: (uid) => {
+        const w = this.state?.windows.find((x) => x.uid === uid);
+        if (!w || !this.placeMessages(w)) return;
+        this.stream.publish(this.state!);
+      },
     });
     try {
       if (existsSync(HIDDEN_FILE)) this.hidden = new Set(JSON.parse(readFileSync(HIDDEN_FILE, 'utf8')));
@@ -553,6 +559,7 @@ export class Core {
       this.acceptTrust(windows);
       await this.queues.confirmDeliveries(windows);
       await this.queues.deliverDue(windows);
+      for (const w of windows) this.placeMessages(w);
       // One that just stopped working: its answer read now rather than on the next pass, so its
       // "finished" alert and its Live Activity's last line are that answer, not what came before.
       // So too one that settled straight from a prompt: its turn ended (a Chief's idle event).
@@ -1602,9 +1609,31 @@ export class Core {
     this.queues.requeue(uid, item);
   }
 
-  /** Drop one queued item or the whole queue. */
-  clearQueue(uid: string, itemId?: string) {
+  /** Where a session's messages are now: how many wait, how many weren't sent, the one on its way. Whether that changed. */
+  private placeMessages(w: WindowView): boolean {
+    const d = this.queues.delivering(w.uid);
+    // Yours only: what another session sent shows as its card once it's in the conversation.
+    const listed = [...this.queues.items(w.uid), ...this.queues.unsent(w.uid)].some((q) => q.id === d?.id);
+    const delivering = d && !listed && !shownItem(d).from ? { id: d.id, text: d.text.slice(0, 2000), at: d.at } : null;
+    const [queued, unsent] = [this.queues.items(w.uid).length, this.queues.unsent(w.uid).length];
+    if (w.queued === queued && w.unsent === unsent && w.delivering?.id === delivering?.id) return false;
+    Object.assign(w, { queued, unsent, delivering });
+    return true;
+  }
+
+  /**
+   * Drop one queued item or the whole queue. One never confirmed may still sit in the agent's
+   * box, where it'd go in with the next message: it's taken out of there too, when it can be.
+   */
+  async clearQueue(uid: string, itemId?: string): Promise<void> {
+    const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
     this.queues.clear(uid, itemId);
+    const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
+    if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return;
+    await this.withInput(uid, async () => {
+      // A box ah can't read may hold your own typing by now: left alone.
+      for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
+    }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
   }
 
   /**
@@ -2498,7 +2527,7 @@ export class Core {
     // Reads the box and sends the keys, once, from whichever path gets there first.
     const stop = () =>
       (stopping ??= (async () => {
-        const box = w.agent ? await t.inputBox(w.id) : null;
+        const box = w.agent ? await this.inputBox(w.id) : null;
         sent = Math.floor(Date.now() / 1000);
         await t.sendKeys(w.id, ...this.interruptKeys(w));
         return box;
@@ -2581,6 +2610,27 @@ export class Core {
     return w.statusSource === 'hook' ? 12 : Math.max(12, Math.ceil((this.config.idleAfter + 6) * 2));
   }
 
+  /** How this window's input box is read: each agent draws its own. */
+  private boxReader(windowId: string): (target: string) => Promise<string | null> {
+    return this.state?.windows.find((w) => w.id === windowId)?.agent === 'codex' ? t.codexBox : t.inputBox;
+  }
+
+  /** What sits unsent in the window's input box ('' empty, null unreadable). */
+  inputBox(windowId: string): Promise<string | null> {
+    return this.boxReader(windowId)(windowId);
+  }
+
+  /** Takes `text` back out of the agent's input box, when it's what's there. A box ah can't read gets a Ctrl+U for each of its lines, which does nothing to an empty one. */
+  private async emptyOf(w: WindowView, text: string): Promise<void> {
+    const box = await this.inputBox(w.id);
+    if (box === null) {
+      const lines = Math.min(40, text.split('\n').length * 2);
+      await t.sendKeys(w.id, ...Array<string>(lines).fill('C-u'));
+    } else if (box && boxHolds(box, text) && !(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) {
+      throw new CoreError(409, "it's still in the terminal's box and couldn't be taken out; send it there with Enter");
+    }
+  }
+
   /** Sends the interrupt keys; resolves once a hooked turn has visibly stopped. */
   private async sendInterrupt(w: WindowView): Promise<void> {
     const sent = Math.floor(Date.now() / 1000);
@@ -2619,7 +2669,8 @@ export class Core {
       // One the agent never took goes back in line first, then out like any queued one; one
       // its conversation has by now isn't typed again. Inside the lock: a delivery can't take
       // it from the front of the line between the two and leave this call nothing to send.
-      if ((await this.queues.sendAgain(uid, itemId)) === 'landed') {
+      const again = await this.queues.sendAgain(uid, itemId);
+      if (again === 'landed') {
         this.tick().catch(() => {});
         return { outcome: 'delivered', windowId: w.id, resumed: false, queued: this.queues.items(uid).length };
       }
@@ -2646,6 +2697,16 @@ export class Core {
       // Checked last before the interrupt: stopping a turn for a message that's gone
       // would cost the agent its turn for nothing.
       if (!this.queues.items(uid).some((q) => q.id === itemId)) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
+      // One sent again stops nothing: it waits first in line for a turn that runs, or for your
+      // answer to what it asks (the stop key would have been a no).
+      if (again === 'queued' && live.agent) {
+        if (live.status === 'busy' || live.status === 'waiting') {
+          this.tick().catch(() => {});
+          return { outcome: 'queued', windowId: live.id, resumed: false, queued: this.queues.items(uid).length, queueId: itemId };
+        }
+        // Still in its box from the first time: taken out, or the two would go in as one.
+        await this.emptyOf(live, next.text);
+      }
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
       let text = next.text;
       let cutOff: QueueItem | null = null;
@@ -2654,7 +2715,7 @@ export class Core {
         // for the stop to land: pasting into the teardown redraw drops the
         // submit and strands this text behind the previous one. Shells
         // clear their own line on Ctrl-C, so they need no settle wait.
-        const box = await t.inputBox(live.id);
+        const box = await this.inputBox(live.id);
         const owed = this.queues.watched(uid);
         // A message typed in a moment ago, whose turn this stop ends before it's answered: the
         // one the queue moved on to as Send Now was pressed (it still showed queued), or the
@@ -2677,7 +2738,7 @@ export class Core {
         // Stopped before its first word, Claude Code takes that prompt out of the turn (its
         // transcript keeps the line, the model never sees it): cleared, it was lost, pictures
         // and all. It goes in again with the urgent one, as sent when ah has it.
-        const back = box === '' && !requeued ? await t.inputBox(live.id) : null;
+        const back = box === '' && !requeued ? await this.inputBox(live.id) : null;
         if (box === '') await this.clearHandedBack(live, 0);
         if (back) {
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
@@ -2718,6 +2779,8 @@ export class Core {
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');
         throw err;
+      } finally {
+        this.queues.typed(uid);
       }
       if (next.launchChange) this.applyLaunchChange(uid, next.launchChange);
       this.tick().catch(() => {});

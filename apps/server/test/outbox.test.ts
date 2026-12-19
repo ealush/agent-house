@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, type HostApi } from '../web/api.ts';
-import { landed, sendAgain } from '../web/outbox.ts';
+import { landed, sendAgain, adopt, allOutgoing, isDelivering, misplaced } from '../web/outbox.ts';
 
 const SENT = 1_800_000_000_000;
 const turn = (text: string, at: number, from?: unknown) => ({ seq: 1, id: '1', role: 'user', step: 'message', at, parts: [{ type: 'text', text }], ...(from ? { from } : {}) });
@@ -43,4 +43,22 @@ test('with sendId: asked again under the same id until the host answers; a refus
   assert.equal(await sendAgain(down, 'u1', 'hi', 'out-1', 3, 0), null);
   const refuses = { send: async () => { throw new ApiError("its agent isn't running", 409, 'agent_gone'); } } as unknown as HostApi;
   await assert.rejects(sendAgain(refuses, 'u1', 'hi', 'out-1', 3, 0), /agent isn't running/);
+});
+
+test("one message, one place: a bubble here, the host's word that it's on its way, or a row in the tray", () => {
+  const at = 1_760_000_000;
+  const sent = { id: 'out-1', uid: 'u', text: 'ship it', at: at * 1000, state: 'sent' as const };
+  const listed = [{ id: 'q', text: 'ship  it', at }];
+  assert.equal(isDelivering(sent, { id: 'other', text: 'ship it' }), true, 'a host that names it its own way');
+  assert.deepEqual(misplaced([sent], listed), ['out-1'], 'the tray has it');
+  assert.deepEqual(misplaced([sent], [{ id: 'q', text: 'ship it', at: at - 600 }]), [], 'an older one with the same words');
+  assert.deepEqual(misplaced([{ ...sent, state: 'sending' }], listed), [], 'not answered for yet');
+  // After a reload the page knows of it only from the host: once, and not when the conversation has it.
+  const mine = () => misplaced(allOutgoing(), listed);
+  adopt('u', { id: 'h1', text: 'ship it', at }, [{ at: at * 1000 + 900, text: 'ship it' }]);
+  assert.deepEqual(mine(), [], 'in the conversation by now');
+  adopt('u', { id: 'h1', text: 'ship it', at }, [{ at: (at - 600) * 1000, text: 'ship it' }]);
+  adopt('u', { id: 'h1', text: 'ship it', at }, []);
+  assert.deepEqual(mine(), ['h1'], 'the same words ten minutes ago are another message');
+  assert.ok(allOutgoing().find((o) => o.id === 'h1')?.adopted, 'not one just sent from here: the view stays where you read');
 });

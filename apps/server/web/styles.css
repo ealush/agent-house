@@ -6261,11 +6261,12 @@ ul.queue-items {
 }
 
 .queue-unsent {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--type-12);
   color: var(--danger);
+}
+
+.queue-unsent svg {
+  vertical-align: -2px;
 }
 
 .queue-steer,
@@ -6297,9 +6298,19 @@ ul.queue-items {
   padding-right: 8px;
 }
 
-.narrow .queue-unsent-more,
-.narrow .queue-row.unsent .queue-steer-label {
+/* A phone's width: its words over the row, what to do about it under them, said in full. */
+.narrow .queue-row.unsent {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-inline: 8px;
+}
+
+.narrow .queue-row.unsent .queue-grip-slot {
   display: none;
+}
+
+.narrow .queue-row.unsent .queue-body {
+  flex: 1 0 100%;
 }
 
 .narrow .queue-tray {

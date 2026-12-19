@@ -2,7 +2,7 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } fr
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
+import { misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
@@ -12,8 +12,8 @@ import { heldLine } from './queueHeld.ts';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
- * Codex shows its queue). Above them, what was typed in and never reached the agent
- * (`unsent`): Send again, edit, or let it go. Steer stops the turn and sends one now; edit takes it
+ * Codex shows its queue). Above them, what was typed in and never seen in the conversation
+ * (`unsent`), folded or not, since it waits on you: Send again, edit, or let it go. Steer stops the turn and sends one now; edit takes it
  * back into the box, and queued again it goes back where it was. What you just queued shows here at once, before the server
  * has answered. Enter in an empty composer steers the top row (steerFirst).
  * With two or more queued, each row has a grip: drag it (mouse or touch), or
@@ -38,6 +38,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   // the host (`from`), which keeps its place but is never yours to edit or move.
   const items = listed.filter((q) => !q.unsent);
   const outbox = useOutbox(uid);
+  const outboxNow = useRef(outbox);
+  outboxNow.current = outbox;
   const mine = outbox.filter((o) => o.state === 'queued');
   const waiting = mine.length > 0;
   const live = useRef(true);
@@ -56,6 +58,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
       // The server's list now holds what it confirmed before this fetch began: drop
       // our copies (a message the agent already took went into the transcript).
       removeOutgoing(mine.filter((o) => o.confirmedAt !== undefined && o.confirmedAt <= started).map((o) => o.id));
+      // One that's here isn't in the conversation too: its bubble there goes.
+      removeOutgoing(misplaced(outboxNow.current, list));
     } catch {}
   };
 
@@ -151,7 +155,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const next = items.find((q) => !sending.current.has(q.id));
   const trimmed = !all && items.length > 3;
   const shown = trimmed ? items.slice(0, 2) : items;
-  const title = count ? `Up next · ${count}` : unsent.length ? 'Not sent' : '';
+  const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   return (
     <ul className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
@@ -170,20 +174,19 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           )}
         </li>
       )}
-      {!folded && <>
       {unsent.map((q) => (
         <li key={q.id} className="queue-row unsent">
           <span className="queue-grip-slot" />
           <span className="queue-body">
             <span className="queue-text" title={q.text}>{uploadSummary(q.text)}</span>
-            <span className="queue-unsent" title="It was typed in, but the agent's conversation never showed it.">
-              Not sent<span className="queue-unsent-more"> · it may still be in the terminal's box</span>
+            <span className="queue-unsent">
+              <Icon name="alert" size={12} /> We couldn't confirm this was delivered. It may already be in the session.
             </span>
           </span>
           {sending.current.has(q.id) ? (
             <span className="queue-state">Sending…</span>
           ) : (
-            <button type="button" className="queue-steer" title="Type it in again and send it" aria-label="Send again" onClick={() => steer(q)}>
+            <button type="button" className="queue-steer" title="Checks the session first: it's sent again only if it isn't there" aria-label="Send again" onClick={() => steer(q)}>
               <Icon name="send" size={14} /> <span className="queue-steer-label">Send again</span>
             </button>
           )}
@@ -206,6 +209,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
         </li>
       ))}
+      {!folded && <>
       {shown.map((q, i) => q.from ? (
         // Another session's, or the host's: who it's from and its line. Steer or remove it; it
         // isn't yours to edit or move, though yours move past it.

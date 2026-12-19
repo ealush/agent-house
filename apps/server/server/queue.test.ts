@@ -511,6 +511,39 @@ test("send now's recovery puts an unseen delivery back first; a seen one stays d
   assert.deepEqual(q.items('u1').map((i) => i.id), ['b']);
 });
 
+test('a message being settled is on its way until it is queued again, shown as not sent, or in the conversation', async () => {
+  const seen: string[] = [];
+  const at = () => `${q.delivering('u1')?.id === 'a' ? 'on its way' : ''}${q.items('u1').some((i) => i.id === 'a') ? 'queued' : ''}${q.unsent('u1').some((i) => i.id === 'a') ? 'not sent' : ''}`;
+  let there = false;
+  let ready = false;
+  const { q, win } = await setup(async () => {}, {
+    transcriptMark: async () => ({ file: '/t', size: 0 }) as any,
+    // Reading the conversation takes a while; whoever looks meanwhile is told where it is.
+    landed: async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      if (ready) seen.push(at());
+      return there;
+    },
+    moved: () => void (ready && seen.push(at())),
+  });
+  ready = true;
+  const settle = async () => {
+    await q.deliverDue([win()]);
+    seen.length = 0;
+    await q.recover('u1');
+    return seen.map((s) => s || 'nowhere');
+  };
+  assert.ok(!(await settle()).includes('nowhere'), `typed again: ${JSON.stringify(seen)}`);
+  assert.equal(at(), 'queued');
+  assert.ok(!(await settle()).includes('nowhere'), `given up on: ${JSON.stringify(seen)}`);
+  assert.equal(at(), 'not sent');
+  // One that got there is on its way until that's known, then in the conversation.
+  await q.sendAgain('u1', 'a');
+  there = true;
+  assert.equal((await settle())[0], 'on its way');
+  assert.equal(at(), '');
+});
+
 test('slash commands are not watched (they answer on screen)', async () => {
   const { ready } = watched();
   const { q, win } = await ready;
@@ -730,4 +763,25 @@ test('send now’s interrupt: what went in behind the watched one and never land
   const back = await q.recover('u1');
   assert.equal(back?.id, 'c1');
   assert.deepEqual(q.items('u1').map((i) => i.id), ['c1', 'c2', 'm1', 'c3']);
+});
+
+test('a delivery is on its way until the conversation has it, and still is after ah restarts', async () => {
+  const { typed, state, ready } = watched();
+  const { q, win, restart } = await ready;
+  assert.equal(q.delivering('u1'), null, 'only queued');
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a']);
+  assert.equal(q.delivering('u1')?.text, 'say a');
+  const after = restart();
+  assert.equal(after.delivering('u1')?.text, 'say a', 'kept in its record');
+  // Never there: ah after the restart puts it back first in line, as it would have before.
+  await after.confirmDeliveries([win()]);
+  assert.deepEqual(after.items('u1').map((i) => i.id), ['a', 'b']);
+  assert.equal(after.delivering('u1'), null, 'in one place');
+  // Its turn runs on for minutes: seen there, it isn't on its way any more.
+  await after.deliverDue([win()]);
+  assert.equal(after.delivering('u1')?.text, 'say a');
+  state.landed = true;
+  await after.confirmDeliveries([{ ...win(), status: 'busy' }]);
+  assert.equal(after.delivering('u1'), null);
 });
