@@ -45,7 +45,10 @@ window.addEventListener('keydown', confirmKey);
 // new build, once. A chunk still missing right after that reload is a real fault, and shows.
 // With the host out of reach the chunk isn't gone, the host is: no reload (it would land on
 // "Can't reach" and lose the page); the import fails where it was asked, and the page stays.
+// Vite says the same of an error thrown by what runs right after an import (`import(…).then(…)`):
+// that one is for whoever asked, and reloading would only take the page away.
 window.addEventListener('vite:preloadError', (e) => {
+  if (!isMissingChunk(e.payload)) return;
   const key = 'ah.chunkReload';
   try {
     if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 30_000) return;
@@ -73,7 +76,7 @@ import { whenIdle } from './idle.ts';
 import { loadMarkdown } from './Markdown.tsx';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
-import { isNetworkError } from './errors.ts';
+import { isMissingChunk, isNetworkError } from './errors.ts';
 import { loadMenus } from './AhMenu.tsx';
 import { loadCommandViews } from './shortcuts.tsx';
 
