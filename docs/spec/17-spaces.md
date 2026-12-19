@@ -146,7 +146,8 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   Inbox's menu, a project's block, Move to Space): it makes a Space, starts no session, and
   then shows it. From a project it's named after it and has it attached, and says how many of
   its running sessions join and which Space it leaves, if any. A name that's taken is refused
-  with **Open <name>**, so pressing it twice never makes two.
+  with **Open <name>**, so pressing it twice never makes two. On a host from before Spaces
+  the app's New Space starts a session in a new folder, titled *New Project*.
 - **The sidebar** lists **Spaces** (the empty ones too; *None yet* when there are none), then
   **Projects**: the folders that sessions in no Space run in. A project's block has **Make
   <name> a Space**, and no Space's page behind its name. A Space and a project of the same name

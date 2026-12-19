@@ -54,6 +54,11 @@ final class SceneModel {
     }
 
     /// Jump straight to a Space's Portal in the Inbox (from a sidebar header or session header).
+    /// New Space makes a Space (SPC-6). A host from before them has folders only: a session in a new one.
+    static func newSpaceSheet(on state: HubStateDTO?) -> Sheet {
+        state?.supports("spaces") == true ? .newSpace() : .newSession(NewSessionContext(project: true))
+    }
+
     func openSpace(_ project: InboxProject) {
         inboxProject = project
         show(.inbox)
@@ -249,8 +254,8 @@ final class SceneModel {
         case subagents(String)
         /// What a session committed, each opening its review (by the session's key).
         case commits(String)
-        /// A plain Space on the hub (`features.spaces`, docs/spec/17-spaces.md).
-        case newSpace
+        /// A Space on the hub (`features.spaces`, docs/spec/17-spaces.md), from this project when one is given.
+        case newSpace(project: String? = nil)
         /// A Space's settings: preferences, memory, Remove.
         case spaceSettings(InboxProject)
         /// Start a Chief of Staff session for a Space (`features.supervision`).
@@ -1537,7 +1542,7 @@ final class SceneModel {
         case "switcher": switcher = switcher == nil ? SwitcherState() : nil
         // From an Inbox narrowed to one project, in that project; else beside the focused session.
         case "new-session": beginNewSession(inboxNewSession ?? NewSessionContext(cwd: s?.row?.dto.projectPath, host: s?.row.map { $0.isLocal ? nil : $0.host } ?? nil))
-        case "new-project": sheet = .newSession(NewSessionContext(project: true))
+        case "new-project": sheet = Self.newSpaceSheet(on: hub?.state(host: nil))
         case "toggle-sidebar": workspace.sidebarVisible.toggle()
         case "cycle-prev": cycle(-1)
         case "cycle-next": cycle(1)

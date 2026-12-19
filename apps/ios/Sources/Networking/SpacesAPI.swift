@@ -243,6 +243,12 @@ extension APIClient {
         return out.space
     }
 
+    /// Another name for a Space (`spaces` 4, SPC-2); its folder keeps the one it was made with.
+    func renameSpace(_ name: String, to new: String) async throws -> SpaceDTO {
+        let out: SpaceCreatedDTO = try await call("PUT", "/api/spaces/\(Self.enc(name))/name", json: ["name": new])
+        return out.space
+    }
+
     func removeSpace(_ name: String) async throws -> RemovedSpaceDTO {
         let out: SpaceRemovedDTO = try await call("POST", "/api/spaces/remove", json: ["name": name])
         return out.removed

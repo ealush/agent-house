@@ -489,7 +489,7 @@ struct InboxTitle: View {
             // The shown Space's settings and Chief are its own menu's, in the bar.
             if hub.state(host: nil)?.supports("spaces") == true {
                 Section {
-                    Button("New Space…", systemImage: "plus") { scene.sheet = .newSpace }
+                    Button("New Space…", systemImage: "plus") { scene.sheet = .newSpace() }
                 }
             }
         } label: {
@@ -1031,6 +1031,9 @@ private struct GroupHeader: View {
                 if !hub.multiHost, let lead = section.rows.first {
                     if lead.hostPlacesSpaces && lead.spaceName == nil {
                         Button("Show \(InboxProject.outsideTitle)", systemImage: "tray") { scene.openSpace(.outside) }
+                        if lead.isLocal, !lead.dto.projectPath.isEmpty {
+                            Button("Make \(section.id) a Space…", systemImage: "square.stack.3d.up.badge.automatic") { scene.sheet = .newSpace(project: lead.dto.projectPath) }
+                        }
                     } else {
                         Button("Open Space Portal", systemImage: "square.grid.2x2") {
                             scene.openSpace(InboxProject(host: lead.host, name: section.id))
@@ -1535,6 +1538,12 @@ struct MoveToSpaceMenu: View {
                     Label("No Space", systemImage: current == nil ? "checkmark" : "tray")
                 }
                 .disabled(current == nil)
+            }
+            // New Space is made on the hub.
+            if row.isLocal {
+                Section {
+                    Button("New Space…", systemImage: "plus") { scene.sheet = .newSpace(project: row.dto.projectPath.isEmpty ? nil : row.dto.projectPath) }
+                }
             }
         }
         .accessibilityIdentifier("move-to-space")

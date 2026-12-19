@@ -9,9 +9,13 @@ private func closeButton(_ scene: SceneModel) -> some ToolbarContent {
 }
 
 /// New Space: a name, the projects to attach (`spaces` 3), and optionally the preferences every
-/// agent in it reads. On the hub.
+/// agent in it reads. On the hub. From a `project`, it's named after it and has it attached. It
+/// starts no session; a name that's taken offers the Space that has it.
 struct NewSpaceSheet: View {
     let scene: SceneModel
+    var project: String? = nil
+    /// The Space that already has the name asked for.
+    @State private var taken: String?
     @State private var name = ""
     @State private var preferences = ""
     @State private var projects: [String] = []
@@ -32,13 +36,25 @@ struct NewSpaceSheet: View {
         let listed = hub.knownProjects(host: host)
         return listed + projects.filter { !listed.contains($0) }
     }
+    /// The sessions running now in the projects attached here, which are in no Space yet.
+    private var joining: Int {
+        guard let hub = scene.hub else { return 0 }
+        return hub.rows.filter { row in
+            row.isLocal && row.spaceName == nil && projects.contains { SpacePlacement.short($0, home: home) == SpacePlacement.short(row.dto.projectPath, home: home) }
+        }.count
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let error { Banner(text: error, tone: .error).formBanner() }
+                if let taken {
+                    Button("Open \(taken)", systemImage: "square.stack.3d.up") { open(taken) }
+                        .accessibilityIdentifier("space-open-taken")
+                }
                 Section {
                     TextField("Trips", text: $name)
+                        .onChange(of: name) { taken = nil }
                         .focused($nameFocused)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
@@ -72,7 +88,7 @@ struct NewSpaceSheet: View {
                     } header: {
                         Text("Projects")
                     } footer: {
-                        Text("A session you start in one of these is in this Space. A project is in one Space at most: one attached elsewhere moves here. You can change them later, and put any session in a Space by hand.")
+                        Text((joining > 0 ? (joining == 1 ? "1 session running there joins it. " : "\(joining) sessions running there join it. ") : "") + "A session you start in one of these is in this Space. A project is in one Space at most: one attached elsewhere moves here. You can change them later, and put any session in a Space by hand.")
                     }
                 }
                 Section {
@@ -98,7 +114,12 @@ struct NewSpaceSheet: View {
                         .accessibilityIdentifier("space-create")
                 }
             }
-            .onAppear { nameFocused = true }
+            .onAppear {
+                nameFocused = true
+                guard attaches, projects.isEmpty, let project else { return }
+                projects = SpacePlacement.attaching(project, to: [])
+                if name.isEmpty { name = SpacePlacement.name(project) }
+            }
             .alert("Attach a Folder", isPresented: $typingProject) {
                 TextField("~/code/project", text: $typedProject)
                     .textInputAutocapitalization(.never)
@@ -118,11 +139,22 @@ struct NewSpaceSheet: View {
         do {
             let made = try await hub.api.createSpace(name.trimmingCharacters(in: .whitespaces), preferences: preferences, projects: attaches ? projects : nil)
             hub.spaces.reload(host: host, client: hub.api)
-            scene.inboxProject = InboxProject(host: host, name: made.name)
-            scene.sheet = nil
+            hub.refresh(host: nil)
+            open(made.name)
         } catch {
-            self.error = APIError.wrap(error).message
+            let refused = APIError.wrap(error)
+            self.error = refused.message
+            guard case .conflict = refused else { return }
+            let asked = name.trimmingCharacters(in: .whitespaces)
+            taken = (try? await hub.api.spaces())?.spaces.first { $0.kind == .space && $0.name.caseInsensitiveCompare(asked) == .orderedSame }?.name
         }
+    }
+
+    /// The Inbox, showing that Space: where it's been made, or was already.
+    private func open(_ name: String) {
+        guard let host = scene.hub?.hostname else { return }
+        scene.sheet = nil
+        scene.openSpace(InboxProject(host: host, name: name))
     }
 }
 
@@ -134,6 +166,8 @@ struct SpaceSettingsSheet: View {
     @State private var opened: String?
     @State private var drafts: [String: String] = [:]
     @State private var newFile = ""
+    /// The Space's name as it's being typed; nil: as it is.
+    @State private var title: String?
     @State private var asking: SpaceDTO?
     @State private var deleting: String?
     @Environment(\.theme) private var theme
@@ -168,6 +202,20 @@ struct SpaceSettingsSheet: View {
     private func content(_ space: SpaceDTO, _ model: SpaceSettingsModel) -> some View {
         Form {
             if let error = model.error { Banner(text: error, tone: .error).formBanner() }
+            if space.kind == .space, scene.hub?.state(host: hostParam)?.supports("spaces", version: 4) == true {
+                Section {
+                    TextField("Name", text: Binding(get: { title ?? space.name }, set: { title = $0 }))
+                        .textInputAutocapitalization(.words)
+                        .accessibilityIdentifier("space-settings-name")
+                    Button("Rename") { Task { await rename(model) } }
+                        .disabled(model.busy || typedName.isEmpty || typedName == space.name)
+                        .accessibilityIdentifier("space-rename")
+                } header: {
+                    Text("Name")
+                } footer: {
+                    Text("Its folder keeps its first name, so nothing working in it is disturbed.")
+                }
+            }
             Section {
                 LabeledContent("Kind", value: space.kind.label)
                 if let path = space.path { LabeledContent("Folder") { Text(path + (space.exists ? "" : " (gone)")).font(.ahMono(.callout)).foregroundStyle(theme.muted) } }
@@ -284,6 +332,16 @@ struct SpaceSettingsSheet: View {
         }
     }
 
+    private var typedName: String { (title ?? project.name).trimmingCharacters(in: .whitespaces) }
+
+    private func rename(_ model: SpaceSettingsModel) async {
+        guard let name = await model.rename(to: typedName), let hub = scene.hub else { return }
+        hub.spaces.reload(host: project.host, client: hub.client(host: hostParam))
+        hub.refresh(host: hostParam)
+        scene.sheet = nil
+        scene.openSpace(InboxProject(host: project.host, name: name))
+    }
+
     private func addFile(_ model: SpaceSettingsModel) {
         let typed = newFile
         Task {
@@ -310,7 +368,7 @@ struct SpacesSection: View {
             if let list = model.list {
                 Section {
                     if model.plain.isEmpty {
-                        Text("No plain Spaces yet. Make one from the Inbox’s title.").foregroundStyle(theme.muted)
+                        Text("No Spaces yet. Make one from the Inbox’s title.").foregroundStyle(theme.muted)
                     } else {
                         ForEach(model.plain) { s in
                             LabeledContent(s.name, value: s.conversations == 1 ? "1 conversation" : "\(s.conversations) conversations")
@@ -319,7 +377,7 @@ struct SpacesSection: View {
                 } header: {
                     Text("Spaces")
                 } footer: {
-                    Text("A Space is where sessions belong: a repository, a folder, or a plain Space whose agents share its preferences and memory. Plain Spaces are folders in \(list.root) (spaces.root in the host’s config).")
+                    Text("A Space is one you make, for the sessions about one thing: its agents share its preferences and memory. The folders they work in are projects, which you can attach to it. Spaces are folders in \(list.root) (spaces.root in the host’s config).")
                 }
                 Section {
                     if list.removed.isEmpty {
