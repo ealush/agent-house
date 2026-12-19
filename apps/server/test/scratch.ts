@@ -14,6 +14,9 @@ import { join } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(), 'ah-unit-'));
 process.env.TMPDIR = dir;
 export const scratch = dir;
+// A host's `gh` leaves a process of its own behind to report its use, which writes under the host's
+// state folder: after the run had removed it, now and then, and so made it again.
+process.env.GH_TELEMETRY = 'false';
 
 const teardowns: (() => void)[] = [];
 /**

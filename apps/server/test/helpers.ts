@@ -110,6 +110,10 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   mkdirSync(files, { recursive: true });
   mkdirSync(join(dir, 'home'), { recursive: true });
   mkdirSync(join(dir, 'tmux'), { recursive: true, mode: 0o700 });
+  // A prompt of two characters, the same everywhere: the machine's own names the host and the
+  // folder, and where its length put a command's end in a row's last column, or wrapped the
+  // command just before a word a test looks for, that test failed on that machine only.
+  for (const f of ['.bashrc', '.bash_profile']) if (!existsSync(join(dir, 'home', f))) writeFileSync(join(dir, 'home', f), "PS1='$ '\n");
   writeFileSync(join(dir, 'config', 'ah', 'config.json'), JSON.stringify({ defaultSession: 'it', projectRoots: [files], files: { roots: [files] }, ...config }));
   const env: NodeJS.ProcessEnv = {
     ...process.env,

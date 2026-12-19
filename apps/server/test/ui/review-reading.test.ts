@@ -303,7 +303,8 @@ test('desktop: a diff line says what it is without colour: a sign you can see, a
   const added = diff.getByRole('button', { name: 'Added line 1: export const c = () => 2;' });
   await added.waitFor({ timeout: 20_000 });
   // A sign beside each changed line, the way a patch writes it.
-  assert.equal(await removed.locator('.sign').innerText(), '−');
+  // (Read once drawn: a file's section is skipped, its text with it, until the frame after it's added.)
+  await until(async () => (await removed.locator('.sign').innerText()) === '−', 5000, 'the sign drawn');
   assert.equal(await added.locator('.sign').innerText(), '+');
   assert.equal(await diff.locator('.dl.pickable[tabindex="0"]').count(), 1, 'one Tab stop for the file; the arrows move between its lines');
   if (shots) await page.screenshot({ path: join(shots, 'desktop-diff-signs-forced-colors.png') });

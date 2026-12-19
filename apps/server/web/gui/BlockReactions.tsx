@@ -39,7 +39,14 @@ function endOf(block: HTMLElement): { x: number; top: number; bottom: number; wi
 function actsAt(block: HTMLElement, scroller: HTMLElement): { left: number; top: number } {
   const room = scroller.getBoundingClientRect().right - 8;
   const end = endOf(block);
-  if (end.wide) return { left: Math.min(end.x, room) - ACTS.w - GAP, top: end.bottom - ACTS.h - GAP };
+  if (end.wide) {
+    const at = { left: Math.min(end.x, room) - ACTS.w - GAP, top: end.bottom - ACTS.h - GAP };
+    // A line or two of code has its own buttons in that corner (Send to terminal, Copy): beside
+    // them, never over them, or a press on one lands on Quote.
+    const own = [...(block.closest('.code-snippet')?.querySelectorAll('.code-copy, .code-run') ?? [])].map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0);
+    if (own.some((b) => b.bottom > at.top && b.top < at.top + ACTS.h)) at.left = Math.min(at.left, ...own.map((b) => b.left - ACTS.w - GAP));
+    return at;
+  }
   if (end.x + GAP + ACTS.w <= room) return { left: end.x + GAP, top: (end.top + end.bottom) / 2 - ACTS.h / 2 };
   const box = block.getBoundingClientRect();
   return { left: Math.min(box.right, room) - ACTS.w, top: box.top - ACTS.h / 2 };

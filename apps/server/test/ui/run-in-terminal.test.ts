@@ -26,8 +26,9 @@ before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-run-'));
   const fixture = fileURLToPath(new URL('../fixtures/transcript-agent.js', import.meta.url));
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -63,6 +64,28 @@ async function open(options: BrowserContextOptions) {
   await page.getByText('snippets-ran').first().waitFor({ timeout: 20_000 });
   return { ctx, page, errors };
 }
+
+test('desktop: over a line of code, its own buttons stay clear of Quote and React', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  const sh = page.locator('.code-snippet', { has: page.locator('code.language-sh') });
+  await sh.hover();
+  await page.locator('.block-acts').waitFor();
+  // What a press in the middle of each button lands on.
+  const pressed = (button: import('playwright-core').Locator) =>
+    button.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('button')?.getAttribute('aria-label');
+    });
+  for (const [name, button] of [
+    ['Send to terminal', sh.locator('.code-run')],
+    ['Copy code', sh.locator('.code-copy')],
+    ['Quote in Reply', page.locator('.block-acts .block-act').first()],
+    ['React', page.locator('.block-acts .block-act').last()],
+  ] as const) assert.equal(await pressed(button), name);
+  if (shots) await page.screenshot({ path: join(shots, 'line-of-code.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 
 test('desktop: Send to terminal runs beside the conversation, reuses its attachment, and adds no session', { skip, timeout: 90_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
