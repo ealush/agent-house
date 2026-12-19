@@ -296,12 +296,12 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.send(Self.main, ["/stream 200"])
         open(Self.main)
         focusComposer()
-        let rest = box.frame
+        let rest = dock.frame
         let before = transcriptWords()
         for word in ["streaming", "under", "the", "box", "while", "typing", "a", "few", "words"] {
             composer.typeText(word + " ")
             settle(0.6)
-            XCTAssertEqual(box.frame.maxY, rest.maxY, accuracy: 1, "the box moved while the transcript streamed")
+            XCTAssertEqual(dock.frame.maxY, rest.maxY, accuracy: 1, "the box moved while the transcript streamed")
         }
         assertBarOnKeyboard("typed while streaming")
         // Following the turn: what's in view moved on, and the transcript is held at its end.
@@ -440,13 +440,13 @@ final class ConversationLayoutUITests: XCTestCase {
         try await host.send(Self.main, ["/burst 400"])
         open(Self.main)
         focusComposer()
-        let rest = box.frame
+        let rest = dock.frame
         let typed = "every key lands while it streams"
         for character in typed {
             composer.typeText(String(character))
         }
         XCTAssertEqual(composer.value as? String, typed, "keystrokes were lost while the transcript streamed fast")
-        XCTAssertEqual(box.frame.maxY, rest.maxY, accuracy: 1, "the box moved under fast streaming")
+        XCTAssertEqual(dock.frame.maxY, rest.maxY, accuracy: 1, "the box moved under fast streaming")
         for sample in 1...4 {
             assertTranscriptDrawn("burst \(sample)")
             settle(0.5)
@@ -857,8 +857,9 @@ final class ConversationLayoutUITests: XCTestCase {
         open(Self.main)
         settle(2)
         keyboardDown()
+        // The middle of "invalidation": nearer its start, the tap picked the word before it.
         let words = try XCTUnwrap(shownWords("Blocking: "), "no reply with paragraphs on screen to select")
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.04)).doubleTap()
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
         let handle = app.descendants(matching: .any)["selection-end"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a double tap on a word showed no handles")
         let target = words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
@@ -871,7 +872,7 @@ final class ConversationLayoutUITests: XCTestCase {
         words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         XCTAssertTrue(handle.waitForNonExistence(timeout: 5), "a tap away left the words selected")
         // Again, and quoted: the words reach into the second paragraph.
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.04)).doubleTap()
+        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a second double tap showed no handles")
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
         settle(1)
@@ -1117,11 +1118,11 @@ final class ConversationLayoutUITests: XCTestCase {
         openSettings()
         XCTAssertTrue(subagentsChip.waitForExistence(timeout: 20), "no Subagents chip")
         focusComposer()
-        let rest = box.frame
+        let rest = dock.frame
         let typed = "subagents keep working while I type this"
         for character in typed { composer.typeText(String(character)) }
         XCTAssertEqual(composer.value as? String, typed, "keystrokes were lost while subagents reported")
-        XCTAssertEqual(box.frame.maxY, rest.maxY, accuracy: 1, "the box moved while subagents reported")
+        XCTAssertEqual(dock.frame.maxY, rest.maxY, accuracy: 1, "the box moved while subagents reported")
         assertBarOnKeyboard("typing with subagents")
         clearDraft()
     }
@@ -1149,7 +1150,11 @@ final class ConversationLayoutUITests: XCTestCase {
     private var tray: XCUIElement { app.descendants(matching: .any)["queue-tray"] }
     private var transcript: XCUIElement { app.collectionViews["transcript"] }
     /// The box itself: the text field's frame stands for it (the box is a few points around it).
+    /// Its words. (Whether the box holds still is the dock's to say: with a second line the words
+    /// stand lower in it, though its edges haven't moved.)
     private var box: XCUIElement { composer }
+    /// Where the conversation ends: the box's bar, or a read-only subagent's, which stands in its place.
+    private var barTop: CGFloat { (dock.exists ? dock : app.descendants(matching: .any)["subagent-footer"]).frame.minY }
     private var keyboard: XCUIElement { app.keyboards.firstMatch }
     private var keyboardUp: Bool { keyboard.exists && keyboard.frame.height > 60 }
     private var keyboardOnScreen: Bool { keyboardUp && keyboard.frame.minY < window.maxY - 1 }
@@ -1313,7 +1318,7 @@ final class ConversationLayoutUITests: XCTestCase {
     /// The transcript between the top bar and the composer is drawn: the screenshot has text in it,
     /// not one flat color (a blank transcript still lists its rows to accessibility).
     private func assertTranscriptDrawn(_ when: String, minimumHeight: CGFloat = 60, file: StaticString = #filePath, line: UInt = #line) {
-        let top = topEdge, bottom = dock.frame.minY
+        let top = topEdge, bottom = barTop
         XCTAssertGreaterThanOrEqual(bottom - top, minimumHeight, "\(when): the transcript has \(bottom - top) pt", file: file, line: line)
         guard bottom - top >= 20 else { return }
         let shot = XCUIScreen.main.screenshot()
@@ -1325,7 +1330,7 @@ final class ConversationLayoutUITests: XCTestCase {
 
     /// Text rows of the transcript in view, top to bottom.
     private func transcriptTexts() -> [XCUIElement] {
-        let top = topEdge, bottom = dock.frame.minY
+        let top = topEdge, bottom = barTop
         return transcript.staticTexts.allElementsBoundByIndex
             .filter { $0.exists && $0.frame.minY > top + 2 && $0.frame.maxY < bottom - 2 && !$0.label.isEmpty }
             .sorted { $0.frame.minY < $1.frame.minY }
@@ -1336,11 +1341,21 @@ final class ConversationLayoutUITests: XCTestCase {
     /// are its value). With the keyboard up the view is a few lines tall, and often it holds only
     /// steps and prose: counting texts alone, it said nothing before or after.
     private func transcriptWords() -> [String] {
-        let top = topEdge, bottom = dock.frame.minY
-        let inView = { (e: XCUIElement) in e.exists && e.frame.minY > top + 2 && e.frame.maxY < bottom - 2 }
-        let said = transcript.staticTexts.allElementsBoundByIndex.filter(inView).map { ($0.frame.minY, $0.label) }
-            + transcript.buttons.allElementsBoundByIndex.filter(inView).map { ($0.frame.minY, $0.label) }
-            + transcript.textViews.allElementsBoundByIndex.filter(inView).map { ($0.frame.minY, $0.value as? String ?? "") }
+        let top = topEdge, bottom = barTop
+        // Read in one go: asked for one at a time, they took minutes as the turn wrote more of them.
+        guard let root = try? transcript.snapshot() else { return [] }
+        var said: [(CGFloat, String)] = []
+        func walk(_ e: any XCUIElementSnapshot) {
+            if e.frame.minY > top + 2, e.frame.maxY < bottom - 2 {
+                switch e.elementType {
+                case .staticText, .button: said.append((e.frame.minY, e.label))
+                case .textView: said.append((e.frame.minY, e.value as? String ?? ""))
+                default: break
+                }
+            }
+            e.children.forEach(walk)
+        }
+        walk(root)
         return said.filter { !$0.1.isEmpty }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
