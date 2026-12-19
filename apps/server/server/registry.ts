@@ -18,7 +18,10 @@ export type StartUndo = { id: string; before: SessionRecord | undefined; wrote: 
 
 export type SessionRecord = {
   id: string;
+  /** The host's name when last seen: a label. */
   host: string;
+  /** The host it runs on (Host.id). Absent only before the registry has loaded: this one. */
+  hostId?: string;
   /** Preset id (claude, codex, shell, …). */
   harness: string;
   /** The harness's own conversation id (from hooks or discovery). Enables exact resume. */
@@ -91,6 +94,7 @@ function toRow(r: SessionRecord) {
   return {
     uid: r.id,
     host: r.host,
+    hostId: r.hostId ?? null,
     title: r.title,
     harness: r.harness,
     harnessId: r.harnessId ?? null,
@@ -111,6 +115,7 @@ function toRow(r: SessionRecord) {
 function fromRow(row: {
   uid: string;
   host: string;
+  hostId: string | null;
   title: string;
   harness: string;
   harnessId: string | null;
@@ -138,6 +143,7 @@ function fromRow(row: {
   return {
     id: row.uid,
     host: row.host,
+    hostId: row.hostId ?? undefined,
     title: row.title,
     harness: row.harness,
     harnessId: row.harnessId ?? undefined,
@@ -165,6 +171,7 @@ export class Registry {
   private loaded: Promise<void> | null = null;
   private db: PrismaClient;
   private dbPath: string;
+  private self: string | undefined;
   /** Told when a running session is found gone, with its last status (recovery: did it die mid-turn?). */
   onEnd: ((r: SessionRecord, lastStatus: string) => void) | null = null;
 
@@ -181,12 +188,28 @@ export class Registry {
    * load lands win over stored rows.
    */
   load(): Promise<void> {
-    return (this.loaded ??= this.db.session.findMany().then((rows) => {
+    return (this.loaded ??= (async () => {
+      const self = await localHost(this.db);
+      // Sessions from before hosts had ids ran here.
+      await this.db.session.updateMany({ where: { hostId: null }, data: { hostId: self } });
+      const rows = await this.db.session.findMany();
+      this.self = self;
+      for (const r of this.records.values()) r.hostId ??= self;
       for (const row of rows) {
         if (!this.records.has(row.uid)) this.records.set(row.uid, fromRow(row));
         if (!this.saved.has(row.uid)) this.saved.set(row.uid, JSON.stringify(toRow(fromRow(row))));
       }
-    }));
+    })());
+  }
+
+  /** This host's id, once loaded. */
+  get hostId(): string | null {
+    return this.self ?? null;
+  }
+
+  /** Whether a session runs on this machine: its folder, window and transcript are here. */
+  isLocal(r: Pick<SessionRecord, 'hostId'>): boolean {
+    return !r.hostId || r.hostId === this.self;
   }
 
   static newId(): string {
@@ -215,7 +238,16 @@ export class Registry {
     return this.records.get(id);
   }
 
+  /**
+   * The sessions of this machine. What reads a session's folder, window or transcript asks for
+   * these: the same path on another host is another folder.
+   */
   all(): SessionRecord[] {
+    return [...this.records.values()].filter((r) => this.isLocal(r));
+  }
+
+  /** Every session, on any host: for what names sessions or ranks them (supervision, order, refs). */
+  everywhere(): SessionRecord[] {
     return [...this.records.values()];
   }
 
@@ -225,6 +257,7 @@ export class Registry {
     const next: SessionRecord = {
       id,
       host: hostName(),
+      hostId: this.self,
       harness: f.harness,
       harnessId: f.harnessId || (prev?.harness === f.harness ? prev.harnessId : undefined),
       cwd: f.cwd,
@@ -270,6 +303,7 @@ export class Registry {
     this.records.set(id, {
       id,
       host: hostName(),
+      hostId: this.self,
       harness: f.harness,
       harnessId: f.newConversation ? undefined : (f.harnessId ?? prev?.harnessId),
       cwd: f.cwd,
@@ -336,7 +370,7 @@ export class Registry {
       }
       // And the fields it set (the record it made from scratch otherwise stays as it is now).
       const restored: Record<string, unknown> = { ...now, meta: withQueue(meta) };
-      for (const k of ['lifecycle', 'status', 'tmux', 'pendingResume', 'endedAt', 'lastActivityAt', 'createdAt', 'cwd', 'title', 'harnessId', 'model', 'exitCode', 'host'] as const) {
+      for (const k of ['lifecycle', 'status', 'tmux', 'pendingResume', 'endedAt', 'lastActivityAt', 'createdAt', 'cwd', 'title', 'harnessId', 'model', 'exitCode', 'host', 'hostId'] as const) {
         if (k in undo.before) restored[k] = undo.before[k];
         else delete restored[k];
       }
@@ -374,7 +408,7 @@ export class Registry {
     const r = this.records.get(id);
     if (!r?.harnessId) return moved;
     for (const other of this.records.values()) {
-      if (other.id === id || other.harness !== r.harness || other.harnessId !== r.harnessId) continue;
+      if (other.id === id || other.hostId !== r.hostId || other.harness !== r.harness || other.harnessId !== r.harnessId) continue;
       const queued = other.meta['ah.queue'] as unknown[] | undefined;
       if (queued?.length) {
         r.meta['ah.queue'] = [...((r.meta['ah.queue'] as unknown[]) ?? []), ...queued];
@@ -406,7 +440,7 @@ export class Registry {
    */
   restore(r: SessionRecord): boolean {
     if (this.records.has(r.id)) return false;
-    this.records.set(r.id, { ...r, host: hostName(), lifecycle: 'ended', status: 'ended', tmux: undefined, pendingResume: false });
+    this.records.set(r.id, { ...r, host: hostName(), hostId: this.self, lifecycle: 'ended', status: 'ended', tmux: undefined, pendingResume: false });
     this.removed.delete(r.id);
     this.dirty = true;
     this.flush();
@@ -446,13 +480,13 @@ export class Registry {
     this.flush();
   }
 
-  /** Marks running records that are no longer in tmux as ended. Starting ones get a grace period. */
+  /** Marks this host's running records that are no longer in tmux as ended. Starting ones get a grace period. */
   reconcile(alive: Set<string>) {
     const t = now();
     for (const r of this.records.values()) {
       const running = r.lifecycle === 'live' || r.lifecycle === 'starting';
       const grace = r.lifecycle === 'starting' && t - r.lastActivityAt < 10;
-      if (running && r.host === hostName() && !alive.has(r.id) && !grace) {
+      if (running && this.isLocal(r) && !alive.has(r.id) && !grace) {
         const last = r.status;
         r.lifecycle = 'ended';
         r.status = 'ended';
@@ -553,6 +587,18 @@ export class Registry {
       await this.db.$transaction(records.map((r) => this.db.session.upsert({ where: { uid: r.uid }, create: r, update: r })));
     }
   }
+}
+
+/** This host's id in `db`, made the first time it's asked for; its row's name follows the machine's. */
+async function localHost(db: PrismaClient): Promise<string> {
+  const row = await db.host.findFirst({ where: { kind: 'local' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  if (!row) {
+    const id = randomUUID();
+    await db.host.create({ data: { id, kind: 'local', name: hostName(), createdAt: now() } });
+    return id;
+  }
+  if (row.name !== hostName()) await db.host.update({ where: { id: row.id }, data: { name: hostName() } });
+  return row.id;
 }
 
 function key(r: SessionRecord): string {

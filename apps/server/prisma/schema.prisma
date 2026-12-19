@@ -23,9 +23,20 @@ datasource db {
   provider = "sqlite"
 }
 
+// A machine sessions run on (server/hosts, docs/spec/20-one-house.md). `id` is random, made once
+// and never changed; `name` is a label. One row of kind "local" is this machine.
+model Host {
+  id        String @id
+  kind      String @default("local")
+  name      String @default("")
+  createdAt Int    @default(0)
+}
+
 model Session {
   uid            String  @id
+  // The host's name when last seen: a label. `hostId` says where it runs (Host.id).
   host           String  @default("")
+  hostId         String?
   title          String  @default("")
   harness        String  @default("")
   harnessId      String?
