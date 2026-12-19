@@ -18,6 +18,7 @@ import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
 import { useFeed } from './useFeed.ts';
+import { useTurn, type Turn } from '../turn.ts';
 import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
 import { ItemView, PartView, UserParts, UserText, sameResults } from './router.tsx';
@@ -293,28 +294,44 @@ function activity(detail: string | null): 'command' | 'files' | 'generic' {
   return 'generic';
 }
 
-/** "Working · 1:12 · Editing src/x.ts": how long this turn has run, and what it's doing when hooks say. */
-function Working({ detail }: { detail: string | null }) {
-  const since = useRef(Date.now());
+/** 12s, 1:12, 1:02:09. */
+const elapsed = (s: number) => {
+  const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, String(s % 60).padStart(2, '0')];
+  return s < 60 ? `${s}s` : h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+
+/**
+ * "Working · 1:12 · Editing src/x.ts": how long this turn has run, by the host's clock, and what it's
+ * doing when hooks say. Its turn over and agents it started still at it, that: a message goes in now.
+ */
+function Working({ turn, detail }: { turn: Extract<Turn, { kind: 'working' | 'background' }>; detail: string | null }) {
   const [, tick] = useState(0);
+  const running = turn.kind === 'working';
   useEffect(() => {
+    if (!running) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
-  }, []);
-  const s = Math.floor((Date.now() - since.current) / 1000);
-  const elapsed = s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, [running]);
+  // Never back: the send's own moment, then the host's word for it, can be a second apart.
+  const most = useRef({ since: 0, s: 0 });
+  let s = 0;
+  if (running) {
+    s = Math.max(0, Math.floor((Date.now() - turn.since) / 1000));
+    if (Math.abs(most.current.since - turn.since) < 5000) s = Math.max(s, most.current.s);
+    most.current = { since: turn.since, s };
+  }
   return (
     // Not a live region: its clock would be read out every second (GuiSurface's status says it once).
-    <div className="working">
-      <span className={`activity ${activity(detail)}`} aria-hidden>
+    <div className={`working ${turn.kind}`}>
+      <span className={`activity ${running ? activity(detail) : 'generic'}`} aria-hidden>
         <i />
         <i />
         <i />
       </span>
-      <span className="working-label">Working · {elapsed}</span>
+      <span className="working-label">{running ? `Working · ${elapsed(s)}` : `Working in the background · ${turn.agents} subagent${turn.agents === 1 ? '' : 's'}`}</span>
       {/* A heredoc or a chained script is many lines; its first says what it is. */}
-      {detail && <span className="working-detail mono" title={detail}>{detail.split('\n')[0].trim()}</span>}
-      <span className="working-hint">Esc stops</span>
+      {running && detail && <span className="working-detail mono" title={detail}>{detail.split('\n')[0].trim()}</span>}
+      <span className="working-hint">{running ? 'Esc stops' : 'You can send a message now'}</span>
     </div>
   );
 }
@@ -369,6 +386,7 @@ function Blank({ agent, project, recent, onResume, onStart }: { agent: string | 
 
 const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({ w, client, hidden, onAnswer, onReply, onUseTerminal, refresh, recent, onResume, snippetRun, onOpenSubagent, hostSessions, onOpenSession }, ref) {
   const { state, loadOlder, loadingOlder } = useFeed(client, w.uid);
+  const turn = useTurn(w, w.uid);
   // What was already there when the conversation opened draws still; what arrives after rises in.
   const freshAfter = useRef<number | null>(null);
   if (freshAfter.current === null && state.entries.length) freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
@@ -518,14 +536,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       if (b.kind === 'user' || b.kind === 'from') asked = b.at;
       if (b.kind !== 'agent' || !asked) return;
       const next = blocks[i + 1];
-      const ended = next ? next.kind === 'user' || next.kind === 'from' : w.status !== 'busy' && w.status !== 'waiting';
+      const ended = next ? next.kind === 'user' || next.kind === 'from' : turn.kind === 'idle';
       if (!ended) return;
       const last = b.items.at(-1);
       const endedAt = (last && at.get(parseInt(last.key, 10))) || b.at;
       if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
     });
     return out;
-  }, [blocks, state.entries, w.status]);
+  }, [blocks, state.entries, turn.kind]);
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
@@ -870,7 +888,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     lastBlock.current = last;
     prevHeight.current = el.scrollHeight;
     prevFirst.current = first;
-  }, [shown, outgoing.length, w.status, hidden]);
+  }, [shown, outgoing.length, w.status, turn.kind, hidden]);
 
   // A message sent a moment ago from the box flies from where its words were to its place (SES-10): two
   // springs, across then up (the app's 0.28 s and 0.36 s), laid over its rise-in.
@@ -924,10 +942,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   }, [asked]);
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
-  const said = w.status === 'busy' ? 'Working' : '';
+  const said = turn.kind === 'working' ? 'Working' : '';
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
-  const blank = !!recent && !blocks.length && !outgoing.length && w.status === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
+  const blank = !!recent && !blocks.length && !outgoing.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
 
   // Staying at the bottom also holds when the space changes under the feed: the queue
   // tray or a phone keyboard shortens it, and a waiting call opens its diff after render.
@@ -1049,7 +1067,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   return (
     <GuiContext.Provider value={actions}>
       <AwaitingTool.Provider value={awaitingCall}>
-      <TurnLive.Provider value={w.status === 'busy' || w.status === 'waiting'}>
+      <TurnLive.Provider value={turn.kind === 'working' || turn.kind === 'waiting'}>
       <div className={`surface gui ${hidden ? 'hidden' : ''}`}>
         {/* What the session is doing, said once as it changes: there from the start, so it's heard. */}
         <div className="sr-only" role="status">
@@ -1135,7 +1153,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
                 <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} onReply={onReply} onUseTerminal={onUseTerminal} />
               </div>
             )}
-            {w.status === 'busy' && <Working detail={w.detail} />}
+            {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}
 
           </div>
         </div>

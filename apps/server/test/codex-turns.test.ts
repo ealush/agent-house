@@ -4,43 +4,45 @@
 // dialog, where its Enter approved the command and the words were lost.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
+import { codexHost, startCodexAh } from './codexHost.ts';
+import { cleanup, http, until, type Ah } from './helpers.ts';
 
-const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const APPROVAL = ['Would you like to (run|make|apply)'];
+type Host = ReturnType<typeof codexHost>;
+let host: Host;
 let ah: Ah;
 
+const win: Host['win'] = (uid) => host.win(uid);
+const send: Host['send'] = (uid, text) => host.send(uid, text);
+const said: Host['said'] = (uid) => host.said(uid);
+const settled: Host['settled'] = (uid, ms) => host.settled(uid, ms);
+const secondTurn: Host['secondTurn'] = () => host.secondTurn();
+
 before(async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
-  const bin = join(dir, 'bin');
-  mkdirSync(bin, { recursive: true });
-  copyFileSync(at('./fixtures/codex-tui.js'), join(bin, 'codex'));
-  chmodSync(join(bin, 'codex'), 0o755);
-  const command = `env AH_TEST_HOOK=${at('../bin/ah-hook.js')} CODEX_HOME=${join(dir, 'codex')} ${join(bin, 'codex')}`;
-  ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'codex', name: 'Codex', command, match: '^codex$', feed: 'codex', waitingPatterns: APPROVAL, approveKeys: ['y'], denyKeys: ['Escape'], interruptKeys: ['Escape'] }] }, dir);
+  ah = await startCodexAh();
+  host = codexHost(ah);
 });
 after(() => cleanup(ah));
 
-const win = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-const send = async (uid: string, text: string) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json();
-const said = async (uid: string) => {
-  const page = (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=50`)).json();
-  return (page.entries ?? []).filter((e: any) => e.role === 'user').map((e: any) => e.parts.map((p: any) => p.text ?? '').join(''));
-};
-const settled = (uid: string, ms = 15_000) => until(async () => ['attention', 'idle'].includes((await win(uid)).status), ms);
-
-/** A session past its first turn: what every turn here comes after. */
-async function secondTurn(): Promise<string> {
-  const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'codex', cwd: join(ah.dir, 'files') } })).json();
-  await send(uid, 'hello');
-  await until(async () => (await said(uid)).includes('hello') && ['attention', 'idle'].includes((await win(uid)).status), 20_000);
-  // Past the grace a send gets, and its title's thread has ended too.
-  await new Promise((r) => setTimeout(r, 5500));
-  return uid;
+/** A window each time pages are told of it (the state stream), until the returned function is called. */
+function watchWindow(uid: string, seen: (w: any) => void): () => void {
+  let buf = '';
+  const req = request({ host: '127.0.0.1', port: ah.port, path: '/api/events', headers: { host: `localhost:${ah.port}` } }, (res) => {
+    res.setEncoding('utf8');
+    res.on('data', (d) => {
+      buf += d;
+      for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
+        const data = /^data: (.*)$/m.exec(buf.slice(0, i))?.[1];
+        const w = data && JSON.parse(data).windows?.find((x: any) => x.uid === uid);
+        if (w) seen(w);
+      }
+    });
+  });
+  req.on('error', () => {});
+  req.end();
+  return () => req.destroy();
 }
 
 /** Every status it had, as it changed, while `fn` ran. */
@@ -121,6 +123,32 @@ describe('turns after the first', { concurrency: true }, () => {
     await until(async () => (await win(uid)).subagents?.active === 1, 10_000);
     await until(async () => ['attention', 'idle'].includes((await win(uid)).status) && (await win(uid)).subagents?.active === 1, 10_000);
     await until(async () => (await win(uid)).subagents?.active === 0, 15_000);
+  });
+
+  test('a message said to be on its way is said with its turn: working, and since when', async () => {
+    const uid = await secondTurn();
+    // Every word of it as pages are told, not a look now and then: it's on its way for a moment only.
+    const told: any[] = [];
+    const stop = watchWindow(uid, (w) => told.push(w));
+    await until(() => told.length, 10_000, 'the stream');
+    await send(uid, 'slow 2');
+    const first = await until(() => told.find((w) => w.delivering), 20_000, 'on its way');
+    stop();
+    assert.deepEqual({ status: first.status, clock: typeof first.turnSince }, { status: 'busy', clock: 'number' });
+  });
+
+  test("a turn's clock runs from its message to its end, through a question", async () => {
+    const uid = await secondTurn();
+    assert.equal((await win(uid)).turnSince, null);
+    const before = Math.floor(Date.now() / 1000);
+    await send(uid, 'escalate');
+    await until(async () => (await win(uid)).turnSince, 3000);
+    const since = (await win(uid)).turnSince;
+    assert.ok(since >= before && since <= before + 3, `${since} is when it was sent (${before})`);
+    await until(async () => (await win(uid)).status === 'waiting', 10_000);
+    assert.equal((await win(uid)).turnSince, since);
+    await http(ah, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'deny' } });
+    await until(async () => (await win(uid)).turnSince === null, 20_000);
   });
 
   // What you sent is always somewhere you can see, whatever becomes of it: waiting in the queue, on

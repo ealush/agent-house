@@ -35,6 +35,7 @@
     "spaces": 3,
     "checkouts": 1,
     "unsent": 2,
+    "turnClock": 1,
     "logging": 1,
     "media": 1,
     "sessionForward": 1,

@@ -12,7 +12,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { startAh, cleanup, http, until } from './helpers.ts';
+import { launch, say, startBed, windows } from './fake-agents.ts';
+import { startAh, cleanup, http, until, type Ah } from './helpers.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/transcript-agent.js', import.meta.url));
 
@@ -24,7 +25,7 @@ const host = () =>
     presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture}`, match: '^node$', feed: 'claude' }],
   });
 
-const interrupted = async (ah: Awaited<ReturnType<typeof host>>, uid: string) => {
+const interrupted = async (ah: Ah, uid: string) => {
   const item = await until(async () => (await http(ah, 'GET', '/api/state')).json().history.find((h: any) => h.ref === uid && h.interrupted), 10000, 'interrupted');
   assert.equal(item.interrupted.cause, 'window');
   assert.equal(item.interrupted.midTurn, true);
@@ -58,6 +59,42 @@ test('a window closed as a message goes in, before ah reads the window again, is
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'HUSH think it over' } })).json().outcome, 'delivered');
     ah.tmux('kill-window', '-t', id);
     await interrupted(ah, uid);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// ah's pass had the window in its list, then looked for its agent, gone by then: it read a window
+// with no agent, so an idle one, and the close right after was forgotten. The window stays a
+// moment past its agent here, so a pass always sees it like that.
+test('a window whose agent a pass no longer finds, just after a message went in, is cut off mid-turn', { timeout: 60_000 }, async () => {
+  const ah = await startBed();
+  try {
+    const s = await launch(ah, 'codex', ah.project);
+    await say(ah, s.uid, 'hello');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH' } });
+    await until(async () => (await windows(ah)).some((w) => w.uid === s.uid && !w.agent && w.status !== 'busy'), 4500, 'read without its agent, idle');
+    ah.tmux('kill-window', '-t', s.id);
+    await interrupted(ah, s.uid);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// And however long the turn had run: held only for the moment after a send, one that had gone on
+// longer was read as idle by such a pass, and forgotten.
+test('a window whose agent a pass no longer finds, well into its turn, is cut off mid-turn', { timeout: 60_000 }, async () => {
+  const ah = await startBed();
+  try {
+    const s = await launch(ah, 'codex', ah.project);
+    await say(ah, s.uid, 'hello');
+    const sent = Date.now();
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH 7000' } });
+    await until(async () => (await windows(ah)).some((w) => w.uid === s.uid && w.agent && w.status === 'busy'), 5000, 'working');
+    await until(async () => (await windows(ah)).some((w) => w.uid === s.uid && !w.agent && w.status !== 'busy'), 15000, 'read without its agent, idle');
+    assert.ok(Date.now() - sent > 6000, 'past the moment a send holds it working');
+    ah.tmux('kill-window', '-t', s.id);
+    await interrupted(ah, s.uid);
   } finally {
     await cleanup(ah);
   }

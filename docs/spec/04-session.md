@@ -155,7 +155,15 @@ older pages on demand). Same live session; switching views restarts nothing.
   tense (Run, Edit); a call waiting on you says **Waiting for you**; a call the
   turn ended without says **No result**. Every kind of ask (a command, an
 edit, a question) marks the call it is about.
-- **Working line**: "Working · 12s" and what it is doing, "Esc stops".
+- **Working line**: "Working · 12s" and what it is doing, "Esc stops", from the
+  moment you send to the moment the turn ends. Its clock is the host's (`turnSince`):
+  from the message that started the turn, through its waits and its questions, the
+  same on every device and after a reload. The box reads the same answer
+  (`web/turn.ts`), so the two never disagree. The turn over with agents it
+  started still at work: "Working in the background · 2 subagents", no "Done in"
+  yet, and the box sends (there is no turn to wait for, or to stop).
+- **Nothing to touch**: the host pings its streams; one that goes silent without
+  closing (a laptop that slept, a tunnel gone) is opened again within 40 s.
 - **Widgets** (generative UI): an agent's ```` ```ah-widget ```` block renders as
   card, choices, table, checklist, stats, bar chart, progress, links, image,
   code or diff ([docs/gui.md](../gui.md)). Choices are the same numbered
