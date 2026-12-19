@@ -276,6 +276,8 @@ export class DevLog {
     const header = { kind: 'bundle', receivedAt: at.toISOString(), from, ...client, entries: entries.length, ...(note ? { note } : {}) };
     await appendFile(file, [header, ...entries].map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: 0o600 });
     this.event('client-bundle', { file, app: client.app, device: client.device, entries: entries.length });
+    // On disk before the device is told: the log it opens next says it came.
+    await this.settled();
     void this.prune().catch(() => {});
     return file;
   }

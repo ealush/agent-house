@@ -157,3 +157,18 @@ test("a device's bundle is kept in today's folder even with the host's log off",
     rmSync(dir, { recursive: true });
   }
 });
+
+test("the host's log says a device's bundle came by the time the device is told it did", async () => {
+  const dir = scratch();
+  try {
+    const log = new DevLog(() => new Date(2026, 10, 22, 9, 5, 7));
+    log.init(dir);
+    log.set(true);
+    await log.settled();
+    const file = await log.saveClient(clientInfo({ app: 'web', device: 'Chrome' }), [], '', 'local');
+    assert.ok(lines(join(dir, 'logs', '2026-11-22', 'server.jsonl')).some((l) => l.kind === 'client-bundle' && l.file === file));
+    await log.settled();
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
