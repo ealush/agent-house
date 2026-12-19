@@ -151,14 +151,33 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
 
 @Test func toolViewsNameWhatTheAgentDidAndWhetherItFinished() {
     let shell = ToolPresentation(call: call, result: nil)
-    #expect(shell.label == "Run")
-    #expect(shell.summary == "pnpm test --filter auth")
+    #expect(shell.label == "Running a command")
+    #expect(ToolPresentation(call: call, result: nil, awaiting: true).label == "Run a command")
+    #expect(shell.summary == "Run the auth tests", "what it is for, when the agent said")
     #expect(shell.status == .running)
     #expect(ToolPresentation(call: call, result: nil, awaiting: true).status == .awaiting)
     #expect(ToolPresentation(call: call, result: nil, turnLive: false).status == .stopped, "no result and the turn is over")
     let done = ToolPresentation(call: call, result: result)
-    #expect(done.label == "Ran")
+    #expect(done.label == "Ran a command")
     #expect(done.status == .done)
+    #expect(done.state == nil, "a quick one says nothing more")
+    // Codex: the command out of its script, still going until the result that ends it, then its time.
+    let script = ToolCall(id: "c1", name: "exec", args: ["input": .string("text(await tools.exec_command({cmd:\"ls\"}))"), "command": .string("ls"), "description": .string("Read the folder?")])
+    var partial = ToolResult(callId: "c1", text: "", isError: false, data: nil, images: nil, truncated: nil)
+    partial.running = true
+    #expect(ToolPresentation(call: script, result: partial).status == .running)
+    #expect(ToolPresentation(call: script, result: partial).summary == "Read the folder?")
+    var over = partial
+    over.running = nil
+    over.ms = 6000
+    #expect(ToolPresentation(call: script, result: over).state == "Done in 6s")
+    #expect(ToolPresentation(call: ToolCall(id: "s", name: "exec", args: ["input": .string("await eval(load('x'))()")]), result: nil).label == "Running a script")
+    #expect(ToolPresentation(call: ToolCall(id: "s", name: "exec", args: ["command": .string("a\nb"), "commands": .number(2)]), result: nil).label == "Running 2 commands")
+    #expect(ToolPresentation.took(125_000) == "2m 5s")
+    // An older page holds what it had so far; the end is already here.
+    var ended = FeedState()
+    ended.results = ["c1": over]
+    #expect(FeedReducer.reduce(ended, .older(FeedPage(entries: [entry(1, .tool, [.toolResult(partial)])], hasOlder: false))).results["c1"] == over)
     let failed = ToolResult(callId: "c1", text: "boom", isError: true, data: nil, images: nil, truncated: true)
     #expect(ToolPresentation(call: call, result: failed).status == .error)
     #expect(ToolPresentation(call: call, result: failed).truncated)
@@ -177,7 +196,7 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     let planView = ToolPresentation(call: plan, result: nil)
     #expect(planView.summary == "1/3 done")
     #expect(planView.body == .checklist([.init(text: "a", state: .done), .init(text: "Doing b", state: .active), .init(text: "c", state: .todo)]))
-    #expect(ToolPresentation.displayName("mcp__github__create_issue") == "create_issue (github)")
+    #expect(ToolPresentation.displayName("mcp__github__create_issue") == "create issue (github)")
     #expect(ToolPresentation(call: ToolCall(id: "x", name: "mcp__s__t", args: ["query": .string("q")]), result: nil).label == "t (s)")
 
     let patch = ToolCall(id: "p", name: "apply_patch", args: ["input": .string("*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n*** End Patch")])
@@ -188,7 +207,7 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     // As the server sends them: agy's own arguments, with the common names beside them.
     let command = ToolCall(id: "c", name: "run_command", args: ["CommandLine": .string("python3 -c 'print(5)'"), "command": .string("python3 -c 'print(5)'"), "toolSummary": .string("Print"), "description": .string("Print")])
     let ran = ToolPresentation(call: command, result: ToolResult(callId: "c", text: "Command exited with code 0.\n\nCommand output:\n5", isError: false, data: ["exitCode": .number(0)], images: nil, truncated: nil))
-    #expect(ran.kind == .shell && ran.label == "Ran" && ran.summary == "python3 -c 'print(5)'")
+    #expect(ran.kind == .shell && ran.label == "Ran a command" && ran.summary == "Print")
     let edit = ToolCall(id: "e", name: "edit_file", args: ["Path": .string("/home/me/proj/calc.py"), "file_path": .string("/home/me/proj/calc.py"), "Target": .string("a - b"), "old_string": .string("a - b"), "Replacement": .string("a + b"), "new_string": .string("a + b")])
     #expect(ToolPresentation(call: edit, result: nil).kind == .edit)
     #expect(ToolPresentation(call: edit, result: nil).summary == "calc.py")

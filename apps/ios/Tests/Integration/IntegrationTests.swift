@@ -167,8 +167,10 @@ struct IntegrationTests {
         let call = try #require(tools.last)
         let view = ToolPresentation(call: call, result: state.results[call.id])
         #expect(view.kind == .shell)
-        #expect(view.label == "Ran")
-        #expect(view.summary == "echo hello-native")
+        // What it did and what for, in words; the command itself a tap away.
+        #expect(view.label == "Ran a command")
+        #expect(view.summary == "Echo it")
+        #expect(call["command"].text == "echo hello-native")
         #expect(view.status == .done)
         let widget = try #require(state.entries.flatMap(\.parts).compactMap { part -> Widget? in if case .widget(let w) = part { return w } else { return nil } }.last)
         guard case .choices(let prompt, let options) = WidgetModel(widget) else { Issue.record("not a choices widget"); return }

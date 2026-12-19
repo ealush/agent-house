@@ -68,7 +68,8 @@ enum FeedReducer {
             s.results = withResults(s.results, entries)
         case .older(let page):
             s.entries = merge(s.entries, page.entries)
-            s.results = withResults(s.results, page.entries)
+            // A result already here is the later one: a command's end, over what it had so far.
+            s.results = withResults([:], page.entries).merging(s.results) { _, here in here }
             s.hasOlder = page.hasOlder
         case .message(.unavailable(let reason)):
             s = FeedState(status: .unavailable, reason: reason, epoch: state.epoch + 1)
