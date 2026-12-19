@@ -464,10 +464,16 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     await composer.getByRole('button', { name: 'Remove src/app.ts' }).click();
     assert.equal(await input.inputValue(), 'Read @notes.md and compare it with, then tell @nobody what changed and why it matters for the next release');
     assert.deepEqual(await chips.allTextContents(), ['@notes.md']);
-    // The box puts the caret where the chip was on its next frame: typed before it lands,
-    // the next text would go in there instead of replacing the box.
     const where = (await input.inputValue()).indexOf(', then');
-    await until(async () => (await input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).every((n) => n === where), 2000, 'the caret where the chip was');
+    assert.deepEqual(await input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]), [where, where], 'the caret where the chip was');
+    // It comes with the change: a caret you put elsewhere right after stays there.
+    const moved = await input.evaluate(async (el: HTMLTextAreaElement) => {
+      document.querySelector<HTMLElement>('.composer [aria-label="Remove notes.md"]')!.click();
+      el.setSelectionRange(2, 2);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return [el.selectionStart, el.selectionEnd, document.querySelectorAll('.mention-chip').length];
+    });
+    assert.deepEqual(moved, [2, 2, 0]);
     // Still typing a mention: not a chip until the completion lets go of it.
     await input.fill('Look at @notes.md');
     await input.press('End');

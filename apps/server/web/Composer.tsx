@@ -1,3 +1,4 @@
+import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { showError } from './ask.tsx';
@@ -197,8 +198,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const chip = file && attachmentChips([file], text)[0];
     if (chip) {
       const next = removeMention(text, chip);
-      setText(next.text);
-      requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
+      withCaret(area, () => setText(next.text), next.caret);
     }
     editFiles(target, (list) => list.filter((f) => f.id !== id));
     area.current?.focus();
@@ -402,18 +402,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   function moveChip(m: Chip, to: number) {
     const next = moveMention(text, m, to, chips.filter((c) => c.start !== m.start));
     if (next.text === text) return;
-    setText(next.text);
-    setCaret(next.caret);
     cursor.current = -1;
-    requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
+    withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
   }
   function dropMention(m: Chip) {
     if (m.file) return removeFile(m.file.id);
     const next = removeMention(text, m);
-    setText(next.text);
-    setCaret(next.caret);
     cursor.current = -1;
-    requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
+    withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
   }
 
   // "Edit" on a queued message puts its text back here.
@@ -685,7 +681,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     {
       text,
       caret: () => area.current?.selectionStart ?? text.length,
-      set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))),
+      set: (t, at) => withCaret(area, () => setText(t), at),
       empty: () => !text.trim() && !files.length && !snippets.length,
       send: () => void (!busy && (text.trim() || files.length || snippets.length) && submit()),
     },

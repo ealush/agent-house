@@ -1,3 +1,4 @@
+import { withCaret } from '../withCaret.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import type { Attachment, Finding, Followup, Layer, ReviewApi, ThreadMsg } from '../reviewApi.ts';
@@ -111,7 +112,7 @@ export function Thread({
     {
       text: draft,
       caret: () => areaRef.current?.selectionStart ?? draft.length,
-      set: (t, at) => (setDraft(t), requestAnimationFrame(() => areaRef.current?.setSelectionRange(at, at))),
+      set: (t, at) => withCaret(areaRef, () => setDraft(t), at),
       empty: () => !draft.trim() && !snippets.length,
       send: () => void ask(draft, snippets),
     },
