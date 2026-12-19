@@ -34,8 +34,9 @@ const WIDTHS: Array<[string, BrowserContextOptions]> = [
 before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-session-'));
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -327,6 +328,74 @@ test('desktop: output arriving while you read above tints Latest and says so', {
   await page.getByRole('button', { name: /^Jump to the newest message/ }).waitFor({ state: 'detached', timeout: 5000 });
   await page.mouse.wheel(0, -600);
   await page.getByRole('button', { name: 'Jump to the newest message' }).waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: your scroll up goes through while output keeps arriving', { skip, timeout: 60_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  const scroller = page.locator('.gui-scroll');
+  const end = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await until(async () => (await end()) < 4, 5000, 'on the end');
+  // A reply being written: the feed grows on every frame, and is followed.
+  await scroller.evaluate((el) => {
+    const last = [...el.querySelectorAll<HTMLElement>('.gui-feed > .msg')].at(-1)!;
+    let grown = 0;
+    const write = () => {
+      last.style.paddingBottom = `${(grown += 2)}px`;
+      if (grown < 1200) requestAnimationFrame(write);
+    };
+    write();
+  });
+  await page.waitForTimeout(300);
+  assert.ok((await end()) < 80, 'followed while you leave it be');
+  await page.mouse.move(700, 400);
+  // A trackpad's scroll: many small steps, the first of them still by the end.
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.wheel(0, -12);
+    await page.waitForTimeout(10);
+  }
+  const off = await end();
+  assert.ok(off > 400, `the scroll up went through (${Math.round(off)} px off the end)`);
+  await page.getByRole('button', { name: /^Jump to the newest message/ }).waitFor({ timeout: 2000 });
+  // Back down, it follows again.
+  await page.getByRole('button', { name: /^Jump to the newest message/ }).click();
+  await until(async () => (await end()) < 80, 5000, 'back on the end');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a scroll up before Latest has quite reached the end is yours', { skip, timeout: 60_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  const scroller = page.locator('.gui-scroll');
+  const end = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const latest = page.getByRole('button', { name: /^Jump to the newest message/ });
+  await until(async () => (await end()) < 4, 5000, 'on the end');
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -900);
+  await latest.waitFor({ timeout: 5000 });
+  // The button goes 80 px from the end, while the feed still moves: the wheel turns in that moment.
+  await scroller.evaluate((el) => {
+    const w = window as unknown as { near: Promise<void> };
+    w.near = new Promise((done) => {
+      const look = () => {
+        const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+        return left < 80 && left > 1 ? done() : void requestAnimationFrame(look);
+      };
+      look();
+    });
+  });
+  await latest.click();
+  await page.evaluate(() => (window as unknown as { near: Promise<void> }).near);
+  await page.mouse.wheel(0, -600);
+  await latest.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(500);
+  assert.ok((await end()) > 400, `still where you scrolled to (${Math.round(await end())} px off the end)`);
+  // Left alone, it gets there.
+  await latest.click();
+  await until(async () => (await end()) < 4, 3000, 'on the end again');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
