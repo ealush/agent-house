@@ -32,8 +32,9 @@ before(async () => {
   // For New session, which offers only what's on the host to launch (an "exec …" command isn't).
   const idle = join(scratch, 'idle.mjs');
   writeFileSync(idle, 'setInterval(() => {}, 1 << 30);\n');
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -384,7 +385,8 @@ test('desktop, an older host: the same words said a moment ago are no proof; the
  * turn), as they are and with one moved a device pixel. A run of text can antialias a letter
  * its own way, so "the same" is: much closer than a pixel off would be.
  */
-async function differing(page: import('playwright-core').Page, clip: { x: number; y: number; width: number; height: number }, a: string, b: string, save?: string) {
+async function differing(page: import('playwright-core').Page, area: import('playwright-core').Locator, a: string, b: string, save?: string) {
+  let clip = (await area.boundingBox())!;
   let n = 0;
   const shot = async (css: string) => {
     const style = await page.addStyleTag({ content: css });
@@ -392,7 +394,15 @@ async function differing(page: import('playwright-core').Page, clip: { x: number
     await style.evaluate((el) => el.remove());
     return `data:image/png;base64,${png.toString('base64')}`;
   };
-  const [one, two] = [await shot(a), await shot(b)];
+  let [one, two] = [await shot(a), await shot(b)];
+  // Both of the same box: a turn ending between them makes Queue into Send, which is narrower,
+  // and the text wraps elsewhere.
+  for (let i = 0; i < 5; i++) {
+    const now = (await area.boundingBox())!;
+    if (now.x === clip.x && now.y === clip.y && now.width === clip.width && now.height === clip.height) break;
+    clip = now;
+    [one, two] = [await shot(a), await shot(b)];
+  }
   return page.evaluate(async ([one, two]) => {
     const read = async (src: string) => {
       const img = new Image(); img.src = src; await img.decode();
@@ -434,8 +444,7 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     assert.deepEqual(await chips.allTextContents(), ['@notes.md', '@src/app.ts'], 'a name that is no file stays text');
     await input.blur();
     // The layer's letters lie on the box's own: drawn either way, the line looks the same.
-    const box = (await composer.locator('.composer-input').boundingBox())!;
-    const off = await differing(page, box,
+    const off = await differing(page, composer.locator('.composer-input'),
       '.mention-layer { visibility: hidden } .composer textarea.has-mentions { color: var(--text) !important; -webkit-text-fill-color: var(--text) !important }',
       '.mention-chip { color: inherit !important; background: none !important; box-shadow: none !important; outline: none !important } .mention-x { color: inherit !important } .mention-x svg { display: none !important }', shots && join(shots, `${name}-align`));
     assert.ok(off.aligned < off.shifted / 3, `layer and box text line up (${(off.aligned * 100).toFixed(1)}% of the text differs; ${(off.shifted * 100).toFixed(1)}% a pixel off)`);
@@ -482,10 +491,9 @@ test('desktop: the chips follow the box when its text moves without the box resi
   const chips = composer.locator('.mention-chip');
   await until(async () => (await chips.count()) === 2, 8000, 'two chips');
   await input.blur();
-  const box = (await composer.locator('.composer-input').boundingBox())!;
   const lineUp = async (how: string) => {
     const size = await input.evaluate((el) => `${el.offsetWidth}x${el.offsetHeight} ${el.clientWidth}`);
-    const off = await differing(page, box,
+    const off = await differing(page, composer.locator('.composer-input'),
       '.mention-layer { visibility: hidden } .composer textarea.has-mentions { color: var(--text) !important; -webkit-text-fill-color: var(--text) !important }',
       '.mention-chip { color: inherit !important; background: none !important; box-shadow: none !important; outline: none !important } .mention-x { color: inherit !important } .mention-x svg { display: none !important }');
     assert.ok(off.aligned < off.shifted / 3, `${how}: layer and box text line up (${(off.aligned * 100).toFixed(1)}% of the text differs; ${(off.shifted * 100).toFixed(1)}% a pixel off)`);
