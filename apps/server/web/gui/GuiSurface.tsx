@@ -528,6 +528,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     return out;
   }, [blocks, snaps]);
   // Each turn that ended: its last block, how long since your message, and when it finished.
+  // The last one's stays as your next message goes in under it: working from the moment you send, its
+  // turn looked unfinished again until the message was in the conversation, and the line went and came
+  // back, moving the message up and down.
+  const over = useRef<string | undefined>(undefined);
   const turnEnds = useMemo(() => {
     const at = new Map(state.entries.map((e) => [e.seq, e.at]));
     const out = new Map<Block, { tookMs: number; endedAt: number }>();
@@ -536,14 +540,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       if (b.kind === 'user' || b.kind === 'from') asked = b.at;
       if (b.kind !== 'agent' || !asked) return;
       const next = blocks[i + 1];
-      const ended = next ? next.kind === 'user' || next.kind === 'from' : turn.kind === 'idle';
-      if (!ended) return;
       const last = b.items.at(-1);
+      if (!next && turn.kind === 'idle') over.current = last?.key;
+      const ended = next ? next.kind === 'user' || next.kind === 'from' : turn.kind === 'idle' || (outgoing.length > 0 && !!last && over.current === last.key);
+      if (!ended) return;
       const endedAt = (last && at.get(parseInt(last.key, 10))) || b.at;
       if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
     });
     return out;
-  }, [blocks, state.entries, turn.kind]);
+  }, [blocks, state.entries, turn.kind, outgoing.length > 0]);
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
