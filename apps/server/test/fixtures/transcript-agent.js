@@ -1,7 +1,7 @@
 // A stand-in agent that writes a Claude Code-shaped transcript, so the GUI feed can be
 // tested end to end without an installed AI CLI. Each line typed into it becomes a
 // user turn and a reply with a tool call, its result, and a generative-UI widget.
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -10,6 +10,7 @@ const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replac
 mkdirSync(dir, { recursive: true });
 const file = join(dir, `${id}.jsonl`);
 let n = 0;
+let pictures = 0;
 const write = (type, content, extra = {}) =>
   appendFileSync(file, JSON.stringify({ type, uuid: `${type}-${++n}`, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content }, ...extra }) + '\n');
 
@@ -47,6 +48,16 @@ process.stdin.on('data', (chunk) => {
       continue;
     }
     console.log(`RECEIVED:${prompt}`);
+    // "PICTURED …": its pictures' paths are written as Claude Code writes them: "[Image #1]" in the words, the
+    // picture kept beside them, and where it came from on the next line.
+    const named = prompt.match(/(?<=^|\s)\/\S+\.png(?=\s|$)/g);
+    if (prompt.startsWith('PICTURED') && named) {
+      const image = (path) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(path).toString('base64') } });
+      write('user', [{ type: 'text', text: prompt.replace(/(?<=^|\s)\/\S+\.png(?=\s|$)/g, () => `[Image #${++pictures}]`) }, ...named.map(image)]);
+      write('user', named.map((path) => ({ type: 'text', text: `[Image: source: ${path}]` })), { isMeta: true });
+      write('assistant', [{ type: 'text', text: `Seen ${pictures}.` }]);
+      continue;
+    }
     // "SLOW …": a turn that takes a while (the screen moving, as an agent at work), then the reply.
     if (prompt.startsWith('SLOW')) {
       write('user', prompt);
