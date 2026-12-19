@@ -194,6 +194,18 @@ export class RecoveryEngine {
     return this.passing;
   }
 
+  /**
+   * What a crashed agent wrote between the last look at its transcript and its end isn't it going
+   * on: read past now, or once restarted it looked like work since, and was never told to continue.
+   * An error it ended on is left to be read: that's what went wrong.
+   */
+  private async readToCrash(uid: string, key: string) {
+    const from = this.offsets.get(key);
+    const t = from === undefined ? null : await this.deps.transcript(uid).catch(() => null);
+    const got = t && (await this.deps.readLines(t.file, from!).catch(() => null));
+    if (got && !transcriptErrors(t.adapter, got.lines).length) this.offsets.set(key, got.size);
+  }
+
   private async pass(windows: WindowView[]) {
     await this.load();
     for (const w of windows) {
@@ -202,7 +214,9 @@ export class RecoveryEngine {
       this.seen.set(w.uid, { agent: w.agent, status: w.status });
       const rec = this.deps.record(w.uid);
       if (before?.agent && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && rec.meta['ah.endedBy'] !== 'you') {
-        await this.note(w.uid, conversationKey(rec.harness, rec.harnessId, w.uid), { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working; its window is still there." }, 'lifecycle', -1);
+        const key = conversationKey(rec.harness, rec.harnessId, w.uid);
+        await this.readToCrash(w.uid, key);
+        await this.note(w.uid, key, { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working; its window is still there." }, 'lifecycle', -1);
       }
       if (!w.agent || !w.harnessId) continue;
       const key = conversationKey(w.agent, w.harnessId, w.uid);

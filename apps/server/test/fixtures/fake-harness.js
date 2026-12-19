@@ -9,6 +9,7 @@
 // What it says back is scripted: "Got: <first line>". A prompt starting with
 //   RATELIMIT <seconds>  prints the harness's usage-limit notice (resetting that far ahead)
 //   CRASH [ms]           exits mid-turn (an unexpected process exit), after ms of working
+//                        (with TALKING, writing to its transcript as it goes)
 //   AUTHFAIL             answers with the harness's "sign in again" error
 //   SLOW <ms> [LOUD]     works that long before answering; LOUD prints as it goes (a turn ah
 //                        reads as working however long, not one gone quiet)
@@ -229,7 +230,10 @@ function submit(text) {
   setTimeout(async () => {
     await spawning;
     if (loud) clearInterval(loud);
-    if (crash) process.exit(3);
+    if (crash) {
+      if (/ TALKING\b/.test(first)) reply('On it: one more file to go');
+      process.exit(3);
+    }
     if (limit) limitNotice(Number(limit[1]));
     else if (first.startsWith('AUTHFAIL')) {
       if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text: 'Invalid API key · Please run /login' }], { isApiErrorMessage: true });
