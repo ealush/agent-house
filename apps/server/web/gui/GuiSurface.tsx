@@ -1,7 +1,7 @@
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
-import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent as ReactWheelEvent } from 'react';
 import type { FeedPrompt, ToolResult } from '../../server/feed/schema.ts';
 import { AskPanel, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
@@ -699,6 +699,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     glide.current = requestAnimationFrame(step);
   }
 
+  /** A wheel with the pointer on Latest or Question, which lie over the feed: scrolls the feed under them. */
+  function wheelOver(e: ReactWheelEvent) {
+    const el = scroller.current;
+    if (!el || e.ctrlKey || !e.deltaY) return;
+    stopGlide();
+    intent.current = performance.now();
+    el.scrollBy({ top: e.deltaY, behavior: 'instant' });
+  }
+
   const askRef = useRef<AskHandle>(null);
   /** To the question: all of it when it fits (the end), its top when it doesn't. A keyboard lands on it with nothing picked. */
   function jumpAsk() {
@@ -1177,13 +1186,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           />
         )}
         {waiting && askAway ? (
-          <button key="ask" data-overlay-room="bottom 12" ref={overlayRoom} className="gui-latest ask" onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
+          <button key="ask" data-overlay-room="bottom 12" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
             <Glyph name="hand" size={16} />
             Question
           </button>
         ) : (
           away && (
-            <button key="latest" data-overlay-room="bottom 12" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
+            <button key="latest" data-overlay-room="bottom 12" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onWheel={wheelOver} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
               Latest
             </button>
