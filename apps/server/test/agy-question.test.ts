@@ -88,25 +88,29 @@ test('"Chat about this" skips the question agy asks, its Esc', async () => {
   }
 });
 
+/** agy asking its two questions in a pane too short to show which, and its conversation as agy keeps it. */
+async function cutOff(ah: Awaited<ReturnType<typeof startAh>>, dir: string, id: string) {
+  // A phone's terminal with the keyboard up: the dialog's bottom fits, its header doesn't.
+  ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '8');
+  await until(() => {
+    const shown = ah.tmux('capture-pane', '-p', '-t', id);
+    return shown.includes('[ ] Apple') && !/Question \d\/\d|Which fruits/.test(shown);
+  }, 15000, 'the header cut off');
+  // agy's conversation, as agy keeps it: its ask_question call waiting on the dialog.
+  const conversations = join(dir, 'home', '.gemini', 'antigravity-cli', 'conversations');
+  mkdirSync(conversations, { recursive: true });
+  const at = Date.now();
+  const questions = [
+    { question: 'Which fruits?', options: ['Apple', 'Pear', 'Plum'], is_multi_select: true },
+    { question: 'Which drink?', options: ['Tea', 'Coffee'], is_multi_select: false },
+  ];
+  writeAgyConversation(conversations, { id: '5f1c2e9a-0b7d-4c1e-9a44-2d6b8e0f3a17', meta: agyMetaBlob(`${ah.dir}/files`, at), steps: [agyUserStep(0, 'Ask me two questions', at), agyAskQuestionStep(1, 'call_1', questions, at + 1000)] });
+}
+
 test("in a pane too short for agy's dialog, its question cut off, a multiple choice still reaches agy", async () => {
   const { ah, dir, id, log, asking, answer } = await agySession();
   try {
-    // A phone's terminal with the keyboard up: the dialog's bottom fits, its header doesn't.
-    ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '8');
-    await until(() => {
-      const shown = ah.tmux('capture-pane', '-p', '-t', id);
-      return shown.includes('[ ] Apple') && !/Question \d\/\d|Which fruits/.test(shown);
-    }, 15000, 'the header cut off');
-    // agy's conversation, as agy keeps it: its ask_question call waiting on the dialog.
-    const conversations = join(dir, 'home', '.gemini', 'antigravity-cli', 'conversations');
-    mkdirSync(conversations, { recursive: true });
-    const at = Date.now();
-    const questions = [
-      { question: 'Which fruits?', options: ['Apple', 'Pear', 'Plum'], is_multi_select: true },
-      { question: 'Which drink?', options: ['Tea', 'Coffee'], is_multi_select: false },
-    ];
-    writeAgyConversation(conversations, { id: '5f1c2e9a-0b7d-4c1e-9a44-2d6b8e0f3a17', meta: agyMetaBlob(`${ah.dir}/files`, at), steps: [agyUserStep(0, 'Ask me two questions', at), agyAskQuestionStep(1, 'call_1', questions, at + 1000)] });
-
+    await cutOff(ah, dir, id);
     const first = await asking('Which fruits?');
     assert.equal(first.dialog.multiSelect, true);
     assert.deepEqual(first.dialog.options.map((o: any) => o.label), ['Apple', 'Pear', 'Plum']);
@@ -116,6 +120,24 @@ test("in a pane too short for agy's dialog, its question cut off, a multiple cho
     const second = await asking('Which drink?');
     assert.deepEqual([second.dialog.multiSelect, second.dialog.answered, second.dialog.total], [false, 1, 2]);
     assert.equal((await answer('Which drink?', { picked: [1] })).status, 200);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
+    assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test("agy's question is answered the moment it's asked, before ah has found its conversation", async () => {
+  const { ah, dir, id, log, asking, answer } = await agySession();
+  try {
+    await asking('Which fruits?');
+    await cutOff(ah, dir, id);
+    // At once: no pass has looked for conversations since this one was written.
+    const first = await answer('Which fruits?', { picked: [0, 2], text: 'Fig' });
+    assert.equal(first.status, 200, first.body);
+    await asking('Which drink?');
+    const second = await answer('Which drink?', { picked: [1] });
+    assert.equal(second.status, 200, second.body);
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
     assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
   } finally {
