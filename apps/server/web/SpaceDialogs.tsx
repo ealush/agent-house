@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import type { HostApi, MemoryFile, SpaceView } from './api.ts';
+import type { HostApi, MemoryFile, SpacesList, SpaceView, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { attachedSpaceFor, KIND_LABEL, knownProjects, projectName, removalText } from './spaces.ts';
+import { attachedSpaceFor, KIND_LABEL, knownProjects, newSpace, projectName, removalText } from './spaces.ts';
+import { canonicalProjectPath } from './inboxProject.ts';
 import { Loading } from './states.tsx';
 
 /** The projects to offer: what New session offers on this host (`/api/projects`) and `extra` (live sessions' projects). */
@@ -94,28 +95,57 @@ export function ProjectsPicker({ value, known, onChange, disabled }: { value: st
   );
 }
 
-/** New Space: a name, the projects whose sessions belong in it, and optionally the preferences every agent in it reads. */
-export function NewSpaceDialog({ client, root, extra = [], withProjects = false, onClose, onMade }: { client: HostApi; root: string; extra?: string[]; withProjects?: boolean; onClose: () => void; onMade: (space: SpaceView) => void }) {
-  const known = useKnownProjects(client, extra, root, withProjects);
+/**
+ * New Space: a name, the projects whose sessions belong in it, and optionally the preferences every
+ * agent in it reads. From a project (`project`), it's named after it and has it attached: what
+ * happens to the sessions running there is said before it's made. It makes a Space and starts no
+ * session; asked for one that's there, it opens that.
+ */
+export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { client: HostApi; project?: string; windows: Win[]; onClose: () => void; onOpen: (name: string) => void }) {
+  const [list, setList] = useState<SpacesList | null>(null);
+  const root = list?.root ?? '~/spaces';
+  const known = useKnownProjects(client, windows.map((w) => w.projectPath), root, true);
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
-  const [name, setName] = useState('');
-  const [projects, setProjects] = useState<string[]>([]);
+  const from = project ? canonicalProjectPath(project) : null;
+  const [name, setName] = useState(from && from !== '~' ? projectName(from) : '');
+  const [projects, setProjects] = useState<string[]>(from ? [from] : []);
   const [preferences, setPreferences] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
+  useEffect(() => {
+    let live = true;
+    client.spaces().then(
+      (l) => live && setList(l),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  const joining = windows.filter((w) => projects.includes(w.projectPath) && (!w.space || list?.spaces.some((s) => s.name === w.space && s.projects?.includes(w.projectPath)))).length;
+  const moving = projects.flatMap((p) => (list?.spaces ?? []).filter((s) => s.projects?.includes(p)).map((s) => ({ project: projectName(p), space: s.name })));
+  /** The Space that has this name already, once it was refused for it. */
+  const there = error ? list?.spaces.find((s) => s.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
+
+  function attach(next: string[]) {
+    // The first project names it, until it has a name of its own.
+    if (!name.trim() && next.length === 1 && next[0] !== '~') setName(projectName(next[0]));
+    setProjects(next);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const { space } = await client.createSpace(name.trim(), preferences.trim() ? preferences : undefined, withProjects ? projects : undefined);
-      onMade(space);
+      const { space } = await client.createSpace(name.trim(), preferences.trim() ? preferences : undefined, projects);
+      onOpen(space.name);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
+      client.spaces().then(setList, () => {});
     }
   }
 
@@ -127,27 +157,53 @@ export function NewSpaceDialog({ client, root, extra = [], withProjects = false,
           <h2>New Space</h2>
         </header>
         <p className="hint">
-          {withProjects
-            ? 'A place of its own for the sessions about one thing, from any number of projects. Every agent in it reads the same preferences, keeps one shared memory, and can be run by a Chief of Staff. '
-            : 'A place for conversations about one thing, with no repository behind it. Every agent you start in it reads the same preferences and keeps one shared memory. '}
-          It's a folder in <code>{root}</code>.
+          A place for the sessions about one thing, from any number of projects. Every agent in it reads the same preferences and keeps one shared memory. It's a folder in <code>{root}</code>; your
+          projects stay where they are.
         </p>
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} required autoFocus placeholder="Trips" autoCapitalize="words" />
+          <input
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setError(null);
+            }}
+            maxLength={64}
+            required
+            autoFocus
+            placeholder="Trips"
+            autoCapitalize="words"
+          />
         </label>
-        {withProjects && (
-          <div className="field">
-            <span>Projects</span>
-            <p className="hint">Sessions started in these repositories or folders join the Space by themselves; you can also put any session in it by hand.</p>
-            <ProjectsPicker value={projects} known={known} onChange={setProjects} disabled={busy} />
-          </div>
-        )}
+        <div className="field">
+          <span>Projects</span>
+          <p className="hint">The folders whose sessions belong here, those running now and those you start later. You can also put any session in it by hand.</p>
+          <ProjectsPicker value={projects} known={known} onChange={attach} disabled={busy} />
+          {joining > 0 && (
+            <p className="hint" role="status">
+              {joining === 1 ? '1 session running there joins it' : `${joining} sessions running there join it`}; each reads what it shares from its next conversation.
+            </p>
+          )}
+          {moving.map((m) => (
+            <p className="hint" key={m.project}>
+              {m.project} is in {m.space} now. A project is in one Space: it moves here.
+            </p>
+          ))}
+        </div>
         <label className="field">
           <span>Preferences</span>
           <textarea value={preferences} onChange={(e) => setPreferences(e.target.value)} rows={5} placeholder="What it's for and how agents should work here. Leave empty for a starting text you can change later." />
         </label>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && (
+          <div className="form-error" role="alert">
+            <span>{error}</span>
+            {there && (
+              <button type="button" className="btn small" onClick={() => onOpen(there.name)}>
+                Open {there.name}
+              </button>
+            )}
+          </div>
+        )}
         <div className="actions">
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
@@ -210,6 +266,7 @@ export function SpaceSettingsDialog({
   extra = [],
   onClose,
   onRemoved,
+  onRenamed,
   onChanged,
 }: {
   client: HostApi;
@@ -221,6 +278,8 @@ export function SpaceSettingsDialog({
   extra?: string[];
   onClose: () => void;
   onRemoved: () => void;
+  /** It has another name now; absent: this host can't rename one (before `spaces` 4). */
+  onRenamed?: (name: string) => void;
   /** The Space changed (its projects): read the list again. */
   onChanged?: () => void;
 }) {
@@ -233,6 +292,7 @@ export function SpaceSettingsDialog({
   const [projects, setProjects] = useState<string[]>(space.projects ?? []);
   useEffect(() => setProjects(space.projects ?? []), [space.projects]);
   const hasContext = plain || supportsSpaceContext;
+  const [title, setTitle] = useState(space.name);
   const [prefs, setPrefs] = useState<{ text: string; saved: string; updatedAt: number } | null>(null);
   const [memory, setMemory] = useState<MemoryFile[] | null>(null);
   const [newFile, setNewFile] = useState('');
@@ -325,6 +385,29 @@ export function SpaceSettingsDialog({
           {space.conversations === 1 ? '1 conversation' : `${space.conversations} conversations`}
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}
+
+        {onRenamed && (
+          <form
+            className="space-section space-rename"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setBusy(true);
+              void run(async () => {
+                const { space: got } = await client.renameSpace(space.name, title.trim());
+                onRenamed(got.name);
+              }).finally(() => setBusy(false));
+            }}
+          >
+            <label className="field">
+              <span>Name</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={64} required autoCapitalize="words" />
+            </label>
+            <button type="submit" className="btn small" disabled={busy || !title.trim() || title.trim() === space.name}>
+              Rename
+            </button>
+            <p className="hint">Its folder keeps its first name, so nothing working in it is disturbed.</p>
+          </form>
+        )}
 
         {attachable && (
           <section className="space-section">
@@ -451,7 +534,7 @@ export function SpaceSettingsDialog({
  * Move to Space… (SPC-6): any Space on the session's host, back to its project's (when attached),
  * or none. `spaced`: a spaces 3 host (an older one has no "its project's" and no "none").
  */
-export function MoveToSpaceDialog({ client, uid, title, current, projectPath, home, spaced, onClose, onMoved }: { client: HostApi; uid: string; title: string; current: string | null; projectPath: string; home: string; spaced: boolean; onClose: () => void; onMoved: () => void }) {
+export function MoveToSpaceDialog({ client, host, uid, title, current, projectPath, home, spaced, onClose, onMoved }: { client: HostApi; host: string; uid: string; title: string; current: string | null; projectPath: string; home: string; spaced: boolean; onClose: () => void; onMoved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   const [list, setList] = useState<SpaceView[] | null>(null);
@@ -505,6 +588,24 @@ export function MoveToSpaceDialog({ client, uid, title, current, projectPath, ho
           {list === null && !error && <Loading />}
           {(list ?? []).map((s) => option(s.name, s.name, (s.projects ?? []).map(projectName).join(', ') || null, current === s.name, s.name))}
           {spaced && own && own !== current && option('own', `Back to ${own}`, `the Space ${projectName(projectPath)} is attached to`, false, null)}
+          {spaced && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy}
+              className="space-move-option"
+              onClick={() => {
+                onClose();
+                newSpace({ project: projectPath, host });
+              }}
+            >
+              <span className="grow menu-item-text">
+                <span>New Space…</span>
+                <span className="menu-item-detail">{projectPath === '~' ? 'and choose what belongs in it' : `with the sessions of ${projectName(projectPath)}`}</span>
+              </span>
+              <Icon name="plus" size={15} />
+            </button>
+          )}
           {option('none', 'No Space', spaced && own ? `even though ${projectName(projectPath)} is attached to ${own}` : null, !current, spaced ? '' : null)}
         </div>
         <div className="actions">

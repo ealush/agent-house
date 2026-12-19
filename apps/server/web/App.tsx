@@ -9,6 +9,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
+import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
 import { useTheme } from './useTheme.ts';
@@ -90,6 +91,7 @@ import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 const Settings = lazyRetry(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
 // New session: fetched once the page is idle (main.tsx), or when it opens; not in the page's first load.
 const NewDialog = lazyRetry(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
+const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
 const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
@@ -250,7 +252,9 @@ export function App({ onLock }: { onLock: () => void }) {
   // The Inbox's one project (web/inboxProject.ts), per device; '' is All Projects.
   const [inboxProject, setInboxProject] = stored<string>('ah.inboxProject', '');
   // `noteId`: started from that note, which then says so (SCR-8).
-  const [creating, setCreating] = useState<{ cwd?: string; host?: string; prompt?: string; preset?: string; project?: boolean; noteId?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } } | null>(null);
+  const [creating, setCreating] = useState<{ cwd?: string; host?: string; prompt?: string; preset?: string; noteId?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } } | null>(null);
+  /** New Space, and the project it's made from. */
+  const [making, setMaking] = useState<{ host?: string; project?: string } | null>(null);
   const [shared, setShared] = useState<string | null>(takeShared);
   const [forking, setForking] = useState<ForkTarget | null>(null);
   /** Move to another host: the History item being moved, while its dialog is open. */
@@ -620,7 +624,7 @@ export function App({ onLock }: { onLock: () => void }) {
   useCommand('command-palette', () => setPalette((v) => !v));
   useCommand('switcher', () => setSwitching((v) => !v));
   useCommand('new-session', () => setCreating({}));
-  useCommand('new-project', () => setCreating({ project: true }));
+  useCommand('new-project', () => setMaking({}));
   // A phone has no sidebar; toggling it there would only flip the desktop's setting.
   useCommand('toggle-sidebar', toggleSide, !narrow);
   useCommand('cycle-prev', () => cycleSession(-1));
@@ -1511,6 +1515,8 @@ export function App({ onLock }: { onLock: () => void }) {
     </>
   );
 
+  const madeSpaces = useSpaces(state, clientFor);
+  const madeHere = madeSpaces.lists.filter((l) => l.host === state?.hostname).flatMap((l) => l.list.spaces.map((s) => s.name));
   const openSpace = (name: string, host: string) => {
     setInboxProject(storedProject({ name, host }));
     showPage('inbox');
@@ -1522,9 +1528,12 @@ export function App({ onLock }: { onLock: () => void }) {
     };
     // A conversation's usage (its session's menu, Usage's Busiest conversations): one sheet for both.
     const onUsage = (e: Event) => setUsageOf((e as CustomEvent<{ uid: string; host?: string; title: string }>).detail);
+    const onNewSpace = (e: Event) => setMaking((e as CustomEvent<{ host?: string; project?: string }>).detail ?? {});
+    window.addEventListener('ah:new-space', onNewSpace);
     window.addEventListener('ah:open-space', onOpenSpace);
     window.addEventListener('ah:session-usage', onUsage);
     return () => {
+      window.removeEventListener('ah:new-space', onNewSpace);
       window.removeEventListener('ah:open-space', onOpenSpace);
       window.removeEventListener('ah:session-usage', onUsage);
     };
@@ -1556,7 +1565,8 @@ export function App({ onLock }: { onLock: () => void }) {
           onSearch={over(() => setSwitching(true))}
           onNew={over((where?: Parameters<typeof setCreating>[0]) => setCreating(where ?? {}))}
           onOpenSpace={over(openSpace)}
-          onNewProject={over(() => setCreating({ project: true }))}
+          onNewSpace={over((from?: { project: string; host: string }) => setMaking(from ?? {}))}
+          made={madeHere}
           onWorktrees={over(() => setDialog('worktrees'))}
           onReorder={(uid, host, order) => {
             // One move can save several rows: refresh once they are all saved,
@@ -1769,10 +1779,23 @@ export function App({ onLock }: { onLock: () => void }) {
           />
         </Suspense>
       )}
+      {making && state && (
+        <Suspense fallback={null}>
+          <NewSpaceDialog
+            client={clientFor(making.host ?? state.hostname)}
+            project={making.project}
+            windows={state.windows.filter((w) => w.host === (making.host ?? state.hostname))}
+            onClose={() => setMaking(null)}
+            onOpen={(name) => {
+              setMaking(null);
+              openSpace(name, making.host ?? state.hostname);
+            }}
+          />
+        </Suspense>
+      )}
       {creating && state && (
         <Suspense fallback={<div className="page" />}>
         <NewDialog
-          key={creating.project ? 'project' : 'session'}
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
           initialHost={creating.host ?? current?.host ?? state.hostname}
           hostState={hostState}
@@ -1780,7 +1803,6 @@ export function App({ onLock }: { onLock: () => void }) {
           initialCwd={creating.cwd ?? current?.projectPath ?? lastCwd(creating.host ?? current?.host ?? state.hostname)}
           initialPrompt={creating.prompt}
           initialPreset={creating.preset}
-          newProject={creating.project}
           spaceContext={creating.spaceContext}
           onClose={() => setCreating(null)}
           onSent={sent}

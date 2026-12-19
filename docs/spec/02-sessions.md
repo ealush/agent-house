@@ -39,10 +39,13 @@ device, else the most recently active session's), and the last agent and
 model used (P11). A device that has started nothing opens on Agent, with its
 most-used agent (or one running on the host) chosen and the keyboard on it. Start is the ⌘↵ button. ah starts sessions only from presets.
 
-## SES-3 · New Space — shipped
+## SES-3 · New folder — shipped
 
-Sidebar "Projects +", the palette, or New session's **New folder** chip: name a
-folder in the projects root, optionally `git init`, and start any agent in it.
+New session's place menu, **New folder in <projects root>…**: name it, optionally `git init`,
+and start any agent in it. It's a project, not a Space (SPC-6 has New Space). **Choose a
+folder…** browses the host's: the way down to where you are, each step a button; *Up to
+<folder>*; the folders inside; and **Use <folder>**. At the top of what ah may browse it lists
+the other places it may, and says to type the path of one it can't.
 
 ## SES-4 · Run in Space — shipped
 

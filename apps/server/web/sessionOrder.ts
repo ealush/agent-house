@@ -61,7 +61,8 @@ export function byRecency(windows: Win[]): Win[] {
   return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || lastActive(b) - lastActive(a));
 }
 
-export type SideSection = { id: string; windows: Win[] };
+/** A block: a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
+export type SideSection = { id: string; name: string; kind: 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
 
 /** How the sidebar lists sessions (Settings → Appearance, as the app's Settings → Sessions): a block per Space, or one list by recent activity. */
 export type SessionSort = 'project' | 'recent';
@@ -134,26 +135,31 @@ function weave(saved: string[], visibleNext: string[]): string[] {
 }
 
 /**
- * Sidebar paint order. One block per project, or per host when more than one
- * machine is online. A block stays in the order its first session was opened,
+ * Sidebar paint order. One block per Space, then one per project for the sessions in none (the
+ * Spaces `made` and still empty too), or per host when more than one machine is online. A block stays in the order its first session was opened,
  * unless `savedGroups` records a drag. Drag keys apply only inside the block.
  */
-export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project'): SideSection[] {
+export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = []): SideSection[] {
   // The latest-active list is one block with no header: nothing to fold or move.
-  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, windows: byRecency(windows) }] : [];
-  const groups = new Map<string, Win[]>();
+  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: byRecency(windows) }] : [];
+  // A Space is one that was made (docs/spec/17-spaces.md); sessions in none are their project's.
+  // The two can share a name: a project's block is then its own.
+  const spaces = new Set([...made, ...windows.map((w) => w.space ?? '')].filter(Boolean));
+  const groups = new Map<string, SideSection>();
   for (const w of windows) {
-    const id = multiHost ? w.host : (w.space || w.project);
-    const list = groups.get(id);
-    if (list) list.push(w);
-    else groups.set(id, [w]);
+    const name = multiHost ? w.host : w.space || w.project;
+    const kind = multiHost ? 'host' : w.space ? 'space' : 'project';
+    const id = kind === 'project' && spaces.has(name) ? `${name} · project` : name;
+    const group = groups.get(id);
+    if (group) group.windows.push(w);
+    else groups.set(id, { id, name, kind, windows: [w] });
   }
-  const opened = [...groups].sort(byOpened);
-  const byId = new Map(opened);
-  return applyGroupOrder(
-    opened.map(([id]) => id),
-    savedGroups,
-  ).map((id) => ({ id, windows: sortWindows(byId.get(id)!) }));
+  const opened = [...groups].map(([id, g]) => [id, g.windows] as [string, Win[]]).sort(byOpened);
+  // A Space with no session yet is there to start one in.
+  const empty = multiHost ? [] : [...new Set(made)].filter((name) => !groups.has(name));
+  for (const name of empty) groups.set(name, { id: name, name, kind: 'space', windows: [] });
+  const order = applyGroupOrder([...opened.map(([id]) => id), ...empty], savedGroups).map((id) => groups.get(id)!);
+  return [...order.filter((g) => g.kind !== 'project'), ...order.filter((g) => g.kind === 'project')].map((g) => ({ ...g, windows: sortWindows(g.windows) }));
 }
 
 /** Sessions in the order the sidebar draws them, top to bottom (what the next and previous session walk). */
