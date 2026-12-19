@@ -42,7 +42,7 @@ async function fakeApple(answer: (path: string) => [number, string?] = () => [20
 }
 
 /** Once what it has to write is on disk, however slow that is. */
-const written = (apns: InstanceType<typeof Apns>) => (apns as any).writing as Promise<void>;
+const written = (apns: InstanceType<typeof Apns>) => apns.settled();
 
 /** From here on, what it sends is kept track of: waits until all of it is answered and dealt with. */
 function answered(apns: InstanceType<typeof Apns>): () => Promise<void> {
