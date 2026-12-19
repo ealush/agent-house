@@ -187,10 +187,14 @@ test('desktop: what went in as you spoke, edited, is yours: kept as you left it;
   let before = transcriptions();
   const opened = await openSession(LONG);
   await dictateInto(opened.page, '', '');
+  // The caret put inside the words as soon as they're there: it stays.
+  const caretIn = box(opened.page).evaluate(async (el: HTMLTextAreaElement) => {
+    while (!el.value.startsWith('part ')) await new Promise((r) => setTimeout(r));
+    el.setSelectionRange(4, 4);
+  });
   await until(() => transcriptions() === before + 1, 20_000, 'the first batch heard');
-  await until(async () => (await box(opened.page).inputValue()).startsWith('part '), 5000, 'in the box');
+  await caretIn;
   // An edit inside it: yours now.
-  await box(opened.page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 4));
   await box(opened.page).pressSequentially('X');
   await box(opened.page).press('End');
   const edited = await box(opened.page).inputValue();

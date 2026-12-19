@@ -60,8 +60,9 @@ export type VoiceHost = Awaited<ReturnType<typeof voiceHost>>;
 /** A host with the stand-in as subscription "Groq" (not yet picked for anything), and a browser whose microphone says `speech`. */
 export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard, failFirst }: { speech?: Array<{ talk: number; pause: number }>; heard?: (n: number) => string; failFirst?: number } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), 'ah-voice-'));
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const provider = await voiceProvider({ heard, failFirst });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;

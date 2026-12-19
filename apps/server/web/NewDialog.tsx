@@ -1,3 +1,4 @@
+import { withCaret } from './withCaret.ts';
 import { radioGridMove } from './rove.ts';
 import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -443,7 +444,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   });
   const mic = useComposerMic(
     isShell ? 'shell' : 'new-session',
-    { text: prompt, caret: () => promptArea.current?.selectionStart ?? prompt.length, set: (t, at) => (setPrompt(t), requestAnimationFrame(() => promptArea.current?.setSelectionRange(at, at))) },
+    { text: prompt, caret: () => promptArea.current?.selectionStart ?? prompt.length, set: (t, at) => withCaret(promptArea, () => setPrompt(t), at) },
     { client, voice: state.features?.voice ?? 0 },
   );
   /** Files just attached: each its token, put in the prompt where the caret is. */

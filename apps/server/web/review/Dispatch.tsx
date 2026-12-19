@@ -1,3 +1,4 @@
+import { withCaret } from '../withCaret.ts';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { HostPresetsContext } from '../ModelPicker.tsx';
 import { ReviewContext } from '../reviewContext.ts';
@@ -90,7 +91,7 @@ export function DispatchDialog({
   const area = useRef<HTMLTextAreaElement>(null);
   const mic = useComposerMic(
     'message',
-    { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => (setText(t), requestAnimationFrame(() => area.current?.setSelectionRange(at, at))) },
+    { text, caret: () => area.current?.selectionStart ?? text.length, set: (t, at) => withCaret(area, () => setText(t), at) },
     client ? { client } : undefined,
   );
   const fileInput = useRef<HTMLInputElement>(null);
