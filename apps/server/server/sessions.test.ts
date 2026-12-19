@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { agyQuota, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
@@ -112,6 +113,18 @@ test('codex terminal rules', () => {
   const r = rules('codex');
   assert.ok(screenAsks(['Would you like to run the following command?', '$ pnpm test'], r));
   assert.ok(!screenAsks(['• Ran pnpm test', '  └ 12 passed'], r));
+});
+
+// Codex 0.179's rows over its prompt box, as the real one draws them.
+test("codex's turn row says a turn runs, while its seconds count", () => {
+  const box = ['────────────', '› Ask Codex to do anything', '────────────', '  GPT-6.2-Sol default · ~/proj', '  ← for agents · ? for shortcuts'];
+  const shows = (row: string, still = 1) => turnRowShows(['› slow please', row, ...box], still);
+  assert.ok(shows('• Working (2s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close'));
+  assert.ok(shows('• Working (13s • esc to interrupt) · 1 back…'), 'cut by a narrow pane');
+  assert.ok(shows('◦ Waiting for background terminal (1h 02m 09s • esc to interrupt)'));
+  assert.ok(!shows('  Worked for 13s • 3:57 PM'));
+  assert.ok(!shows('• Completed `/root/kid`'));
+  assert.ok(!shows('• Working (2s • esc to interrupt)', 30), 'quoted in the conversation: it holds still');
 });
 
 test('muse terminal rules', () => {
