@@ -1177,6 +1177,40 @@ test('desktop: while the agent works, a light runs round the box and Working sho
   }
 });
 
+test('desktop: the last answer’s “Done in” stays as your next message goes in, and the message doesn’t move', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Stays');
+  await say(uid, 'First');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const footer = page.locator('.gui-feed > .msg.agent', { hasText: 'Got it: First' }).locator('.turn-footer');
+  await footer.waitFor();
+  // Held on its way for a second.
+  await page.route(`**/api/sessions/${uid}/send`, async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.continue();
+  });
+  // Where your message stands, and whether the line over it is there, on every frame from the send.
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: Set<string> };
+    w.__seen = new Set();
+    const look = () => {
+      const m = [...document.querySelectorAll<HTMLElement>('.gui-feed > .msg.user')].find((e) => e.textContent?.includes('Second'));
+      const first = [...document.querySelectorAll('.gui-feed > .msg.agent')].find((e) => e.textContent?.includes('Got it: First'));
+      if (m) w.__seen.add(`${m.offsetTop} ${first?.querySelector('.turn-footer') ? 'done' : 'no line'}`);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await box.fill('Second');
+  await box.press('Enter');
+  await page.locator('.gui-feed > .msg.agent', { hasText: 'Got it: Second' }).waitFor({ timeout: 20_000 });
+  const seen = await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen]);
+  assert.equal(seen.length, 1, `one place, the line over it all along: ${seen.join(', ')}`);
+  assert.match(seen[0], / done$/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: a short message flies from the box to its place, and the host’s copy lands there without moving; Reduce Motion: no flight', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Flights');
   for (const motion of ['no-preference', 'reduce'] as const) {
@@ -1188,9 +1222,12 @@ test('desktop: a short message flies from the box to its place, and the host’s
     const words = `Fly ${motion}`;
     // Whether the host's copy ever came up from the bubble's dimness.
     await page.evaluate((words) => {
-      const w = window as unknown as { __landed: boolean };
+      const w = window as unknown as { __landed: boolean; __flight?: { flown: boolean; moving: number } };
       w.__landed = false;
       new MutationObserver(() => {
+        // As it comes in: looked at from out here, the first of its springs could be over.
+        const sent = [...document.querySelectorAll('.gui-feed .msg.user.pending')].find((m) => m.textContent?.includes(words));
+        if (sent) w.__flight ??= { flown: sent.classList.contains('flown'), moving: sent.querySelector('.bubble')!.getAnimations().length };
         if ([...document.querySelectorAll('.gui-feed > .msg.user.landed')].some((m) => m.textContent?.includes(words))) w.__landed = true;
       }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     }, words);
@@ -1198,16 +1235,17 @@ test('desktop: a short message flies from the box to its place, and the host’s
     await box.press('Enter');
     const pending = page.locator('.gui-feed .msg.user.pending', { hasText: words });
     await pending.waitFor();
-    const flight = await pending.evaluate((el) => ({ flown: el.classList.contains('flown'), moving: el.querySelector('.bubble')!.getAnimations().length }));
+    const flight = await page.evaluate(() => (window as unknown as { __flight: { flown: boolean; moving: number } }).__flight);
     if (motion === 'reduce') assert.deepEqual(flight, { flown: false, moving: 0 }, 'no flight');
     else assert.ok(flight.flown && flight.moving >= 2, `it flies: ${JSON.stringify(flight)}`);
     await page.waitForTimeout(700);
     // Its place in the conversation (the feed scrolls as the reply comes; places within it don't move).
-    const place = (el: Element) => (el as HTMLElement).offsetTop + (el.querySelector('.bubble') as HTMLElement).offsetTop;
+    // (None once the host's copy has taken its place: out of the page, it would say 0.)
+    const place = (el: Element) => (el.isConnected ? (el as HTMLElement).offsetTop + (el.querySelector('.bubble') as HTMLElement).offsetTop : undefined);
     const at = await pending.evaluate(place).catch(() => undefined);
     const mine = page.locator('.gui-feed > .msg.user:not(.pending)', { hasText: words });
     await mine.waitFor({ timeout: 15_000 });
-    if (at !== undefined) assert.ok(Math.abs((await mine.evaluate(place)) - at) <= 1, 'the host’s copy is where the bubble was');
+    if (at !== undefined) assert.ok(Math.abs((await mine.evaluate(place))! - at) <= 1, 'the host’s copy is where the bubble was');
     if (motion === 'no-preference') assert.ok(await page.evaluate(() => (window as unknown as { __landed: boolean }).__landed), 'it came up from the bubble’s dimness');
     assert.deepEqual(errors, []);
     await ctx.close();
