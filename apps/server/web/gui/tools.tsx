@@ -20,10 +20,12 @@ export const AwaitingTool = createContext<string | null>(null);
 export const TurnLive = createContext(true);
 
 type ToolView = {
-  /** What the agent did, e.g. "Ran", "Edited". */
-  label: string;
-  /** The same while the call has no result yet (running, or waiting for you): "Run", "Edit". */
-  now?: string;
+  /** What the agent did, in words anyone reads: "Ran a command", "Edited". */
+  label: string | ((call: ToolCall) => string);
+  /** The same while it's going: "Running a command". */
+  now?: string | ((call: ToolCall) => string);
+  /** The same as what it wants to do, while it waits for you, or never got to: "Run a command". */
+  ask?: string | ((call: ToolCall) => string);
   /** The one thing that identifies this call: a command, a path, a query. */
   summary: (call: ToolCall, result?: ToolResult) => string;
   /** Expanded content; defaults to the arguments and the output. */
@@ -72,27 +74,47 @@ function FileLink({ path }: { path: string }) {
   );
 }
 
+const command = (c: ToolCall) => s(c.args.command ?? c.args.cmd);
+/** "a command", "3 commands", or "a script" when what it runs can't be told from it (Codex). */
+const runs = (c: ToolCall) => (typeof c.args.commands === 'number' ? `${c.args.commands} commands` : command(c) || !s(c.args.input) ? 'a command' : 'a script');
+
 const Shell: ToolView = {
-  label: 'Ran',
-  now: 'Run',
-  summary: (c) => firstLine(s(c.args.command ?? c.args.cmd ?? c.args.input)),
+  label: (c) => `Ran ${runs(c)}`,
+  now: (c) => `Running ${runs(c)}`,
+  ask: (c) => `Run ${runs(c)}`,
+  // What it's for when the agent said, else the command; a script's own text is a tap away.
+  summary: (c) => firstLine(s(c.args.description) || command(c)),
   Body: ({ call, result }) => {
-    const cmd = s(call.args.command ?? call.args.cmd ?? call.args.input);
+    const cmd = command(call);
+    const script = s(call.args.input);
     return (
       <>
         {s(call.args.description) && <p className="muted small">{s(call.args.description)}</p>}
-        <CodeBlock className="code-block command" text={cmd} runnable>
-          $ {cmd}
-        </CodeBlock>
-        <Output result={result} />
+        {cmd && (
+          <CodeBlock className="code-block command" text={cmd} runnable>
+            $ {cmd}
+          </CodeBlock>
+        )}
+        {script && !cmd && <CodeBlock className="code-block">{script}</CodeBlock>}
+        <Output result={result} empty={result?.running ? 'Nothing printed yet' : undefined} />
+        {script && cmd && (
+          <details className="tool-script">
+            <summary>As the agent called it</summary>
+            <CodeBlock className="code-block">{script}</CodeBlock>
+          </details>
+        )}
       </>
     );
   },
 };
 
+/** Codex looking in on a command that's still running, when that command isn't in view to carry it. */
+const Waiting: ToolView = { label: 'Waited for a command', now: 'Waiting for a command', ask: 'Wait for a command', summary: () => '' };
+
 const Edit: ToolView = {
   label: 'Edited',
-  now: 'Edit',
+  now: 'Editing',
+  ask: 'Edit',
   summary: (c) => base(s(c.args.file_path ?? c.args.path)),
   Body: ({ call, result }) => {
     const lines = structuredLines(result?.data?.structuredPatch) ?? replaceLines(s(call.args.old_string), s(call.args.new_string));
@@ -108,7 +130,8 @@ const Edit: ToolView = {
 
 const Write: ToolView = {
   label: 'Wrote',
-  now: 'Write',
+  now: 'Writing',
+  ask: 'Write',
   summary: (c) => base(s(c.args.file_path ?? c.args.path)),
   Body: ({ call, result }) => {
     const patch = structuredLines(result?.data?.structuredPatch);
@@ -123,8 +146,9 @@ const Write: ToolView = {
 };
 
 const Patch: ToolView = {
-  label: 'Patched',
-  now: 'Patch',
+  label: 'Edited',
+  now: 'Editing',
+  ask: 'Edit',
   summary: (c) => {
     const files = patchLines(s(c.args.input ?? c.args.patch)).filter((l) => l.kind === 'file').map((l) => base(l.text));
     return files.length ? files.join(', ') : 'files';
@@ -150,7 +174,8 @@ const Read: ToolView = {
 
 const Search: ToolView = {
   label: 'Searched',
-  now: 'Search',
+  now: 'Searching',
+  ask: 'Search',
   summary: (c) => s(c.args.pattern ?? c.args.query),
   Body: ({ call, result }) => (
     <>
@@ -162,7 +187,8 @@ const Search: ToolView = {
 
 const Web: ToolView = {
   label: 'Fetched',
-  now: 'Fetch',
+  now: 'Fetching',
+  ask: 'Fetch',
   summary: (c) => s(c.args.url ?? c.args.query),
   Body: ({ call, result }) => (
     <>
@@ -173,12 +199,13 @@ const Web: ToolView = {
   ),
 };
 
-const WebSearch: ToolView = { ...Web, label: 'Searched the web', summary: (c) => s(c.args.query) };
+const WebSearch: ToolView = { ...Web, label: 'Searched the web', now: 'Searching the web', ask: 'Search the web', summary: (c) => s(c.args.query) };
 
 /** Claude's TodoWrite and Codex's update_plan are the same idea: a live checklist. */
 const Todos: ToolView = {
   label: 'Updated the plan',
-  now: 'Update the plan',
+  now: 'Updating the plan',
+  ask: 'Update the plan',
   summary: (c) => {
     const items = (c.args.todos ?? c.args.plan) as any[] | undefined;
     const done = items?.filter((t) => t?.status === 'completed').length ?? 0;
@@ -235,7 +262,8 @@ const Question: ToolView = {
 
 const Agent: ToolView = {
   label: 'Delegated',
-  now: 'Delegate',
+  now: 'Delegating',
+  ask: 'Delegate',
   summary: (c) => s(c.args.description ?? c.args.subagent_type),
   Body: ({ call, result }) => <AgentBody call={call} result={result} />,
 };
@@ -292,6 +320,7 @@ export const TOOLS: Record<string, ToolView> = {
   exec: Shell,
   exec_command: Shell,
   local_shell: Shell,
+  wait: Waiting,
   apply_patch: Patch,
   update_plan: Todos,
   web_search: WebSearch,
@@ -329,16 +358,30 @@ export const TOOLS: Record<string, ToolView> = {
   developer__text_editor: Edit,
 };
 
-/** `mcp__server__tool` → "tool (server)"; otherwise the name as given. */
+/** `mcp__server__some_tool` → "some tool (server)"; a tool's name as words otherwise. */
 function displayName(name: string) {
   const m = name.match(/^mcp__(.+?)__(.+)$/);
-  return m ? `${m[2]} (${m[1]})` : name;
+  return (m ? `${m[2]} (${m[1]})` : name).replace(/_+/g, ' ').trim();
 }
+
+const worded = (label: string | ((call: ToolCall) => string) | undefined, call: ToolCall) => (typeof label === 'function' ? label(call) : label);
+
+/** "6s", "2m 5s". */
+function took(ms: number) {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${s % 60 ? ` ${s % 60}s` : ''}` : `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)}m` : ''}`;
+}
+
+/** How a call stands, in words: its mark has a shape for each, never only a colour. */
+const STATUS = { awaiting: 'Waiting for you', stopped: 'Didn’t finish', running: 'Running', error: 'Failed', done: 'Done' } as const;
+type Status = keyof typeof STATUS;
+const Mark = ({ status }: { status: Status }) => <span className={`tool-dot ${status}`} role="img" aria-label={STATUS[status]} />;
 
 export function ToolRow({ call, result }: ToolProps) {
   const view = TOOLS[call.name] ?? Default;
   const [open, setOpen] = useState(!!view.open);
-  const running = !result;
+  // A command that handed back what it had so far is still going.
+  const running = !result || !!result.running;
   const awaiting = useContext(AwaitingTool) === call.id && running;
   const turnLive = useContext(TurnLive);
   const stopped = running && !awaiting && !turnLive;
@@ -347,15 +390,17 @@ export function ToolRow({ call, result }: ToolProps) {
   useEffect(() => {
     if (awaiting && view !== Shell) setOpen(true);
   }, [awaiting, view]);
-  const status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result.isError ? 'error' : 'done';
+  const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.isError ? 'error' : 'done';
+  // Quick ones say nothing more than their mark: that they're done is what's expected.
+  const state = status === 'done' || status === 'error' ? (result?.ms && result.ms >= 1000 ? `${STATUS[status]} ${status === 'done' ? 'in' : 'after'} ${took(result.ms)}` : status === 'error' ? 'Failed' : '') : STATUS[status];
   const Body = view.Body ?? Default.Body!;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''}`}>
       <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={`tool-dot ${status}`} aria-label={awaiting ? 'Waiting for you' : stopped ? 'No result' : running ? 'Running' : result.isError ? 'Failed' : 'Completed'} />
-        <span className="tool-label">{(running && view.now) || view.label || displayName(call.name)}</span>
-        <span className="tool-summary mono">{view.summary(call, result)}</span>
-        {running && <span className="tool-state">{awaiting ? 'Waiting for you' : stopped ? 'No result' : 'Running…'}</span>}
+        <Mark status={status} />
+        <span className="tool-label">{worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
+        <span className={`tool-summary ${view === Shell && call.args.description ? '' : 'mono'}`}>{view.summary(call, result)}</span>
+        {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
         <span className="tool-caret" aria-hidden>
           ›
@@ -384,13 +429,13 @@ export function ToolGroup({ calls, results }: { calls: ToolCall[]; results: Reco
   if (stepsHidden && !asking) {
     const said = calls.filter((c) => TOOLS[c.name] === Question);
     const steps = calls.filter((c) => TOOLS[c.name] !== Question);
-    const running = turnLive && steps.some((c) => !results[c.id]);
+    const running = turnLive && steps.some((c) => !results[c.id] || results[c.id].running);
     const failed = steps.filter((c) => results[c.id]?.isError).length;
     return (
       <div className={`tool-group ${unfolded ? 'unfolded' : 'folded'}`}>
         {steps.length > 0 && (
           <button className="tool-fold" onClick={() => setUnfolded(!unfolded)} aria-expanded={unfolded}>
-            {running && <span className="tool-dot running" aria-label="Running" />}
+            {running && <Mark status="running" />}
             {steps.length} step{steps.length === 1 ? '' : 's'}
             {failed > 0 && <span className="tool-fold-failed">· {failed} failed</span>}
             <span className="tool-caret" aria-hidden>

@@ -988,6 +988,16 @@
   color: var(--muted);
 }
 
+/* The script a command came in (Codex), under what it ran. */
+.gui .tool-script {
+  margin-top: 6px;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+.gui .tool-script summary {
+  cursor: pointer;
+}
+
 .gui .tool-fold-failed {
   color: var(--danger);
 }
@@ -1032,12 +1042,23 @@
 }
 
 /* Status: running → blue pulse, done → green, failed → red. Each also has a label. */
+/* A shape for each state, so none is told by colour alone: ✓ done, × failed, a full dot running
+   or waiting for you (which says so in words), a ring for one that never finished. */
 .gui .tool-dot {
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--done);
+}
+
+.gui .tool-dot.done {
+  width: 5px;
+  height: 9px;
+  margin: 0 2px 2px 1px;
+  border: solid var(--done);
+  border-width: 0 1.5px 1.5px 0;
+  border-radius: 0;
+  transform: rotate(45deg);
 }
 
 .gui .tool-dot.running {

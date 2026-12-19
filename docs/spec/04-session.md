@@ -176,6 +176,14 @@ edit, a question) marks the call it is about.
   message like its last one. Claude Code writes it as a thinking block
   labelled `narration` in its signature; only its own thinking reads as
   thinking.
+- **A step** is a row: what the agent did in words ("Running a command", "Edited"),
+  what it was for (its own description, else the command or the file), and how it
+  stands: a shape (✓, ×, a dot while it runs, a ring when it never finished) and
+  words ("Done in 6s", "Failed after 2s", "Waiting for you"). A tap shows the command
+  and its output. One command is one row: the script Codex wraps it in is read for what
+  it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
+  slow one join that command, running until it ends. A script whose command is made at
+  run time is "Ran a script".
 - **Hide steps** (per device): tool calls and thinking fold to one line per
   run, so the conversation reads as prose.
 - **Message rail**: a tick per message you sent on the left edge; the lit one

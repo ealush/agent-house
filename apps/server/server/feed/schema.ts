@@ -49,6 +49,10 @@ export type ToolResult = {
   data?: Record<string, unknown>;
   images?: string[];
   truncated?: boolean;
+  /** What it has so far: the command is still going. */
+  running?: boolean;
+  /** From the call to this result, in milliseconds, where the transcript says when each was. */
+  ms?: number;
 };
 
 /**
