@@ -78,6 +78,11 @@ Sources, strongest first; each session records which it used (`statusSource`):
 1. **Hooks** (`hook`): `@ah-state` written by `bin/ah-hook.js` — `working`,
    `waiting`, `done`, `idle`, `ended`. A Claude question dialog counts as
    waiting only while its dialog is on screen.
+   Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
+   holds until the screen shows a turn or a prompt, or ah types a message in: a
+   turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for
+   an agent without hooks. It runs for every thread of the session; only the
+   conversation's own counts, never a subagent's or the one that names it.
 2. **Screen rules** (`screen`): per-preset `waitingPatterns` (permission
    prompts, question dialogs, cursor pickers, usage-limit notices).
 3. **Activity** (`activity`): output in the last `idleAfter` seconds (4), or a

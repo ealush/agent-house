@@ -16,7 +16,8 @@ import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, type WindowView, type HistoryItem } from './sessions.ts';
+import { hookOnlyEnds } from './codexTurn.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, uidOfRef, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -1349,7 +1350,7 @@ export class Core {
       // Enter as its highlighted row, so the text would vanish and the row be chosen for
       // you. It waits in the queue and goes in once that's answered and the agent is at
       // its prompt. (The dialog is answered with its own form: POST …/questions.)
-      const held: SendResult['held'] =
+      let held: SendResult['held'] =
         w?.agent && w.status === 'waiting' ? (w.ask?.gate?.kind ?? (w.ask?.options?.length || w.ask?.kind === 'choice' ? 'picker' : undefined)) : undefined;
       // One answer per question, from any device (answers.ts): a second answer to the one
       // just answered would land as a new turn nobody asked for, so it's refused, as a
@@ -1394,9 +1395,10 @@ export class Core {
           if (o.id && !typedNothing) this.queues.noteDelivered(target.uid, o.id);
           // Nothing reached it: the question is still unanswered.
           if (answering && enter && typedNothing) this.answers.release(w.uid, w.askId ?? null);
-          // Its agent exited meanwhile: queued like one sent after it had (below).
-          if (!(err instanceof AgentExited)) throw err;
+          // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
+          if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
+          if (err instanceof t.PromptUp) held = 'picker';
         }
         if (!exited) {
           if (mark) this.queues.delivered(target.uid, sent, mark);
@@ -1821,6 +1823,13 @@ export class Core {
    */
   private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string): Promise<void> {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
+    // Codex's hook says neither that it asks nor that a turn starts (codexTurn.ts). Its screen is
+    // read once more here: a dialog drawn since the last pass would take the Enter as a yes. And
+    // the last turn's end is forgotten, or it would stand over the turn this message starts.
+    if (hookOnlyEnds(w.agent)) {
+      if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!)))) throw new t.PromptUp();
+      if (enter) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
+    }
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid) });
   }
@@ -2707,6 +2716,7 @@ export class Core {
         else if (next.named) this.queues.noteDelivered(uid, next.id);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
+        if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');
         throw err;
       }
       if (next.launchChange) this.applyLaunchChange(uid, next.launchChange);

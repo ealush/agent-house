@@ -3,11 +3,13 @@
 // even when the ah server is down; the server reads these options on its next poll.
 //
 //   Claude Code:  ah-hook.js claude        (hook payload on stdin)
-//   Codex notify: ah-hook.js codex <json>  (payload appended as the last argument)
+//   Codex notify: ah-hook.js codex <json>  (payload appended as the last argument; a turn's end only)
 //
 // Never fails loudly: a broken hook must not break the agent.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { renderRolePlaybook, roleFromEnv } from '../server/mcp.ts';
 
 const pane = process.env.TMUX_PANE;
@@ -126,6 +128,34 @@ function describe(tool, input = {}, cwd = '') {
   }
 }
 
+/**
+ * Whether a Codex thread is a conversation of yours: it has a rollout, and that says no other
+ * thread started it. The rollout is in the folder of the day the thread was made, which its id
+ * (a UUIDv7) tells. One without a rollout is a thread Codex keeps to itself; ah reads nothing from
+ * it, and a session whose own can't be found is read off its screen and found by discovery.
+ */
+function ownThread(id) {
+  const made = /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id) ? new Date(parseInt(id.slice(0, 8) + id.slice(9, 13), 16)) : null;
+  if (!made) return !!id;
+  const two = (n) => String(n).padStart(2, '0');
+  const dir = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions', String(made.getFullYear()), two(made.getMonth() + 1), two(made.getDate()));
+  try {
+    const name = readdirSync(dir).find((f) => f.startsWith('rollout-') && f.includes(id));
+    if (!name) return false;
+    // Its first line names its parent before the instructions, which run to many KB.
+    const head = Buffer.alloc(4096);
+    const fd = openSync(join(dir, name), 'r');
+    try {
+      readSync(fd, head, 0, head.length, 0);
+    } finally {
+      closeSync(fd);
+    }
+    return !/"thread_source":\s*"subagent"|"source":\s*\{\s*"subagent"/.test(head.toString('utf8'));
+  } catch {
+    return false;
+  }
+}
+
 if (harness === 'claude') {
   const p = parse(await readStdin());
   // A subagent's own events (`agent_id`): one started in the background goes on after the turn
@@ -181,8 +211,12 @@ if (harness === 'claude') {
   model = typeof p.model === 'string' ? p.model : (p.model?.id ?? '');
 } else if (harness === 'codex') {
   const p = parse(process.argv.at(-1));
+  const thread = p['thread-id'] ?? p.thread_id ?? '';
+  // Codex runs it for every thread of the session: its subagents' turns, and the one it names the
+  // conversation with. Their end isn't the session's, and their thread isn't its conversation.
+  if (!ownThread(thread)) process.exit(0);
   if (p.type === 'agent-turn-complete') state = 'done';
-  id = p['thread-id'] ?? p.thread_id ?? '';
+  id = thread;
 } else {
   // Generic: ah-hook.js <harness> <state> [session-id]
   state = process.argv[3] ?? null;

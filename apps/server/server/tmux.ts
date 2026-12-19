@@ -683,6 +683,13 @@ export class ShellBehind extends PasteError {
   }
 }
 
+/** The agent is asking something: the message would have answered it (its Enter takes the highlighted row). */
+export class PromptUp extends PasteError {
+  constructor() {
+    super('it asks you something first; nothing was typed into its prompt', false);
+  }
+}
+
 /**
  * Runs `command` (a tmux command line) in `target` only while its agent runs; otherwise `orElse`
  * (keys for the shell that's there instead) and ShellBehind.

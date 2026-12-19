@@ -19,6 +19,7 @@ import { screenAudit } from './audit.ts';
 import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
+import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
@@ -488,6 +489,18 @@ export function footerMode(tail: string[], detect: Record<string, string>, unnam
   return null;
 }
 
+/** A prompt the terminal rules know is drawn: the question dialog, its review, or a rule over a picker. */
+const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));
+
+/**
+ * Something on the agent's screen takes what's typed as its answer: a message must not go in. Read
+ * right before typing (Core.typeInto), for an agent whose hook wouldn't have said so.
+ */
+export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPatterns'>): Promise<boolean> {
+  const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  return pickerAtBottom(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+}
+
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
   const shown = lines.filter((l) => l.trim());
   const tail = shown.slice(-12).join('\n');
@@ -723,7 +736,11 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const detected = detectAgent(w, procs, matchers);
       const agent = detected?.id ?? null;
       // Hook state is trusted only while that agent is still running in the window.
-      const hooked = !!w.hookState && w.hookState !== 'ended' && agent === w.harness;
+      const reported = !!w.hookState && w.hookState !== 'ended' && agent === w.harness;
+      // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
+      // it asks: the screen is read for those as it is for an agent without hooks.
+      const onlyEnds = hookOnlyEnds(agent);
+      const hooked = reported && !onlyEnds;
       const tail = await screenTail(w.windowId, w.activity);
       // A repaint without a visible change is not work: the clock advances only
       // when the text does, so an idle TUI's timer repaints go quiet on time.
@@ -762,6 +779,11 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         screenAudit.observe(key, agent, sees, hookAsk?.kind ?? 'prompt', tail.join('\n'));
         waitingEpisodes.add(key);
       }
+      // A drawn picker is unambiguous, so it needs no quiet period (Claude redraws
+      // a permission prompt every second, which would otherwise read as working):
+      // the question dialog, its review step, or a prompt rule over a numbered picker.
+      const dialog = !!gate || (!hooked && !!agent && rules.length > 0 && promptDrawn(tail, rules));
+      const inTurn = onlyEnds && turnRowShows(tail, now - content.at);
       const { status, source } = computeStatus({
         now,
         activity: w.activity,
@@ -769,13 +791,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: hooked && !gate ? { state: hookState, at: w.hookAt } : null,
+        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt } : null,
         screenWaiting: asks,
-        // A drawn picker is unambiguous, so it needs no quiet period (Claude redraws
-        // a permission prompt every second, which would otherwise read as working):
-        // the question dialog, its review step, or a prompt rule over a numbered picker.
-        dialog: !!gate || (!hooked && !!agent && rules.length > 0 && (isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail)))),
-        toolRunning: detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter),
+        dialog,
+        // Codex's own row says whether a turn runs; a shell under it without one is a background
+        // terminal the turn left (its interrupted turns report no end).
+        toolRunning: onlyEnds && tail.length > 0 ? inTurn : detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter),
       });
 
       // Register every window, shells included (F3).
