@@ -895,6 +895,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             rows={1}
             className={`${chips.length ? 'has-mentions' : ''} ${fades}`.trim() || undefined}
             value={text}
+            // React keeps a text box's default text in step with it, as a node in the page: one came and went
+            // on every key, and each `:has()` rule over the box (the screen's, the conversation's) was asked
+            // again, the conversation's styles with it. One default, never changed.
+            defaultValue=""
             enterKeyHint={touchOnly ? 'enter' : 'send'}
             aria-label={isShell ? 'Command' : 'Message'}
             {...picker.field}
