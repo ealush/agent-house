@@ -6,12 +6,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanup, http, until } from './helpers.ts';
+import { cleanup, http, until, type Ah } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 
 const CONT = 'Continue where you left off.';
 const logOf = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 const count = (file: string, text: string) => logOf(file).split('\n').filter((l) => l.includes(JSON.stringify(text))).length;
+/** A wait that ran out, with what the recovery did meanwhile. */
+const why = (ah: Ah, uid: string, log: string) => async (err: Error) => {
+  throw new Error(`${err.message}\n${JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/recovery`)).json(), null, 1)}\n${logOf(log)}`);
+};
 const fast = { auto: true, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 };
 
 test('a rate limit is waited out to the reset the agent named, then continued exactly once', async () => {
@@ -47,7 +51,7 @@ test('a crash mid-turn is resumed in the same conversation; a sign-in failure is
     await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH 3000' } });
     await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.status === 'busy', 8000, 'working');
     // It dies; ah sees it gone while working, resumes the same conversation and continues once.
-    await until(async () => count(log, CONT) === 1, 25000, 'continued after the crash');
+    await until(async () => count(log, CONT) === 1, 25000, 'continued after the crash').catch(why(ah, s.uid, log));
     const back = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid && w.harnessId), 10000, 'running again');
     assert.equal(back.harnessId, s.harnessId, 'the same conversation');
     await until(async () => !(await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'resolved');
@@ -67,6 +71,22 @@ test('a crash mid-turn is resumed in the same conversation; a sign-in failure is
     await http(ah, 'POST', `/api/sessions/${s.uid}/terminate`);
     await new Promise((res) => setTimeout(res, 4000));
     assert.equal(count(log, CONT), 1, 'ended by you: left ended');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// What it wrote last was read only once it was back up, and passed for work since the crash: the
+// recovery was closed as done, with nothing sent.
+test('an agent that crashes as it writes is continued too', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
+  const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'Crashy');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH 3000 TALKING' } });
+    await until(async () => count(log, CONT) === 1, 25000, 'continued after the crash').catch(why(ah, s.uid, log));
+    await until(async () => !(await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'resolved');
+    assert.equal(count(log, CONT), 1, 'exactly once');
   } finally {
     await cleanup(ah);
   }
