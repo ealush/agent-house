@@ -43,8 +43,8 @@ before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-unsent-'));
   const boxed = fileURLToPath(new URL('../fixtures/boxed-agent.js', import.meta.url));
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -87,7 +87,9 @@ test('a message the agent never took shows in the queue tray as not sent, on a p
       const row = page.locator('.queue-row.unsent');
       await row.waitFor();
       assert.equal(await row.locator('.queue-text').innerText(), said);
-      assert.match(await row.locator('.queue-unsent').innerText(), /^Not sent/);
+      assert.equal((await row.locator('.queue-unsent').innerText()).trim(), "We couldn't confirm this was delivered. It may already be in the session.");
+      assert.equal(await page.locator('.msg.user.pending').count(), 0, 'not a bubble in the conversation too');
+      assert.doesNotMatch(await page.locator('.queue-tray').innerText(), /Sent one by one|Up next/, 'nothing is queued: no word of a queue');
       assert.ok(await row.getByRole('button', { name: 'Send again' }).isVisible());
       assert.ok(await row.getByRole('button', { name: 'Let it go' }).isVisible());
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
@@ -96,13 +98,79 @@ test('a message the agent never took shows in the queue tray as not sent, on a p
   }
 });
 
+// Nobody loses sight of a message: watched every frame from the moment it's sent until ah gives up on it.
+test('a message is in one place from sent to not confirmed, through a reload and another session and back', { skip, timeout: 180_000 }, async () => {
+  const one = await session('Watched');
+  const page = await open({ viewport: { width: 1280, height: 800 } }, 'light', one.uid);
+  const watch = () => page.evaluate((text) => {
+    const seen: string[] = [];
+    (window as any).places = seen;
+    const look = () => {
+      const tray = [...document.querySelectorAll('.queue-row .queue-text')].filter((e) => e.textContent === text).length;
+      const chat = [...document.querySelectorAll('.msg.user .bubble')].filter((e) => e.textContent?.trim() === text).length;
+      const now = `tray ${tray}, chat ${chat}`;
+      if (seen.at(-1) !== now) seen.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+  }, said);
+  const places = () => page.evaluate(() => (window as any).places as string[]);
+  await page.getByRole('form', { name: 'Message composer' }).getByRole('textbox').fill(said);
+  await page.keyboard.press('Enter');
+  const bubble = page.locator('.msg.user.pending');
+  await bubble.waitFor();
+  assert.match(await bubble.innerText(), /Sending…/);
+  // Loaded again, the page knows of it only from the host.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await bubble.waitFor();
+  assert.match(await bubble.innerText(), /Sending…/);
+  await page.goto(`http://localhost:${ah.port}/#${uid}`);
+  await page.locator('.msg.user.pending').waitFor({ state: 'detached' });
+  await page.goto(`http://localhost:${ah.port}/#${one.uid}`);
+  await bubble.waitFor();
+  await watch();
+  await page.locator('.queue-row.unsent').waitFor({ timeout: 60_000 });
+  await sleep(500);
+  assert.deepEqual((await places()).filter((p) => p !== 'tray 0, chat 1' && p !== 'tray 1, chat 0'), [], `one place at a time: ${JSON.stringify(await places())}`);
+  // Folded or not, it's still there to see after a reload.
+  await page.evaluate(() => localStorage.setItem('ah.queueFolded', '1'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.queue-row.unsent').waitFor();
+  await page.evaluate(() => localStorage.removeItem('ah.queueFolded'));
+});
+
+// A request still on its way out is dropped with the page it came from, when the box is empty already.
+test('a message sent in the moment the page reloads still reaches the host', { skip, timeout: 120_000 }, async () => {
+  const one = await session('Reloaded');
+  const page = await open({ viewport: { width: 1280, height: 800 } }, 'light', one.uid);
+  await page.route('**/send', async (route) => {
+    await sleep(300);
+    await route.continue().catch(() => {});
+  });
+  for (const text of ['first of three', 'second of three', 'third of three']) {
+    await page.getByRole('form', { name: 'Message composer' }).getByRole('textbox').fill(text);
+    await page.evaluate(() => {
+      document.querySelector<HTMLTextAreaElement>('form[aria-label="Message composer"] textarea')!.form!.requestSubmit();
+      setTimeout(() => location.reload(), 0);
+    });
+    await page.waitForEvent('load');
+    const there = async () => {
+      const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === one.uid);
+      return w.delivering?.text === text || (await queue(one.uid)).some((q) => q.text === text) || ah.tmux('capture-pane', '-p', '-J', '-t', one.id).includes(text);
+    };
+    await until(there, 5000, `the host has "${text}"`);
+    await page.getByRole('form', { name: 'Message composer' }).waitFor();
+  }
+});
+
 test('Send again types it in again, and it reaches the agent', { skip, timeout: 180_000 }, async () => {
   if (!(await queue()).some((q) => q.unsent)) await notSent();
   const page = await open({ viewport: { width: 1280, height: 800 } }, 'light');
   await page.locator('.queue-row.unsent').getByRole('button', { name: 'Send again' }).click();
   await page.locator('.queue-row.unsent').waitFor({ state: 'detached', timeout: 15_000 });
-  // The first is still in its box: typed again, the two go in as one message.
+  // The first is still in its box: taken out before it's typed again, never the two as one message.
   await until(() => ah.tmux('capture-pane', '-p', '-J', '-t', win).includes(`RECEIVED:${said}`), 60_000, 'it reaches the agent');
+  assert.equal(ah.tmux('capture-pane', '-p', '-J', '-t', win).split(said).length - 1, 1, 'once');
   assert.deepEqual(await queue(), []);
 });
 

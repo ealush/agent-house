@@ -392,6 +392,7 @@ GET /api/state.windows[].contentAt: number
 GET /api/state.windows[].continued: null
 GET /api/state.windows[].createdAt: number
 GET /api/state.windows[].cwd: string
+GET /api/state.windows[].delivering: null
 GET /api/state.windows[].detail: null|string
 GET /api/state.windows[].devices: array
 GET /api/state.windows[].draft.at: number
@@ -705,6 +706,7 @@ SSE /api/events state.windows[].contentAt: number
 SSE /api/events state.windows[].continued: null
 SSE /api/events state.windows[].createdAt: number
 SSE /api/events state.windows[].cwd: string
+SSE /api/events state.windows[].delivering: null
 SSE /api/events state.windows[].detail: null|string
 SSE /api/events state.windows[].devices: array
 SSE /api/events state.windows[].draft.at: number

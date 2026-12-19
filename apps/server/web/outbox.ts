@@ -14,6 +14,8 @@ export type Outgoing = {
   state: 'sending' | 'sent' | 'queued';
   /** When the server answered. A queue fetch that started after this has the real row. */
   confirmedAt?: number;
+  /** Not sent from here just now (`adopt`): it shows, and the view stays where you're reading. */
+  adopted?: boolean;
   /** Sent before its files were on the host: how far their uploads are (0–1) until they are. */
   upload?: number;
   /** How many files it waits on. */
@@ -39,6 +41,9 @@ export function addOutgoing(uid: string, text: string, state: Outgoing['state'],
   set([...items, { id, uid, text, at: Date.now(), state }]);
   return id;
 }
+
+/** Every session's, as they stand. */
+export const allOutgoing = (): readonly Outgoing[] => items;
 
 export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt' | 'text' | 'upload' | 'uploads'>>) {
   if (!items.some((o) => o.id === id)) return;
@@ -90,6 +95,30 @@ export const uploadWords = (o: Pick<Outgoing, 'upload' | 'uploads'>) =>
   (o.upload ?? 0) >= 0.995 ? 'Finishing the upload' : `Uploading ${(o.uploads ?? 1) === 1 ? 'the attachment' : `${o.uploads} attachments`} · ${Math.round((o.upload ?? 0) * 100)}%`;
 
 export const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+/**
+ * Bubbles of messages the host's queue lists after all (waiting, or never confirmed): which to take
+ * away, so each message is in one place. By its id where the host took ours, else by its words. Pure.
+ */
+export function misplaced(outbox: readonly Outgoing[], listed: Array<{ id: string; text: string; at: number }>): string[] {
+  return outbox.filter((o) => o.state === 'sent' && listed.some((q) => q.id === o.id || (q.at * 1000 >= o.at - 10_000 && sameText(q.text, o.text)))).map((o) => o.id);
+}
+
+/**
+ * The message the host says is on its way (`delivering`), when it isn't one this device sent: from
+ * another device, from the queue, or from before this page was loaded. It's a bubble like this
+ * device's own from here on. `shown`: your last messages in the conversation, which may have it.
+ */
+export function adopt(uid: string, delivering: { id: string; text: string; at: number }, shown: Array<{ at: number; text: string }>): void {
+  const at = delivering.at * 1000;
+  if (items.some((o) => o.uid === uid && o.state !== 'queued' && isDelivering(o, delivering))) return;
+  if (shown.some((s) => (!s.at || s.at >= at - 10_000) && sameText(s.text, delivering.text))) return;
+  set([...items.filter((o) => !(o.uid === uid && o.id === delivering.id)), { id: delivering.id, uid, text: delivering.text, at, state: 'sent', adopted: true }]);
+}
+
+/** Whether the host is still watching for this one in the conversation. Pure. */
+export const isDelivering = (o: Pick<Outgoing, 'id' | 'text'>, d: { id: string; text: string } | null) =>
+  !!d && (d.id === o.id || sameText(d.text, o.text.slice(0, 2000)));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

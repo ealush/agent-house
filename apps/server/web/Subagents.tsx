@@ -55,6 +55,7 @@ function childWin(w: Win, node: SubagentView): Win {
     answerable: false,
     queued: 0,
     unsent: 0,
+    delivering: null,
     feed: node.harness,
     fork: null,
     continued: null,

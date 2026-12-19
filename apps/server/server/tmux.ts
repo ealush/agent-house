@@ -627,15 +627,32 @@ export function pendingInput(screen: string): string | null {
 /** The line under a picker that says how to answer it (Claude Code's question dialog, a trust prompt). */
 const PICKER_HINT = /Enter to (select|confirm)|to navigate|Esc to cancel/;
 
+/**
+ * The same for Codex (0.177–0.179): its box is between two rules too, "› " first. Read with the
+ * screen's styles, since an empty one shows its hint ("Ask Codex to do anything") only dimmer.
+ */
+export function codexInput(styled: string): string | null {
+  const raw = styled.split('\n');
+  const plain = raw.map((l) => l.replace(/\x1b\[[\d;]*m/g, ''));
+  const rules = plain.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
+  if (rules.length < 2) return null;
+  const [top, foot] = [rules[rules.length - 2] + 1, rules[rules.length - 1]];
+  if (foot <= top || !/^›(\s|$)/.test(plain[top])) return null;
+  const text = [plain[top].slice(1), ...plain.slice(top + 1, foot)].map((l) => l.trim()).join(' ').trim();
+  return /^(?:\x1b\[[\d;]*m)*›(?:\x1b\[[\d;]*m)*\s*\x1b\[(?:0;)?2m/.test(raw[top]) ? '' : text;
+}
+/** What sits unsent in a Codex window's input box now (see codexInput). */
+export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then(codexInput, () => null);
+
 const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then(pendingInput, () => null);
 /** What sits unsent in the window's input box now (see pendingInput). */
 export const inputBox = screen;
 
 /** Polls the input box until `done` says so, or `ms` pass; returns the last reading. */
-async function watchInput(target: string, done: (s: string | null) => boolean, ms: number): Promise<string | null> {
+async function watchInput(target: string, done: (s: string | null) => boolean, ms: number, read = screen): Promise<string | null> {
   const until = Date.now() + ms;
   for (;;) {
-    const s = await screen(target);
+    const s = await read(target);
     if (done(s) || Date.now() >= until) return s;
     await new Promise((r) => setTimeout(r, 40));
   }
@@ -647,13 +664,13 @@ async function watchInput(target: string, done: (s: string | null) => boolean, m
  * each. Not Ctrl+C, which clears it at once: a second Ctrl+C in the next second or
  * so quits Claude Code, even with text in the box, and two stops in a row press two.
  */
-export async function clearInput(target: string, ms: number): Promise<boolean> {
-  let typed = await watchInput(target, (s) => !!s, ms);
+export async function clearInput(target: string, ms: number, read = screen): Promise<boolean> {
+  let typed = await watchInput(target, (s) => !!s, ms, read);
   if (!typed) return false;
   for (let i = 0; typed && i < 40; i++) {
     const was = typed;
     await sendKeys(target, 'C-u');
-    typed = await watchInput(target, (s) => s !== was, 200);
+    typed = await watchInput(target, (s) => s !== was, 200, read);
   }
   return typed === '';
 }

@@ -13,7 +13,7 @@ import { AgentLogo } from '../logos.tsx';
 import { Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { flights, removeOutgoing, sameText, uploadWords, useOutbox } from '../outbox.ts';
+import { adopt, flights, isDelivering, removeOutgoing, sameText, uploadWords, useOutbox, type Outgoing } from '../outbox.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
 import { fromPeek, fromWhat } from '../messageFrom.ts';
@@ -462,7 +462,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // What you sent from here, drawn as your bubble until the transcript has it (or a
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
+  const delivering = w.delivering;
   const outgoing = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  // Once the conversation is here to say whether it has it.
+  const loaded = state.status === 'live';
+  useLayoutEffect(() => {
+    if (delivering && loaded) adopt(w.uid, delivering, blocks.slice(-12).filter((b) => b.kind === 'user').map((b) => ({ at: b.at, text: blockText(b) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [w.uid, delivering?.id, loaded]);
   // Your messages the host's copy just replaced (their bubble gone): they come up from its dimness (SES-10),
   // marked from the first moment they're drawn, while the bubble is still in the outbox.
   const landedAt = useRef(new Map<string, number>());
@@ -478,11 +485,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (!sent.length) return;
     // Only user turns from around then on: an older identical message is not this one.
     const users = blocks.filter((b) => b.kind === 'user');
-    const done = sent.filter((o) => Date.now() - o.at > 30_000 || users.some((b) => (!b.at || b.at >= o.at - 10_000) && sameText(blockText(b), o.text)));
+    // Never one the host still looks for, nor while the tray has rows to load: it ends in the
+    // conversation, or there (QueueTray takes its bubble away as it draws its row).
+    const late = (o: Outgoing) => Date.now() - o.at > 30_000 && !isDelivering(o, delivering) && !w.queued && !w.unsent;
+    const done = sent.filter((o) => late(o) || users.some((b) => (!b.at || b.at >= o.at - 10_000) && sameText(blockText(b), o.text)));
     removeOutgoing(done.map((o) => o.id));
-    const t = setTimeout(() => removeOutgoing(sent.filter((o) => Date.now() - o.at > 30_000).map((o) => o.id)), 30_000);
+    const t = setTimeout(() => removeOutgoing(sent.filter(late).map((o) => o.id)), 30_000);
     return () => clearTimeout(t);
-  }, [blocks, outgoing]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocks, outgoing, delivering?.id, !w.queued && !w.unsent]);
   // Each of your messages' snapshot, found once per change of either, not per block per render.
   // Snapshot numbers include safety captures and start when ah first runs the session, so a
   // visible-page ordinal is not a turn id.
@@ -843,12 +854,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const el = scroller.current;
     if (!el) return;
     const first = shown[0] ? parseInt(shown[0].key, 10) : undefined;
-    // Your own message brings you back down to it.
-    if (outgoing.length > prevOut.current) {
+    // Your own message brings you back down to it; not one sent from another device, or from the queue.
+    const yours = outgoing.filter((o) => !o.adopted).length;
+    if (yours > prevOut.current) {
       stick.current = true;
       intent.current = leaving.current = -Infinity;
     }
-    prevOut.current = outgoing.length;
+    prevOut.current = yours;
     if (stick.current) followEnd();
     else if (anchor.current) holdAnchor();
     else if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current) el.scrollTop += el.scrollHeight - prevHeight.current;
@@ -1112,7 +1124,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
                       {uploadWords(o)}
                     </span>
                   ) : (
-                    <span className="msg-time">{o.state === 'sending' ? 'Sending…' : time(o.at)}</span>
+                    <span className="msg-time">{o.state === 'sending' || isDelivering(o, delivering) ? 'Sending…' : time(o.at)}</span>
                   )}
                 </div>
               </div>

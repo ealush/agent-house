@@ -83,8 +83,8 @@ export const FEATURES: Record<string, number> = {
   spaces: 3,
   /** /api/checkouts: concurrent agent workspaces with automatic worktree isolation, atomic exclusive writer ownership, runtime ports, overlap & merge-tree checks, and disk-pressure-aware GC (server/checkouts, docs/spec/18-checkouts.md). */
   checkouts: 1,
-  /** Every message ah types is watched until the agent's conversation shows it; one that never does is listed first in GET /api/sessions/:uid/queue?unsent=1 with `unsent: true` (send-now sends it again, DELETE lets it go), counted in windows' `unsent`. */
-  unsent: 1,
+  /** Every message ah types is watched until the agent's conversation shows it; one that never does is listed first in GET /api/sessions/:uid/queue?unsent=1 with `unsent: true` (send-now sends it again, DELETE lets it go), counted in windows' `unsent`. 2: until it shows there, it's the window's `delivering` (`{ id, text, at }`, else null), and Send again takes what's left of the first one out of the agent's box before typing it again. */
+  unsent: 2,
   /** /api/system/logging: the host's developer log (on/off, daily folders, last three days kept) and devices' log bundles (server/devlog.ts). */
   logging: 1,
   /** GET /api/fs/media?path=: a picture, video or sound file streamed in byte ranges for the media viewers, read-only, from files.roots and files.media (server/files.ts). */
