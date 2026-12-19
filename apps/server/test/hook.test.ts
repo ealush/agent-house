@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +120,49 @@ test('the Claude hook keeps a question option\'s preview for the form', () => {
     assert.equal(ask.kind, 'choice');
     assert.equal(ask.questions[0].options[0].preview, '+----+\n| A  |\n+----+');
     assert.equal(ask.questions[0].options[1].preview, undefined);
+  } finally {
+    try {
+      tmux('kill-server');
+    } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Codex 0.177 and 0.179 run `notify` as any thread of the session ends its turn (verified on the
+// real CLI): the conversation's, each subagent's, and the one that names the conversation.
+test("the Codex hook takes the conversation's own turn end, not its subagents' or its title's", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  const sock = join(dir, 's');
+  const env = { ...process.env, CODEX_HOME: join(dir, 'codex') };
+  delete (env as NodeJS.ProcessEnv).TMUX;
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', sock, ...args], { env, encoding: 'utf8' });
+  try {
+    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hooktest');
+    const pane = tmux('display-message', '-p', '-t', 'hooktest', '#{pane_id}').trim();
+    const pid = tmux('display-message', '-p', '#{pid}').trim();
+    const made = new Date(2026, 11, 19, 16, 0, 24);
+    const hex = made.getTime().toString(16).padStart(12, '0');
+    const id = (n: number) => `${hex.slice(0, 8)}-${hex.slice(8)}-7d73-95b5-184c7b1f584${n}`;
+    const sessions = join(dir, 'codex', 'sessions', '2026', '12', '19');
+    mkdirSync(sessions, { recursive: true });
+    const rollout = (n: number, meta: object) => writeFileSync(join(sessions, `rollout-2026-12-19T16-00-24-${id(n)}.jsonl`), JSON.stringify({ type: 'session_meta', payload: { id: id(n), ...meta, base_instructions: { text: 'x'.repeat(20_000) } } }) + '\n');
+    rollout(1, { source: 'vscode', thread_source: 'user' });
+    rollout(2, { source: { subagent: { thread_spawn: { parent_thread_id: id(1), depth: 1 } } }, thread_source: 'subagent' });
+    const hook = (n: number) => {
+      const r = spawnSync(process.execPath, [HOOK, 'codex', JSON.stringify({ type: 'agent-turn-complete', 'thread-id': id(n) })], { env: { ...env, TMUX: `${sock},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    const opt = (name: string) => tmux('show-options', '-w', '-v', '-q', '-t', pane, name).trim();
+    hook(2);
+    assert.equal(opt('@ah-state'), '', "a subagent's end says nothing");
+    hook(3);
+    assert.equal(opt('@ah-state'), '', 'nor does a thread without a rollout (its title)');
+    hook(1);
+    assert.equal(opt('@ah-state'), 'done');
+    assert.equal(opt('@ah-harness-id'), id(1));
+    hook(2);
+    hook(3);
+    assert.equal(opt('@ah-harness-id'), id(1), "the conversation is still the session's");
   } finally {
     try {
       tmux('kill-server');

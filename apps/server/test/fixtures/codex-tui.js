@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+// A stand-in for Codex's own terminal (0.177–0.179, its screens captured from the real one):
+// its prompt box between two rules, the "• Working (12s • esc to interrupt)" row a turn draws,
+// its approval dialog, a rollout per thread, and its `notify` program, which Codex runs as a turn
+// ends and at no other time, for every thread of the session (its title's and its subagents' too).
+// Its notify program is ah's real hook. What you send says what the turn does:
+//   slow N        works N seconds
+//   escalate      asks to run a command outside its sandbox; approved, it writes $CODEX_HOME/approved
+//   delegate N M  starts a subagent that works N seconds, and goes on itself for M
+//   anything      answers at once
+import { spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const home = process.env.CODEX_HOME;
+const HOOK = process.env.AH_TEST_HOOK;
+const iso = () => new Date().toISOString();
+const two = (n) => String(n).padStart(2, '0');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A thread's id: a UUIDv7, as Codex's are. */
+function threadId() {
+  const t = Date.now().toString(16).padStart(12, '0');
+  const r = () => Math.floor(Math.random() * 0x1000).toString(16).padStart(3, '0');
+  return `${t.slice(0, 8)}-${t.slice(8)}-7${r()}-8${r()}-${r()}${r()}${r()}${r()}`;
+}
+
+/** A thread with a rollout of its own. */
+function thread(parent) {
+  const id = threadId();
+  const d = new Date();
+  const dir = join(home, 'sessions', String(d.getFullYear()), two(d.getMonth() + 1), two(d.getDate()));
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `rollout-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}-${id}.jsonl`);
+  const line = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: iso(), type, payload }) + '\n');
+  line('session_meta', {
+    session_id: parent ?? id,
+    id,
+    ...(parent ? { parent_thread_id: parent } : {}),
+    cwd: process.cwd(),
+    originator: 'codex-tui',
+    cli_version: '0.179.0',
+    source: parent ? { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1, agent_path: '/root/kid' } } } : 'vscode',
+    thread_source: parent ? 'subagent' : 'user',
+  });
+  return { id, line };
+}
+
+/** Its `notify` program, as Codex runs it: one JSON argument, nothing waited for. */
+const notify = (id) => spawn(process.execPath, [HOOK, 'codex', JSON.stringify({ type: 'agent-turn-complete', 'thread-id': id, 'turn-id': 't', cwd: process.cwd(), client: 'codex-tui' })], { stdio: 'ignore' }).unref();
+
+let root = null;
+let box = '';
+let history = [];
+let working = null; // when the turn began
+let asking = null; // resolves with whether it was approved
+
+const RULE = '─'.repeat(Math.max(20, (process.stdout.columns || 80) - 2));
+function draw() {
+  const turn = working === null ? [] : [`• Working (${Math.floor((Date.now() - working) / 1000)}s • esc to interrupt)`, ''];
+  const foot = asking
+    ? ['  Would you like to run the following command?', '', '  Environment: local', '', '  Reason: List the runtimes outside the sandbox?', '', '  $ xcrun simctl list runtimes', '', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `xcrun simctl` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
+    : [...turn, RULE, `› ${box || 'Ask Codex to do anything'}`, RULE, '  GPT-6.2-Sol default · ~/proj', '  ← for agents · ? for shortcuts'];
+  process.stdout.write(`\x1b[2J\x1b[H${[...history.slice(-12), '', ...foot].join('\r\n')}`);
+}
+
+async function turn(text) {
+  root ??= thread();
+  const first = history.length === 0;
+  history.push(`› ${text}`);
+  root.line('event_msg', { type: 'task_started', turn_id: 't' });
+  root.line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+  working = Date.now();
+  draw();
+  const tick = setInterval(draw, 1000);
+  const [, what, a, b] = text.match(/^(slow|escalate|delegate)\b(?: (\d+))?(?: (\d+))?/) ?? [];
+  if (what === 'slow') await sleep(Number(a) * 1000);
+  if (what === 'escalate') {
+    await sleep(800);
+    const script = 'text(await tools.exec_command({cmd:"xcrun simctl list runtimes",sandbox_permissions:"require_escalated",justification:"List the runtimes outside the sandbox?"}));\n';
+    root.line('response_item', { type: 'custom_tool_call', status: 'completed', call_id: 'call_1', name: 'exec', input: script });
+    const approved = await new Promise((done) => {
+      asking = done;
+      draw();
+    });
+    asking = null;
+    if (approved) writeFileSync(join(home, 'approved'), iso());
+    history.push(approved ? '✔ You approved codex to run xcrun simctl list runtimes this time' : '✗ You canceled the request to run xcrun simctl list runtimes');
+    draw();
+    if (!approved) {
+      clearInterval(tick);
+      working = null;
+      root.line('event_msg', { type: 'turn_aborted', turn_id: 't', reason: 'interrupted' });
+      return draw(); // an interrupted turn runs no notify
+    }
+    root.line('response_item', { type: 'custom_tool_call_output', call_id: 'call_1', output: [{ type: 'input_text', text: 'Script completed\nWall time 0.1 seconds\nOutput:\n' }, { type: 'input_text', text: '{"exit_code":0,"output":"iOS 27.0"}' }] });
+    await sleep(1000);
+  }
+  if (what === 'delegate') {
+    const kid = thread(root.id);
+    kid.line('event_msg', { type: 'task_started', turn_id: 'k' });
+    kid.line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Map the routes' }] });
+    history.push('• Started `/root/kid`');
+    draw();
+    setTimeout(() => {
+      kid.line('event_msg', { type: 'task_complete', turn_id: 'k', last_agent_message: 'Mapped.' });
+      history.push('• Completed `/root/kid`');
+      draw();
+      notify(kid.id);
+    }, Number(a) * 1000);
+    await sleep(Number(b ?? 0) * 1000);
+  }
+  await sleep(300);
+  clearInterval(tick);
+  working = null;
+  root.line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Done: ${text}` }], phase: 'final_answer' });
+  root.line('event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: `Done: ${text}` });
+  history.push(`• Done: ${text}`);
+  draw();
+  notify(root.id);
+  // The title's own thread, which has no rollout: it ends after a short first turn.
+  if (first) setTimeout(() => notify(threadId()), 200);
+}
+
+process.stdin.setRawMode(true);
+process.stdout.write('\x1b[?2004h');
+draw();
+let pasting = false;
+process.stdin.on('data', (d) => {
+  let s = d.toString();
+  while (s) {
+    if (s.startsWith('\x1b[200~')) [pasting, s] = [true, s.slice(6)];
+    else if (s.startsWith('\x1b[201~')) [pasting, s] = [false, s.slice(6)];
+    else {
+      const c = s[0];
+      s = s.slice(1);
+      // The dialog drops a paste, and takes Enter as its highlighted row.
+      if (asking) {
+        if (!pasting && (c === '\r' || c === 'y')) asking(true);
+        else if (!pasting && c === '\x1b') asking(false);
+      } else if (pasting || (c !== '\r' && c !== '\x1b' && c !== '\x15')) box += c;
+      else if (c === '\x15') box = '';
+      else if (c === '\r' && box.trim()) {
+        const text = box;
+        box = '';
+        void turn(text);
+      }
+    }
+  }
+  draw();
+});
