@@ -135,6 +135,9 @@ written, in what people and agents write; the chrome keeps its own direction.
 - **The composer writes line by line**: each line of the box (and of every
   text field) in its own direction and alignment as it's typed, the chips' layer
   with it; a quote card of right-to-left words has its bar and words on the right.
+  The caret stands where the next letter goes, at a right-to-left line's left end:
+  the box's `dir` follows the line the caret is in (`web/caretDir.ts`; Safari
+  places it by the box's direction, not the line's).
 - Session titles, the questions an agent asks and their options, and the
   previews that quote a message (the rail, a folded reasoning, another
   session's message) are isolated in their own direction.
