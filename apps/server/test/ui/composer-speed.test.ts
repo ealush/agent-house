@@ -338,3 +338,33 @@ test('desktop: typing in a long conversation paints each key within a frame and 
 test('phone at 4× CPU: the same, within what a mid-range phone feels', { skip, timeout: 300_000 }, async () => {
   await run('phone 4× CPU', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }, 4, PHONE_BUDGET);
 });
+
+// Why a key and a new line are quick, however slow the machine: neither has the conversation's styles
+// looked at again. React's copy of the text as a node in the page did, on every key; the scroller's
+// scroll-padding did, on every line.
+test("phone: a key adds nothing to the page, and a new line leaves the scroller's scroll-padding until the box is still", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, box, errors } = await openLong({ ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }, 1);
+  const padding = () => page.evaluate(() => [document.querySelector<HTMLElement>('.gui-scroll')!.style.scrollPaddingBottom, document.querySelector<HTMLElement>('.gui-feed')!.style.paddingBottom]);
+  const [before, room] = await padding();
+  assert.equal(before, room, 'the same room, at rest');
+  await page.evaluate(() => {
+    const w = window as unknown as { nodes: number; early: number };
+    const scroller = document.querySelector<HTMLElement>('.gui-scroll')!;
+    w.nodes = w.early = 0;
+    new MutationObserver((l) => (w.nodes += l.length)).observe(document.querySelector('textarea[aria-label=Message]')!, { childList: true });
+    let grew = 0;
+    let pad = scroller.style.scrollPaddingBottom;
+    new MutationObserver(() => (grew = performance.now())).observe(document.querySelector('.gui-feed')!, { attributes: true, attributeFilter: ['style'] });
+    new MutationObserver(() => {
+      if (scroller.style.scrollPaddingBottom !== pad && performance.now() - grew < 200) w.early++;
+      pad = scroller.style.scrollPaddingBottom;
+    }).observe(scroller, { attributes: true, attributeFilter: ['style'] });
+  });
+  await page.keyboard.type('Two lines');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Enter');
+  await until(async () => { const [pad, feed] = await padding(); return pad === feed && feed !== room; }, 5000, 'the scroller given its room once the box is still');
+  assert.deepEqual(await page.evaluate(() => { const w = window as unknown as { nodes: number; early: number }; return [w.nodes, w.early]; }), [0, 0], 'nodes added by keys, scroll-paddings written with a line');
+  assert.equal(await box.inputValue(), 'Two lines\n\n\n');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

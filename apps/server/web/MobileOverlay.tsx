@@ -9,7 +9,13 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
  * non-inherited property on the feed). So the elements that make room for it say how, in
  * data-overlay-room ("padding-bottom 16": that property, the height plus 16 px), and get just
  * that, written as it changes; they say so when they mount (an `ah:overlay-room` event). The
- * stylesheet's --mobile-composer-height stays their value until then. */
+ * stylesheet's --mobile-composer-height stays their value until then.
+ *
+ * A scroll-padding waits until the height has been still a moment: the browser styles everything
+ * in a scroller again for one (half of a new line's work, in a long conversation), and it only
+ * says where a message scrolled into view comes to rest. */
+const STILL_MS = 250;
+
 export function MobileOverlay({ enabled, edge, floating, children }: { enabled: boolean; edge: 'top' | 'bottom'; floating: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -20,6 +26,8 @@ export function MobileOverlay({ enabled, edge, floating, children }: { enabled: 
     const previous = host.style.getPropertyValue(property);
     const rooms = () => (edge === 'bottom' ? [...host.querySelectorAll<HTMLElement>('[data-overlay-room]')] : []);
     let height = -1;
+    let still: ReturnType<typeof setTimeout> | undefined;
+    const waits = (room: HTMLElement) => !!room.dataset.overlayRoom?.startsWith('scroll-padding');
     const give = (room: HTMLElement) => {
       const [prop, plus] = (room.dataset.overlayRoom ?? '').split(' ');
       if (prop) room.style.setProperty(prop, `${height + Number(plus || 0)}px`);
@@ -27,9 +35,13 @@ export function MobileOverlay({ enabled, edge, floating, children }: { enabled: 
     const measure = () => {
       const next = Math.ceil(el.getBoundingClientRect().height);
       if (next === height) return;
+      const first = height < 0;
       height = next;
-      if (edge === 'top') host.style.setProperty(property, `${height}px`);
-      else rooms().forEach(give);
+      if (edge === 'top') return host.style.setProperty(property, `${height}px`);
+      const all = rooms();
+      all.filter((room) => first || !waits(room)).forEach(give);
+      clearTimeout(still);
+      if (!first) still = setTimeout(() => rooms().filter(waits).forEach(give), STILL_MS);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -41,6 +53,7 @@ export function MobileOverlay({ enabled, edge, floating, children }: { enabled: 
     host.addEventListener('ah:overlay-room', joined);
     return () => {
       observer.disconnect();
+      clearTimeout(still);
       host.removeEventListener('ah:overlay-room', joined);
       for (const room of rooms()) room.style.removeProperty(room.dataset.overlayRoom?.split(' ')[0] ?? '');
       if (previous) host.style.setProperty(property, previous);
