@@ -60,6 +60,7 @@ function childWin(w: Win, node: SubagentView): Win {
     fork: null,
     continued: null,
     subagents: null,
+    turnSince: node.startedAt,
   } as Win;
 }
 

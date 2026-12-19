@@ -12,6 +12,7 @@ import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
+import { useTurn } from './turn.ts';
 import { addOutgoing, flights, landed, removeOutgoing, sendAgain, unsent, updateOutgoing, useOutbox } from './outbox.ts';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
@@ -179,7 +180,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const cursor = useRef(-1);
   const beforeRecall = useRef('');
   const isShell = !agent;
-  const working = !!w && w.status === 'busy';
+  const turn = useTurn(w, target);
+  const working = turn.kind === 'working';
   const outbox = useOutbox(target);
 
   // An upload can finish after you've moved to another session: it lands in that
@@ -521,7 +523,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // A working agent queues it; anything else types it in now. The server decides,
     // this only picks where it shows until the server says. Right after a send the
     // session list may not say "working" yet, so a message still landing counts too.
-    const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
+    const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
     const again = cameBack.get(target);
     cameBack.delete(target);
     // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
@@ -720,7 +722,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useLayoutEffect(fadeEdges, [text]);
   const canSend = !empty && !busy;
   const showStop = !isShell && working && empty && !justSent;
-  const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent')));
+  const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
   const queues = !isShell && (working || landing);
   const chiefName = chief ? w?.title || w?.name || 'Chief' : '';
   const actionLabel = isShell ? 'Run' : chief ? `${queues ? 'Queue for' : 'Send to'} ${chiefName}` : queues ? 'Queue' : 'Send';
@@ -734,7 +736,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       ? [`Message ${chiefName}`, '@ files']
     : compact
       ? queues ? ['Add to the queue', 'sent when it’s free'] : [`Message ${agentName}`, ...(settingsShown ? inForce(launch) : [])]
-      : working
+      : queues
         ? touchOnly
           ? ['Add to the queue', 'sent when it’s free']
           : (w?.queued ?? 0) > 0

@@ -14,6 +14,7 @@ import type { InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
+import { TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
@@ -401,6 +402,7 @@ export class Core {
 
   constructor(config: Config, viewers: Map<string, string[]>, registry = new Registry(), prompts = new PromptStore(), snapshots = new SnapshotStore()) {
     this.registry = registry;
+    this.clocks = new TurnClocks(registry);
     this.promptStore = prompts;
     this.snapshots = new TurnSnapshots(registry, snapshots, () => this.config, STATE_DIR);
     this.config = config;
@@ -410,7 +412,10 @@ export class Core {
       withInput: (uid, fn) => this.withInput(uid, fn),
       justSent: (uid) => this.justSent(uid),
       markSent: (uid) => this.markSent(uid),
-      captureTurnStart: (uid, text) => this.snapshots.turnStart(uid, text),
+      captureTurnStart: (uid, text) => {
+        this.clocks.begin(uid);
+        return this.snapshots.turnStart(uid, text);
+      },
       paste: (windowId, text, enter, w, id) => (w ? this.typeInto(w, text, enter, id) : t.pasteText(windowId, text, enter)),
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
       transcriptMark: (w) => this.transcriptMark(w),
@@ -432,6 +437,8 @@ export class Core {
       moved: (uid) => {
         const w = this.state?.windows.find((x) => x.uid === uid);
         if (!w || !this.placeMessages(w)) return;
+        // Working from the same word that says it went in, or the box would wait for a turn the row doesn't show.
+        this.holdBusy(w);
         this.stream.publish(this.state!);
       },
     });
@@ -539,15 +546,20 @@ export class Core {
       // A submit can precede the agent's next hook/output. Protect that interval
       // so a second device or queued prompt cannot submit another turn into it.
       for (const w of windows) {
-        if (w.agent && this.justSent(w.uid) && (w.status === 'idle' || w.status === 'attention')) {
-          w.status = 'busy';
-          // And so it ends, if its window closes now: cut off mid-turn (an interruption).
-          this.registry.held(w.uid);
-        }
+        // And so it ends, if its window closes now: cut off mid-turn (an interruption).
+        // So too where this pass found its agent gone already: the window was listed as it closed.
+        const cut = this.cutShort(w);
+        if (this.holdBusy(w) || cut) this.registry.held(w.uid);
         w.unsent = this.queues.unsent(w.uid).length;
       }
+      for (const w of windows) {
+        // Its hook's word that the turn is over (or that it isn't) is the agent's own.
+        if (w.agent) w.turnSince = this.clocks.tick(w.uid, w.status === 'busy' || w.status === 'waiting', w.statusSource === 'hook');
+      }
       const alive = new Set(windows.map((w) => w.uid));
+      this.clocks.keep(alive);
       for (const uid of this.sentAt.keys()) if (!alive.has(uid)) this.sentAt.delete(uid);
+      for (const uid of this.cutAt.keys()) if (!alive.has(uid)) this.cutAt.delete(uid);
       // Turn boundaries for snapshots (F39). The send path captures too (it knows the
       // prompt, and is the fallback for agents without hooks); one capture per turn.
       this.snapshots.observe(windows);
@@ -1390,6 +1402,7 @@ export class Core {
         const mark = w.agent && !answering ? await this.queues.markFor(w, sent) : null;
         if (w.agent) {
           this.markSent(w.uid);
+          if (enter && !answering) this.clocks.begin(w.uid);
           // Snapshot before the prompt lands, so the turn starts from a known state (F39).
           if (enter) await this.snapshots.turnStart(target.uid, words);
         }
@@ -1505,10 +1518,38 @@ export class Core {
   private ahCommand = ahCommand();
   /** The agents each conversation's agent spawned (server/subagents): rows' `subagents`, child refs' feeds. */
   readonly subagents = new SubagentService({ transcripts: (maxAgeMs) => discover(maxAgeMs) });
+  private readonly clocks: TurnClocks;
   /** Sessions working at the last tick: one that's stopped since has its answer read at once. */
   private busyBefore = new Set<string>();
   /** Sessions waiting on a prompt at the last tick. */
   private waitingBefore = new Set<string>();
+
+  /** Working for the moment after a message went in, before its agent says so itself. Whether it had to be said. */
+  private holdBusy(w: WindowView): boolean {
+    if (!w.agent || !this.justSent(w.uid) || (w.status !== 'idle' && w.status !== 'attention')) return false;
+    w.status = 'busy';
+    w.turnSince ??= this.clocks.tick(w.uid, true, false);
+    return true;
+  }
+
+  /** When a pass first found a working session's agent gone from its window. */
+  private cutAt = new Map<string, number>();
+
+  /**
+   * Its agent is gone from the window, and was working when last seen (or had just been sent a
+   * message): the window is closing around it, most likely, and a pass caught it half way. For a
+   * moment its turn still counts as running, however long it had run. A shell still there after
+   * that is a shell.
+   */
+  private cutShort(w: WindowView): boolean {
+    if (!this.agentGone(w)) {
+      this.cutAt.delete(w.uid);
+      return false;
+    }
+    const before = this.state?.windows.find((x) => x.uid === w.uid);
+    if (before?.agent && (before.status === 'busy' || before.status === 'waiting')) this.cutAt.set(w.uid, Date.now());
+    return this.justSent(w.uid) || Date.now() - (this.cutAt.get(w.uid) ?? 0) < 5000;
+  }
 
   private justSent(uid: string): boolean {
     return Date.now() - (this.sentAt.get(uid) ?? 0) < 5000;
@@ -2756,6 +2797,7 @@ export class Core {
         this.markSent(uid);
         // The interrupted turn is over; this delivery starts a new one (F39).
         this.snapshots.turnOver(uid);
+        if (next.enter) this.clocks.begin(uid);
         if (next.enter) await this.snapshots.turnStart(uid, text);
       }
       const going = text === next.text ? next : { ...next, text };

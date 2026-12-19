@@ -3,7 +3,7 @@
 import { API_VERSION } from '../core.ts';
 import { features } from '../features.ts';
 import { hostName } from '../host.ts';
-import { eventStream, send } from '../http.ts';
+import { eventStream, pinging, send } from '../http.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Core } from '../core.ts';
@@ -40,10 +40,10 @@ export function stateRoutes({ auth, config, core }: StateRouteDeps): Route[] {
         else stream.send(`event: state\ndata: ${json}\n\n`);
         sent = true;
       });
-      const ping = setInterval(() => stream.send(': ping\n\n'), 25_000);
+      const quiet = pinging(stream);
       const untrack = auth.track(caller, { close: () => stream.end() });
       req.on('close', () => {
-        clearInterval(ping);
+        quiet();
         unsubscribe();
         untrack();
       });

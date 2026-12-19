@@ -1,6 +1,7 @@
 import type { QueueHold } from './queueHeld.ts';
 import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { DraftPart } from './snippets.ts';
+import { watchStream } from './streamWatch.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
@@ -105,6 +106,8 @@ export type Win = {
   supervision?: Supervision | null;
   /** Epoch seconds when the session entered `busy` (null/absent when not busy). */
   busySince?: number | null;
+  /** Epoch seconds when the turn that runs began (`features.turnClock`); null between turns. */
+  turnSince?: number | null;
   /** Its checkout in source control (server/scm.ts); absent from older hosts, null outside a repository or with `sourceControl: false`. */
   scm?: Scm | null;
 };
@@ -1094,6 +1097,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   let poll: number | undefined;
   let retry: number | undefined;
   let closed = false;
+  let unwatch = () => {};
   /** The stream is delivering: its drops and returns go in the device's log once each. */
   let up = false;
   /** It was up, then dropped: the next connect is a return. */
@@ -1123,6 +1127,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     retry = undefined;
     if (es && es.readyState !== EventSource.CLOSED) return;
     es?.close();
+    unwatch();
     const adopt = client.base === api.base && early && early.es.readyState !== EventSource.CLOSED ? early : null;
     if (adopt) early = null;
     // ?delta=1: a patch carries the windows that changed, not all of them (an older host sends all).
@@ -1158,6 +1163,15 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     };
     es.addEventListener('state', onFull);
     es.addEventListener('patch', onPatch);
+    const live = es;
+    unwatch = watchStream(live, ['state', 'patch'], () => {
+      if (es !== live) return;
+      clientLog.event('stream', { host: client.base || 'local', phase: 'silent' });
+      live.close();
+      dropped ||= up;
+      up = false;
+      open();
+    });
     if (adopt) {
       es.removeEventListener('state', adopt.keep);
       es.removeEventListener('patch', adopt.keep);
@@ -1182,6 +1196,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   document.addEventListener('visibilitychange', wake);
   return () => {
     closed = true;
+    unwatch();
     es?.close();
     clearInterval(poll);
     clearTimeout(retry);

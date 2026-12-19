@@ -133,6 +133,11 @@ export type WindowView = {
   supervision?: Supervision | null;
   /** Epoch seconds when the session entered `busy` (for stall watchdogs). Present while `busy`. */
   busySince?: number | null;
+  /**
+   * Epoch seconds when the turn that runs began: from the message that started it, through its
+   * steps, its waits and its questions (server/turnClock.ts). Null between turns and for shells.
+   */
+  turnSince?: number | null;
   /** Epoch seconds when visible screen content last changed (for stall watchdogs). */
   contentAt?: number;
 };

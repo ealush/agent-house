@@ -56,6 +56,7 @@ GET /api/capabilities.features.spaceChief: number
 GET /api/capabilities.features.spaces: number
 GET /api/capabilities.features.subagents: number
 GET /api/capabilities.features.supervision: number
+GET /api/capabilities.features.turnClock: number
 GET /api/capabilities.features.unsent: number
 GET /api/capabilities.features.uploads: number
 GET /api/capabilities.features.usage: number
@@ -139,6 +140,7 @@ GET /api/hello.features.spaceChief: number
 GET /api/hello.features.spaces: number
 GET /api/hello.features.subagents: number
 GET /api/hello.features.supervision: number
+GET /api/hello.features.turnClock: number
 GET /api/hello.features.unsent: number
 GET /api/hello.features.uploads: number
 GET /api/hello.features.usage: number
@@ -244,6 +246,7 @@ GET /api/state.features.spaceChief: number
 GET /api/state.features.spaces: number
 GET /api/state.features.subagents: number
 GET /api/state.features.supervision: number
+GET /api/state.features.turnClock: number
 GET /api/state.features.unsent: number
 GET /api/state.features.uploads: number
 GET /api/state.features.usage: number
@@ -431,6 +434,7 @@ GET /api/state.windows[].status: string
 GET /api/state.windows[].statusSource: string
 GET /api/state.windows[].terminal: null
 GET /api/state.windows[].title: string
+GET /api/state.windows[].turnSince: number
 GET /api/state.windows[].uid: string
 GET /api/state.windows[].unsent: number
 GET /api/state.windows[].viewers: number
@@ -558,6 +562,7 @@ SSE /api/events state.features.spaceChief: number
 SSE /api/events state.features.spaces: number
 SSE /api/events state.features.subagents: number
 SSE /api/events state.features.supervision: number
+SSE /api/events state.features.turnClock: number
 SSE /api/events state.features.unsent: number
 SSE /api/events state.features.uploads: number
 SSE /api/events state.features.usage: number
@@ -750,6 +755,7 @@ SSE /api/events state.windows[].supervision.tags[]: string
 SSE /api/events state.windows[].supervision: object
 SSE /api/events state.windows[].terminal: null
 SSE /api/events state.windows[].title: string
+SSE /api/events state.windows[].turnSince: number
 SSE /api/events state.windows[].uid: string
 SSE /api/events state.windows[].unsent: number
 SSE /api/events state.windows[].viewers: number

@@ -144,6 +144,18 @@ export function eventStream(req: IncomingMessage, res: ServerResponse): EventStr
   };
 }
 
+const PING_MS = Number(process.env.AH_PING_MS) || 15_000;
+
+/**
+ * Says every so often that a stream is alive, in words a page can hear (a comment never reaches
+ * EventSource's listeners) and how often, so one that stops saying it is known for dead
+ * (web/streamWatch.ts). Clients that don't know the event ignore it.
+ */
+export function pinging(stream: EventStream): () => void {
+  const t = setInterval(() => stream.send(`event: ping\ndata: {"every":${PING_MS}}\n\n`), PING_MS);
+  return () => clearInterval(t);
+}
+
 /** Extracts the acting session uid from `X-AH-Session` when a CLI/session calls the daemon. */
 export function actorUid(req: { headers: Record<string, string | string[] | undefined> }): string | null {
   const raw = req.headers['x-ah-session'];

@@ -1,3 +1,4 @@
+import { watchStream } from '../streamWatch.ts';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { FeedMessage } from '../../server/feed/schema.ts';
 import type { HostApi } from '../api.ts';
@@ -75,6 +76,9 @@ function open(f: Feed) {
   for (const type of ['snapshot', 'append', 'unavailable'] as const) {
     es.addEventListener(type, (e) => dispatch(f, JSON.parse((e as MessageEvent).data) as FeedMessage));
   }
+  watchStream(es, ['snapshot', 'append', 'unavailable'], () => {
+    if (f.es === es) open(f);
+  });
   es.onerror = () => {
     dispatch(f, { type: 'disconnected' });
     // EventSource retries by itself unless the server refused outright.
