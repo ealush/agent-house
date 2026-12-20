@@ -22,7 +22,7 @@
     "activityPush": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
-    "multiHostExecution": 1,
+    "multiHostExecution": 2,
     "relaunchInterrupt": 1,
     "voice": 3,
     "notes": 2,

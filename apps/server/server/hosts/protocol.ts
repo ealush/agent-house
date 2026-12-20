@@ -4,8 +4,8 @@
 // nothing to do with it.
 import { parseWindow } from './window.ts';
 
-/** The runner protocol versions this build speaks. */
-export const RUNNER_PROTOCOL = { min: 1, max: 1 } as const;
+/** The runner protocol versions this build speaks. 2: a host passes on what its sessions ask of the hub, and its hub says who a message is from. */
+export const RUNNER_PROTOCOL = { min: 1, max: 2 } as const;
 export type Range = { min: number; max: number };
 
 /** Why a host's socket was closed (4000–4999 are ours). */
@@ -47,8 +47,12 @@ export type Result = { t: 'result'; id: string; status: number; body: unknown };
  */
 export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[] };
 
-export type ToRunner = Welcome | Call;
-export type ToHub = Hello | Result | Inventory;
+/** What a session there asks of the hub (asks.ts), and its answer. `stream`: the socket to open for it instead. */
+export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path: string; body: string | null };
+export type Answer = { t: 'answer'; id: string; status: number; body: unknown; stream?: string };
+
+export type ToRunner = Welcome | Call | Answer;
+export type ToHub = Hello | Result | Inventory | AskFrame;
 
 /** The highest version both speak, or null. */
 export function negotiate(a: Range, b: Range): number | null {

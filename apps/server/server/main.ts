@@ -50,7 +50,7 @@ import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
-import { actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -74,6 +74,8 @@ import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
+import { answerAsk, crosses, vouched } from './hosts/asks.ts';
+import { toResponse } from './hosts/pipe.ts';
 import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
 import { operations } from './hosts/execute.ts';
@@ -607,7 +609,8 @@ core.afterTick.add((state) => {
     if (sup?.role === 'chief') void ensureChiefSubscriptions({ uid: w.uid, space: sup.space ?? core.spaceOf(w.uid) }).catch((err) => console.warn(`chief subscriptions for ${w.uid}: ${(err as Error).message}`));
   }
 });
-core.afterTick.add((state) => scheduler.tick(state.windows));
+// Sessions on this House's other hosts too: a Chief here hears of a worker there.
+core.afterTick.add((state) => scheduler.tick([...state.windows, ...elsewhere.views().windows]));
 core.afterTick.add(() => checkouts.tick());
 
 // Moving stopped sessions between hosts (server/migrate): the source pushes to a peer with
@@ -740,9 +743,11 @@ const elsewhere = new Elsewhere({
   spaceOf: (uid) => core.spaceOf(uid),
   subagentHere: (ref) => core.hasSubagent(ref),
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
+  chiefUp: (uid, space) => void ensureChiefSubscriptions({ uid, space }).catch((err) => console.warn(`chief subscriptions for ${uid}: ${(err as Error).message}`)),
   changed: () => core.republish(),
 });
 hostLinks.inventory = (id, said, current) => elsewhere.inventory(id, said, current);
+hostLinks.asked = (hostId, ask, signal) => answerAsk({ get: (ref) => core.registry.get(core.registry.uidOf(ref) ?? ref), local: () => ({ origin: `http://127.0.0.1:${ahPort()}`, headers: { authorization: `Bearer ${auth.localToken}`, 'x-ah-host-ask': HUB_CALL } }) }, hostId, ask, signal);
 hostLinks.connected = (id) => void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
@@ -849,10 +854,24 @@ function knownActor(req: IncomingMessage): void {
 
 /**
  * On a joined host, supervision and Spaces are the hub's and unknown here: a session of it can't be
- * told what it may do to another, so it changes nothing until it can ask the hub (HSE-4).
+ * told what it may do to another, so it changes nothing by itself: it asks the hub (askHub).
  */
 function notFromHere(req: IncomingMessage): void {
-  if (joined && actorUid(req) && req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(501, "a session on a joined host can't use ah from there yet", 'unsupported_on_host');
+  if (joined && actorUid(req) && req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(501, "a session on a joined host can't do that yet", 'unsupported_on_host');
+}
+
+/** On a joined host, what a session of it asks of its hub (hosts/asks.ts), answered by the hub. False: this ah answers. */
+async function askHub(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const uid = joined ? actorUid(req) : null;
+  const method = req.method ?? 'GET';
+  if (!uid || !crosses(method, url.pathname)) return false;
+  // It speaks for this session there: only once it proved it's that session here.
+  if (!core.proves(uid, actorToken(req))) throw new HttpError(403, `session ${uid} isn't one this ah started, or didn't prove it is`, 'invalid_session_token');
+  const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString() || null;
+  const out = await runner!.ask({ uid, method, path: url.pathname + url.search, body });
+  if ('ws' in out) await toResponse(out.ws, res);
+  else send(res, out.status, out.body);
+  return true;
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
@@ -875,7 +894,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'] }) : null;
   if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
   // Verify per-session launch secret whenever a request claims a launched session identity.
-  core.verifyActorToken(actorUid(req), actorToken(req));
+  // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
+  if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
+  else core.verifyActorToken(actorUid(req), actorToken(req));
+  if (await askHub(req, res, url)) return;
   notFromHere(req);
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn))) return;
@@ -1374,7 +1396,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, signed: true }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch() } : null;

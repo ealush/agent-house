@@ -14,7 +14,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-1 Host identity | every session knows its host by a stable id | built |
 | HSE-2 Joining | pairing, the runner's connection, the host list | built |
 | HSE-3 Run on | explicit placement; open, answer, stop a session there | built |
-| HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | not built |
+| HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
 | HSE-7 Clients | Run on, Settings → Hosts, unavailable states, on web and native | not built |
@@ -88,12 +88,36 @@ and is described as that.
 - The hub trusts a host with that host's sessions and nothing else. What it says it runs is
   checked and bounded, its answers are never served as a page of the hub, and what it calls a
   conversation never stands for one here: a session elsewhere is named by its uid.
-- A session on a joined host can't make that ah act, on itself or on others: who may do what is
-  the hub's to say, and it can't ask the hub yet (HSE-4). It gets `unsupported_on_host`.
 - Not yet, for a session elsewhere: fork, relaunch, snapshots and rollback, the companion
-  terminal, side chat, forwarding, recovery, switching branches, pictures attached to a message
-  and links to its files (both are paths on one machine), and a Chief of Staff there. Asked for,
+  terminal, side chat, recovery, switching branches, and pictures attached to a message
+  and links to its files (both are paths on one machine). Asked for,
   they say `unsupported_on_host`, except pictures and file links, which are HSE-6.
+
+## HSE-4 Coordination
+
+- A session on a joined host uses `ah` and its tools as one on the hub does. It talks to its own
+  machine's ah, with its own secret, as ever; it never holds the host's credential or the hub's
+  address. That ah passes a listed request on to the hub with the session's uid, and the hub
+  answers it as that session: the same routes, the same supervision, the same audit log.
+- The hub takes a uid only from the host that session runs on. A missing, wrong or borrowed
+  identity is refused on the joined host, before anything is passed on. A request that fails is an
+  error to the agent; it's never done as you, nor by the joined host in the hub's place.
+- What may be asked (`server/hosts/asks.ts`): the state and its events, sessions (read, message,
+  answer, stop, rename, start, end), Spaces and their memory, notes, tasks, mail and scheduled
+  work. Not sign-ins, hosts, settings, files, updates or the companion terminal.
+- A shell is a command line: a session can't start one on another machine, or type into one there,
+  now or on a schedule.
+- A Chief of Staff can run on any host and supervise sessions on every host. It's woken by what
+  happens to a worker wherever the worker runs. Sessions mail, broadcast and share tasks as
+  before. Its agent is told its role, its Chief and its Space as it starts and as it resumes.
+- A session that starts another without naming a machine means its own. `--on` (`ah new`,
+  `ah space chief`) and `session_spawn`'s `host` name one, the hub included.
+- With the hub away, an ask answers `hub_unavailable` and nothing was done. Cut off before the
+  answer, it's `host_lost`: it may have been done.
+- A Space's files are on the hub. A session elsewhere reads its preferences and memory through
+  `ah space context`; adding an artifact from there is HSE-6.
+- This is runner protocol 2. With an older ah on one side, sessions there are used as in HSE-3,
+  what they ask is refused, and a Chief there isn't started.
 
 ## What doesn't change
 

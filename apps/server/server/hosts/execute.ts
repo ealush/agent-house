@@ -6,7 +6,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { WebSocket } from 'ws';
 import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
+import type { MessageFrom } from '../envelope.ts';
 import type { Registry } from '../registry.ts';
+import { houseRole } from '../supervision.ts';
 import { decision } from './decision.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
@@ -22,7 +24,7 @@ export type ExecuteDeps = {
   launches: Launches;
   /** How a launch this host wrote down ended, when it stopped in between. */
   settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
-  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null }) => Promise<unknown>;
+  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null; said: MessageFrom | null }) => Promise<unknown>;
   /** Its window now, if it still runs, and the tmux server that's in. */
   windowOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
@@ -62,6 +64,15 @@ async function inside(path: string, roots: string[]): Promise<boolean> {
   return false;
 }
 
+const FROM = ['session', 'title', 'agent', 'role', 'space', 'event', 'mail'] as const;
+
+/** Who the hub says a message is from, as this ah writes it on the message; null for you. */
+function saidBy(v: unknown): MessageFrom | null {
+  const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  if (!['event', 'message', 'mail'].includes(String(f.kind)) || typeof f.session !== 'string' || !/^[\w-]{1,40}$/.test(f.session)) return null;
+  return { kind: f.kind, ...Object.fromEntries(FROM.filter((k) => typeof f[k] === 'string').map((k) => [k, (f[k] as string).slice(0, 300)])) } as MessageFrom;
+}
+
 export function operations(d: ExecuteDeps): Record<string, Op> {
   const ask = async (method: string, path: string, body: string | null, by: Decided, signal?: AbortSignal) => {
     const { origin, headers } = d.local();
@@ -78,6 +89,12 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     const rec = typeof uid === 'string' ? d.registry.get(uid) : undefined;
     if (!rec) throw new HostError(404, "that host doesn't know this session", 'session_not_found');
     return rec;
+  };
+  /** What its hub says it is now: what its agent is told of itself when it's next started. */
+  const told = (uid: string, v: unknown) => {
+    if (v === undefined) return;
+    const house = houseRole(v);
+    if (JSON.stringify(house) !== JSON.stringify(d.registry.get(uid)?.meta['ah.house'] ?? null)) d.registry.setMeta(uid, 'ah.house', house ?? undefined);
   };
 
   const opened = async (ws: WebSocket) => {
@@ -119,7 +136,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         const cwd = typeof body.cwd === 'string' ? body.cwd.trim() : '';
         if (!cwd || !(await within(cwd, d.roots))) throw new HostError(403, `sessions on this host start in ${d.roots.join(', ')}`, 'outside_roots');
         const crossing = Object.fromEntries(START.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
-        return await reply(await ask('POST', '/api/windows', JSON.stringify({ ...crossing, cwd, space: '', uid, requestId }), by));
+        return await reply(await ask('POST', '/api/windows', JSON.stringify({ ...crossing, cwd, space: '', uid, requestId, house: a.house }), by));
       } finally {
         arriving.delete(requestId);
       }
@@ -143,7 +160,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const by = decidedBy(a);
       const rec = known(a.uid);
       if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string')) throw bad();
-      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor }));
+      told(rec.id, a.house);
+      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor, said: saidBy(a.from) }));
       return { status: 200, body: out };
     },
 
@@ -152,6 +170,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const route = args && routeOf(String(a.op), args);
       if (!args || !route || OPERATIONS.find((o) => o.name === a.op)?.stream) throw bad();
       known(args.uid);
+      told(args.uid, a.house);
       return reply(await ask(route.method, route.path, args.body, args));
     },
 

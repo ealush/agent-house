@@ -2,9 +2,9 @@
 // joined it, each the real server with its own home, project folder, database, runtime state and
 // tmux server. They share nothing but the connection, which goes through a relay the test can
 // cut or freeze: a cut is a network that's gone, frozen is a laptop that's asleep.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { connect, createServer, type Socket } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
@@ -160,4 +160,46 @@ export function terminal(ah: Ah, id: string) {
   ws.on('close', (c) => (code = c));
   const send = (m: unknown) => ws.send(JSON.stringify(m));
   return { ws, out: () => out, closed: () => code, type: (d: string) => send({ t: 'i', d }), resize: (c: number, r: number) => send({ t: 'r', c, r }) };
+}
+
+/**
+ * The secret ah gave a session, as its own processes have it. macOS hides its own shells'
+ * environment (System Integrity Protection), so there it's read from what the shell started.
+ */
+export const sessionToken = (pid: string) => {
+  const tokenIn = (env: string[]) => env.find((v) => v.startsWith('AH_SESSION_TOKEN='))?.split('=')[1].trim();
+  if (existsSync('/proc')) return tokenIn(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0'))!;
+  const procs = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/));
+  const tree = [pid];
+  for (const at of tree) tree.push(...procs.filter(([, parent]) => parent === at).map(([p]) => p));
+  for (const p of tree) {
+    const token = tokenIn(execFileSync('ps', ['eww', '-o', 'command=', '-p', p], { encoding: 'utf8' }).split(' '));
+    if (token) return token;
+  }
+  throw new Error(`no session token under process ${pid}`);
+};
+
+/** What a session proves it is with: read from its own process, on the machine it runs on. */
+export async function identityOf(ah: Ah, uid: string): Promise<Record<string, string>> {
+  const w = (await state(ah)).windows.find((x: any) => x.uid === uid);
+  return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim()) };
+}
+
+/** `ah` as the session `uid` runs it on its own machine: its environment, its own machine's ah and nothing of the hub's. */
+export async function ahAs(ah: Ah, uid: string, args: string[], input?: string) {
+  const id = await identityOf(ah, uid);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(ah.dir, 'home'), XDG_CONFIG_HOME: join(ah.dir, 'config'), XDG_STATE_HOME: join(ah.dir, 'state') };
+  for (const k of Object.keys(env)) if (/^(AH_|TMUX)/.test(k)) delete env[k];
+  Object.assign(env, { AH_PORT: String(ah.port), AH_SESSION_UID: uid, AH_SESSION_TOKEN: id['x-ah-session-token'], AH_ROLE: 'chief' });
+  const p = run(process.execPath, [CLI, ...args], { env, timeout: 30_000 });
+  if (input !== undefined) p.child.stdin!.end(input);
+  return p.then((r) => ({ ok: true, out: r.stdout, err: r.stderr }), (e) => ({ ok: false, out: String(e.stdout), err: String(e.stderr) }));
+}
+
+/** An MCP tool as the session `uid` calls it. */
+export async function tool(ah: Ah, uid: string, name: string, args: Record<string, unknown>) {
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } };
+  const r = await ahAs(ah, uid, ['mcp'], `${JSON.stringify(call)}\n`);
+  const result = JSON.parse(r.out.split('\n').find((l) => l.includes('"id":1'))!).result;
+  return { error: result.isError === true, text: result.content[0].text as string };
 }

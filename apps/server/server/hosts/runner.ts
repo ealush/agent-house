@@ -1,9 +1,12 @@
 // A joined host's end of the connection (docs/spec/20-one-house.md, HSE-2): it dials the hub,
 // keeps dialing, says what it is, and runs the operations it has, by name. An operation it
 // doesn't know is refused; there is no way to ask it for a command line.
+import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { DomainError, errorReply } from '../errors.ts';
-import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type HostInfo, type Inventory, type ToHub, type Welcome } from './protocol.ts';
+import type { Ask } from './asks.ts';
+import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type Answer, type HostInfo, type Inventory, type ToHub, type Welcome } from './protocol.ts';
+import { HostError } from './store.ts';
 import type { Joined } from './joined.ts';
 
 /** Runs one operation: its status and JSON answer. A DomainError becomes the answer it would over HTTP. */
@@ -26,6 +29,9 @@ const REFUSED_RETRY_MS = 5 * 60_000;
 /** How long a hub has to answer hello. A link that died before it did would otherwise look open for good. */
 const WELCOME_MS = Number(process.env.AH_HOST_WELCOME_MS) || 15_000;
 
+/** Longer than the hub takes for anything it answers (a start, with its worktree's setup). */
+const ASK_MS = 100_000;
+
 /** An answer about a window the hub may not have heard of: one just started or resumed, or a receipt of that. */
 const namesWindow = (body: unknown) => {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -40,6 +46,9 @@ export class Runner {
   private stopped = false;
   /** Connected and agreed: what runs here is told from now on. */
   private welcome = false;
+  /** The protocol agreed with this hub. */
+  private protocol = 0;
+  private asks = new Map<string, (a: Answer | null) => void>();
   private said = '';
   private tooMuch = false;
   /** The latest of what runs here, not said because the connection was behind. */
@@ -86,6 +95,38 @@ export class Runner {
   private endStreams(): void {
     for (const s of this.streams) s.terminate();
     this.streams.clear();
+  }
+
+  /**
+   * Asks the hub something for a session here. Not connected is `hub_unavailable`: nothing was
+   * asked. Cut off before the answer is `host_lost`: it may have been done.
+   */
+  async ask(a: Ask): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
+    const ws = this.ws;
+    const hub = new URL(this.deps.joined.hub).host;
+    if (!this.welcome || ws?.readyState !== WebSocket.OPEN) throw new HostError(503, `the hub (${hub}) can't be reached from here now. Nothing was done.`, 'hub_unavailable');
+    if (this.protocol < 2) throw new HostError(501, "the hub's ah is too old for its sessions here to use it: update it", 'unsupported_on_host');
+    const id = randomUUID();
+    const frame = JSON.stringify({ t: 'ask', id, ...a } satisfies ToHub);
+    if (Buffer.byteLength(frame) > FRAME_MAX) throw new HostError(413, "that's too large to send to the hub");
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<Answer | null>((resolve) => {
+      this.asks.set(id, resolve);
+      timer = setTimeout(() => resolve(null), ASK_MS);
+      ws.send(frame);
+    });
+    clearTimeout(timer);
+    this.asks.delete(id);
+    if (!answer) throw new HostError(504, `the hub (${hub}) stopped answering; it may have done this`, 'host_lost');
+    if (typeof answer.stream !== 'string') return { status: answer.status, body: answer.body };
+    const far = this.open(answer.stream);
+    await new Promise<void>((ok, no) => {
+      // Held until it's passed on: what comes right behind the opening isn't lost.
+      far.once('open', () => (far.pause(), ok()));
+      far.once('error', () => no(new HostError(504, `the hub (${hub}) stopped answering`, 'host_lost')));
+    });
+    far.on('error', () => {});
+    return { ws: far };
   }
 
   /** What runs here now. Said when it changed; skipped while the connection is behind (the next one says it all). */
@@ -143,10 +184,12 @@ export class Runner {
         this.wait = FIRST_RETRY_MS;
         this.said = '';
         this.behind = null;
+        this.protocol = Number((f as unknown as Welcome).protocol) || 1;
         this.welcome = true;
         this.deps.connected();
         console.log(`hub: connected to ${this.deps.joined.hub} (connection ${String(f.generation)})`);
       } else if (f?.t === 'call' && typeof f.id === 'string' && typeof f.op === 'string') void this.run(ws, f.id, f.op, f.args);
+      else if (f?.t === 'answer' && typeof f.id === 'string' && Number.isInteger(f.status)) this.asks.get(f.id)?.(f as unknown as Answer);
     });
     ws.on('error', () => {});
     ws.on('close', (code, reason) => {
@@ -156,6 +199,7 @@ export class Runner {
       this.endStreams();
       this.ws = null;
       this.welcome = false;
+      for (const lost of this.asks.values()) lost(null);
       refused ||= code === CLOSE.revoked || code === CLOSE.incompatible;
       if (code >= 4000) console.warn(`hub: ${reason.toString() || `closed (${code})`}`);
       // Spread out, so a hub coming back isn't dialed by everyone at once.
