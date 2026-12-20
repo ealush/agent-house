@@ -71,6 +71,16 @@ private func preset(_ id: String, available: Bool = true, hidden: Bool = false) 
     #expect(try machines().moves)
 }
 
+@Test func withItsMachineGoneTheresStillTheHubToChoose() throws {
+    for left in [try state("null"), try state(#"[{"id":"h-box","name":"box","kind":"local","online":true}]"#)] {
+        #expect(Machines(left) == nil, "with none picked, there's no choice to make")
+        let last = try #require(Machines(left, chosen: "h-mac"), "the last machine left with it picked")
+        #expect(last.all.map(\.name) == ["box"] && last.hub.takesSessions && last.joinedMachine("h-mac") == nil)
+    }
+    #expect(Machines(try state(version: 2), chosen: "h-mac") == nil)
+    #expect(try Machines(state(), chosen: "h-gone") == machines(), "others are left: those, as ever")
+}
+
 @Test func aPatchReplacesAndClearsTheMachines() throws {
     var reducer = HubStateReducer()
     let whole = String(decoding: try JSONEncoder().encode(state()), as: UTF8.self)
@@ -192,6 +202,52 @@ private func preset(_ id: String, available: Bool = true, hidden: Bool = false) 
     #expect(LaunchAttempt.words(.conflict("mac is draining"), for: request) == "Couldn’t start it: mac is draining")
     #expect(LaunchAttempt.words(.server(status: 504, message: "mac stopped answering while starting this."), for: request) == "mac stopped answering while starting this.")
     #expect(LaunchAttempt.words(.transport("The request timed out."), for: request).hasSuffix("sending again won’t start a second one."))
+}
+
+/// A hub that may or may not have started what it was asked to: the starts it was asked for.
+private final class Starts: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked: [String?] = []
+    var ids: [String?] { lock.withLock { asked } }
+    var status = 504
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        func answer(_ status: Int, _ body: String) -> (Data, HTTPURLResponse) {
+            (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        guard request.url?.path == "/api/windows", request.httpMethod == "POST" else { return answer(404, #"{"error":"not found"}"#) }
+        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        lock.withLock { asked.append(body?["requestId"] as? String) }
+        return status == 201 ? answer(201, #"{"id":"@9","uid":"new\#(ids.count)"}"#) : answer(status, #"{"error":"mac stopped answering while starting this.","code":"launch_uncertain"}"#)
+    }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw APIError.transport("no stream") }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+@MainActor
+@Test func aNewShellPressedAgainAsksAboutTheSameOne() async throws {
+    let host = Starts(), origin = "https://box.example.ts.net"
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: host, device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true)
+    try services.accounts.save(Account(origin: origin, hostname: "box", deviceId: "d", label: "Mac", enrolledAt: 1, lastUsedAt: 1))
+    try services.vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4e12, idleHours: 24), origin: origin)
+    let scene = SceneModel(sceneID: "shells", app: AppModel(services: services))
+    let there = try state(windows: "[\(session("b", host: "h-mac"))]")
+    try #require(scene.hub).useCache(HubStore.StateCache(load: { there }, store: { _ in }))
+    scene.workspace.splitFrom("b", .horizontal)
+
+    await scene.newShell(into: [.second])
+    await scene.newShell(into: [.second])
+    #expect(host.ids.count == 2 && host.ids[0] != nil && host.ids[0] == host.ids[1], "nobody knows what came of the first: not a second shell")
+    await scene.newShell(into: [.first])
+    #expect(host.ids[2] != host.ids[0], "another pane's is another shell")
+    host.status = 201
+    await scene.newShell(into: [.second])
+    #expect(host.ids[3] == host.ids[0] && scene.workspace.focusedKey == "new4")
+    await scene.newShell(into: [.second])
+    #expect(host.ids[4] != host.ids[0], "that one's open: the next is a new one")
 }
 
 // MARK: Rows

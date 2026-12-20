@@ -2341,6 +2341,10 @@ final class SceneModel {
         return key
     }
 
+    /// Each empty pane's New Shell, while nobody knows whether the last one started: pressed
+    /// again there, it asks about that one.
+    @ObservationIgnored private var shellAttempts: [LayoutNode.Path: LaunchAttempt] = [:]
+
     /// A new shell in an empty pane (the chooser's New Shell): in the project, tmux session and
     /// host of the nearest pane's session, as the web's pane picker does.
     func newShell(into path: LayoutNode.Path) async {
@@ -2348,12 +2352,10 @@ final class SceneModel {
         let near = workspace.layout?.leaves().map(\.sessionKey).filter { !LayoutNode.isPick($0) }.compactMap { hub.row($0) }.first
         var request = NewSessionRequest(preset: "shell", cwd: near?.dto.projectPath ?? "~", session: near?.dto.session ?? hub.hub.state?.defaultSession ?? "", label: "")
         // Beside a session on a joined machine, on that machine: its folder is there.
-        if let there = near?.dto.host {
-            request.placement = .init(hostId: there.id)
-            var attempt = LaunchAttempt()
-            request = attempt.name(request)
-        }
-        _ = await start(request, host: near.flatMap { $0.isLocal ? nil : $0.host }, intoPane: path)
+        if let there = near?.dto.host { request.placement = .init(hostId: there.id) }
+        request = shellAttempts[path, default: LaunchAttempt()].name(request)
+        let key = await start(request, host: near.flatMap { $0.isLocal ? nil : $0.host }, intoPane: path) { [weak self] in self?.shellAttempts[path]?.ended($0) }
+        if key != nil { shellAttempts[path] = nil }
     }
 
     /// A snippet always goes to its owner's companion shell; the host checks readiness.

@@ -94,7 +94,7 @@ final class NewSessionDraft {
 
     /// The machines to choose from: the host and those that joined it. Nil with only the host,
     /// and for a peer, which has its own.
-    var machines: Machines? { host == nil ? hub?.machines : nil }
+    var machines: Machines? { host == nil ? Machines(hub?.shownState, chosen: machine) : nil }
     /// The joined machine chosen, as it is now; nil on the host itself.
     var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
     /// The machine chosen can't take a session now.

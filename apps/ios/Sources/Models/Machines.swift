@@ -11,10 +11,14 @@ struct Machines: Equatable, Sendable {
     /// A session can be moved from one to another.
     let moves: Bool
 
-    init?(_ state: HubStateDTO?) {
-        guard let state, state.supports("multiHostExecution", version: 3), let listed = state.executionHosts else { return nil }
-        let joined = listed.filter { $0.kind == "runner" }
-        guard let hub = listed.first(where: { $0.kind == "local" }), !joined.isEmpty else { return nil }
+    /// `chosen`: the joined machine picked already. Should the last one leave with it picked,
+    /// there's still the hub (which lists nothing then, itself neither) to choose in its place.
+    init?(_ state: HubStateDTO?, chosen: String? = nil) {
+        guard let state, state.supports("multiHostExecution", version: 3) else { return nil }
+        let joined = (state.executionHosts ?? []).filter { $0.kind == "runner" }
+        guard !joined.isEmpty || chosen != nil else { return nil }
+        let alone = joined.isEmpty ? ExecutionHostDTO(id: "", name: state.hostname, kind: "local", online: true) : nil
+        guard let hub = state.executionHosts?.first(where: { $0.kind == "local" }) ?? alone else { return nil }
         self.hub = hub
         self.joined = joined
         moves = state.supports("multiHostExecution", version: 4)

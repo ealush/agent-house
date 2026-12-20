@@ -114,7 +114,7 @@ struct NewSessionSheet: View {
     @State private var editingFolder = false
 
     private var hub: HubStore? { scene.hub }
-    private var machines: Machines? { host == nil ? hub?.machines : nil }
+    private var machines: Machines? { host == nil ? Machines(hub?.shownState, chosen: machine) : nil }
     private var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
     private var presets: [PresetDTO] {
         let all = MachineChoice.presets(hub?.presets(host: host) ?? [], on: joined)
