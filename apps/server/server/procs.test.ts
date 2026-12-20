@@ -2,7 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { descendants, listeningPorts, listeningSockets } from './procs.ts';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathInUse } from './checkouts/git.ts';
+import { descendants, listeningPorts, listeningSockets, lsofPorts } from './procs.ts';
 
 test('exec-replaced pane roots are included for agent detection', () => {
   const root = { pid: 10, ppid: 1, argv: ['python', '/p/hermes'] };
@@ -33,5 +38,26 @@ test('a process’s own listening port is found through its fds', async () => {
     assert.deepEqual(await listeningPorts([999_999_999]), []);
   } finally {
     server.close();
+  }
+});
+
+test('lsof’s listening sockets: only any or loopback addresses count, each port once', () => {
+  assert.deepEqual(lsofPorts('p721\nf9\nn*:7000\nf10\nn*:7000\np9\nf3\nn127.0.0.1:5173\nf4\nn[::1]:5174\nf5\nn192.168.1.4:22\nf6\nn100.1.2.3:8443\n'), [5173, 5174, 7000]);
+  assert.deepEqual(lsofPorts(''), []);
+});
+
+test('a folder is in use while a process works in it, or below it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-inuse-'));
+  const p = spawn('sleep', ['30'], { cwd: dir, stdio: 'ignore' });
+  try {
+    await new Promise((r) => p.once('spawn', r));
+    assert.equal(await pathInUse(dir), true);
+    assert.equal(await pathInUse(`${dir}-other`), false);
+    p.kill();
+    await new Promise((r) => p.once('exit', r));
+    assert.equal(await pathInUse(dir), false);
+  } finally {
+    p.kill();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

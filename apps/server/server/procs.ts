@@ -4,6 +4,8 @@ import { execFile } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
+const exec = promisify(execFile);
+
 /** `fg`: the process's group holds its terminal's foreground (a shell at its prompt, or the command it runs). */
 export type Proc = { pid: number; ppid: number; argv: string[]; fg?: boolean };
 
@@ -129,11 +131,26 @@ export function listeningSockets(table: string): Map<string, number> {
   return out;
 }
 
+/** What lsof prints for `args`; nothing found is an exit code of its own, and no error. macOS keeps it out of a service's PATH. */
+export async function lsof(...args: string[]): Promise<string> {
+  const bin = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof';
+  return exec(bin, ['-w', '-nP', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 10_000 }).then((r) => r.stdout, (err: { stdout?: string }) => err.stdout ?? '');
+}
+
+/** Parses `lsof -Fn` of listening sockets: the ports a browser on this machine can reach. */
+export function lsofPorts(text: string): number[] {
+  const ports = [...text.matchAll(/^n(?:\*|127\.0\.0\.1|\[::1?\]|\[::ffff:127\.0\.0\.1\]):(\d+)$/gm)].map((m) => Number(m[1]));
+  return [...new Set(ports)].sort((a, b) => a - b);
+}
+
 /**
- * TCP ports these processes listen on (Linux /proc): what a dev server started in
- * a session serves on. Sockets are matched by inode through each process's fds.
+ * TCP ports these processes listen on: what a dev server started in a session
+ * serves on. Linux's /proc, where sockets are matched by inode through each
+ * process's fds; lsof where there is none (macOS).
  */
 export async function listeningPorts(pids: number[]): Promise<number[]> {
+  if (!pids.length) return [];
+  if (process.platform !== 'linux') return lsofPorts(await lsof('-a', '-p', pids.join(','), '-iTCP', '-sTCP:LISTEN', '-Fn'));
   const sockets = new Map<string, number>();
   for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
     const text = await readFile(table, 'utf8').catch(() => '');

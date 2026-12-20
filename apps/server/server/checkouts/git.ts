@@ -4,9 +4,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, readlink, stat, statfs } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { lsof } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
 
 const exec = promisify(execFile);
@@ -179,10 +180,13 @@ export async function deleteUnusedBranch(repoRoot: string, branch: string | null
 /**
  * Whether any process runs in `dir` (or below it), by its working directory: a dev server,
  * editor or simulator an agent started outlives the tmux window. Linux reads /proc; elsewhere
- * nothing is known and the answer is false.
+ * (macOS) lsof is asked.
  */
 export async function pathInUse(dir: string): Promise<boolean> {
-  if (process.platform !== 'linux') return false;
+  if (process.platform !== 'linux') {
+    const real = await realpath(dir).catch(() => resolve(dir));
+    return (await lsof('-a', '-d', 'cwd', '-u', String(process.getuid?.() ?? ''), '-Fn')).split('\n').some((l) => l === `n${real}` || l.startsWith(`n${real}/`));
+  }
   const root = resolve(dir);
   const pids = await readdir('/proc').catch(() => [] as string[]);
   for (const pid of pids) {

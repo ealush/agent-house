@@ -229,7 +229,21 @@ export const sessionToken = (pid: string) => {
 /** What a session proves it is with: read from its own process, on the machine it runs on. */
 export async function identityOf(ah: Ah, uid: string): Promise<Record<string, string>> {
   const w = (await state(ah)).windows.find((x: any) => x.uid === uid);
-  return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim()) };
+  const pid = ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim();
+  const token = () => {
+    try {
+      return sessionToken(pid);
+    } catch {
+      return null;
+    }
+  };
+  let found = token();
+  if (!found) {
+    // A bare shell on macOS shows nothing: something of ours that it started does.
+    ah.tmux('send-keys', '-t', w.id, `${process.execPath} -e 'setTimeout(() => {}, 120000)' &`, 'Enter');
+    found = await until(token, 5000, `the secret of ${uid}`);
+  }
+  return { 'x-ah-session': uid, 'x-ah-session-token': found };
 }
 
 /** `ah` as the session `uid` runs it on its own machine: its environment, its own machine's ah and nothing of the hub's. */
