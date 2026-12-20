@@ -168,7 +168,8 @@ test('badge-only updates follow the needs-you count, coalesced', async () => {
   apns.badge(2);
   apns.badge(1);
   apns.badge(0);
-  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 2000 && !sent.length; i++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 50)); // and no second one
   assert.deepEqual(sent, [{ aps: { badge: 0 } }], 'one push with the latest count');
   await apns.send('waiting', { title: 't', body: 'b', tag: 'u', route: 'u', host: 'h', badge: 3, answerable: false });
   sent.length = 0;

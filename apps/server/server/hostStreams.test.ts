@@ -251,6 +251,7 @@ test('an answer said twice counts once, and doesn’t let a flood of states thro
     await new Promise((r) => setTimeout(r, 100));
     free();
     await asked;
+    await soon(() => read >= 3, 'the last is read');
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(read, 3, 'the first, the one before the answer, and the last');
   } finally {

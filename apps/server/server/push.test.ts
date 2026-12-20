@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,8 +22,12 @@ function clock(t: any, start = 1_700_000_000) {
  */
 function fresh() {
   rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push.json'), { force: true });
-  return new Push();
+  const push = new Push();
+  made.push(push);
+  return push;
 }
+/** Every host a test here started with it: their saves share one folder, and go on after the test. */
+const made: InstanceType<typeof Push>[] = [];
 
 test('notifies on transitions only, never on startup, with per-event filtering', (t) => {
   const at = clock(t);
@@ -279,14 +283,14 @@ test('hosts starting while the keys are still being written all start, and the k
   const dir = join(process.env.XDG_STATE_HOME!, 'ah');
   rmSync(join(dir, 'vapid.json'), { force: true });
   for (let i = 0; i < 200; i++) {
-    new Push();
+    made.push(new Push());
     await new Promise((r) => setImmediate(r));
   }
   // The writes are the hosts' own, on libuv's pool: on a busy machine none may have reached the
-  // disk yet, not even the folder (ENOENT). Done once the keys are there and no part file is left.
-  const parts = () => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.part')) : null);
-  for (let i = 0; i < 100 && (!existsSync(join(dir, 'vapid.json')) || parts()?.length); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(parts(), [], 'no part file left behind');
+  // disk yet, not even the folder (ENOENT), and an earlier test's host can still be saving its
+  // browsers here. Done once every host says its own are.
+  await Promise.all(made.map((h) => (h as any).writing));
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.part')), [], 'no part file left behind');
   assert.ok(JSON.parse(readFileSync(join(dir, 'vapid.json'), 'utf8')).publicKey);
 });
 
