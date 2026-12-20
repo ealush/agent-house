@@ -101,6 +101,8 @@ final class AddMachineModel {
     /// When the code stops working.
     private(set) var until: Date?
     private(set) var minutes = 0
+    /// The last one ran out, and there's no new one yet.
+    private(set) var ranOut = false
     private(set) var error: String?
     private(set) var asking = false
     /// The machine that joined while this was open.
@@ -116,6 +118,13 @@ final class AddMachineModel {
 
     func expired(at now: Date) -> Bool { until.map { $0 <= now } ?? false }
 
+    /// Past its time the command goes, as it does when the machine joined or this closed.
+    func runOut(at now: Date) {
+        guard expired(at: now) else { return }
+        forget()
+        ranOut = true
+    }
+
     /// A new code, for the hub at `address`. The last one stays good until it runs out.
     func ask(address: URL, now: Date = .now) async {
         guard !asking else { return }
@@ -128,6 +137,7 @@ final class AddMachineModel {
             command = HouseRules.joinCommand(address: address, code: pairing.code)
             minutes = pairing.ttlMinutes
             until = now.addingTimeInterval(Double(pairing.ttlMinutes) * 60)
+            ranOut = false
             error = nil
         } catch {
             self.error = APIError.wrap(error).message

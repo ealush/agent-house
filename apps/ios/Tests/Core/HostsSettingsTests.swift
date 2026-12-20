@@ -178,6 +178,22 @@ private func row(_ uid: String, host: String? = nil, isLocal: Bool = true) throw
 }
 
 @MainActor
+@Test func aCodeThatRanOutIsForgotten() async throws {
+    let model = AddMachineModel(api: client(House()), machines: [])
+    let address = URL(string: "https://box.tail.ts.net")!, now = Date(timeIntervalSince1970: 1_000)
+    await model.ask(address: address, now: now)
+    model.runOut(at: now.addingTimeInterval(599))
+    #expect(model.command != nil && !model.ranOut)
+    model.runOut(at: now.addingTimeInterval(600))
+    #expect(model.command == nil && model.until == nil && model.ranOut, "only that it ran out is kept")
+    await model.ask(address: address, now: now.addingTimeInterval(700))
+    #expect(model.command != nil && !model.ranOut)
+    model.close()
+    model.runOut(at: now.addingTimeInterval(9_000))
+    #expect(model.command == nil && !model.ranOut)
+}
+
+@MainActor
 @Test func aJoinedMachineSaysToPairWithItsHub() async {
     let house = House()
     house.refuse = (409, ["error": "this machine is a host of another House: pair with its hub", "code": "host_not_hub"])

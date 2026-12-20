@@ -218,7 +218,6 @@ private struct AddMachineSheet: View {
     let scene: SceneModel
     let hosts: HostsModel
     @State private var model: AddMachineModel
-    @State private var expired = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
@@ -252,14 +251,13 @@ private struct AddMachineSheet: View {
             }
         }
         .task(id: hosts.address) {
-            guard let address = hosts.address, model.command == nil else { return }
+            guard let address = hosts.address, model.command == nil, !model.ranOut else { return }
             await model.ask(address: address)
         }
         .task(id: model.until) {
-            expired = false
             guard let until = model.until else { return }
             try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
-            if !Task.isCancelled { expired = true }
+            if !Task.isCancelled { model.runOut(at: until) }
         }
         .onChange(of: hosts.machines) { _, machines in model.seen(machines) }
         .onDisappear { model.close() }
@@ -268,7 +266,7 @@ private struct AddMachineSheet: View {
     @ViewBuilder
     private var command: some View {
         Section {
-            if let command = model.command, !expired {
+            if let command = model.command {
                 Text(command)
                     .font(.ahMono(.callout))
                     .textSelection(.enabled)
@@ -281,7 +279,7 @@ private struct AddMachineSheet: View {
                     Haptics.success()
                     scene.toast("Copied the command")
                 }
-            } else if expired {
+            } else if model.ranOut {
                 Text("That code has run out.").foregroundStyle(theme.muted)
                 Button("New Code", systemImage: "arrow.clockwise") { ask() }.disabled(model.asking)
             } else if model.asking {
@@ -290,7 +288,7 @@ private struct AddMachineSheet: View {
         } header: {
             Text("On the other machine, with ah installed")
         } footer: {
-            if model.command != nil, !expired { Text("Good for \(model.minutes) minutes, for one machine. Don’t share it: it lets a machine join this House.") }
+            if model.command != nil { Text("Good for \(model.minutes) minutes, for one machine. Don’t share it: it lets a machine join this House.") }
         }
         Section {
             Text("Then start ah there, or restart it if it’s running. The machine appears here by itself.")
