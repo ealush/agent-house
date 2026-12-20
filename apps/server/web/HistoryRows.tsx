@@ -1,6 +1,7 @@
 import { useContext, useRef, useState } from 'react';
 import { SessionActionsContext, usePressMenu } from './PressMenu.tsx';
-import { MOVE_LABEL } from './machines.ts';
+import { SESSION_THERE } from './machines.ts';
+import { commandLabel } from './shortcuts.ts';
 import { Swipe } from './Swipe.tsx';
 import type { HistoryItem } from './api.ts';
 import { Icon } from './icons.tsx';
@@ -20,18 +21,19 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // A finger held on a row: Resume, Fork, Hide, as iOS lists open a menu (PressMenu.tsx).
   const press = usePressMenu();
-  const movable = useContext(SessionActionsContext)?.movable;
+  const actions = useContext(SessionActionsContext);
+  const movable = actions?.movable;
   return (
     <ul className="rows history-list">
       {press.menu}
       {items.map((h) => {
         const { color } = look(h.harness);
         const key = `${h.host}:${h.ref}`;
-        const canFork = !!onFork && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse');
+        const canFork = !!onFork && !!actions?.works(h, SESSION_THERE) && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse');
         // To a machine of this House, which takes the session with it; or to a peer, which gets a copy.
         const toMachine = h.kind === 'ended' && !h.moved && !!movable?.(h.host, h.harness);
         const canMove = !!onMove && (toMachine || (canMoveAnywhere && !h.runsOn && h.kind === 'ended' && !h.moved && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse')));
-        const moveLabel = toMachine ? MOVE_LABEL : 'Move to another host…';
+        const moveLabel = toMachine ? commandLabel('move-machine') : 'Move to another host…';
         const open = menuFor === key;
         return (
           <li key={key} className={open ? 'open' : undefined}>

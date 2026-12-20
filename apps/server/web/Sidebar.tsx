@@ -1,7 +1,7 @@
 import { useNotes } from './useNotes.ts';
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
-import { MOVE_LABEL, machineNote, movesMachine } from './machines.ts';
+import { SESSION_THERE, machineNote, movesMachine } from './machines.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
@@ -144,7 +144,8 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
 
   // The rows are memoized (SideRow): a state patch draws the row it changed, not every row.
   // What they do reaches the latest state and props through here.
-  const onMove = useContext(SessionActionsContext)?.move;
+  const actions = useContext(SessionActionsContext);
+  const onMove = actions?.move;
   const latest = useRef({ drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession });
   latest.current = { drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession };
   const rowApi = useMemo<SideRowApi>(() => {
@@ -186,7 +187,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
     // The dot pops when the status changes, not every time the sidebar draws it.
     if (shown.current.has(w.key) && shown.current.get(w.key) !== w.status) popped.current.set(w.key, w.status);
     const over = overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : '';
-    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} />;
+    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork && !!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} />;
   }
 
   return (
@@ -501,7 +502,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
         ...(canFork && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
-        ...(canMove ? [{ id: 'move', label: MOVE_LABEL, onAction: go(() => api.move(w)) }] : []),
+        ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
         {
           id: 'terminate',
           label: commandLabel('terminate'),

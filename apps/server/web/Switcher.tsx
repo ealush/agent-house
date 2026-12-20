@@ -154,7 +154,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         if (s.status !== 'fulfilled') continue;
         anyEnabled ||= s.value.enabled;
         building ||= s.value.building;
-        hits.push(...s.value.results.map((hit) => ({ ...hit, host: hosts[index] })));
+        hits.push(...s.value.results.map((hit) => ({ ...hit, host: hit.hostId ? hit.host : hosts[index] })));
       }
       setContent(hits.slice(0, 8));
       setContentNote(!anyEnabled ? 'Content search is off (Settings → Search).' : building && !hits.length ? 'Indexing conversations…' : null);
@@ -305,7 +305,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
                     <span className="stack">
                       <span className="name"><bdi>{hit.title}</bdi></span>
                       <span className="sub">
-                        {[hosts.length > 1 ? hit.host : null, hit.kind === 'chat' ? 'side chat' : hit.harness, hitDate(hit.at), `${hit.matches} match${hit.matches === 1 ? '' : 'es'}`].filter(Boolean).join(' · ')}
+                        {[hosts.length > 1 || hit.hostId ? hit.host : null, hit.kind === 'chat' ? 'side chat' : hit.harness, hitDate(hit.at), `${hit.matches} match${hit.matches === 1 ? '' : 'es'}`].filter(Boolean).join(' · ')}
                       </span>
                       {first && (
                         <span className="excerpt">

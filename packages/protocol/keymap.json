@@ -33,6 +33,7 @@
     "jump-latest": {"chords": ["ctrl+alt+End"]},
     "browse-messages": {"chords": ["ctrl+alt+b"]},
     "switch-branch": {"chords": []},
+    "move-machine": {"chords": [], "only": "web"},
     "rename": {"chords": ["ctrl+alt+n"]},
     "fork": {"chords": ["ctrl+alt+f"]},
     "send-to": {"chords": ["ctrl+alt+t"]},

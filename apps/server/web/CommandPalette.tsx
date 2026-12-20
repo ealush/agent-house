@@ -65,6 +65,7 @@ const BASE_ICONS = {
   'send-now': 'send',
   'clear-queue': 'close',
   rename: 'edit',
+  'move-machine': 'reload',
   fork: 'fork',
   'send-to': 'send',
   pin: 'pin',

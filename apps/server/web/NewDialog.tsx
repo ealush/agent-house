@@ -4,10 +4,10 @@ import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
-import { ApiError, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
+import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
-import { PICK_MACHINE, cantStart, machinesOf, noFilesFor } from './machines.ts';
+import { HOST_FILES, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
@@ -17,7 +17,7 @@ import { Sheet, SheetBar } from './sheet.tsx';
 import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles, attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { addOutgoing, landed, removeOutgoing, sendAgain, unsent, updateOutgoing } from './outbox.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
@@ -39,6 +39,8 @@ type Props = {
   initialPrompt?: string;
   /** Preselect an agent (Continue in…). */
   initialPreset?: string;
+  /** The joined host the folder is on, when it's known (its Checkouts). */
+  initialMachine?: string;
   /** Optional initial supervision metadata (e.g., launching inside a Space Portal). */
   initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
@@ -186,7 +188,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, initialSupervision = null, spaceContext = null, onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -257,6 +259,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     const mine = turn.current;
     const current = () => live && turn.current === mine && !touched.current;
     void (async () => {
+      if (initialMachine && machines.some((m) => m.id === initialMachine && m.kind !== 'local')) {
+        origin.current = { machine: initialMachine, cwd };
+        setMachine(initialMachine);
+        return;
+      }
       const last = await lastPlace(homeClient, cwd).catch((): LastPlace => ({ last: null, folders: {} }));
       if (!current()) return;
       const known = machineOfFolder(cwd, state.windows, state.history);
@@ -265,9 +272,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       origin.current = { machine: known ?? only ?? '', cwd };
       const to = startMachine({ last: last.last, from: origin.current.machine || hubId, machines, agent: initialPreset, name: (id) => state.presets.find((p) => p.id === id)?.name ?? id });
       setWhy(to.why);
-      // Files already attached are on this ah, where a session elsewhere can't read them.
-      if (to.machine !== hubId && filesNow.current.length) return;
-      if (to.machine !== hubId || origin.current.machine) await settleOn(to.machine, last, () => current() && (to.machine === hubId || !filesNow.current.length));
+      // Files already attached are on this ah; one too old to send them on keeps the session with them.
+      const stuck = () => to.machine !== hubId && filesNow.current.length > 0 && (state.features?.multiHostExecution ?? 0) < HOST_FILES;
+      if (stuck()) return;
+      if (to.machine !== hubId || origin.current.machine) await settleOn(to.machine, last, () => current() && !stuck());
     })().finally(() => live && turn.current === mine && setSettling(false));
     return () => {
       live = false;
@@ -344,11 +352,17 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // and a chip where it is, as if attached here.
   const [initial] = useState(() => shownText(initialPrompt, new Map()));
   const [prompt, setPrompt] = useState(left?.prompt ?? initial.text);
-  // Files for the first message: uploading to the host now, before the session exists.
-  // They're on that host only, so choosing another one lets them go.
+  // Files for the first message: uploading to the machine it will run on now, before the session exists.
+  // They follow it to another machine of the House; a peer lets them go.
   const [files, setFiles] = useState<Attachment[]>(() => left?.files ?? uploadedAttachments(initial.uploads, client));
   const filesNow = useRef(files);
   filesNow.current = files;
+  const filesFollow = worksFor({ runsOn: on }, state.features, HOST_FILES);
+  const noFiles = noFilesFor({ runsOn: on }, state.features);
+  useEffect(() => {
+    if (settling || !filesFollow) return;
+    moveAttachments(onHost(client, machine), filesNow.current, (edit) => editKept(draftKey, host, edit));
+  }, [settling, filesFollow, host, machine]);
   const started = useRef(false);
   // What's here is what opening it again finds, until it starts a session.
   useEffect(() => {
@@ -497,15 +511,13 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     input.setSelectionRange(input.value.length, input.value.length);
   }, [cwd]);
 
-  // What's attached goes to this ah, and a session on another machine can't read it there yet.
-  const noFiles = noFilesFor({ runsOn: on });
   function attach(picked: FileList | File[] | null) {
     const list = picked ? [...picked] : [];
     if (!list.length || isShell) return;
     if (noFiles) return toast(noFiles);
     const at = host;
     // Into the draft, which this screen shows while it's open (`editKept`).
-    void uploadAttachments(clientFor(at), list, (edit) => editKept(draftKey, at, edit), placeFiles);
+    void uploadAttachments(onHost(clientFor(at), machine), list, (edit) => editKept(draftKey, at, edit), placeFiles);
   }
 
   // What's attached is a chip where it was put, as in a session's box: its path goes there.
@@ -584,7 +596,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         setSettling(false);
         return;
       }
-    } else if (id) letFilesGo(`Attached files were left out: ${machines.find((m) => m.id === id)?.name ?? 'that machine'} can't read them yet`);
+    } else if (id && (state.features?.multiHostExecution ?? 0) < HOST_FILES) letFilesGo(`Attached files were left out: ${machines.find((m) => m.id === id)?.name ?? 'that machine'} can't read them yet`);
     setMachine(id);
     setSettling(true);
     const current = () => turn.current === mine;

@@ -3,9 +3,9 @@
 // says where a session runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, normalize, type ExecutionHost, type State } from '../web/api.ts';
+import { ApiError, api, hostApi, normalize, onHost, type ExecutionHost, type Preset, type State } from '../web/api.ts';
 import { hostMerger } from '../web/hostMerge.ts';
-import { MOVE_MACHINE, PICK_MACHINE, hasHostsPage, joinCommand, machineName, machineNote, machinesOf, movesMachine, osName, sessionsOn } from '../web/machines.ts';
+import { HOST_FILES, MOVE_MACHINE, PICK_MACHINE, SESSION_THERE, clientOf, hasHostsPage, hitHost, joinCommand, liveOnly, machineName, machineNote, machinesOf, movesMachine, noFilesFor, osName, sessionsOn, worksFor } from '../web/machines.ts';
 import { Presses, folderOn, machineOfFolder, startMachine } from '../web/newPlace.ts';
 import { statusClass, statusWord } from '../web/status.ts';
 
@@ -100,4 +100,46 @@ test('Settings → Hosts: on an ah that has it, each machine counting its own se
   assert.equal(sessionsOn(windows, 'desk', mac), 2);
   assert.deepEqual(['darwin', 'linux', 'freebsd', null].map(osName), ['macOS', 'Linux', 'freebsd', null]);
   assert.equal(joinCommand('https://desk.example.ts.net', 'ABCDE-FGHJK'), 'ah join https://desk.example.ts.net ABCDE-FGHJK');
+});
+
+test('what works for a session elsewhere is what its ah is new enough for; here, everything does', () => {
+  const far = { runsOn: on };
+  const v = (multiHostExecution: number) => ({ multiHostExecution });
+  assert.deepEqual([worksFor({}, undefined, SESSION_THERE), worksFor({ runsOn: null }, {}, HOST_FILES)], [true, true]);
+  assert.deepEqual([4, 5, 6].map((n) => worksFor(far, v(n), SESSION_THERE)), [false, true, true]);
+  assert.deepEqual([4, 5, 6].map((n) => worksFor(far, v(n), HOST_FILES)), [false, false, true]);
+  assert.equal(worksFor(far, undefined, SESSION_THERE), false);
+  assert.deepEqual([noFilesFor(far, v(5)), noFilesFor(far, v(6)), noFilesFor({}, {})], ["Files can't be attached to a session on mac yet", null, null]);
+});
+
+test('a session’s files are its machine’s: asked of it by name, one client each, and never this ah’s under its path', () => {
+  const there = clientOf(api, { runsOn: on }, { multiHostExecution: 6 });
+  assert.equal(there.fs.url('~/a b.png'), '/api/fs/file?path=~%2Fa%20b.png&host=M');
+  assert.equal(there.fs.url('~/a.png', true), '/api/fs/file?path=~%2Fa.png&download=1&host=M');
+  assert.equal(there.fs.media('/v.mp4'), '/api/fs/media?path=%2Fv.mp4&host=M');
+  assert.equal(api.fs.url('~/a.png'), '/api/fs/file?path=~%2Fa.png', 'this ah’s own, unnamed');
+  assert.notEqual(there.fs.url(''), api.fs.url(''), 'what’s kept by it is kept apart');
+  assert.equal(clientOf(api, { runsOn: on }, { multiHostExecution: 6 }), there, 'the same client each time, so nothing loads again');
+  assert.equal(clientOf(there, {}, {}).machine, '', 'moved back here');
+  assert.equal(onHost(there, 'M'), there);
+  assert.equal(clientOf(api, { runsOn: on }, { multiHostExecution: 5 }), api, 'an ah that can’t reach them has only its own');
+  const peer = onHost(hostApi('/h/desk'), 'M');
+  assert.notEqual(peer, there, 'a machine joined to another ah');
+  assert.equal(peer.fs.url('/x'), '/h/desk/api/fs/file?path=%2Fx&host=M');
+});
+
+test('a search hit opens on the ah its machine is joined to; without one, on the ah that answered', () => {
+  const states = [{ name: 'desk', machines }, { name: 'peer', machines: [{ ...mac, id: 'X' }] }, { name: 'old' }];
+  assert.equal(hitHost({ host: 'mac', hostId: 'M' }, states, 'mac'), 'desk');
+  assert.equal(hitHost({ host: 'mac', hostId: 'X' }, states, 'mac'), 'peer', 'machines of two Houses may share a name');
+  assert.equal(hitHost({ host: 'mac', hostId: 'gone' }, states, 'mac'), 'desk');
+  assert.equal(hitHost({ host: 'old' }, states, 'old'), 'old');
+});
+
+test('where an ah can’t restart a session elsewhere, only what the agent takes as it runs is offered', () => {
+  const preset = { id: 'a', name: 'A', command: 'a', models: [{ id: 'm', name: 'M', args: [] }], modelArgs: ['--model'], effort: { levels: ['low'] }, modes: [{ id: 'plan', name: 'Plan' }] } as unknown as Preset;
+  const none = liveOnly(preset);
+  assert.deepEqual([none.models, none.modelArgs, none.effort, none.modes], [undefined, undefined, undefined, undefined]);
+  const live = liveOnly({ ...preset, switchModel: '/model {model}', switchEffort: '/effort {effort}', modeCycle: { key: 'S-Tab' } } as unknown as Preset);
+  assert.deepEqual([live.models, live.effort, live.modes], [preset.models, preset.effort, preset.modes]);
 });

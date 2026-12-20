@@ -38,6 +38,9 @@ import {
 } from './spacePortal.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
+import { PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
+import { MachineSelect } from './MachineSelect.tsx';
+import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
 import { Loading, StatusDot } from './states.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
@@ -65,12 +68,12 @@ const chiefHandoffs = new Map<string, string>();
  * the note only once it's there. Too long to type, it goes as a file of it. `resend`: the same
  * hand-off, sent again because you said so.
  */
-async function sendToChief(client: HostApi, book: NotesBook, host: string, note: Note, chief: Win, resend = false): Promise<void> {
+async function sendToChief(client: HostApi, features: State['features'], book: NotesBook, host: string, note: Note, chief: Win, resend = false): Promise<void> {
   const key = `${host}\n${note.id}\n${chief.uid}\n${note.markdown}`;
   let id = chiefHandoffs.get(key);
   if (!id) chiefHandoffs.set(key, (id = crypto.randomUUID()));
   try {
-    const text = await handoffText(note, client);
+    const text = await handoffText(note, client, chief, features);
     const h = await client.handNote({ id, noteId: note.id, revision: note.revision, target: chief.uid, text, ...(resend ? { resend: true } : {}) });
     if (h.outcome !== 'uncertain') chiefHandoffs.delete(key);
     if (h.outcome === 'failed') {
@@ -81,7 +84,7 @@ async function sendToChief(client: HostApi, book: NotesBook, host: string, note:
       // Cut off mid-send: the host can't tell whether it went. Sent again only when asked, as
       // the same hand-off (the host never delivers one id twice on its own).
       const again = await askConfirm({ title: `“${noteTitle(note)}” may have reached ${chief.title}`, body: "The host can't tell whether it went. Send it again?", confirm: 'Send again' });
-      if (again) await sendToChief(client, book, host, note, chief, true);
+      if (again) await sendToChief(client, features, book, host, note, chief, true);
       return;
     }
     book.recordSession(note.id, { uid: chief.uid, host, title: chief.title, via: 'handoff', at: Math.floor(Date.now() / 1000) });
@@ -376,7 +379,7 @@ export function SpacePortal({
             onOpenKey={onOpenKey}
             onOpenNote={onOpenNote}
             onNewSession={onNoteSession}
-            sendToChief={(note, chief) => sendToChief(client, book, host, note, chief)}
+            sendToChief={(note, chief) => sendToChief(client, effectiveHostState.features, book, host, note, chief)}
           />
         </Suspense>
       )}
@@ -682,7 +685,7 @@ function SpaceFilesPane({
               ))}
             </select>
           )}
-          <span className="hint">Drop files below to upload into this Space</span>
+          <span className="hint">{chief?.runsOn ? `${chief.title} runs on ${chief.runsOn.name}, which doesn't have these files` : 'Drop files below to upload into this Space'}</span>
         </div>
       </div>
       <Suspense fallback={null}>
@@ -692,10 +695,10 @@ function SpaceFilesPane({
         start={rootPath}
         cwd={absPath}
         agent={chief?.agent ?? 'claude'}
-        onInsert={(t) => (chief ? void sendToChief(t) : void copyPath(t.trim()))}
+        onInsert={(t) => (chief && !chief.runsOn ? void sendToChief(t) : void copyPath(t.trim()))}
         onOpenFile={setPreview}
         rowActions={(path, file) => [
-          ...(chief ? [{ label: `Send to ${chief.title}`, aria: `Send ${file} to ${chief.title}`, run: () => void sendToChief(rel(path)) }] : []),
+          ...(chief && !chief.runsOn ? [{ label: `Send to ${chief.title}`, aria: `Send ${file} to ${chief.title}`, run: () => void sendToChief(rel(path)) }] : []),
           { label: 'Copy Path', aria: `Copy path of ${file}`, run: () => void copyPath(path) },
         ]}
       />
@@ -1122,9 +1125,34 @@ function StartChiefDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
-  const presets = state.presets.filter((p) => p.available && !p.hidden && p.command);
+  // The machines joined to this Space's ah (HSE-7), and the one the Chief runs on: '' is the ah itself.
+  const machines = machinesOf(state, PICK_MACHINE);
+  const hub = machines.find((m) => m.kind === 'local');
+  const [machine, setMachine] = useState('');
+  const on = machines.find((m) => m.id === machine && m.kind !== 'local');
+  const presets = state.presets.filter((p) => (on ? on.agents?.includes(p.id) : p.available) && !p.hidden && p.command);
   const front = frontAgents(presets, state.windows.map((w) => w.agent), {}, 3);
-  const [presetId, setPresetId] = useState(() => front[0]?.id ?? presets[0]?.id ?? '');
+  const [picked, setPresetId] = useState('');
+  const presetId = presets.some((p) => p.id === picked) ? picked : (front[0]?.id ?? presets[0]?.id ?? '');
+  const here = spacePath ?? state.home;
+  // Its folder on another machine: the project's there, by the same rules as New session.
+  const [there, setThere] = useState<{ machine: string; cwd: string; create: boolean } | null>(null);
+  const presses = useRef(new Presses());
+  useEffect(() => {
+    if (!on || !hub) return;
+    let live = true;
+    void (async () => {
+      const last = await lastPlace(client, here).catch((): LastPlace => ({ last: null, folders: {} }));
+      const host = onMachine(client, on.id);
+      const cwd = await folderOn(on.id, { machine: hub.id, cwd: here }, last.folders, host, on.roots ?? []);
+      const dir = await host.dir(cwd).catch(() => null);
+      if (live) setThere({ machine: on.id, cwd, create: dir?.state === 'new' });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [on?.id, client, here]);
+  const place = on ? (there?.machine === on.id ? there : null) : { cwd: here, create: false };
   const [label, setLabel] = useState(`Chief of Staff · ${spaceName}`);
   const [adopt, setAdopt] = useState(unmanaged.length > 0);
   const [scoped, setScoped] = useState(true);
@@ -1136,23 +1164,29 @@ function StartChiefDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!presetId) return;
+    if (!presetId || !place) return;
     setBusy(true);
     setError(null);
     try {
-      const cwd = spacePath ?? state.home;
-      const created = await client.create({
+      const asked = {
         preset: presetId,
-        cwd,
-        session: state.defaultSession,
+        cwd: place.cwd,
+        ...(place.create ? { create: true } : {}),
+        // Another machine's tmux sessions are its own: the one it starts in by itself.
+        session: on ? '' : state.defaultSession,
         label: label.trim() || `Chief of Staff · ${spaceName}`,
         resume: false,
         worktree: false,
         space: spaceName,
         supervision: {
-          role: 'chief',
+          role: 'chief' as const,
           ...(scoped ? { space: spaceName } : {}),
         },
+        ...(on ? { placement: { hostId: on.id } } : {}),
+      };
+      const created = await client.create(on ? { ...asked, requestId: presses.current.id(asked) } : asked).catch((err) => {
+        presses.current.failed(err);
+        throw err;
       });
       if (adopt && unmanaged.length > 0) {
         const results = await Promise.allSettled(
@@ -1192,7 +1226,7 @@ function StartChiefDialog({
         </header>
         <p className="hint">
           Launches a Chief of Staff agent inside <strong>{spaceName}</strong>
-          {spacePath ? (
+          {spacePath && !on ? (
             <>
               {' '}
               (<code>{spacePath}</code>)
@@ -1200,6 +1234,18 @@ function StartChiefDialog({
           ) : null}{' '}
           with access to all sessions, notes, files, and tasks in this Space. Control is strictly unidirectional (Chief &gt; worker).
         </p>
+
+        {machines.length > 0 && (
+          <label className="field">
+            <span>Machine</span>
+            <MachineSelect machines={machines} value={machine} onChange={setMachine} starting />
+            {on && (
+              <span className="hint">
+                {cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : !on.online ? `${on.name} is unavailable.` : !place ? `Asking ${on.name}…` : place.create ? `Creates ${place.cwd} there.` : `Runs in ${place.cwd} there.`}
+              </span>
+            )}
+          </label>
+        )}
 
         <label className="field">
           <span>Agent</span>
@@ -1247,7 +1293,7 @@ function StartChiefDialog({
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <ConfirmButton type="submit" className="btn primary" disabled={busy || !presetId}>
+          <ConfirmButton type="submit" className="btn primary" disabled={busy || !presetId || !place || !!(on && cantStart(on))}>
             {busy ? 'Starting…' : 'Start Chief of Staff'}
           </ConfirmButton>
         </div>

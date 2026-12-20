@@ -37,6 +37,8 @@ import './gui.css';
 import { every } from '../poll.ts';
 import { FilePreview } from '../FilePreview.tsx';
 import { HostFeaturesContext } from '../ModelPicker.tsx';
+import { HOST_FILES, SESSION_THERE } from '../machines.ts';
+import { useWorks } from '../useMachine.ts';
 import { readingId, toggleReading } from '../readAloud.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { reviewLabel, type ReviewRef } from '../reviewLinks.ts';
@@ -391,9 +393,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const freshAfter = useRef<number | null>(null);
   if (freshAfter.current === null && state.entries.length) freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
+  const works = useWorks(w);
+  const turnsKept = works(SESSION_THERE);
   useEffect(() => {
     // A pane out of view (a parked split, another workspace) doesn't poll; it loads when shown.
-    if (hidden) return;
+    if (hidden || !turnsKept) return;
     let stopped = false;
     const load = () =>
       client
@@ -409,7 +413,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       stopped = true;
       stop();
     };
-  }, [client, w.uid, hidden]);
+  }, [client, w.uid, hidden, turnsKept]);
 
   const restoreSnapNow = async (snap: SnapshotInfo) => {
     const ok = await askConfirm({
@@ -750,8 +754,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // a picture, video or sound, streamed when this host streams media.
   const [preview, setPreview] = useState<string | null>(null);
   const previewFrom = useRef<HTMLElement | null>(null);
-  // Nothing of this ah's own shown for a path on another machine, whose files this page can't reach.
-  const filesThere = !w.runsOn;
+  // Nothing of this ah's own shown for a path on a machine whose files it can't reach.
+  const filesThere = works(HOST_FILES);
   const streams = filesThere && (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
   // Read Aloud, where the host reads (its `voice` 2): the agent's messages, by its reading subscription.
   const readsAloud = (useContext(HostFeaturesContext)(w.host)?.voice ?? 0) >= 2;

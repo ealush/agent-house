@@ -41,6 +41,7 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'browse-messages': 'Put the keyboard on the newest message (GUI): ↑↓ or j/k move, c copies, r restores the files to before it, Esc returns to the composer.',
   'switch-branch': "Switch the session's checkout to another branch, or create one.",
   'rename': 'Edit the session name in place. Enter saves, Escape cancels.',
+  'move-machine': 'This session goes on, on another machine of your House.',
   'fork': 'Copy this conversation into a new session on its own worktree.',
   'send-to': 'Hand a summary and the last reply to another session or a new one.',
   'pin': 'Keep the session at the top of its group, on every device; again to unpin.',

@@ -10,6 +10,7 @@ import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
 import { machineNote } from './machines.ts';
+import { useClientOf } from './useMachine.ts';
 
 type Props = {
   item: HistoryItem;
@@ -41,11 +42,12 @@ function readOnlyWin(item: HistoryItem, feed: string): Win {
  * (when the agent has a transcript adapter), and one bar to pick it back up.
  * Typing a message resumes the session and delivers it.
  */
-export function EndedSession({ item, client, feed, narrow, onResume, onClose, closeLabel = 'Close' }: Props) {
+export function EndedSession({ item, client: hub, feed, narrow, onResume, onClose, closeLabel = 'Close' }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const draftSync = useDraftSync(client, item.ref, text, setText, undefined, box);
+  const client = useClientOf(hub, item);
+  const draftSync = useDraftSync(hub, item.ref, text, setText, undefined, box);
   const agent = item.harness === 'shell' ? null : item.harness;
   const name = look(agent).name;
   const Surface = feed ? surfaceFor('gui') : null;

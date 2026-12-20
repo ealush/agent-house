@@ -74,7 +74,7 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
       return;
     }
     if (trigger.kind === 'slash') {
-      const key = `${uid}`;
+      const key = `${uid}\0${client.machine}`;
       if (!commandCache.has(key)) commandCache.set(key, client.commands(uid).catch(() => []));
       void commandCache.get(key)!.then((list) => mine === seq.current && setItems(rankCommands(list, trigger.query)));
       return;
@@ -82,7 +82,7 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
     // Files: an answer from the last half minute shows at once; else the list shown so far narrows
     // to what still matches while the host is asked. The first key of a burst asks at once, the
     // keys after it once typing pauses (90 ms).
-    const key = `${dir ?? uid}\0${trigger.query}`;
+    const key = `${client.base}\0${client.machine}\0${dir ?? uid}\0${trigger.query}`;
     const kept = fileAnswers.get(key);
     if (kept && Date.now() - kept.at < FILE_ANSWER_MS) return setItems(kept.items);
     const q = trigger.query.toLowerCase();
