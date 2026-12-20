@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // ah — see `ah help`. `serve` runs the daemon; `hooks` wires agent status hooks;
 // everything else is a client of the running daemon (bin/cli.js).
-const [cmd = 'serve', sub] = process.argv.slice(2);
+import { serves } from './serves.js';
 
-if (cmd === 'serve' || cmd.startsWith('--')) {
+const [cmd, sub] = process.argv.slice(2);
+
+if (serves(process.argv.slice(2))) {
   await import('../server/main.ts');
 } else if (cmd === 'mcp') {
   await import('./ah-mcp.js');

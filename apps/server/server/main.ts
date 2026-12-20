@@ -17,7 +17,7 @@ import { hostName } from './host.ts';
 import { basename, dirname, join, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
@@ -111,6 +111,13 @@ const flag = (name: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
+/** Whether something accepts connections there. */
+const answers = (port: number, host: string) =>
+  new Promise<boolean>((done) => {
+    const s = connect({ port, host, timeout: 2000 });
+    const say = (yes: boolean) => (s.destroy(), done(yes));
+    s.once('connect', () => say(true)).once('error', () => say(false)).once('timeout', () => say(false));
+  });
 const PORT = Number(flag('port') ?? process.env.AH_PORT ?? config.port);
 const HOST = String(flag('host') ?? process.env.AH_HOST ?? config.host);
 // AH_DIST: serve another build of the page (the browser tests build their own, never touching dist/).
@@ -123,6 +130,14 @@ const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', '
 if (!LOOPBACK_BIND.has(HOST)) {
   console.error(`Refusing to listen on ${HOST}: ah only listens on loopback (127.0.0.1 or ::1).`);
   console.error('Reach it from other devices with `tailscale serve` — run `node bin/ah.js setup tailscale` once.');
+  process.exit(1);
+}
+
+// An ah listening here already has this state: stop before any of it is touched. A second one that
+// failed only once it came to listen had by then replaced the key the `ah` command signs in with
+// (every session's was refused until the first restarted) and migrated the database under it.
+if (PORT && (await answers(PORT, HOST))) {
+  console.error(`Something is listening on ${HOST}:${PORT} already (an ah that's running?). Nothing was started or changed.`);
   process.exit(1);
 }
 
