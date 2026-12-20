@@ -10,6 +10,7 @@ import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
 import type { End } from './move.ts';
 import type { Op } from './runner.ts';
+import { parseAnswer } from './protocol.ts';
 import { HostError } from './store.ts';
 
 const HIGH = 2 * 1024 * 1024;
@@ -99,7 +100,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
       ws.send('end');
       const answer = await said;
       ws.terminate();
-      const r = answer === null ? null : (JSON.parse(answer) as { status: number; body: unknown });
+      const r = answer === null ? null : parseAnswer(answer);
       if (!r) throw new HostError(504, `${name} stopped answering`, 'host_lost');
       if (r.status !== 200) throw refusal(r);
     },

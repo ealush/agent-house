@@ -142,7 +142,7 @@ const LOOPBACK = /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/;
  * `git@host:path`: where it is and its path, and nothing else that was in the address. Null for one
  * that says something only on this machine: a path, or an address of the machine itself.
  */
-function repositoryOf(raw: string): string | null {
+export function repositoryOf(raw: string): string | null {
   // `host:path`, as ssh takes it; `c:/path` is a disk. A "path" with an @ before its first / hides a key.
   const scp = raw.includes('://') ? null : raw.match(/^(?:[^/@:]+@)?([^/@:]{2,}):(?!:)([^@/]*(?:\/.*)?)$/);
   const url = scp ? `ssh://${scp[1]}/${scp[2]}` : raw;
