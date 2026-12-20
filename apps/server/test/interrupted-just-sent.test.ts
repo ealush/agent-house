@@ -26,7 +26,7 @@ const host = (go = '') =>
     auth: { mode: 'off' },
     idleAfter: 1,
     interruptions: { autoRestore: false },
-    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture} ${go}`, match: '^node$', feed: 'claude' }],
+    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture}${go && ` --up-when=${go}`}`, match: '^node$', feed: 'claude' }],
   });
 
 // Said by the pass after the one that was typing as the window closed: on a busy machine the two
