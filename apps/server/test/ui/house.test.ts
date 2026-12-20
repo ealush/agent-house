@@ -101,6 +101,8 @@ const showing = (page: Page, w: string) => machine(page).filter({ hasText: w }).
 
 test('New session: pick the machine, start there, and the project opens on it next time', { skip, timeout: 120_000 }, async () => {
   const { hub, farId, project, farProject } = house;
+  // One project, cloned on both.
+  for (const dir of [project, farProject]) for (const a of [['init', '-q'], ['remote', 'add', 'origin', 'https://example.com/me/app']]) execFileSync('git', ['-C', dir, ...a]);
   const page = await device(project);
   await openNew(page);
   // Never started anywhere: this ah, in the project.

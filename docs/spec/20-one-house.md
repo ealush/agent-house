@@ -136,6 +136,9 @@ yet.
   (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. If that
   machine can't start anything now, it stays on this ah and says why. What you've chosen is never
   changed: not the machine, not the folder, and a start never goes to another machine.
+- A project on two machines is the same one when its repository is: the same `origin`, and the same
+  folder in it, as each machine's ah reads them (`project` in `GET /api/dir`). Where either can't
+  say, only the very same path is. A folder's name never says it: two clients' `app` are two projects.
 - Another machine's folder is the one sessions on the project used there, else the same path
   where that host allows it, else the first folder it was given. Suggestions, the check, browsing
   and `@` are that machine's (`/api/hosts/:id/…`), and only the agents it has are offered.
