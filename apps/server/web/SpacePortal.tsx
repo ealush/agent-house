@@ -7,7 +7,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
-import { holdKeyboard } from './keepKeyboard.ts';
+import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
 import {
@@ -286,7 +286,7 @@ export function SpacePortal({
     setTab('notes');
     if (narrow) return onOpenNote(n.id, { focus: true });
     setOpenNoteId(n.id);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.space-notes-pane .note-text')?.focus());
+    focusWhenThere('.space-notes-pane .note-text');
   };
   // New note, from the Space's menu: made here, then the menu's ask is done.
   useEffect(() => {

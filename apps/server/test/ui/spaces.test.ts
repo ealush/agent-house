@@ -536,3 +536,26 @@ test("phone: a Space's note row held has the Space's own items too, swiped it of
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('phone: New note gets the keyboard on a slow phone too, and what you type goes in it', { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name: /Briefs/ }).click();
+  await page.getByRole('tablist', { name: 'Briefs: sessions or notes' }).getByRole('tab', { name: /Notes/ }).click();
+  const create = page.locator('.space-pane-head').getByRole('button', { name: 'New note' });
+  await create.waitFor();
+  // Slow enough that the note is drawn well after the page first looks for its field (350 ms).
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 12 });
+  await create.tap();
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('note-text')), 10_000, 'the new note has the keyboard');
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await page.keyboard.type('Typed right away');
+  assert.equal(await page.locator('.note-text').inputValue(), 'Typed right away');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
