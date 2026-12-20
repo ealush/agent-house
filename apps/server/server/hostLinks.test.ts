@@ -6,7 +6,11 @@ import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { HostLinks } from './hosts/hub.ts';
 import { FRAME_MAX } from './hosts/protocol.ts';
-import type { HostRow, HostStore } from './hosts/store.ts';
+import { HostStore, type HostRow } from './hosts/store.ts';
+import { hostsRoutes } from './api/hosts.ts';
+import { ensureMigrated, getDb } from './db.ts';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 process.env.AH_HOST_WELCOME_MS = '300';
 const { Runner } = await import('./hosts/runner.ts');
@@ -67,6 +71,52 @@ test('a connection of a credential that was replaced while it was being let in i
     assert.deepEqual([h.links.online('far'), old.got], [false, []]);
   } finally {
     h.close();
+  }
+});
+
+test('revoking a host ends its connection even when that can’t be written down, and can be asked again', async () => {
+  const path = join(tmpdir(), `ah-revoke-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
+  await ensureMigrated(path);
+  const real = getDb(path);
+  let busy = false;
+  const db = { host: { findMany: real.host.findMany, findUnique: real.host.findUnique, create: real.host.create, update: async (a: Parameters<typeof real.host.update>[0]) => {
+    if (busy) throw new Error('database is locked');
+    return real.host.update(a);
+  } } } as unknown as typeof real;
+  const store = new HostStore(db);
+  await store.load();
+  const { host, token } = await store.enroll({ name: 'far', os: 'linux' });
+  const links = new HostLinks(store);
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  server.on('connection', (ws) => links.accept(ws, host, store.holding(host.id)));
+  await new Promise((r) => server.once('listening', r));
+  const ws = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  let code = 0;
+  ws.on('close', (c) => (code = c));
+  ws.once('open', () => ws.send(JSON.stringify(hello())));
+  try {
+    await until(() => links.online(host.id), 'connected');
+    const del = hostsRoutes({ audit: () => {}, hosts: store, hostLinks: links } as unknown as Parameters<typeof hostsRoutes>[0]).find((r) => r.method === 'DELETE')!;
+    let status = 0;
+    const res = { setHeader() {}, writeHead(s: number) { status = s; return this; }, end() {} };
+    const revoke = () => del.run({ req: { headers: {} }, res, m: [null, host.id] } as unknown as Parameters<typeof del.run>[0]);
+    busy = true;
+    await assert.rejects(async () => revoke(), /database is locked/);
+    assert.equal(links.online(host.id), false);
+    await until(() => code, 'hung up on');
+    assert.deepEqual([code, store.byToken(token)], [4401, null], 'it can’t come back either');
+    // Not written down, so it's still there to be revoked.
+    assert.ok(store.list().some((h) => h.id === host.id));
+    busy = false;
+    await revoke();
+    assert.equal(status, 200);
+    assert.ok(!store.list().some((h) => h.id === host.id));
+    const restarted = new HostStore(real);
+    await restarted.load();
+    assert.equal(restarted.byToken(token), null, 'nor after a restart');
+  } finally {
+    ws.terminate();
+    server.close();
   }
 });
 

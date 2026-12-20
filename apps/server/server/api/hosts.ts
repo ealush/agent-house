@@ -58,8 +58,10 @@ export function hostsRoutes({ audit, auth, hosts, hostLinks, joinedElsewhere }: 
     }),
     route('DELETE', /^\/api\/hosts\/([\w-]{1,40})$/, async ({ req, res, m }) => {
       yours(req);
-      const h = await hosts.revoke(m[1]);
-      hostLinks.drop(h.id);
+      const revoked = hosts.revoke(m[1]);
+      // Now, not once it's written down: that can be slow, or fail.
+      hostLinks.drop(m[1]);
+      const h = await revoked;
       audit(req, 'host.revoke', { host: h.id, name: h.name });
       hostLinks.changed();
       // Its credential is gone; what runs there wasn't, and can't be, stopped from here.

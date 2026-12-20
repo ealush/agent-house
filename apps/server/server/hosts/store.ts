@@ -118,9 +118,12 @@ export class HostStore {
   /** Its credential stops working at once. The row stays: its sessions' history names it. */
   async revoke(id: string): Promise<HostRow> {
     const h = this.runner(id);
+    // Before anything that can fail. It's still listed until that's written down: a restart would
+    // let it in again, so revoking it has to be something you can still do.
     this.hashes.delete(id);
-    h.revokedAt = now();
-    await this.db.host.update({ where: { id }, data: { revokedAt: h.revokedAt, tokenHash: null } });
+    const at = now();
+    await this.db.host.update({ where: { id }, data: { revokedAt: at, tokenHash: null } });
+    h.revokedAt = at;
     return h;
   }
 
