@@ -660,6 +660,8 @@ test('the screen stays on while dictation listens, and lets go when it stops', {
       },
     };
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: wakeLock });
+    // Pressed before the host said who hears it, the page opens the microphone while it waits; a CI machine has none.
+    navigator.mediaDevices.getUserMedia = async () => new MediaStream();
     // A recognizer that listens until stopped (the browser's own needs a microphone).
     (window as any).SpeechRecognition = class {
       onend: (() => void) | null = null;
@@ -674,8 +676,10 @@ test('the screen stays on while dictation listens, and lets go when it stops', {
   try {
     const page = await ctx.newPage();
     await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    const told = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/voice');
     await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
     const mic = page.getByRole('button', { name: 'Dictate' });
+    await told;
     await mic.click();
     await until(async () => (await page.evaluate(() => (window as any).wake.join())) === 'on', 5000, 'the screen kept on');
     // Put away, the browser lets go of it; back, it's taken again.
