@@ -6,7 +6,7 @@ import { PassThrough, type Readable } from 'node:stream';
 import { WebSocket } from 'ws';
 import { DomainError } from '../errors.ts';
 import type { Manifest, Preflight } from '../migrate/manifest.ts';
-import type { MigrationService } from '../migrate/service.ts';
+import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
 import type { End } from './move.ts';
 import type { Op } from './runner.ts';
@@ -23,13 +23,13 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     manifest: (uid, id, running) => s.offer(uid, id, running),
     read: async (id, file) => createReadStream(s.offered(id, file)),
     preflight: (m, cwd, uid) => s.preflightFor(m, cwd, uid),
-    receive: async (m, cwd) => void (await s.receive(m, cwd, 'house')),
+    receive: async (m, cwd) => void (await s.receive(m, cwd, HOUSE)),
     stage: async (id, f, body) => void (await s.stage(id, f.name, body, f.sha256)),
     commit: async (id, uid) => ({ cwd: (await s.commit(id, uid)).cwd }),
     verify: async (id) => (await s.verify(id)).resumable,
     arrive,
     undo: async (id) => void (await s.rollback(id)),
-    leave: (_uid, harness, harnessId) => s.putAway(harness, harnessId),
+    leave: (_uid, harness, harnessId, copy) => s.putAway(harness, harnessId, copy),
   };
 }
 
@@ -107,7 +107,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     verify: async (id) => (await ask<{ ok: boolean }>('verify', { id })).ok,
     arrive: async (id) => void (await ask('arrive', { id })),
     undo: async (id) => void (await ask('undo', { id })),
-    leave: async (uid, harness, harnessId) => void (await ask('leave', { uid, harness, harnessId })),
+    leave: async (uid, harness, harnessId, copy) => void (await ask('leave', { uid, harness, harnessId, copy })),
   };
 }
 
@@ -133,7 +133,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });
       case 'arrive': return ok(await end.arrive(text(a.id)));
       case 'undo': return ok(await end.undo(text(a.id)));
-      case 'leave': return ok(await end.leave(text(a.uid), text(a.harness), text(a.harnessId)));
+      case 'leave': return ok(await end.leave(text(a.uid), text(a.harness), text(a.harnessId), typeof a.copy === 'string' ? a.copy : null));
       default: throw new HostError(400, 'that host got a request it can’t read');
     }
   };

@@ -61,6 +61,7 @@ test('once the move is written down, nothing after it takes it back', async () =
     place: async (_uid: string, hostId: string, cwd: string, _s: unknown, meta: Record<string, unknown>) => void Object.assign(rec, { hostId, cwd, meta }),
     told: [async () => { throw new Error('tmux: no answer'); }, () => { throw new Error('republish'); }, () => did.push('readers told')],
     freshId: () => 'm',
+    written: async () => {},
     setMeta: (_uid: string, k: string, v: unknown) => void (rec.meta[k] = v),
   } as unknown as MoveDeps);
   assert.deepEqual(await moves.move('s', 'mac', { cwd: null, acceptWarnings: true }), { uid: 's', hostId: 'mac', cwd: '/there', resumed: true, id: '@1' });
@@ -73,4 +74,125 @@ test('a session with messages waiting is not at rest', () => {
   assert.throws(() => mustRest(undefined, 1), /still queued/);
   mustRest({ status: 'attention', queued: 0 }, 0);
   mustRest(undefined, 0);
+});
+
+/** Two machines, with which copy of the conversation each has (by the move that brought it), and steps that can be held. */
+function world() {
+  const rec = { id: 's', hostId: 'hub', cwd: '/app', lifecycle: 'ended', meta: {} as Record<string, any> };
+  const has: Record<string, string | null | undefined> = { hub: 'first', mac: undefined };
+  const held: Record<string, Promise<void> | undefined> = {};
+  const down = new Set<string>();
+  const runs: string[] = [];
+  let live = false;
+  let n = 0;
+  const at = async (step: string, host: string) => {
+    await held[`${step} ${host}`];
+    if (down.has(host) || down.has(`${step} ${host}`)) throw new Error(`${host} is away`);
+  };
+  const end = (host: string): End => ({
+    name: host,
+    atRest: () => at('atRest', host),
+    manifest: async () => ({ id: `m${++n}`, session: { harness: 'claude', harnessId: 'c' }, files: [] }),
+    preflight: async () => ({ ok: true, destCwd: `/on-${host}`, requirements: [] }),
+    receive: () => at('receive', host),
+    commit: async (id: string) => (await at('commit', host), (has[host] = id), { cwd: `/on-${host}` }),
+    verify: async () => true,
+    arrive: () => at('arrive', host),
+    undo: async (id: string) => (await at('undo', host), has[host] === id ? void (has[host] = undefined) : undefined),
+    // As a host does it: only the copy it was asked about.
+    leave: async (_u: string, _h: string, _i: string, copy: string | null) => (await at('leave', host), (has[host] === copy || (copy === null && has[host] === 'first')) ? void (has[host] = undefined) : undefined),
+  }) as unknown as End;
+  const moves = new Moves({
+    self: () => 'hub',
+    end,
+    record: () => rec,
+    window: async () => (live ? { uid: 's', status: 'idle', queued: 0 } : undefined),
+    queued: () => 0,
+    stop: async () => (await at('stop', rec.hostId), (live = false), void (rec.lifecycle = 'ended')),
+    resume: async () => (await at('resume', rec.hostId), runs.push(rec.hostId), (live = true), { id: '@1' }),
+    place: async (_uid: string, hostId: string, cwd: string, _m: unknown, meta: Record<string, unknown>) => (await at('place', 'hub'), void Object.assign(rec, { hostId, cwd, meta })),
+    told: [],
+    folder: async () => null,
+    leaving: () => [rec],
+    freshId: () => 'm',
+    written: async () => {},
+    setMeta: (_uid: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)),
+  } as unknown as MoveDeps);
+  const go = (hostId: string) => moves.move('s', hostId, { cwd: null, acceptWarnings: true });
+  const hold = (step: string) => {
+    let open = () => {};
+    held[step] = new Promise((r) => (open = () => ((held[step] = undefined), r())));
+    return open;
+  };
+  return { rec, has, down, runs, moves, go, hold, start: () => ((live = true), (rec.lifecycle = 'live')) };
+}
+const turn = () => new Promise((r) => setTimeout(r, 5));
+
+// All four reported in review (2026-12-20); the first two left the conversation on neither machine.
+test('moved back while what it left is being put away: the copy that came back stays', async () => {
+  const w = world();
+  w.down.add('leave hub');
+  await w.go('mac');
+  assert.deepEqual(w.rec.meta['ah.leaving'].map((l: any) => [l.hostId, l.copy]), [['hub', null]]);
+  w.down.clear();
+  const open = w.hold('leave hub');
+  const tidy = w.moves.settle('hub');
+  const back = w.go('hub');
+  await turn();
+  assert.equal(w.rec.hostId, 'mac', 'it waits for that to be done');
+  open();
+  await Promise.all([tidy, back]);
+  assert.equal(w.rec.hostId, 'hub');
+  assert.ok(w.has.hub && !w.has.mac, JSON.stringify(w.has));
+  // One asked before, whose answer was lost and which is heard only now, is of the copy that's gone.
+  const { hub } = w.has;
+  await w.moves.settle('hub');
+  assert.equal(w.has.hub, hub);
+});
+
+test('looking at a move while one goes on is refused, and a second one waits until it runs', async () => {
+  const w = world();
+  w.start();
+  const arriving = w.hold('arrive mac');
+  const resuming = w.hold('resume mac');
+  const first = w.go('mac');
+  await turn();
+  await assert.rejects(w.moves.preview('s', 'mac', null), { status: 409, code: 'session_moving' });
+  arriving();
+  while (w.rec.hostId !== 'mac') await turn();
+  // It's the other machine's, and not started there yet: moved now, it would run on both.
+  await assert.rejects(w.go('hub'), { status: 409, code: 'session_moving' });
+  assert.ok(w.moves.moving('s'));
+  resuming();
+  assert.deepEqual([(await first).resumed, w.runs, w.moves.moving('s')], [true, ['mac'], false]);
+});
+
+test('one that couldn’t be stopped runs on where it was', async () => {
+  const w = world();
+  w.start();
+  w.down.add('stop hub');
+  await assert.rejects(w.go('mac'), { message: /It runs where it was/ });
+  assert.deepEqual([w.runs, w.has.mac], [['hub'], undefined]);
+});
+
+test('a copy a move left when it was cut off is taken back when that machine is back', async () => {
+  const w = world();
+  w.down.add('arrive mac').add('undo mac');
+  await assert.rejects(w.go('mac'), { message: /It wasn't moved/ });
+  assert.ok(w.has.mac && w.rec.meta['ah.moving'].length === 1);
+  w.down.clear();
+  // As a hub that stopped in the middle finds it when it's back: written down before anything was sent.
+  await w.moves.settle('mac');
+  assert.deepEqual([w.has, w.rec.meta['ah.moving'], w.rec.hostId], [{ hub: 'first', mac: undefined }, undefined, 'hub']);
+  // And one that did arrive is its own.
+  await w.go('mac');
+  await w.moves.settle('mac');
+  assert.ok(w.has.mac && !w.has.hub);
+});
+
+test('an ended session with messages waiting on its machine is refused before anything is sent', async () => {
+  const w = world();
+  w.down.add('atRest hub');
+  await assert.rejects(w.go('mac'), { message: 'hub is away' });
+  assert.deepEqual([w.has.mac, w.rec.hostId], [undefined, 'hub']);
 });

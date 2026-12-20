@@ -145,15 +145,21 @@ down, sessions run on and can't be reached until it's back.
 - Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
   and the preview says so. ah never commits or pushes to bring them along.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
-  (`session_busy`). An idle one is stopped, moved and resumed. Meanwhile it takes no messages
-  (`session_moving`).
+  (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
+  runs again it takes no messages and no other move (`session_moving`).
+- It brings what ah knows of its messages: one asked for again by its id isn't typed twice, and one
+  its agent never took still shows as not sent.
 - The hub reads the conversation from one host and gives it to the other, over the hosts' own
   connections; its hash is checked where it arrives, and it's read back before anything else
   changes. If any of it fails, the session is resumed where it was, and the error says so.
 - It's the other machine's from one write in the hub's database, which also says which copy is
-  still to be put away. A write that fails is a move that failed. Once it's written the move is done: what's refreshed after it can fail without taking it back. Nothing is put away before it,
+  still to be put away. A write that fails is a move that failed. Once it's written the move is done: what's refreshed after it can fail without taking it back.
+  Nothing is put away before it,
   and a hub that stops right after it finishes the job when it's back.
 - The host it left puts its copy away in ah's state folder (`moved/`), out of the agent's own
   list, so the conversation can't be resumed twice. A host that's away then does it as it's back.
+  It's asked about the one copy, by the move that brought it, so one that came back since stays.
+- Where it's going is written down before anything is sent. A move cut off by the machine, the
+  connection or the hub leaves a copy nothing uses: it's taken back when that host is there again.
 - Not brought along: a running terminal's screen, the agent's own child processes, files attached
   before (their text references stay), snapshots and the session's environment variables.

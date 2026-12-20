@@ -790,12 +790,20 @@ const moveEnd = localEnd(hostTitle(), migrations, async (id) => {
   const { row, manifest: m } = await migrations.incoming(id);
   if (core.registry.get(row.destUid!)?.lifecycle === 'ended') core.registry.remove(row.destUid!);
   const { launch, ...s } = m.session;
-  const kept = core.registry.restore({ id: row.destUid!, host: hostName(), harness: s.harness, harnessId: s.harnessId, cwd: row.destCwd!, model: s.model ?? undefined, title: s.title, status: 'ended', lifecycle: 'ended', createdAt: s.createdAt || Math.floor(Date.now() / 1000), lastActivityAt: Math.floor(Date.now() / 1000), endedAt: Math.floor(Date.now() / 1000), exitCode: null, meta: { ...launchMeta(launch), 'ah.space': '', 'ah.movedIn': id } });
+  const kept = core.registry.restore({ id: row.destUid!, host: hostName(), harness: s.harness, harnessId: s.harnessId, cwd: row.destCwd!, model: s.model ?? undefined, title: s.title, status: 'ended', lifecycle: 'ended', createdAt: s.createdAt || Math.floor(Date.now() / 1000), lastActivityAt: Math.floor(Date.now() / 1000), endedAt: Math.floor(Date.now() / 1000), exitCode: null, meta: { ...launchMeta(launch), ...(await migrations.carried(id)), 'ah.space': '', 'ah.movedIn': id } });
+  core.moved(row.destUid!);
   if (!kept) throw new HttpError(409, 'that session already runs there', 'conflict');
   // The hub takes this answer as kept: it gives the session to this machine on it.
   await core.registry.written(row.destUid!);
-}, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length));
+}, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length, core.typing(uid)));
 /** A joined host lets go of its own record too: it holds only what runs there. */
+const hubEnd: End = {
+  ...moveEnd,
+  leave: async (uid, harness, harnessId, copy) => {
+    if ((await core.tick()).windows.some((w) => w.uid === uid)) throw new HttpError(409, 'it still runs here', 'in_use');
+    await moveEnd.leave(uid, harness, harnessId, copy);
+  },
+};
 const joinedEnd: End = {
   ...moveEnd,
   undo: async (id) => {
@@ -803,11 +811,14 @@ const joinedEnd: End = {
     if (uid && core.registry.get(uid)?.meta['ah.movedIn'] === id) core.registry.remove(uid);
     await moveEnd.undo(id);
   },
-  leave: async (uid, harness, harnessId) => {
+  leave: async (uid, harness, harnessId, copy) => {
     const rec = core.registry.get(uid);
+    // It came back since: what's here is that one.
+    if (rec && (rec.meta['ah.movedIn'] ?? null) !== copy) return;
     if (rec && rec.lifecycle !== 'ended') throw new HttpError(409, 'it still runs there', 'in_use');
-    await moveEnd.leave(uid, harness, harnessId);
+    await moveEnd.leave(uid, harness, harnessId, copy);
     core.registry.remove(uid);
+    core.moved(uid);
   },
 };
 const launchMeta = (l: { mode?: string; model?: string; effort?: string }) => Object.fromEntries((['mode', 'model', 'effort'] as const).flatMap((k) => (l[k] ? [[`ah.launch.${k}`, l[k]]] : [])));
@@ -817,7 +828,7 @@ const moves = new Moves({
   end: (id, to) => {
     const h = hosts.get(id);
     if (!h || h.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
-    if (h.kind === 'local') return moveEnd;
+    if (h.kind === 'local') return hubEnd;
     if (to && h.draining) throw new HttpError(409, `${h.name} is draining: it takes no new sessions`, 'host_draining');
     return farEnd(h.name, h.id, hostLinks);
   },
@@ -836,17 +847,19 @@ const moves = new Moves({
   resume: async (uid) => {
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return (await elsewhere.ask(uid, 'resume')) as { id?: string };
-    return { id: (await core.resume(uid, { inPlace: true })).windowId };
+    return { id: (await core.resume(uid, { inPlace: true, moved: true })).windowId };
   },
-  place: async (uid, hostId, cwd, s, meta) => {
+  place: async (uid, hostId, cwd, m, meta) => {
     const space = core.spaceOf(uid);
     const h = hosts.get(hostId)!;
-    await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? launchMeta(s.launch) : {}) } });
+    await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? { ...launchMeta(m.session.launch), ...(await migrations.carried(m.id)) } : {}) } });
+    core.moved(uid);
   },
   told: [() => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
-  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving']),
+  written: (uid) => core.registry.written(uid),
+  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving']),
   freshId: () => `mg-${randomBytes(4).toString('hex')}`,
 });
 core.moving = (uid) => moves.moving(uid);
@@ -979,6 +992,14 @@ async function askHub(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   return true;
 }
 
+/** The session a request is about, by any of its names, but to move it. */
+function named(path: string): string | null {
+  const ref = path.match(/^\/api\/sessions\/([\w:.-]{1,80})\/(?!move$)/)?.[1];
+  if (ref) return core.registry.uidOf(ref);
+  const id = path.match(/^\/api\/windows\/(@\d+)(?:\/|$)/)?.[1];
+  return (id && core.registry.everywhere().find((r) => r.tmux?.windowId === id)?.id) || null;
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
@@ -1003,7 +1024,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
   else core.verifyActorToken(actorUid(req), actorToken(req));
   if (await askHub(req, res, url)) return;
-  const about = req.method !== 'GET' && path.match(/^\/api\/sessions\/([\w-]{1,40})\/(?!move$)/)?.[1];
+  const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
   // A session on another host of this House: asked of that host.

@@ -503,7 +503,7 @@ export class Elsewhere {
     this.reachable(rec);
     const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: '{}', actor: null, mode: 'control', house: this.house(uid) }, START_MS);
     if (reply.status >= 400) throw refusal(reply);
-    return this.named(rec.hostId!, uid, (reply.body ?? {}) as Record<string, unknown>);
+    return this.shown(rec.hostId!, uid, (reply.body ?? {}) as Record<string, unknown>);
   }
 
   private reachable(rec: SessionRecord): void {

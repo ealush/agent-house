@@ -247,6 +247,13 @@ export class MigrationService {
   /** What would move, read now. `running`: only to say what it needs; it's read again once stopped. */
   async offer(uid: string, id: string, running: boolean): Promise<Manifest> {
     const { manifest, paths } = await this.manifest(uid, id, running);
+    const meta = this.deps.record(uid)?.meta ?? {};
+    const [delivered, unsent, recover] = [meta['ah.delivered'], meta['ah.unsent'], meta['ah.recovery.auto']];
+    manifest.session.kept = {
+      ...(Array.isArray(delivered) ? { delivered: delivered.filter((x) => typeof x === 'string') } : {}),
+      ...(Array.isArray(unsent) ? { unsent } : {}),
+      ...(typeof recover === 'boolean' ? { recover } : {}),
+    };
     this.offers.set(id, paths);
     for (const old of [...this.offers.keys()].slice(0, -20)) this.offers.delete(old);
     return manifest;
@@ -258,15 +265,42 @@ export class MigrationService {
     return path;
   }
 
-  /** As preflight, after clearing what an earlier move of this session left here and nothing used. */
+  /** As preflight, where what an earlier move of this session left here and nothing used is no conflict: it goes when the next one is received. Reads only. */
   async preflightFor(m: Manifest, cwd: string | null, uid: string): Promise<Preflight> {
-    const left = await this.db.migration.findMany({ where: { role: 'incoming', harnessId: m.session.harnessId, destUid: uid, state: { in: ['committed', 'verified'] } } });
-    for (const r of left) await this.rollback(r.id).catch(() => {});
-    return this.preflight(m, cwd && expandHome(cwd));
+    return this.preflight(m, cwd && expandHome(cwd), await this.leftovers(m.session.harnessId, uid));
   }
 
-  /** Its transcript out of its agent's own list, kept beside ah's state: the session runs on another host now. */
-  async putAway(harness: string, harnessId: string): Promise<void> {
+  /** Copies of moves here that never became the session's. Only its House moves it, one at a time, so any there is while it runs elsewhere. */
+  private async leftovers(harnessId: string, uid: string): Promise<Row[]> {
+    const rows = await this.db.migration.findMany({ where: { role: 'incoming', harnessId, destUid: uid, state: { in: ['receiving', 'committed', 'verified'] } } });
+    return rows.filter(ofHouse);
+  }
+
+  /** What a session of its House brought with it, for its record here: marks in its conversation are of the file here. */
+  async carried(id: string): Promise<Record<string, unknown>> {
+    const { row, manifest: m } = await this.incoming(id);
+    const { file = null, size = 0 } = parse<{ file?: string; size?: number }>(row.progressJson, {});
+    const { delivered, unsent, recover } = m.session.kept ?? {};
+    const here = (unsent ?? []).flatMap((u) => {
+      const { item, mark } = (u ?? {}) as { item?: unknown; mark?: object };
+      return item && mark ? [{ item, mark: { ...mark, file, size } }] : [];
+    });
+    return { ...(delivered?.length ? { 'ah.delivered': delivered } : {}), ...(here.length ? { 'ah.unsent': here } : {}), ...(recover === undefined ? {} : { 'ah.recovery.auto': recover }) };
+  }
+
+  /**
+   * Its transcript out of its agent's own list, kept beside ah's state: the session runs on another
+   * host now. `copy`: the move that brought it here, null when it began here. When what's here came
+   * by another move, that one is newer, and stays.
+   */
+  async putAway(harness: string, harnessId: string, copy: string | null): Promise<void> {
+    const rows = (await this.db.migration.findMany({ where: { role: 'incoming', harnessId, state: { in: ['receiving', 'committed', 'verified'] } } })).filter(ofHouse);
+    if (rows.some((r) => r.id !== copy)) return;
+    await this.setAside(harness, harnessId);
+    if (rows.length) await this.update(rows[0].id, { state: 'completed' });
+  }
+
+  private async setAside(harness: string, harnessId: string): Promise<void> {
     const t = await this.deps.findTranscript(harness, harnessId);
     if (!t) return;
     const dir = join(this.deps.stateDir, 'moved');
@@ -436,7 +470,7 @@ export class MigrationService {
   // ---------- destination side
 
   /** Can this host take it, and where would it go? No side effects. */
-  async preflight(input: unknown, cwd: string | null): Promise<Preflight> {
+  async preflight(input: unknown, cwd: string | null, leftovers: Row[] = []): Promise<Preflight> {
     const m = this.checked(input);
     const reqs: Requirement[] = [];
     const preset = this.deps.presets().find((p) => p.id === m.session.harness);
@@ -467,7 +501,8 @@ export class MigrationService {
     // under that id, which is never overwritten.
     const found = await this.deps.findTranscript(m.session.harness, m.session.harnessId);
     let existing: Preflight['existing'] = 'none';
-    if (found) {
+    const size = found && leftovers.length ? (await stat(found.file).catch(() => null))?.size : undefined;
+    if (found && !leftovers.some((r) => size !== undefined && untouched(r, found.file, size))) {
       const same = await this.db.migration.findUnique({ where: { id: m.id } });
       existing = same?.role === 'incoming' && (same.state === 'committed' || same.state === 'verified') ? 'identical' : 'conflict';
       if (existing === 'conflict') reqs.push({ code: 'conflict', blocking: true, message: `${this.deps.host()} already has this conversation (${found.file}); nothing is overwritten. Remove that copy first to move this one over it.` });
@@ -492,11 +527,12 @@ export class MigrationService {
       if (prior.role !== 'incoming') throw new MigrateError(409, 'id_in_use', 'that migration id is in use here');
       return view(prior);
     }
+    if (from === HOUSE) for (const r of await this.leftovers(m.session.harnessId, m.session.uid)) await this.rollback(r.id);
     const pre = await this.preflight(m, cwd && expandHome(cwd));
     if (!pre.ok) throw new MigrateError(409, pre.requirements.find((r) => r.blocking)?.code ?? 'refused', pre.requirements.filter((r) => r.blocking).map((r) => r.message).join(' '));
     await mkdir(this.staging(m.id), { recursive: true, mode: 0o700 });
     const row = await this.db.migration.create({
-      data: { id: m.id, role: 'incoming', state: 'receiving', peer: m.from.host, sourceUid: m.session.uid || null, harness: m.session.harness, harnessId: m.session.harnessId, title: m.session.title, sourceCwd: m.session.cwd, destCwd: pre.destCwd, manifestJson: JSON.stringify(m), preflightJson: JSON.stringify({ ...pre, from }), createdAt: now(), updatedAt: now() },
+      data: { id: m.id, role: 'incoming', state: 'receiving', peer: m.from.host, sourceUid: m.session.uid || null, ...(from === HOUSE ? { destUid: m.session.uid } : {}), harness: m.session.harness, harnessId: m.session.harnessId, title: m.session.title, sourceCwd: m.session.cwd, destCwd: pre.destCwd, manifestJson: JSON.stringify(m), preflightJson: JSON.stringify({ ...pre, from }), createdAt: now(), updatedAt: now() },
     });
     return view(row);
   }
@@ -566,9 +602,13 @@ export class MigrationService {
     if (exists) {
       if ((await readFile(file, 'utf8')) !== text) throw new MigrateError(409, 'conflict', 'this host already has a different conversation under that id; nothing was overwritten');
     } else {
+      // Said before it's done: whatever stops the rest, taking this back finds what was put here.
+      await this.update(id, { progressJson: JSON.stringify({ file, size: Buffer.byteLength(text), moved, ...(as ? { house: true } : {}) }) });
       try {
         await writeNative(file, text);
       } catch (err) {
+        // Someone else's, there since the look above.
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') await this.update(id, { progressJson: '{}' });
         for (const p of moved) await rm(p, { force: true });
         throw err;
       }
@@ -635,11 +675,12 @@ export class MigrationService {
     const { row } = await this.incoming(id);
     if (row.state === 'cancelled') return { rolledBack: true };
     const done = parse<{ file?: string; size?: number; moved?: string[]; house?: boolean }>(row.progressJson, {});
+    done.house ||= ofHouse(row);
     // Its record is its House's to keep: here it may be the session itself, running where it is.
     if (!done.house && row.destUid && this.deps.isLive(row.destUid)) throw new MigrateError(409, 'in_use', `it is running on ${this.deps.host()}; end it there first`);
     if (done.file) {
       const s = await stat(done.file).catch(() => null);
-      if (s && s.size !== done.size) throw new MigrateError(409, 'diverged', `it has been resumed on ${this.deps.host()} since; remove it there yourself if you mean to`);
+      if (s && !untouched(row, done.file, s.size)) throw new MigrateError(409, 'diverged', `it has been resumed on ${this.deps.host()} since; remove it there yourself if you mean to`);
       await rm(done.file, { force: true });
     }
     for (const p of done.moved ?? []) await rm(p, { force: true });
@@ -654,10 +695,22 @@ export class MigrationService {
   async sweep(): Promise<void> {
     const stale = await this.db.migration.findMany({ where: { role: 'incoming', state: 'receiving', updatedAt: { lt: now() - 86_400 } } });
     for (const r of stale) {
-      await rm(this.staging(r.id), { recursive: true, force: true });
+      // What a commit that was cut off had put in its agent's store goes too.
+      await this.rollback(r.id).catch((err) => console.warn(`migration ${r.id}:`, (err as Error).message));
       await this.update(r.id, { state: 'failed', error: 'the source never finished sending' });
     }
   }
+}
+
+/** Who a move inside a House is from, where another host's name would be: none can be called this. */
+export const HOUSE = '/house';
+/** One host's part in a move inside its House (server/hosts/move.ts). */
+const ofHouse = (r: Row) => parse<{ from?: string }>(r.preflightJson, {}).from === HOUSE;
+
+/** Whether a file here is the copy `r` put there, as it put it there: cut off while writing, it's shorter. */
+function untouched(r: Row, file: string, size: number): boolean {
+  const done = parse<{ file?: string; size?: number }>(r.progressJson, {});
+  return done.file === file && (r.state === 'receiving' ? size <= (done.size ?? 0) : size === done.size);
 }
 
 async function errorOf(res: Response): Promise<string> {

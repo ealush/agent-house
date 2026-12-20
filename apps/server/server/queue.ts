@@ -169,6 +169,9 @@ class Deliveries {
     if (this.registry.get(uid)) this.registry.setMeta(uid, 'ah.delivering', { item: d.item, mark: d.mark, at: d.at });
     this.moved(uid);
   }
+  forget(uid: string): void {
+    this.known.delete(uid);
+  }
   delete(uid: string): void {
     const had = this.has(uid);
     this.known.set(uid, null);
@@ -230,6 +233,12 @@ export class QueueManager {
     const list = Array.isArray(saved) ? (saved as NotSent[]).filter((u) => u && typeof u.item?.id === 'string' && typeof u.item.text === 'string' && u.mark) : [];
     if (list.length) this.notSent.set(uid, list);
     return list;
+  }
+
+  /** It's read from its record again: the session came from another machine, or went to one. */
+  reread(uid: string): void {
+    this.notSent.delete(uid);
+    this.unconfirmed.forget(uid);
   }
 
   private setNotSent(uid: string, list: NotSent[]): void {

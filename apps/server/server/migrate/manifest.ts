@@ -50,6 +50,8 @@ export type Manifest = {
     model: string | null;
     launch: { mode?: string; model?: string; effort?: string };
     createdAt: number;
+    /** Between hosts of one House: what it knows of its messages, so one asked for again after the move isn't typed twice, and one it never took still shows. */
+    kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
   project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean };
   /** The source transcript's file name (Codex names rollouts by time). */
@@ -95,6 +97,13 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
   if (!HARNESS_ID.test(String(s.harnessId))) fail('session.harnessId');
   if (typeof s.cwd !== 'string' || !s.cwd.startsWith('/') || s.cwd.length > 1024) fail('session.cwd');
   if (typeof s.title !== 'string' || s.title.length > 200) fail('session.title');
+  const k = s.kept;
+  if (k !== undefined) {
+    if (!k || typeof k !== 'object') fail('session.kept');
+    if (k.delivered !== undefined && (!Array.isArray(k.delivered) || k.delivered.length > 200 || k.delivered.some((x) => typeof x !== 'string' || x.length > 200))) fail('session.kept.delivered');
+    if (k.unsent !== undefined && (!Array.isArray(k.unsent) || k.unsent.length > 200)) fail('session.kept.unsent');
+    if (k.recover !== undefined && typeof k.recover !== 'boolean') fail('session.kept.recover');
+  }
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {

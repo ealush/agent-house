@@ -509,7 +509,7 @@ export class Registry {
   async place(id: string, o: { hostId: string; host: string; cwd: string; meta?: Record<string, unknown> }): Promise<void> {
     const r = this.records.get(id);
     if (!r) throw new Error('no such session');
-    const kept = Object.fromEntries(['ah.space', 'ah.supervision', 'ah.order', 'ah.pinned', 'ah.continued', 'ah.fork', 'ah.leaving'].flatMap((k) => (r.meta[k] === undefined ? [] : [[k, r.meta[k]]])));
+    const kept = Object.fromEntries(['ah.space', 'ah.supervision', 'ah.order', 'ah.pinned', 'ah.continued', 'ah.fork', 'ah.leaving', 'ah.delivered'].flatMap((k) => (r.meta[k] === undefined ? [] : [[k, r.meta[k]]])));
     this.records.set(id, { ...r, host: o.host, hostId: o.hostId, cwd: o.cwd, lifecycle: 'ended', status: 'ended', endedAt: r.endedAt ?? now(), tmux: undefined, pendingResume: false, meta: { ...kept, ...o.meta } });
     try {
       await this.written(id);

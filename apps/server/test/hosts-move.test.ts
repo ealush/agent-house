@@ -225,3 +225,37 @@ test('a hub stopped right after a move puts its own copy away when it’s back',
     await house.close();
   }
 });
+
+// Both reported in review (2026-12-20): the copy stayed, resumable, and every later move there was refused
+// for it; and a message asked for again after the move was typed in a second time.
+test('cut off while it’s put there, it’s gone again and can move later; a message it had isn’t typed twice', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    const db = new DatabaseSync(join(far.dir, 'state', 'ah', 'ah.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec(`CREATE TRIGGER cut BEFORE UPDATE ON Migration WHEN NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'cut off'); END`);
+    const send = () => http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'Only once please', id: 'named-message-1' } });
+    assert.equal((await send()).status, 200);
+    await until(async () => (await feedOf(house, s.uid)).includes('Got: Only once please'), 15_000, 'answered');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const go = () => until(async () => { const r = await move(house, s.uid, to); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    const cut = await go();
+    assert.match(cut.json().error, /wasn't moved.*runs where it was/, cut.body);
+    assert.equal(transcriptFile(far, s.harnessId), null, 'what was put there is gone');
+    db.exec('DROP TRIGGER cut');
+    db.close();
+    await until(async () => (await windowOf(hub, s.uid))?.harnessId === s.harnessId, 20_000, 'up again');
+    const moved = await go();
+    assert.deepEqual([moved.status, moved.json().resumed], [200, true], moved.body);
+
+    await until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.harnessId; }, 20_000, 'up there');
+    const again = await send();
+    assert.deepEqual([again.status, again.json().outcome], [200, 'delivered'], again.body);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal((await feedOf(house, s.uid)).split('Got: Only once please').length, 2);
+  } finally {
+    await house.close();
+  }
+});

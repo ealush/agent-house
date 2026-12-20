@@ -980,12 +980,12 @@ export class Core {
    * checked once its checkout and Space are ready, right before the launch.
    */
   /** `inPlace`: a live session whose agent has exited gets it started again in its window (asked for: Resume, never a send). */
-  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean } = {}): Promise<{ uid: string; windowId: string; resumed: boolean }> {
+  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<{ uid: string; windowId: string; resumed: boolean }> {
     // A Claude subagent runs inside its parent's process: there is nothing of its own to start.
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
     const rec = this.registry.get(ref);
     this.here(rec);
-    if (rec && this.moving(rec.id)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
+    if (rec && !o.moved && this.moving(rec.id)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
     const key = rec?.harnessId ? `${rec.harness}:${rec.harnessId}` : ref;
     const pending = this.resuming.get(key);
     if (pending) return pending;
@@ -1876,6 +1876,16 @@ export class Core {
     if (a.length !== b.length || !timingSafeEqual(a, b)) {
       throw new CoreError(403, `invalid session token for ${actor}`, 'invalid_session_token');
     }
+  }
+
+  /** A message is typed in, and its conversation doesn't show it yet. */
+  typing(uid: string): boolean {
+    return !!this.queues.watchedDelivery(uid);
+  }
+
+  /** It moved: what's remembered of its messages is in its record now. */
+  moved(uid: string): void {
+    this.queues.reread(uid);
   }
 
   /** Being moved to another host (server/hosts/move.ts): until that's done it's on neither. */
