@@ -105,6 +105,8 @@ export type SchedulerDeps = {
   limits: () => Limits;
   /** A limit the agent's provider stated, and until when (server/usage): new work waits for it. */
   capacity?: (harness: string) => Promise<{ until: number; why: string } | null>;
+  /** This machine's id among the House's. */
+  self?: () => string | null;
   /** It's on another machine, which tells a second ask under the same run from a first one. */
   away?: (uid: string) => boolean;
   /** Which agent a session runs (for a send's capacity check). */
@@ -125,8 +127,30 @@ export type SchedulerDeps = {
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** How often one that waits for another machine to be back is tried. */
+const HOLD_SECONDS = 15;
+
 /** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
 export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
+/**
+ * A job's action as it's kept. One placed on another machine is kept as another kind, which an ah
+ * from before there were any (rolled back to, by hand or by a failed update) can't run: it says
+ * there's no such session. As a `launch` it would start the agent here instead.
+ */
+const PLACED = 'launch-on';
+function keep(a: Action): string {
+  const one = (x: LaunchAction | SendAction) => (x.kind === 'launch' && x.hostId ? { ...x, kind: PLACED, target: `on ${x.hostId}: it needs a newer ah`, text: x.prompt } : x);
+  return JSON.stringify(a.kind === 'decide' ? { ...a, ...(a.then ? { then: one(a.then) } : {}) } : one(a));
+}
+function actionOf(json: string | null | undefined): Action {
+  const one = (x: Record<string, unknown>) => {
+    if (x?.kind !== PLACED) return x;
+    const { target: _t, text: _x, ...rest } = x;
+    return { ...rest, kind: 'launch' };
+  };
+  const a = parse<Record<string, unknown>>(json, {});
+  return (a.kind === 'decide' && a.then ? { ...a, then: one(a.then as Record<string, unknown>) } : one(a)) as unknown as Action;
+}
 const id = (prefix: string) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
 const parse = <T>(s: string | null | undefined, d: T): T => {
   try {
@@ -174,7 +198,9 @@ export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: num
  * meanwhile, or another run's reply it quotes, is for the next run.
  */
 type Asked = { action: LaunchAction | SendAction; name: string; createdBy: string; autoRecover?: boolean; from?: Sender };
-type Kept = Delivery & { text?: string; asked?: Asked };
+type Kept = Delivery & { text?: string; asked?: Asked; decide?: Pick<DecideAction, 'title' | 'then'> };
+/** What a decision put to you, which is what your yes is to: a job changed while it waits is changed for its next run. */
+const putTo = (run: RunRow, job: Action): Pick<DecideAction, 'title' | 'then'> | null => parse<Kept>(run.deliveryJson, {}).decide ?? (job.kind === 'decide' ? job : null);
 const askedOf = (run: RunRow): Asked | undefined => parse<Kept>(run.deliveryJson, {}).asked;
 /** Its follow-up, once you said yes: a failure isn't tried again by itself. */
 const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.outcomeJson, {}).decision;
@@ -190,7 +216,7 @@ const runView = (r: RunRow): RunView => ({
   scheduledFor: r.scheduledFor,
   attempt: r.attempt,
   sessionUid: r.sessionUid,
-  delivery: (({ asked: _, ...d }: Kept) => d)(parse<Kept>(r.deliveryJson, {})),
+  delivery: (({ asked: _, decide: _d, ...d }: Kept) => d)(parse<Kept>(r.deliveryJson, {})),
   outcome: parse(r.outcomeJson, {}),
   error: r.error,
   startedAt: r.startedAt,
@@ -260,6 +286,8 @@ export class Scheduler {
         str(x.prompt, 'prompt', 32 * 1024);
         if (!x.cwd.startsWith('/') && !x.cwd.startsWith('~')) bad('invalid_action', 'cwd must be an absolute path');
         if (x.hostId !== undefined) str(x.hostId, 'hostId', 64);
+        // This machine, by its own id, is none.
+        if (x.hostId === this.deps.self?.()) delete x.hostId;
         let dangerous = false;
         try {
           dangerous = (await this.deps.checkLaunch(x.preset, { model: x.model, effort: x.effort, mode: x.mode }, x.hostId)).dangerous;
@@ -353,7 +381,7 @@ export class Scheduler {
     const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 120) : 'Job';
     const v = await this.validate(o.action, o.trigger, o.policy);
     const row = await this.db.job.create({
-      data: { id: id('jb'), name, actionJson: JSON.stringify(v.action), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), createdBy: o.createdBy, createdAt: now(), updatedAt: now() },
+      data: { id: id('jb'), name, actionJson: keep(v.action), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), createdBy: o.createdBy, createdAt: now(), updatedAt: now() },
     });
     this.kick();
     return this.view(row);
@@ -362,11 +390,11 @@ export class Scheduler {
   async update(jobId: string, o: { name?: string; action?: unknown; trigger?: unknown; policy?: unknown }): Promise<JobView> {
     const row = await this.job(jobId);
     if (['done', 'cancelled'].includes(row.state)) throw new JobError(409, 'finished', `it is ${row.state}`);
-    const v = await this.validate(o.action ?? JSON.parse(row.actionJson), o.trigger ?? JSON.parse(row.triggerJson), o.policy ?? JSON.parse(row.policyJson));
+    const v = await this.validate(o.action ?? actionOf(row.actionJson), o.trigger ?? JSON.parse(row.triggerJson), o.policy ?? JSON.parse(row.policyJson));
     const changedTrigger = o.trigger !== undefined;
     const next = await this.db.job.update({
       where: { id: jobId },
-      data: { name: o.name?.trim().slice(0, 120) || row.name, actionJson: JSON.stringify(v.action), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), ...(changedTrigger ? { nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), sawBusyAt: null } : {}), updatedAt: now() },
+      data: { name: o.name?.trim().slice(0, 120) || row.name, actionJson: keep(v.action), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), ...(changedTrigger ? { nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), sawBusyAt: null } : {}), updatedAt: now() },
     });
     this.kick();
     return this.view(next);
@@ -417,7 +445,7 @@ export class Scheduler {
 
   private async view(row: JobRow): Promise<JobView> {
     const last = await this.db.jobRun.findFirst({ where: { jobId: row.id }, orderBy: { seq: 'desc' } });
-    return { id: row.id, name: row.name, state: row.state, action: parse(row.actionJson, {} as Action), trigger: parse(row.triggerJson, { kind: 'manual' }), policy: parse(row.policyJson, {}), nextRunAt: row.nextRunAt, runCount: row.runCount, createdBy: row.createdBy, createdAt: row.createdAt, updatedAt: row.updatedAt, lastRun: last ? runView(last) : null };
+    return { id: row.id, name: row.name, state: row.state, action: actionOf(row.actionJson), trigger: parse(row.triggerJson, { kind: 'manual' }), policy: parse(row.policyJson, {}), nextRunAt: row.nextRunAt, runCount: row.runCount, createdBy: row.createdBy, createdAt: row.createdAt, updatedAt: row.updatedAt, lastRun: last ? runView(last) : null };
   }
 
   async get(jobId: string): Promise<JobView & { runs: RunView[] }> {
@@ -535,14 +563,15 @@ export class Scheduler {
 
   /** Carries out a claimed run's action. Each step is recorded before the next. */
   private async execute(run: RunRow, job: JobRow, windows: WindowView[]): Promise<void> {
-    const action = parse<Action>(job.actionJson, {} as Action);
+    const action = actionOf(job.actionJson);
     const policy = parse<Policy>(job.policyJson, {});
     try {
       // Asked for already, and known (or said by you) not to have happened: that, not what the job says now.
       if (askedOf(run)) return await this.act(run, job, action.kind === 'decide' ? action.then : action, windows);
       if (action.kind === 'decide') {
         const body = action.body ? await this.fill(action.body, run) : '';
-        await this.setRun(run.id, { state: 'waiting', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), body: body.slice(0, 16_000) }) });
+        const { title, then } = putTo(run, action)!;
+        await this.setRun(run.id, { state: 'waiting', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), body: body.slice(0, 16_000) }), deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), decide: { title, ...(then ? { then } : {}) } }) });
         await this.db.job.update({ where: { id: job.id }, data: { state: job.state === 'paused' ? 'paused' : 'waiting', updatedAt: now() } });
         this.deps.alert({ title: `Decide: ${action.title}`, body: (body || job.name).slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' });
         return;
@@ -560,7 +589,7 @@ export class Scheduler {
           await this.skip(run, 'target session is waiting on a prompt');
           return;
         }
-        if (policy.skipIfBusy && w && (w.status === 'busy' || w.status === 'waiting' || this.deps.queueIds(w.uid).length > 0)) {
+        if (policy.skipIfBusy && w && (w.status === 'busy' || w.status === 'waiting' || w.queued > 0 || this.deps.queueIds(w.uid).length > 0)) {
           await this.skip(run, 'target session is busy');
           return;
         }
@@ -568,8 +597,23 @@ export class Scheduler {
       await this.act(run, job, action, windows);
     } catch (err) {
       if (await this.unsure(run.id, err)) return;
+      if (action.kind === 'send' && (await this.hold(run, job, err))) return;
       await this.fail(run.id, (err as Error).message, !decided(run) && !(err instanceof JobError && err.code === 'missing_input'));
     }
+  }
+
+  /**
+   * A message for a session whose machine is away, and that machine wasn't asked: it waits for it
+   * to be back, as one for a session that's busy waits for it. Nothing says an event twice, so
+   * one that isn't told then never is. (A schedule has its next slot.)
+   */
+  private async hold(run: RunRow, job: JobRow, err: unknown): Promise<boolean> {
+    const trigger = parse<Trigger>(job.triggerJson, { kind: 'manual' }).kind;
+    if ((err as { code?: string }).code !== 'host_unavailable' || trigger === 'cron' || trigger === 'every') return false;
+    if (now() - run.createdAt > (parse<Policy>(job.policyJson, {}).timeoutSeconds ?? 6 * 3600)) return false;
+    // As before it was looked at: whether its session is at work, or at a prompt, is asked again.
+    const { count } = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'running' }, data: { state: 'eligible', owner: null, scheduledFor: now() + HOLD_SECONDS, deliveryJson: run.deliveryJson, sessionUid: run.sessionUid, error: (err as Error).message, updatedAt: now() } });
+    return count > 0;
   }
 
   /**
@@ -688,11 +732,11 @@ export class Scheduler {
 
   /** A run's message: what it typed, for finding it in the transcript. */
   private async textOf(run: RunRow, job: JobRow): Promise<string | null> {
-    const a = parse<Action>(job.actionJson, {} as Action);
+    const a = actionOf(job.actionJson);
     const d = parse<Kept>(run.deliveryJson, {});
     if (d.text) return d.text;
     if (d.asked) return needle(d.asked.action.kind === 'launch' ? d.asked.action.prompt : d.asked.action.text);
-    const act = a.kind === 'decide' ? a.then : a;
+    const act = a.kind === 'decide' ? putTo(run, a)?.then : a;
     if (!act) return null;
     try {
       return needle(await this.fill(act.kind === 'launch' ? act.prompt : act.text, run));
@@ -716,7 +760,8 @@ export class Scheduler {
     const t = noTranscript ? null : await this.deps.readTranscript(uid, d.mark ?? 0).catch(() => null);
     let i = -1;
     if (t && want) i = t.user.findIndex((u) => u.includes(want));
-    const stillQueued = this.deps.queueIds(uid).includes(run.id);
+    // Which messages wait on another machine isn't known here, only how many.
+    const stillQueued = this.deps.queueIds(uid).includes(run.id) || (!!w?.host && w.queued > 0);
     if (i >= 0 && !d.observedAt) run = await this.setDelivery(run, { observedAt: now() });
     const observed = i >= 0 || !!parse<Delivery>(run.deliveryJson, {}).observedAt || (noTranscript && !stillQueued);
     const reply = t && observed ? t.replies.filter((r) => r.at >= since * 1000).pop() : undefined;
@@ -797,14 +842,15 @@ export class Scheduler {
     if (!run) throw new JobError(404, 'not_found', 'no such run');
     if (run.state !== 'waiting') throw new JobError(409, 'not_waiting', `it is ${run.state}`);
     const job = await this.job(run.jobId);
-    const action = parse<Action>(job.actionJson, {} as Action);
+    const action = actionOf(job.actionJson);
     const outcome = { ...parse(run.outcomeJson, {}), decision: o.approve ? 'approved' : 'declined', ...(o.note ? { note: o.note.slice(0, 2000) } : {}) };
     if (!o.approve) {
       const ok = await this.db.jobRun.updateMany({ where: { id: runId, state: 'waiting' }, data: { state: 'cancelled', outcomeJson: JSON.stringify(outcome), endedAt: now(), updatedAt: now() } });
       if (ok.count) await this.finished(runId, 'cancelled');
       return this.run(runId);
     }
-    if (action.kind !== 'decide' || !action.then) {
+    const then = putTo(run, action)?.then;
+    if (!then) {
       await this.db.jobRun.update({ where: { id: runId }, data: { outcomeJson: JSON.stringify(outcome) } });
       await this.succeed(await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } }), {});
       return this.run(runId);
@@ -814,7 +860,7 @@ export class Scheduler {
     if (!claimed.count) throw new JobError(409, 'not_waiting', 'someone else decided first');
     if (job.state === 'waiting') await this.db.job.update({ where: { id: job.id }, data: { state: 'scheduled', updatedAt: now() } });
     try {
-      await this.act(await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } }), job, action.then);
+      await this.act(await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } }), job, then);
     } catch (err) {
       if (!(await this.unsure(runId, err))) await this.fail(runId, (err as Error).message, false);
     }
@@ -907,7 +953,7 @@ export class Scheduler {
       }
       if (trig.kind !== 'session') continue;
       if (!trig.repeat && job.lastFiredAt) continue;
-      const action = parse<Action>(job.actionJson, {} as Action);
+      const action = actionOf(job.actionJson);
       const stallAfter = trig.afterSeconds ?? 300;
       const stalledFor = (w: WindowView): number | null => {
         if (w.status !== 'busy') return null;
@@ -1119,7 +1165,7 @@ export class Scheduler {
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
       if (!job || job.state === 'cancelled') continue;
       if (job.state === 'paused') continue;
-      const action = askedOf(run)?.action ?? parse<Action>(job.actionJson, {} as Action);
+      const action = askedOf(run)?.action ?? actionOf(job.actionJson);
       const policy = parse<Policy>(job.policyJson, {});
       const isDecision = action.kind === 'decide';
       // Backpressure: past a limit a run simply waits its turn (still eligible).
@@ -1165,9 +1211,9 @@ export class Scheduler {
     for (const run of orphans) {
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
       if (!job) continue;
-      const action = parse<Action>(job.actionJson, {} as Action);
+      const action = actionOf(job.actionJson);
       const asked = askedOf(run);
-      const act = asked?.action ?? (action.kind === 'decide' ? action.then : action);
+      const act = asked?.action ?? (action.kind === 'decide' ? putTo(run, action)?.then : action);
       const d = parse<Delivery>(run.deliveryJson, {});
       const adopt = () => this.setRun(run.id, { owner: this.instance });
       if (!d.dispatchingAt || !act) {
@@ -1237,8 +1283,8 @@ export class Scheduler {
       else if (r.state === 'uncertain') uncertain.push({ id: r.jobId, name: await nameOf(r.jobId), runId: r.id });
       else {
         const job = byId.get(r.jobId) ?? (await this.db.job.findUnique({ where: { id: r.jobId } }));
-        const a = parse<Action>(job?.actionJson, {} as Action);
-        waiting.push({ id: r.jobId, name: job?.name ?? r.jobId, runId: r.id, title: a.kind === 'decide' ? a.title : (job?.name ?? ''), body: (parse<{ body?: string }>(r.outcomeJson, {}).body ?? '').slice(0, 2000) });
+        const a = actionOf(job?.actionJson);
+        waiting.push({ id: r.jobId, name: job?.name ?? r.jobId, runId: r.id, title: putTo(r, a)?.title ?? job?.name ?? '', body: (parse<{ body?: string }>(r.outcomeJson, {}).body ?? '').slice(0, 2000) });
       }
     }
     const summary = { next, running, waiting, uncertain };
@@ -1271,10 +1317,15 @@ export class Scheduler {
       this.db.job.updateMany({ where: { createdBy: `session:${oldUid}` }, data: { createdBy: `session:${newUid}` } }),
       this.db.job.updateMany({ where: { createdBy: `system:chief:${oldUid}` }, data: { createdBy: `system:chief:${newUid}` } }),
     ]);
+    for (const r of await this.db.jobRun.findMany({ where: { state: 'waiting', deliveryJson: { contains: oldUid } } })) {
+      const d = parse<Kept>(r.deliveryJson, {});
+      const then = d.decide?.then;
+      if (then?.kind === 'send' && then.target === oldUid) await this.setRun(r.id, { deliveryJson: JSON.stringify({ ...d, decide: { ...d.decide, then: { ...then, target: newUid } } }) });
+    }
     const jobs = await this.db.job.findMany({ where: { state: { in: ['scheduled', 'waiting', 'paused'] } } });
     for (const j of jobs) {
       let dirty = false;
-      const action = parse<Action>(j.actionJson, {} as Action);
+      const action = actionOf(j.actionJson);
       if (action.kind === 'send' && action.target === oldUid) {
         action.target = newUid;
         dirty = true;
@@ -1300,7 +1351,7 @@ export class Scheduler {
       if (dirty) {
         await this.db.job.update({
           where: { id: j.id },
-          data: { actionJson: JSON.stringify(action), triggerJson: JSON.stringify(trigger), updatedAt: now() },
+          data: { actionJson: keep(action), triggerJson: JSON.stringify(trigger), updatedAt: now() },
         });
       }
     }

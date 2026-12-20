@@ -382,6 +382,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
   checkLaunch: (id, sel, hostId) => checkJobLaunch(id, sel, hostId),
+  self: () => core.registry.hostId,
   away: (uid) => {
     const rec = core.registry.get(uid);
     return !!rec && !core.registry.isLocal(rec);
