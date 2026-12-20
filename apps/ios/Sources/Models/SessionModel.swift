@@ -779,10 +779,21 @@ final class SessionModel: Identifiable {
         }
     }
 
+    /// The last fork whose answer never came: pressing Fork again for the same asks about that one.
+    @ObservationIgnored private var unsettledFork: ForkRequest?
+
     func fork(_ request: ForkRequest) async -> ForkResult? {
+        var named = request
+        named.requestId = unsettledFork?.requestId
+        if named != unsettledFork { named.requestId = UUID().uuidString.lowercased() }
+        unsettledFork = named
         var result: ForkResult?
         await run("fork") {
-            result = try await api.fork(ref, request)
+            do { result = try await api.fork(ref, named) } catch {
+                if !LaunchAttempt.mayHaveStarted(APIError.wrap(error)) { unsettledFork = nil }
+                throw error
+            }
+            unsettledFork = nil
             if let prompt = result?.prompt { notify(prompt == .queued ? "Forked; your prompt is queued until it starts" : "Forked") }
         }
         return result

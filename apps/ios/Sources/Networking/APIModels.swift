@@ -104,6 +104,8 @@ struct ForkInfo: Codable, Equatable, Sendable {
 }
 
 struct ForkRequest: Encodable, Equatable, Sendable {
+    /// Names this fork: asked again by it, it's answered with the one there is.
+    var requestId: String? = nil
     var name: String? = nil
     var prompt: String? = nil
     var model: String? = nil

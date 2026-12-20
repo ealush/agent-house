@@ -509,3 +509,39 @@ private func tree(_ path: String) throws -> WorktreeInfo {
     model.show(nil)
     #expect(model.error == nil && model.machine == nil)
 }
+
+/// Loses the answers to forks, as a phone that went through a tunnel does.
+private final class ForkHouse: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var bodies: [[String: String]] = []
+    private var statuses: [Int]
+    var asked: [[String: String]] { lock.withLock { bodies } }
+    init(_ statuses: [Int]) { self.statuses = statuses }
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let status = lock.withLock { () -> Int in
+            bodies.append((try? JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data())) ?? [:])
+            return statuses.removeFirst()
+        }
+        if status == 0 { throw URLError(.networkConnectionLost) }
+        let body = status == 200 ? #"{"uid":"f","id":"@9","harnessId":"h","worktree":"~/w","branch":"b","base":"main"}"# : #"{"error":"no"}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+    func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) { try await data(for: request) }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.unsupportedURL) }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+@MainActor @Test func aForkWhoseAnswerWasLostIsAskedAboutAndNotMadeAgain() async throws {
+    let house = ForkHouse([0, 504, 200, 200, 409, 200])
+    let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: house, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c"))
+    let session = SessionModel(key: "far", hub: HubStore(api: api), outbox: Outbox(), surface: .gui)
+    for _ in 0..<2 { #expect(await session.fork(ForkRequest(name: "Try B")) == nil) }
+    #expect(await session.fork(ForkRequest(name: "Try B"))?.uid == "f")
+    // It's settled: the same again is another, and so is one that was refused, or other words.
+    _ = await session.fork(ForkRequest(name: "Try B"))
+    _ = await session.fork(ForkRequest(name: "Try C"))
+    _ = await session.fork(ForkRequest(name: "Try C"))
+    let ids = house.asked.map { $0["requestId"] ?? "" }
+    #expect(ids.allSatisfy { !$0.isEmpty } && ids[0] == ids[1] && ids[1] == ids[2])
+    #expect(Set(ids).count == 4)
+}
