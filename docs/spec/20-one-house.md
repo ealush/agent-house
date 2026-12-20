@@ -223,6 +223,9 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   When that machine was asked and its answer was lost, the run hasn't failed: it's asked again under
   the same id, which that machine does at most once, also after either ah restarted. Only a start or
   message known not to have happened is retried as a new run. Past the job's time limit you decide.
+  What a run asks for (the words filled in, the session, the machine) is written down with it before
+  anything is asked, and is what's asked again: editing the job changes its next runs only. A session
+  such a run hasn't heard back from isn't moved (`session_busy`): the other machine wouldn't know.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

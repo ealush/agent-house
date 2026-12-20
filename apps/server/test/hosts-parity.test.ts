@@ -701,6 +701,9 @@ test('a scheduled start and a scheduled message whose answers are lost happen on
     await until(async () => (await there()).length === 1, 20_000, 'started there');
     const open = await unsure(launch);
     assert.deepEqual([open.state, /won't start it again/.test(open.error)], ['running', true], JSON.stringify(open));
+    // Changed meanwhile: that's for its next run.
+    const edit = async (id: string, action: Record<string, unknown>) => { const r = await http(house.hub, 'PATCH', `/api/jobs/${id}`, { body: { action } }); assert.ok(r.status < 300, r.body); };
+    await edit(launch, { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the penguins', hostId: farId });
     wire.cut();
     await online(false);
     // The hub stops too, before it's heard.
@@ -723,10 +726,12 @@ test('a scheduled start and a scheduled message whose answers are lost happen on
     await until(() => house.far.tmux('list-windows', '-a').trim().split('\n').length > 1, 20_000, 'starting again');
     wire.mute();
     await unsure(tell);
+    await edit(tell, { kind: 'send', target: uid, text: 'one penguin' });
     wire.mend();
     const told = await over(tell);
     assert.deepEqual([told.length, told[0].state], [1, 'succeeded'], JSON.stringify(told));
     assert.equal(await said(), 1, 'said once');
+    assert.doesNotMatch((await http(house.far, 'GET', `/api/sessions/${uid}/feed`)).body, /penguin/);
   } finally {
     await house.close();
   }

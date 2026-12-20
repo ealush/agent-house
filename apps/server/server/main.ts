@@ -902,6 +902,7 @@ const moves = new Moves({
   record: (uid) => core.registry.get(uid),
   window: (uid) => core.windowAnywhere(uid),
   queued: (uid) => core.queue(uid).length,
+  unanswered: (uid) => scheduler.unanswered(uid),
   stop: async (uid) => {
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));

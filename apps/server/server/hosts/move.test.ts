@@ -69,6 +69,19 @@ test('once the move is written down, nothing after it takes it back', async () =
   assert.equal(rec.meta['ah.leaving'], undefined);
 });
 
+test('a session that scheduled work hasn’t heard back from isn’t moved: the other machine would be asked again', async () => {
+  const moves = new Moves({
+    self: () => 'hub',
+    record: () => ({ id: 's', hostId: 'far', cwd: '/app', meta: {} }),
+    window: async () => ({ uid: 's', status: 'idle', queued: 0 }),
+    queued: () => 0,
+    unanswered: async () => true,
+    end: () => assert.fail('nothing is asked of either'),
+  } as unknown as MoveDeps);
+  await assert.rejects(() => moves.move('s', 'hub', { cwd: null, acceptWarnings: true }), { status: 409, code: 'session_busy', message: /scheduled work/ });
+  assert.equal(moves.moving('s'), false);
+});
+
 test('a session with messages waiting is not at rest', () => {
   assert.throws(() => mustRest({ status: 'idle', queued: 1 }, 0), /still queued/);
   assert.throws(() => mustRest(undefined, 1), /still queued/);

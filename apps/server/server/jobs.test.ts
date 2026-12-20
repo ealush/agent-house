@@ -924,3 +924,104 @@ test('scheduler: a start another machine never answered for is asked about as th
   await b.settle();
   assert.equal(new Set(asked).size, 2);
 });
+
+// Reported in review (2026-12-20): the job was edited while the first answer was out, and the same
+// run then said the new words to another session.
+test('scheduler: a job changed while a run is out is changed for its next run; this one asks for what it asked', async () => {
+  const b = await bed();
+  const error = (code: string) => Object.assign(new Error(`mac: ${code}`), { code });
+  const asked: Array<{ id: string; to: string; text: string; hostId?: string; name?: string }> = [];
+  let lost = true;
+  const { launch, send } = b.deps;
+  b.deps.away = (uid) => b.sessions.has(uid);
+  b.deps.launch = async (o) => {
+    asked.push({ id: o.id, to: o.uid, text: o.prompt, hostId: o.hostId, name: o.name });
+    if (lost) throw error('launch_uncertain');
+    return launch(o);
+  };
+  b.deps.send = async (uid, text, id) => {
+    asked.push({ id, to: uid, text });
+    if (lost) throw error('host_lost');
+    return send(uid, text, id);
+  };
+  for (const uid of ['A', 'B']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
+  const manual = (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
+  const soon = async (id: string, s = b.sched) => {
+    const d = JSON.parse((await b.db.jobRun.findUniqueOrThrow({ where: { id } })).deliveryJson);
+    await b.db.jobRun.update({ where: { id }, data: { deliveryJson: JSON.stringify({ ...d, unsureAt: 1 }) } });
+    await b.settle(s);
+  };
+
+  // A message, edited to another session and other words, with what it quotes changed too.
+  const quoted = await manual('Quoted', { kind: 'send', target: 'B', text: 'first' });
+  lost = false;
+  await b.sched.runNow(quoted.id);
+  await b.settle();
+  lost = true;
+  asked.length = 0;
+  const tell = await manual('Tell', { kind: 'send', target: 'A', text: `Original {{job:${quoted.id}.reply}}` });
+  const told = (await b.sched.runNow(tell.id)).id;
+  await b.settle();
+  assert.equal(await b.sched.unanswered('A'), true);
+  await b.sched.update(tell.id, { action: { kind: 'send', target: 'B', text: 'Next' } });
+  await b.sched.update(quoted.id, { action: { kind: 'send', target: 'B', text: 'second' } });
+  lost = false;
+  await b.sched.runNow(quoted.id);
+  await b.settle();
+  await soon(told);
+  const mine = asked.filter((x) => x.id === told);
+  assert.ok(mine.length > 1);
+  assert.deepEqual([...new Set(mine.map((x) => `${x.to}: ${x.text}`))], ['A: Original Got: first']);
+  assert.deepEqual([(await b.sched.run(told)).state, await b.sched.unanswered('A')], ['succeeded', false]);
+  assert.equal('asked' in (await b.sched.run(told)).delivery, false, 'ah’s own note, not part of the answer');
+  await b.sched.runNow(tell.id);
+  await b.settle();
+  assert.deepEqual(b.sent.slice(-1).map((x) => [x.uid, x.text]), [['B', 'Next']], 'its next run is the new one');
+
+  // A start, its job edited into something else altogether, and ah restarted.
+  lost = true;
+  asked.length = 0;
+  const make = await manual('Make', { ...launchAction, hostId: 'mac' });
+  const made = (await b.sched.runNow(make.id)).id;
+  await b.settle();
+  await b.sched.update(make.id, { name: 'Other', action: { kind: 'send', target: 'B', text: 'Other' } });
+  const restarted = new Scheduler(b.db, b.deps);
+  await restarted.reconcile(b.windows());
+  lost = false;
+  await soon(made, restarted);
+  const starts = asked.filter((x) => x.id === made);
+  assert.ok(starts.length > 1);
+  assert.deepEqual([...new Set(starts.map((x) => JSON.stringify({ ...x, id: '' })))], [JSON.stringify({ id: '', to: starts[0].to, text: launchAction.prompt, hostId: 'mac', name: 'Make' })]);
+  assert.equal((await restarted.run(made)).state, 'succeeded', 'and its own words are what is looked for there');
+
+  // Never answered, and you say to send it again: that message, not the job's new one.
+  lost = true;
+  const gone = await manual('Gone', { kind: 'send', target: 'A', text: 'This one' });
+  const silent = (await b.sched.runNow(gone.id)).id;
+  await b.settle();
+  await b.sched.update(gone.id, { action: { kind: 'send', target: 'B', text: 'Not this' } });
+  await b.db.jobRun.update({ where: { id: silent }, data: { startedAt: 1 } });
+  await soon(silent);
+  assert.equal((await b.sched.run(silent)).state, 'uncertain');
+  lost = false;
+  await b.sched.resolveUncertain(silent, { resend: true });
+  await b.settle();
+  assert.deepEqual(b.sent.slice(-1).map((x) => [x.uid, x.text]), [['A', 'This one']]);
+});
+
+test('scheduler: a job edited while the session it started is at work is still seen to finish, and not started again', async () => {
+  const b = await bed();
+  let finish = () => {};
+  b.setBehave((s, text) => {
+    s.status = 'busy';
+    finish = () => void (s.transcript.push({ role: 'user', text, at: Date.now() }, { role: 'assistant', text: 'All good', at: Date.now() }), (s.status = 'idle'));
+  });
+  const job = await b.sched.create({ name: 'Nightly', action: launchAction, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
+  const run = (await b.sched.runNow(job.id)).id;
+  await b.settle();
+  await b.sched.update(job.id, { action: { ...launchAction, prompt: 'Something else' } });
+  finish();
+  await b.settle();
+  const r = await b.sched.run(run);
+  assert.deepEqual([r.state, r.outcome.reply, b.launched.length], ['succeeded', 'All good', 1]);
+});
