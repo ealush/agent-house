@@ -267,20 +267,24 @@ export class Elsewhere {
           this.ready(o.hostId);
           reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body }, START_MS);
         } catch (err) {
-          if (err instanceof HostError && err.code === 'host_lost') {
-            void this.settleSoon(o.hostId);
-            throw new HostError(504, `${host.name} stopped answering while starting this. ah will find out whether it did when it's back, and won't start it again.`, 'launch_uncertain');
-          }
+          if (err instanceof HostError && err.code === 'host_lost') throw this.unknown(o.hostId, `${host.name} stopped answering while starting this. ah will find out whether it did when it's back, and won't start it again.`);
           this.d.registry.remove(uid);
           throw err instanceof HostError ? new NotAsked(err.status, err.message, err.code) : err;
         } finally {
           this.asking.delete(uid);
         }
         if (reply.status !== 201) {
+          const no = refusal(reply);
+          // It may have: it's asked about, as when the answer is lost.
+          if (no.code === 'launch_uncertain') throw this.unknown(o.hostId, no.message);
           this.d.registry.remove(uid);
-          throw refusal(reply);
+          throw no;
         }
-        const result = await this.result(o.hostId, uid, reply.body);
+        // It runs there from here on: what fails now is only this ah's note of it.
+        const result = await this.result(o.hostId, uid, reply.body).catch((err) => {
+          console.error(`${uid} started on ${host.name}, and couldn't be written down:`, (err as Error).message);
+          throw this.unknown(o.hostId, `It started on ${host.name}, and this ah couldn't write that down. It asks again, and won't start it again.`);
+        });
         o.log('session.create', { uid, host: o.hostId, preset: o.body.preset, cwd: o.body.cwd });
         return result;
       },
@@ -321,8 +325,8 @@ export class Elsewhere {
     const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: row.requestId }).catch(() => null);
     const said = reply?.status === 200 ? (reply.body as { state?: string; status?: number | null; result?: Record<string, unknown> }) : null;
     if (said?.state === 'started') {
-      const result = await this.result(row.hostId, row.uid, said.result);
-      await this.d.launches.mark(row.requestId, 'started', 201, result);
+      const result = await this.result(row.hostId, row.uid, said.result).catch(() => null);
+      if (!result || !(await this.d.launches.mark(row.requestId, 'started', 201, result).then(() => true, () => false))) throw uncertain();
       const open = (await this.d.launches.open(row.hostId)).map((l) => l.uid);
       const known = this.known.get(row.hostId);
       // It started, and may have ended since: the host's last word on what runs decides.
@@ -356,6 +360,12 @@ export class Elsewhere {
       this.settling.delete(hostId);
     }
     if (this.unsettled.delete(hostId) || left) void this.settleSoon(hostId);
+  }
+
+  /** A start whose end isn't known: asked about soon, and not taken for one that failed. */
+  private unknown(hostId: string, why: string): HostError {
+    void this.settleSoon(hostId);
+    return new HostError(504, why, 'launch_uncertain');
   }
 
   private soon = new Set<string>();

@@ -123,6 +123,41 @@ test('a start that couldn’t be written down isn’t asked of the host', async 
   await h.registry.settled();
 });
 
+// What's said to have failed is started again (a scheduled start's retry): it would run twice.
+test('a start that was made, and only couldn’t be written down, isn’t one that failed', async () => {
+  const h = await house();
+  let fail: 'window' | 'launch' | null = 'window';
+  const broken = <T>(which: string, real: (a: any) => T) => (a: any): T => { if (fail === which) throw new Error('database is locked'); return real(a); };
+  const db = { host: h.db.host, remoteWindow: { upsert: async (a: any) => broken('window', (x) => h.db.remoteWindow.upsert(x))(a) } } as unknown as ElsewhereDeps['db'];
+  const mark = h.launches.mark.bind(h.launches);
+  h.launches.mark = async (id, state, ...rest) => { if (fail === 'launch' && state === 'started') throw new Error('database is locked'); return mark(id, state, ...rest); };
+  const e = h.make({ db });
+  let asked = 0;
+  let says: { status: number; body: unknown } | null = null;
+  h.link.call = async (op, a) => {
+    if (op === 'receipt') return { status: 200, body: { state: 'started', result: { id: '@1' } } };
+    asked++;
+    return says ?? { status: 201, body: { uid: a.uid, id: '@1' } };
+  };
+  const said = console.error;
+  console.error = () => {};
+  for (const [id, what] of [['unsaid-1', 'window'], ['unsaid-2', 'launch'], ['unsaid-3', null]] as const) {
+    fail = what;
+    asked = 0;
+    // The last one: the far ah itself couldn't write it down.
+    says = what ? null : { status: 504, body: { error: 'it started, and couldn’t be written down', code: 'launch_uncertain' } };
+    const before = h.registry.everywhere().length;
+    await assert.rejects(h.start(e, id), { status: 504, code: 'launch_uncertain' });
+    if (what) await assert.rejects(h.start(e, id), { status: 504, code: 'launch_uncertain' }, 'still not known, and not a failure');
+    assert.equal(h.registry.everywhere().length, before + 1, 'it’s kept: it runs');
+    fail = null;
+    const out = await h.start(e, id);
+    assert.deepEqual([asked, out.uid, (await h.launches.get(id))!.state], [1, h.registry.everywhere().at(-1)!.id, 'started']);
+  }
+  console.error = said;
+  await h.registry.settled();
+});
+
 test('settling one start never ends another that’s being asked, and a second call to settle isn’t lost', async () => {
   const h = await house();
   const e = h.make();

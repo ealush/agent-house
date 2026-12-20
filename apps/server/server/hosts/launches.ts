@@ -91,7 +91,11 @@ export class Launches {
       else await this.mark(o.requestId, 'failed', err instanceof DomainError ? err.status : 500, { error: err instanceof DomainError ? err.message : 'internal error', ...(code ? { code } : {}) });
       throw err;
     }
-    await this.mark(o.requestId, 'started', 201, result);
+    // It runs. Not written down, it's one whose end isn't known: asked again, it's settled, not started.
+    await this.mark(o.requestId, 'started', 201, result).catch((err) => {
+      console.error(`launch ${o.requestId} started, and couldn't be written down:`, (err as Error).message);
+      throw new DomainError(504, "it started, and this ah couldn't write that down: ask again, it won't be started twice", 'launch_uncertain');
+    });
     return result;
   }
 }
