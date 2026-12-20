@@ -143,6 +143,8 @@ struct SessionScreen: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+            .onAppear { scene.panelSheet(of: session.key, up: true) }
+            .onDisappear { scene.panelSheet(of: session.key, up: false) }
         }
         .onChange(of: session.isShell, initial: true) { _, shell in session.composer.isShell = shell }
         .onChange(of: session.hasGUI) { _, _ in session.stateChanged() }

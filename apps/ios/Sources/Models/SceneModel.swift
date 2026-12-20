@@ -710,6 +710,7 @@ final class SceneModel {
     func modalDidDismiss() {
         guard modalShown else { return }
         modalShown = false
+        defer { showHeldPanel() }
         let back = focusBeforeModal
         focusBeforeModal = nil
         defer { spotAtModal = nil }
@@ -1853,10 +1854,13 @@ final class SceneModel {
         }
         switch place.route {
         case .session(let key):
+            // What's over the window now leaves with this: see `heldPanel`.
+            let covered = narrow && (modalShown || panelSheets.contains { $0 != key })
+            heldPanel = nil
             open(key)
             guard let session = session(key) else { return }
             if let surface = place.surface ?? (place.message != nil ? .gui : nil) { setSurface(surface, for: key) }
-            if let panel = place.panel { session.panel = panel }
+            if let panel = place.panel { if covered { heldPanel = (key, panel) } else { session.panel = panel } }
             if let seq = place.message { session.pendingMessage = seq }
         case .review(let target):
             openReview(target)
@@ -1867,6 +1871,25 @@ final class SceneModel {
         default:
             show(place.route)
         }
+    }
+
+    /// The panel a link asks for, on a phone with another sheet up. A panel is a sheet there, and
+    /// one put up while another is going away is never shown: it waits until that one's gone.
+    @ObservationIgnored private var heldPanel: (key: String, panel: SceneSnapshot.Panel)?
+    /// The sessions whose panels are up as sheets, the one going away included.
+    @ObservationIgnored private var panelSheets: [String] = []
+
+    /// A phone's panel sheet came up, or has gone.
+    func panelSheet(of key: String, up: Bool) {
+        if up { panelSheets.append(key) } else if let i = panelSheets.firstIndex(of: key) { panelSheets.remove(at: i) }
+        showHeldPanel()
+    }
+
+    private func showHeldPanel() {
+        guard let held = heldPanel, !modalShown, panelSheets.allSatisfy({ $0 == held.key }) else { return }
+        heldPanel = nil
+        // Unless you've gone on somewhere else meanwhile.
+        if workspace.focusedKey == held.key { session(held.key)?.panel = held.panel }
     }
 
     /// The web link to a place on this window's host: what Copy Link copies.
