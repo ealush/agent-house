@@ -21,6 +21,8 @@ const STREAM_MS = 10_000;
 
 /** What one host's sessions may have asked and not had answered, streams included. */
 const ASKS_MAX = 100;
+/** How long what was asked for is remembered: longer than its host waits to ask again. */
+const DONE_MS = 10 * 60_000;
 
 type Link = {
   ws: WebSocket;
@@ -180,7 +182,7 @@ export class HostLinks {
         call.answered = true;
         link.unread = null;
         then(() => this.take(link, result));
-      } else if (f?.t === 'ask' && protocol >= 2 && typeof f.id === 'string' && f.id.length <= 64) void this.reply(host, link, f.id, parseAsk(f));
+      } else if (f?.t === 'ask' && protocol >= 2 && typeof f.id === 'string' && f.id.length <= 64) void this.reply(host, link, f.id, parseAsk(f), typeof f.again === 'number' ? f.again : null);
     });
     ws.on('close', () => {
       clearInterval(ping);
@@ -204,8 +206,22 @@ export class HostLinks {
     this.connected(hostId);
   }
 
+  /** What was done for sessions there, by the id it was asked under: for a while, as one cut off asks again soon. */
+  private done = new Map<string, Promise<{ status: number; body: unknown }>>();
+
+  private once(key: string, again: number | null, run: () => Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }> {
+    const was = this.done.get(key);
+    if (was) return was;
+    // Here all along since it was first asked: it never came, and is done now.
+    if (again !== null && !(again >= 0 && again < Math.min(DONE_MS, process.uptime() * 1000))) throw new HostError(504, 'the hub restarted while this was asked; it may have done it. Look before you ask again.', 'host_lost');
+    const now = run();
+    this.done.set(key, now);
+    now.catch(() => {}).finally(() => setTimeout(() => this.done.delete(key), DONE_MS).unref());
+    return now;
+  }
+
   /** Answers a session there, on the connection it asked through or not at all. */
-  private async reply(host: HostRow, link: Link, id: string, ask: Ask | null): Promise<void> {
+  private async reply(host: HostRow, link: Link, id: string, ask: Ask | null, again: number | null): Promise<void> {
     const gone = new AbortController();
     const tell = (a: Omit<Answer, 't' | 'id'>) => {
       if (this.links.get(host.id) !== link || link.ws.readyState !== link.ws.OPEN) return;
@@ -217,13 +233,15 @@ export class HostLinks {
     link.asks.add(gone);
     try {
       if (!ask) throw new HostError(400, 'that request can’t be read');
-      const answer = await this.asked(host.id, ask, gone.signal);
-      if (crosses(ask.method, ask.path.split('?')[0]) !== 'stream') {
+      const whole = async (signal: AbortSignal) => {
+        const answer = await this.asked(host.id, ask, signal);
         const text = await answer.text();
-        let body: unknown = text;
-        if ((answer.headers.get('content-type') ?? '').includes('json')) body = JSON.parse(text);
-        return tell({ status: answer.status, body });
-      }
+        return { status: answer.status, body: (answer.headers.get('content-type') ?? '').includes('json') ? (JSON.parse(text) as unknown) : text };
+      };
+      // What changes something goes on when its connection ends, and is done once for its id.
+      if (ask.method !== 'GET') return tell(await this.once(`${host.id}/${id}`, again, () => whole(new AbortController().signal)));
+      if (crosses(ask.method, ask.path.split('?')[0]) !== 'stream') return tell(await whole(gone.signal));
+      const answer = await this.asked(host.id, ask, gone.signal);
       const stream = randomUUID();
       let timer: NodeJS.Timeout | undefined;
       const opened = new Promise<WebSocket | null>((resolve) => {

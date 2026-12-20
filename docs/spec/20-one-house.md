@@ -116,7 +116,9 @@ and is described as that.
 - A session that starts another without naming a machine means its own. `--on` (`ah new`,
   `ah space chief`) and `session_spawn`'s `host` name one, the hub included.
 - With the hub away, an ask answers `hub_unavailable` and nothing was done. Cut off before the
-  answer, it's `host_lost`: it may have been done.
+  answer, its ah asks again by itself under the same id, and hears what came of the first: mail, a
+  task or a session is made once. A hub that isn't back within half a minute, or restarted
+  meanwhile, is `host_lost`: it may have been done.
 - A Space's files are on the hub. A session elsewhere reads its preferences and memory through
   `ah space context`; adding an artifact from there is HSE-6.
 - This is runner protocol 2. With an older ah on one side, sessions there are used as in HSE-3,

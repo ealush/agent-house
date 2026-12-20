@@ -15,11 +15,11 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; mend: () => void; close: () => Promise<void> };
 
 /** A fixed address for a hub whose port changes as it restarts. */
 export async function relay(target: number): Promise<Relay> {
-  let state: 'open' | 'cut' | 'frozen' | 'muted' = 'open';
+  let state: 'open' | 'cut' | 'frozen' | 'muted' | 'deaf' = 'open';
   const pairs = new Set<[Socket, Socket]>();
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
@@ -50,9 +50,13 @@ export async function relay(target: number): Promise<Relay> {
       state = 'muted';
       for (const [a] of pairs) a.pause();
     },
+    deafen: () => {
+      state = 'deaf';
+      for (const [, b] of pairs) b.pause();
+    },
     mend: () => {
       // What was held while frozen is dropped with its connection, as a network does.
-      if (state === 'frozen' || state === 'muted') for (const [a, b] of pairs) (a.destroy(), b.destroy());
+      if (state !== 'open' && state !== 'cut') for (const [a, b] of pairs) (a.destroy(), b.destroy());
       state = 'open';
     },
     close: () =>

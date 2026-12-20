@@ -32,6 +32,9 @@ const WELCOME_MS = Number(process.env.AH_HOST_WELCOME_MS) || 15_000;
 /** Longer than the hub takes for anything it answers (a start, with its worktree's setup). */
 const ASK_MS = 100_000;
 
+/** How long one that was cut off waits for the hub to be back. An agent waits for it meanwhile. */
+const AGAIN_MS = Number(process.env.AH_HOST_AGAIN_MS) || 30_000;
+
 /** An answer about a window the hub may not have heard of: one just started or resumed, or a receipt of that. */
 const namesWindow = (body: unknown) => {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -97,17 +100,38 @@ export class Runner {
     this.streams.clear();
   }
 
+  /** Connected within `ms`. */
+  private async back(ms: number): Promise<boolean> {
+    const until = Date.now() + ms;
+    while (!this.welcome && !this.stopped && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
+    return this.welcome;
+  }
+
   /**
    * Asks the hub something for a session here. Not connected is `hub_unavailable`: nothing was
-   * asked. Cut off before the answer is `host_lost`: it may have been done.
+   * asked. Cut off before the answer, it's asked again under its id once the hub is back, which
+   * answers what came of the first: an agent told "it may have done this" would do it twice.
+   * Not back soon is `host_lost`.
    */
   async ask(a: Ask): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
+    const id = randomUUID();
+    const asked = performance.now();
+    try {
+      return await this.askOnce(a, id);
+    } catch (err) {
+      if (a.method === 'GET' || (err as HostError).code !== 'host_lost' || !(await this.back(AGAIN_MS))) throw err;
+      return await this.askOnce(a, id, Math.ceil(performance.now() - asked)).catch((e) => {
+        throw (e as HostError).code === 'hub_unavailable' ? err : e;
+      });
+    }
+  }
+
+  private async askOnce(a: Ask, id: string, again?: number): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
     const ws = this.ws;
     const hub = new URL(this.deps.joined.hub).host;
     if (!this.welcome || ws?.readyState !== WebSocket.OPEN) throw new HostError(503, `the hub (${hub}) can't be reached from here now. Nothing was done.`, 'hub_unavailable');
     if (this.protocol < 2) throw new HostError(501, "the hub's ah is too old for its sessions here to use it: update it", 'unsupported_on_host');
-    const id = randomUUID();
-    const frame = JSON.stringify({ t: 'ask', id, ...a } satisfies ToHub);
+    const frame = JSON.stringify({ t: 'ask', id, ...a, ...(again === undefined ? {} : { again }) } satisfies ToHub);
     if (Buffer.byteLength(frame) > FRAME_MAX) throw new HostError(413, "that's too large to send to the hub");
     let timer: NodeJS.Timeout | undefined;
     const answer = await new Promise<Answer | null>((resolve) => {

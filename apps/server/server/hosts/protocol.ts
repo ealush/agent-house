@@ -48,7 +48,8 @@ export type Result = { t: 'result'; id: string; status: number; body: unknown };
 export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[] };
 
 /** What a session there asks of the hub (asks.ts), and its answer. `stream`: the socket to open for it instead. */
-export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path: string; body: string | null };
+/** `again`: asked before under this id, this many milliseconds ago, and the answer didn't come. */
+export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path: string; body: string | null; again?: number };
 export type Answer = { t: 'answer'; id: string; status: number; body: unknown; stream?: string };
 
 export type ToRunner = Welcome | Call | Answer;

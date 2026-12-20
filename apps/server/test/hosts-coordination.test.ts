@@ -226,3 +226,43 @@ test('`ah space chief --on` starts an agent that machine has, not one of this on
     await house.close();
   }
 });
+
+// Reported in review (2026-12-20): the agent was told it may have been done, sent it again, and it was there twice.
+test('what a session there asks of the hub and is cut off from is done once, and it hears what came of it', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, farProject } = house;
+    const make = async () => (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId }, worktree: false } })).json().uid as string;
+    const me = await identityOf(far, await make());
+    const many = async () => (await http(hub, 'GET', '/api/fleet/tasks')).body.split('only once, please').length - 1;
+    // The hub has it, and its answer doesn't come.
+    house.wire.deafen();
+    const asked = http(far, 'POST', '/api/fleet/tasks', { headers: me, body: { title: 'only once, please' } });
+    await until(async () => ((await many()) ? true : null), 10_000, 'the hub has it');
+    house.wire.mend();
+    const answer = await asked;
+    assert.ok(answer.status < 300, answer.body);
+    assert.equal(answer.json().title, 'only once, please');
+    assert.equal(await many(), 1);
+
+    // One that never reached a hub that was there all along is done when it's back.
+    house.wire.mute();
+    const unheard = http(far, 'POST', '/api/fleet/tasks', { headers: me, body: { title: 'never heard' } });
+    await new Promise((r) => setTimeout(r, 300));
+    house.wire.mend();
+    assert.ok((await unheard).status < 300, (await unheard).body);
+    assert.equal((await http(hub, 'GET', '/api/fleet/tasks')).body.split('never heard').length - 1, 1);
+
+    // A hub that restarted meanwhile can't know: it's said, and not done again.
+    house.wire.deafen();
+    const lost = http(far, 'POST', '/api/fleet/tasks', { headers: me, body: { title: 'only once, please' } });
+    await until(async () => ((await many()) === 2 ? true : null), 10_000, 'the hub has the second');
+    await house.restartHub();
+    house.wire.mend();
+    const said = await lost;
+    assert.deepEqual([said.status, said.json().code], [504, 'host_lost'], said.body);
+    assert.equal((await http(house.hub, 'GET', '/api/fleet/tasks')).body.split('only once, please').length - 1, 2);
+  } finally {
+    await house.close();
+  }
+});
