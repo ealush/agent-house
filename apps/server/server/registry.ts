@@ -591,12 +591,9 @@ export class Registry {
 
 /** This host's id in `db`, made the first time it's asked for; its row's name follows the machine's. */
 async function localHost(db: PrismaClient): Promise<string> {
-  const row = await db.host.findFirst({ where: { kind: 'local' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-  if (!row) {
-    const id = randomUUID();
-    await db.host.create({ data: { id, kind: 'local', name: hostName(), createdAt: now() } });
-    return id;
-  }
+  // One statement, so of two first starts at once only one makes it.
+  await db.$executeRaw`INSERT INTO "Host" ("id", "kind", "name", "createdAt") SELECT ${randomUUID()}, 'local', ${hostName()}, ${now()} WHERE NOT EXISTS (SELECT 1 FROM "Host" WHERE "kind" = 'local')`;
+  const row = await db.host.findFirstOrThrow({ where: { kind: 'local' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
   if (row.name !== hostName()) await db.host.update({ where: { id: row.id }, data: { name: hostName() } });
   return row.id;
 }

@@ -287,6 +287,17 @@ test('sessions from before hosts had ids get this host’s, which a renamed mach
   }
 });
 
+test('two first starts at once agree on which host this is', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const { getDb } = await import('./db.ts');
+  const two = [new Registry(path), new Registry(path)];
+  await Promise.all(two.map((r) => r.load()));
+  assert.equal((await getDb(path).host.findMany()).length, 1);
+  assert.ok(two[0].hostId);
+  assert.equal(two[0].hostId, two[1].hostId);
+});
+
 test('this host’s windows end only this host’s sessions, and only those are listed as its own', async () => {
   const path = db();
   await ensureMigrated(path);
