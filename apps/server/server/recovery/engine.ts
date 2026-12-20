@@ -295,10 +295,12 @@ export class RecoveryEngine {
   /** One attempt: checked, then one continuation (or a plain resume when work is queued). */
   private async attempt(row: Row, windows: WindowView[], why: 'scheduled' | 'you') {
     const w = windows.find((x) => x.uid === row.uid);
-    // A crashed agent's own last words, or its shell's prompt coming back, look like work for a moment:
-    // looked at again once its window is quiet. (One that stays busy is your command, and is left to you.)
+    // A window can look at work for a moment when nobody is: a crashed agent's own last words, its
+    // shell's prompt coming back, a stopped turn's notice still being drawn, a redraw as you open it.
+    // Looked at again once it's quiet. (One that stays busy is at work, or your command, and is left
+    // to you; what its conversation says it did since is seen in pass(), at once.)
     const crashed = row.reason === 'process_exit' && !!w && !w.agent;
-    if (crashed && w.status === 'busy' && row.nextAttemptAt && now() - row.nextAttemptAt < 30) return;
+    if (w?.status === 'busy' && (crashed || why === 'scheduled') && row.nextAttemptAt && now() - row.nextAttemptAt < 30) return;
     if (w && !crashed && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
