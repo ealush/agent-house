@@ -17,7 +17,7 @@
 // live as fixtures in `server/fork.test.ts` (see the provenance stamps there);
 // a harness update means refreshing the fixture and re-checking the rewrite
 // below, not just the copy.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -84,7 +84,15 @@ async function writeCopy(file: string, text: string): Promise<void> {
 }
 
 /** Claude Code: <projects>/<encoded-cwd>/<session-id>.jsonl */
-async function forkClaude(sourceFile: string, newId: string, targetCwd: string, uptoBytes?: number): Promise<{ file: string }> {
+/**
+ * A folder as an agent run in it names it: with no links in its path. Claude Code keeps and looks
+ * for conversations under that name, so one written under a link's (`~/code` elsewhere, `/tmp`
+ * on a Mac) isn't found, and resuming it starts an empty one.
+ */
+export const realFolder = (cwd: string): Promise<string> => realpath(cwd).catch(() => cwd);
+
+async function forkClaude(sourceFile: string, newId: string, folder: string, uptoBytes?: number): Promise<{ file: string }> {
+  const targetCwd = await realFolder(folder);
   const text = await readSource(sourceFile, uptoBytes);
   const out = rewriteJsonl(text, (d) => {
     if ('sessionId' in d) d.sessionId = newId;
@@ -93,6 +101,18 @@ async function forkClaude(sourceFile: string, newId: string, targetCwd: string, 
   const file = join(claudeProjectsDir(), encodeClaudeProjectDir(targetCwd), `${newId}.jsonl`);
   await writeCopy(file, out);
   return { file };
+}
+
+/**
+ * The file name Codex keeps conversation `id` under: when it began, to the second, then the whole
+ * id. Codex opens no other ("does not have a canonical rollout filename"). `from`: the name it
+ * had, whose time it keeps.
+ */
+export function rolloutName(id: string, from = ''): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  const stamp = from.match(/^rollout-(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)-/)?.[1] ?? `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}T${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}`;
+  return `rollout-${stamp}-${id}.jsonl`;
 }
 
 /**
@@ -112,8 +132,7 @@ async function forkCodex(sourceFile: string, newId: string, targetCwd: string, u
     if ('cwd' in p) p.cwd = targetCwd;
   });
   const name = basename(sourceFile);
-  const stamp = name.match(/^rollout-(.+)-[^-]+\.jsonl$/)?.[1];
-  const file = join(dirname(sourceFile), stamp ? `rollout-${stamp}-${newId}.jsonl` : `rollout-${newId}.jsonl`);
+  const file = join(dirname(sourceFile), rolloutName(newId, name));
   // The rollout must stay under the Codex home the discovery pass scans.
   if (!resolve(file).startsWith(resolve(codexHome(), 'sessions') + sep)) throw new ForkError(422, 'codex transcript is outside its session store; cannot fork it');
   await writeCopy(file, out);
@@ -192,8 +211,7 @@ export function nativeFile(harness: string, id: string, cwd: string, name?: stri
   const day = [String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')];
   if (harness === 'claude') return join(claudeProjectsDir(), encodeClaudeProjectDir(cwd), `${id}.jsonl`);
   if (harness === 'codex') {
-    const stamp = name?.match(/^rollout-(.+)-[^-]+\.jsonl$/)?.[1] ?? now.toISOString().replace(/[:.]/g, '-');
-    return join(codexHome(), 'sessions', ...day, `rollout-${stamp}-${id}.jsonl`);
+    return join(codexHome(), 'sessions', ...day, rolloutName(id, name));
   }
   if (harness === 'muse') return join(museDir(), 'sessions', ...day, id, 'session.jsonl');
   throw new ForkError(422, `${harness} conversations can't be moved yet (only Claude Code, Codex and Muse can)`);
