@@ -680,7 +680,7 @@ export async function run(cmd, args) {
         return;
       }
       const preset = found.state.presets?.find((p) => p.id === (w.agent ?? 'shell')) ?? null;
-      const queue = await call('GET', `/api/sessions/${encodeURIComponent(w.uid)}/queue?unsent=1`).catch(() => []);
+      const queue = await call('GET', `/api/sessions/${encodeURIComponent(w.uid)}/queue?unsent=1`, undefined, { throwOnError: true }).catch(() => []);
       const modes = (preset?.modes ?? []).map((m) => ({
         id: m.id,
         name: m.name,
@@ -1001,7 +1001,8 @@ export async function run(cmd, args) {
       const found = await find(args[0], { history: true });
       const ref = found.live?.uid ?? found.past.ref;
       // Another machine of this House: the same session, running or ended, goes on there.
-      const { hosts } = await call('GET', '/api/hosts').catch(() => ({ hosts: [] }));
+      // An ah from before this has no such list, and no machines but its peers.
+      const { hosts } = await call('GET', '/api/hosts', undefined, { throwOnError: true }).catch((err) => (err.status === 404 ? { hosts: [] } : fail(err.message)));
       const host = hosts.find((h) => h.id === to) ?? hosts.find((h) => h.name.toLowerCase() === to.toLowerCase());
       if (host) {
         const body = { hostId: host.id, ...(cwd ? { cwd } : {}) };
@@ -2558,7 +2559,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const [out, st] = await Promise.all([call('GET', '/api/notes?since=0'), spaceFilter ? call('GET', '/api/state') : Promise.resolve(null)]);
       let live = (out.notes ?? []).filter((n) => !n.deleted);
       if (spaceFilter) {
-        const spacesOut = await call('GET', '/api/spaces').catch(() => ({ spaces: [] }));
+        const spacesOut = await call('GET', '/api/spaces', undefined, { throwOnError: true }).catch(() => ({ spaces: [] }));
         const allSpaces = spacesOut.spaces ?? [];
         const sp = allSpaces.find((s) => s.name === spaceFilter);
         const explicitPath = spaceFilter.startsWith('/') || spaceFilter.startsWith('~') || spaceFilter.startsWith('.');
@@ -2604,7 +2605,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = randomUUID();
         let project = null;
         if (spaceInput) {
-          const [st, spacesOut] = await Promise.all([call('GET', '/api/state'), call('GET', '/api/spaces').catch(() => ({ spaces: [] }))]);
+          const [st, spacesOut] = await Promise.all([call('GET', '/api/state'), call('GET', '/api/spaces', undefined, { throwOnError: true }).catch(() => ({ spaces: [] }))]);
           const allSpaces = spacesOut.spaces ?? [];
           const sp = allSpaces.find((s) => s.name === spaceInput);
           const explicitPath = spaceInput.startsWith('/') || spaceInput.startsWith('~') || spaceInput.startsWith('.');
