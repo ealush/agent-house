@@ -723,7 +723,15 @@ extension DeviceDescriptor {
     static var thisMacName: String {
         let preferences = NSDictionary(contentsOfFile: "/Library/Preferences/SystemConfiguration/preferences.plist")
         let system = (preferences?["System"] as? [String: Any])?["System"] as? [String: Any]
-        return macName(computerName: system?["ComputerName"] as? String, hostName: ProcessInfo.processInfo.hostName)
+        return macName(computerName: system?["ComputerName"] as? String, hostName: kernelHostName)
+    }
+
+    /// The host name as the kernel has it. `ProcessInfo.hostName` asks the network for one, and
+    /// waits: half a minute with the app's main thread stopped, at every launch, where DNS is slow.
+    private static var kernelHostName: String {
+        var name = [CChar](repeating: 0, count: 256)
+        guard gethostname(&name, name.count - 1) == 0 else { return "" }
+        return String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 }
 #endif
