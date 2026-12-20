@@ -312,7 +312,7 @@ export class Core {
   private ticking: Promise<State> | null = null;
   /** The pass queued behind the one in flight, for callers that changed something during it. */
   private again: Promise<State> | null = null;
-  /** Windows launch() is still setting up: see buildWindows. */
+  /** Windows launch() is still setting up, and the uid of each one tmux hasn't named yet: see buildWindows. */
   private launching = new Set<string>();
   /** Sessions whose agent ah has seen running in their window (kept as ah.agentSeen too). */
   private agentSeen = new Set<string>();
@@ -868,10 +868,19 @@ export class Core {
       ...(sup?.role ? { AH_ROLE: sup.role } : {}),
       ...(sup?.managedBy ? { AH_MANAGED_BY: sup.managedBy } : {}),
     };
-    const windowId = await t.createWindow({ session: o.session, cwd: o.cwd, name: o.name, env });
+    // tmux has the window before ah knows which it is: until then it's kept out by its uid.
+    this.launching.add(uid);
+    let windowId: string;
+    try {
+      windowId = await t.createWindow({ session: o.session, cwd: o.cwd, name: o.name, env });
+    } catch (err) {
+      this.launching.delete(uid);
+      throw err;
+    }
     // Until the fresh pass below: every pass that could have listed it before its
     // options landed has finished by then (passes run one at a time, in order).
     this.launching.add(windowId);
+    this.launching.delete(uid);
     let started: StartUndo | null = null;
     try {
       const ts = String(now());

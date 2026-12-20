@@ -27,7 +27,11 @@ async function dialogSession(mode: string, ask?: object) {
   assert.equal(created.status, 201, created.body);
   const { id, uid } = created.json();
   const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-  await until(async () => (await window())?.agent === 'test-claude', 15000, 'agent detected');
+  // Its test has no `ah` to clean up yet: left running, it keeps this file from ever ending.
+  await until(async () => (await window())?.agent === 'test-claude', 15000, 'agent detected').catch(async (err) => {
+    await cleanup(ah);
+    throw err;
+  });
   if (ask)
     ah.tmux(
       'set-option', '-w', '-t', id, '@ah-harness', 'test-claude',
