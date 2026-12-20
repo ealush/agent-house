@@ -14,7 +14,7 @@ import { agyAskQuestionStep, agyMetaBlob, agyUserStep, writeAgyConversation } fr
 const fixture = fileURLToPath(new URL('./fixtures/agy-question.js', import.meta.url));
 const keys = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))) : []);
 
-async function agySession() {
+async function agySession(busy = '') {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const log = `${dir}/keys.log`;
   const ah = await startAh({
@@ -22,7 +22,7 @@ async function agySession() {
     idleAfter: 1,
     // agy's own rules and question keys (server/config.ts), on the stand-in.
     // Its conversation read as agy's (feed), which names a question whose header a short pane cut off.
-    presets: [{ id: 'gemini', name: 'Test agy', command: `exec ${process.execPath} ${fixture} ${log}`, match: '^node$', waitingPatterns: ['^\\s*Requesting permission for:', '^\\s*Run this command\\?'], turnFooter: '^esc to cancel\\b', questions: 'agy', feed: 'gemini' }],
+    presets: [{ id: 'gemini', name: 'Test agy', command: `exec ${process.execPath} ${fixture} ${log} ${busy}`, match: '^node$', waitingPatterns: ['^\\s*Requesting permission for:', '^\\s*Run this command\\?'], turnFooter: '^esc to cancel\\b', questions: 'agy', feed: 'gemini' }],
   }, dir);
   const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'gemini', cwd: `${ah.dir}/files` } });
   assert.equal(created.status, 201, created.body);
@@ -55,7 +55,23 @@ test("agy's questions are answered from the GUI: ticks and a write-in, then a si
     // Asked about the first question again: it's gone, so nothing is typed.
     assert.equal((await answer('Which fruits?', { picked: [1] })).status, 409);
     assert.equal((await answer('Which drink?', { picked: [1] })).status, 200);
-    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 15000, 'agy took every answer');
+    assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('agy busy on every key still gets the answer picked, not what is left of it', async () => {
+  const { ah, id, log, asking, answer } = await agySession('400');
+  try {
+    await asking('Which fruits?');
+    const one = await answer('Which fruits?', { picked: [0, 2], text: 'Fig' });
+    assert.equal(one.status, 200, one.body);
+    await asking('Which drink?');
+    assert.equal((await answer('Which drink?', { picked: [1] })).status, 200);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED'), 15000, 'agy took every answer');
+    assert.match(ah.tmux('capture-pane', '-p', '-t', id), /ANSWERED fruits=Apple, Plum, Fig; drink=Coffee/);
     assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
   } finally {
     await cleanup(ah);
@@ -120,7 +136,7 @@ test("in a pane too short for agy's dialog, its question cut off, a multiple cho
     const second = await asking('Which drink?');
     assert.deepEqual([second.dialog.multiSelect, second.dialog.answered, second.dialog.total], [false, 1, 2]);
     assert.equal((await answer('Which drink?', { picked: [1] })).status, 200);
-    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 15000, 'agy took every answer');
     assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
   } finally {
     await cleanup(ah);
@@ -138,7 +154,7 @@ test("agy's question is answered the moment it's asked, before ah has found its 
     await asking('Which drink?');
     const second = await answer('Which drink?', { picked: [1] });
     assert.equal(second.status, 200, second.body);
-    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 5000, 'agy took every answer');
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('ANSWERED fruits=Apple, Plum, Fig; drink=Coffee'), 15000, 'agy took every answer');
     assert.deepEqual(keys(log), ['1', '3', '4', 'Fig', '\r', '2']);
   } finally {
     await cleanup(ah);

@@ -40,7 +40,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -296,6 +296,9 @@ function shownItem(q: QueueItem): QueueItem {
   const m = unwrapMessage(q.text);
   return m ? { ...q, text: m.body, from: m.from } : q;
 }
+
+/** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
+type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; stale: string; tries?: number };
 
 export class Core {
   readonly registry: Registry;
@@ -2237,7 +2240,7 @@ export class Core {
     // What names agy's question when a short pane has cut off its header.
     const asked = agy ? await this.agyAsked(w) : null;
     let steps: Step[] = [];
-    await this.typeChecked(w, [
+    const groups: KeyGroup[] = [
       {
         steps: () => steps,
         ready: (screen: string) => {
@@ -2245,11 +2248,25 @@ export class Core {
           const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || dialog.question !== question) return false;
           steps = this.stepsOr400(() => (agy ? agyDialogSteps(dialog, answer) : dialogSteps(dialog, answer, dialogStyle(lines))));
+          if (agy) {
+            // One key at a time, the next once agy shows it took the last (agyTook).
+            const all = steps;
+            steps = all.slice(0, 1);
+            for (let i = 1; i < all.length; i++) {
+              groups.push({
+                steps: [all[i]],
+                ready: (s) => agyTook(dialog, all, i, s.split('\n').map((l) => l.trimEnd()), asked),
+                tries: 45,
+                stale: 'agy did not take every key of the answer, so it was not sent; look at its question and answer it again',
+              });
+            }
+          }
           return true;
         },
         stale: 'the question on screen has changed; answer it again',
       },
-    ]);
+    ];
+    await this.typeChecked(w, groups);
   }
 
   /**
@@ -2317,16 +2334,16 @@ export class Core {
   /**
    * Types groups of keys into a window inside its input lock, re-reading the
    * screen before each group: a group goes in only when `ready` holds (waiting
-   * up to ~1s for the agent to redraw after the previous group), else the
+   * up to ~1s, or its `tries`, for the agent to redraw after the previous group), else the
    * answer stops with `stale`. tmux can't reserve a pane for one client (input
    * off blocks send-keys too), so this keeps any mix-up to one group's keys.
    */
-  private async typeChecked(w: WindowView, groups: Array<{ steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; stale: string }>) {
+  private async typeChecked(w: WindowView, groups: KeyGroup[]) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await this.withInput(w.uid, async () => {
       for (const group of groups) {
         let ok = false;
-        for (let tries = 0; tries < 12 && !ok; tries++) {
+        for (let tries = 0; tries < (group.tries ?? 12) && !ok; tries++) {
           if (tries) await sleep(90);
           ok = group.ready(await t.capturePane(w.id, 0).catch(() => ''));
         }
