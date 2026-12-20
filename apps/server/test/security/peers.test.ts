@@ -11,7 +11,9 @@ let hub: Ah;
 let evil: Server;
 let fake: Server;
 const evilSaw: string[] = [];
-const peerSaw: Array<{ cookie?: string; auth?: string }> = [];
+const peerSaw: Array<{ path?: string; cookie?: string; auth?: string }> = [];
+// The hub's own look at whether it's there goes at any time, with no credentials at all.
+const asked = () => peerSaw.filter((r) => r.path !== '/api/hello');
 
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as AddressInfo).port)));
 
@@ -27,7 +29,7 @@ before(async () => {
   const evilPort = await listen(evil);
   // A malicious "peer": answers hello like ah, then redirects real requests to evil.
   fake = createServer((req, res) => {
-    peerSaw.push({ cookie: req.headers.cookie, auth: req.headers.authorization });
+    peerSaw.push({ path: req.url, cookie: req.headers.cookie, auth: req.headers.authorization });
     if (req.url === '/api/hello') return res.end(JSON.stringify({ ah: true }));
     res.writeHead(302, { location: `http://127.0.0.1:${evilPort}/steal` });
     res.end();
@@ -63,8 +65,8 @@ test("the browser's hub cookie is never forwarded to a peer", async () => {
   const cookie = await signIn(hub);
   peerSaw.length = 0;
   await http(hub, 'GET', '/h/fake/api/state', { cookie });
-  assert.ok(peerSaw.length > 0);
-  for (const r of peerSaw) {
+  assert.ok(asked().length > 0);
+  for (const r of asked()) {
     assert.equal(r.cookie, undefined, 'cookie leaked to peer');
     assert.equal(r.auth, 'Bearer token-for-fake');
   }
@@ -101,6 +103,6 @@ test('aggregate search never follows a peer redirect with its token', async () =
   assert.equal(result.status, 200);
   assert.ok(result.json().notes.some((n: any) => n.host === 'fake' && n.error === 'unreachable'));
   assert.deepEqual(evilSaw, [], 'search leaked credentials to a redirect target');
-  assert.ok(peerSaw.length > 0);
-  for (const r of peerSaw) { assert.equal(r.cookie, undefined); assert.equal(r.auth, 'Bearer token-for-fake'); }
+  assert.ok(asked().length > 0);
+  for (const r of asked()) { assert.equal(r.cookie, undefined); assert.equal(r.auth, 'Bearer token-for-fake'); }
 });

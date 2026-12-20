@@ -31,6 +31,9 @@ export type Peer = { name: string; url: string; online: boolean; checkedAt: numb
 
 const PROBE_MS = 30_000;
 const TIMEOUT_MS = 2000;
+/** One that didn't answer is asked again this soon, this many times: one lost hello isn't a machine gone for half a minute. */
+const AGAIN_MS = 2000;
+const AGAIN_TIMES = 3;
 
 /** Our own Tailscale identity, and the machines owned by the same user. */
 export async function tailnet(): Promise<{ login: string | null; candidates: Array<{ name: string; dns: string; ip: string }> }> {
@@ -75,6 +78,7 @@ async function hello(url: string): Promise<boolean> {
 
 export class Peers {
   private peers = new Map<string, Peer>();
+  private misses = new Map<string, number>();
   private configured: PeerConfig[] | 'auto';
   private port: number;
 
@@ -84,7 +88,7 @@ export class Peers {
   }
 
   start() {
-    const loop = () => this.probe().finally(() => setTimeout(loop, PROBE_MS));
+    const loop = () => void this.probe().then((again) => setTimeout(loop, again ? AGAIN_MS : PROBE_MS).unref(), () => setTimeout(loop, PROBE_MS).unref());
     loop();
   }
 
@@ -97,7 +101,8 @@ export class Peers {
     return p?.online ? p : undefined;
   }
 
-  private async probe() {
+  /** Asks each once. Whether one that missed is worth asking again soon. */
+  private async probe(): Promise<boolean> {
     let candidates: PeerConfig[][];
     if (this.configured === 'auto') {
       // Only the peer's `tailscale serve` HTTPS endpoint; peers never listen on their tailnet IP.
@@ -120,6 +125,9 @@ export class Peers {
       }),
     );
     for (const p of this.peers.values()) if (!seen.has(p.name)) p.online = false;
+    const missed = candidates.flatMap((urls) => urls.slice(0, 1).map((c) => c.name)).filter((name) => !seen.has(name));
+    this.misses = new Map(missed.map((name) => [name, (this.misses.get(name) ?? 0) + 1]));
+    return [...this.misses.values()].some((n) => n <= AGAIN_TIMES);
   }
 }
 

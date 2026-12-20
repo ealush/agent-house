@@ -40,7 +40,8 @@ test('per-turn snapshots: turns are captured, restore rolls files back and is it
     const send = async (text: string) => {
       const r = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } });
       assert.equal(r.status, 200, r.body);
-      await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes(`FINISHED:${text}`), 10000, `turn ${text} finished`);
+      // Queued while the turn before settles (seconds, and more of them on a busy machine).
+      await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes(`FINISHED:${text}`), 30000, `turn ${text} finished`);
     };
 
     // Turn 1 runs against v1. Between turns the "agent work" lands on disk.
