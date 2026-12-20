@@ -93,6 +93,8 @@ export class RecoveryEngine {
   private seen = new Map<string, { agent: string | null; status: string }>();
   /** Limits already recovered from, by key: their notice can linger on screen; it isn't news. */
   private settled = new Map<string, { resetsAt: number | null; evidence: string }>();
+  /** When a due attempt (by its `nextAttemptAt`) first found its window looking busy, by key. */
+  private lookedBusy = new Map<string, { due: number; at: number }>();
 
   constructor(db: PrismaClient, deps: RecoveryDeps) {
     this.db = db;
@@ -297,10 +299,16 @@ export class RecoveryEngine {
     const w = windows.find((x) => x.uid === row.uid);
     // A window can look at work for a moment when nobody is: a crashed agent's own last words, its
     // shell's prompt coming back, a stopped turn's notice still being drawn, a redraw as you open it.
-    // Looked at again once it's quiet. (One that stays busy is at work, or your command, and is left
-    // to you; what its conversation says it did since is seen in pass(), at once.)
+    // Looked at again once it's quiet. (One that stays busy for half a minute is at work, or your
+    // command, and is left to you; what its conversation says it did since is seen in pass(), at
+    // once.) From the first look, not from when it was due: ah can have been down then.
     const crashed = row.reason === 'process_exit' && !!w && !w.agent;
-    if (w?.status === 'busy' && (crashed || why === 'scheduled') && row.nextAttemptAt && now() - row.nextAttemptAt < 30) return;
+    if (w?.status === 'busy' && (crashed || why === 'scheduled') && row.nextAttemptAt) {
+      let first = this.lookedBusy.get(row.key);
+      if (why === 'scheduled' && first?.due !== row.nextAttemptAt) this.lookedBusy.set(row.key, (first = { due: row.nextAttemptAt, at: now() }));
+      if (!first || now() - first.at < 30) return;
+    }
+    this.lookedBusy.delete(row.key);
     if (w && !crashed && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
@@ -347,6 +355,7 @@ export class RecoveryEngine {
     await this.save(key, { uid: row.uid, state: 'resolved', nextAttemptAt: null });
     await this.event(key, 'resolved', why);
     this.rows.delete(key);
+    this.lookedBusy.delete(key);
   }
 
   /** You brought the session back yourself (server/interruptions): nothing left to recover. */
