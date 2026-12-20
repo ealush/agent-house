@@ -82,6 +82,18 @@ test('each key of an answer is seen taken: the boxes, the line open for text, th
   assert.equal(agyTook(q, steps, 2, open), true);
   assert.equal(agyTook(q, steps, 3, open), false, 'no text yet');
   assert.equal(agyTook(q, steps, 3, open.map((l) => (l.trim() === 'Your answer:' ? '  Your answer: Fish' : l))), true);
+  // Words the screen shows already aren't the text: an option's, the question's, the line's own.
+  for (const text of ['Cat', 'a', 'Which pets?', 'answer', '1']) {
+    const again = agyDialogSteps(q, { picked: [0], text });
+    const typed = (t: string) => open.map((l) => (l.trim() === 'Your answer:' ? `  Your answer: ${t}` : l));
+    assert.equal(agyTook(q, again, 3, open), false, `${text}: not typed yet`);
+    assert.equal(agyTook(q, again, 3, typed(text)), true, `${text}: typed`);
+  }
+  // Wrapped, and in a pane so short that only its last rows show.
+  const long = agyDialogSteps(q, { picked: [0], text: 'A fish that nobody has to walk in the rain' });
+  const wrapped = open.flatMap((l) => (l.trim() === 'Your answer:' ? ['  Your answer: A fish that nobody', '  has to walk in the rain'] : [l]));
+  assert.equal(agyTook(q, long, 3, wrapped), true);
+  assert.equal(agyTook(q, long, 3, wrapped.slice(wrapped.findIndex((l) => l.includes('has to walk')))), true);
 });
 
 test('keys: a single choice is its digit; a multiple one toggles what differs, then Enter', () => {
