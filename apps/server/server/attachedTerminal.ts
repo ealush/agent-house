@@ -5,7 +5,7 @@ import { HttpError } from './http.ts';
 import { procTree, withArgv } from './procs.ts';
 import type { Registry } from './registry.ts';
 import { terminalView, type AttachedTerminal } from './sessions.ts';
-import { forgetCommands, lastCommand, markCommand, screenText, type LastCommand } from './terminalCommands.ts';
+import { forgetCommands, lastCommand, markCommand, promptShown, screenText, type LastCommand } from './terminalCommands.ts';
 import * as t from './tmux.ts';
 
 export class AttachedTerminals {
@@ -51,13 +51,14 @@ export class AttachedTerminals {
         // Ended sessions can still own a shell (for inspecting results after an agent exits).
         const cwd = owner.tmux ? (await t.listWindows()).find((w) => w.windowId === owner.tmux!.windowId)?.path : undefined;
         await t.createWindow({ session: t.TERMINAL_PREFIX + uid, cwd: cwd ?? expandHome(owner.cwd), name: 'terminal', env: await this.env() });
-        // Shell startup may briefly run profile commands in the foreground. The first
-        // snippet waits for its prompt instead of being refused as a running server.
-        const until = Date.now() + 3000;
+        // Shell startup may run profile commands in the foreground, or take a while in the
+        // shell itself. The first snippet waits for its prompt instead of being refused as a
+        // running server, or shown before the prompt (and then never found as the last command).
+        const until = Date.now() + 5000;
         do {
           await new Promise((r) => setTimeout(r, 100));
           terminal = await this.get(uid);
-        } while (terminal?.busy && Date.now() < until);
+        } while (terminal && (terminal.busy || !(await promptShown(terminal.id))) && Date.now() < until);
       }
       if (!terminal) throw new HttpError(409, 'the terminal exited; open it again');
       if (command !== undefined) {
