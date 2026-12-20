@@ -39,7 +39,7 @@ export function answerHead(raw: string): { status: number; type: string; headers
   if (!Number.isInteger(status) || (status as number) < 200 || (status as number) > 599) return null;
   const base = typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : '';
   const said = (headers && typeof headers === 'object' ? headers : {}) as Record<string, unknown>;
-  const kept = FILE_HEADERS.flatMap((k) => (typeof said[k] === 'string' && /^[\x20-\x7e]{1,2000}$/.test(said[k]) ? [[k, said[k]] as const] : []));
+  const kept = FILE_HEADERS.flatMap((k) => (typeof said[k] === 'string' && (k === 'content-length' ? /^\d{1,15}$/ : /^[\x20-\x7e]{1,2000}$/).test(said[k]) ? [[k, said[k]] as const] : []));
   return {
     status: status as number,
     type: MEDIA_TYPES.has(base) ? base : TYPES.has(base) ? `${base}; charset=utf-8` : 'application/octet-stream',
@@ -70,6 +70,8 @@ export function joinSockets(client: WebSocket, far: WebSocket): void {
 export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
   return new Promise((resolve) => {
     let begun = false;
+    /** What it said is still to come; more or less than that isn't this answer. */
+    let left: number | null = null;
     far.on('message', (d, binary) => {
       if (!binary) {
         if (begun) return;
@@ -79,12 +81,16 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
           res.destroy();
           return far.terminate();
         }
+        const said = head.headers?.['content-length'];
+        left = said === undefined || res.req.method === 'HEAD' || head.status === 204 || head.status === 304 ? null : Number(said);
         const events = head.type.startsWith('text/event-stream');
         res.writeHead(head.status, { ...head.headers, 'content-type': head.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
         res.flushHeaders();
         return;
       }
       if (!begun || res.destroyed || !size(d)) return;
+      // Node lets a wrong length through, into the next answer on that connection.
+      if (left !== null && (left -= size(d)) < 0) return void res.destroy();
       if (!res.write(d as Buffer)) {
         far.pause();
         res.once('drain', () => far.resume());
@@ -92,7 +98,7 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
     });
     far.on('close', (code) => {
       // Cut off in the middle isn't the end of it: the client sees it fail.
-      if (begun && code === 1000) res.end();
+      if (begun && code === 1000 && !left) res.end();
       else res.destroy();
       resolve();
     });
