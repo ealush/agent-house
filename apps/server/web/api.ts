@@ -57,6 +57,14 @@ export type ExecutionHost = {
   roots?: string[];
 };
 
+/** A machine as Settings → Hosts has it (GET /api/hosts), with what it said of itself as it last connected. */
+export type HouseHost = Omit<ExecutionHost, 'agents'> & {
+  createdAt: number;
+  version: string | null;
+  features: Record<string, number>;
+  agents: Array<{ id: string; name: string; available: boolean }>;
+};
+
 export type AttachedTerminal = { id: string; cwd: string; command: string; busy: boolean };
 
 export type Win = {
@@ -901,6 +909,14 @@ export function hostApi(base: string) {
     restart: () => r<{ ok: true }>('POST', '/api/system/restart', {}),
     /** Settings → System: delete dist, rebuild the UI from this checkout, then bounce the daemon. */
     rebuild: () => r<{ ok: true }>('POST', '/api/system/rebuild', {}),
+    /** Settings → Hosts: the machines of this House, this ah's own among them. */
+    houseHosts: () => r<{ hosts: HouseHost[] }>('GET', '/api/hosts'),
+    /** A one-time code another machine joins with. A secret: shown, never kept. */
+    pairHost: () => r<{ code: string; ttlMinutes: number }>('POST', '/api/hosts/pair', {}),
+    changeHost: (id: string, patch: { name?: string; draining?: boolean }) => r<HouseHost>('PATCH', `/api/hosts/${enc(id)}`, patch),
+    testHost: (id: string) => r<{ ok: true; ms: number }>('POST', `/api/hosts/${enc(id)}/test`, {}),
+    /** Lets it go; what runs there goes on running. */
+    removeHost: (id: string) => r<{ ok: true; processesStopped: false }>('DELETE', `/api/hosts/${enc(id)}`),
     /** Settings → System → Version: the checkout this host runs. */
     hostVersion: () => r<HostVersion>('GET', '/api/system/version'),
     /** Fetch GitHub's main and say what updating to it would do; moves nothing. */

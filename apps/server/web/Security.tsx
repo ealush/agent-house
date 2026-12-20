@@ -16,6 +16,7 @@ const EVENT_TEXT: Record<string, string> = {
   'auth.code_issued': 'Setup code issued',
   'auth.password_set': 'Master password set',
   'auth.password_removed': 'Master password removed',
+  'auth.host_code_issued': 'Code issued for another machine to join',
   'auth.token_created': 'API token created',
   'auth.token_removed': 'API token revoked',
   'session.create': 'Started a session',
@@ -52,6 +53,11 @@ const EVENT_TEXT: Record<string, string> = {
   'system.desktop.install': 'Added ah to the app launcher',
   'system.desktop.uninstall': 'Removed ah from the app launcher',
   'worktree.remove': 'Removed a worktree',
+  'host.pair': 'Asked for a code to add a machine',
+  'host.joined': 'A machine joined',
+  'host.change': 'Renamed or paused a machine',
+  'host.test': 'Tested a machine',
+  'host.revoke': 'Removed a machine',
 };
 
 /** Anything not named above still reads as words: "worktree.remove-bulk" → "Worktree remove bulk". */

@@ -19,6 +19,11 @@ from the palette's Settings branch (`web/settingsMenu.ts`).
 - **Recent activity**: the audit log, readable.
 - With sign-in off, says so first and hides what doesn't apply.
 
+## SET-10 · Hosts — shipped
+
+The machines sessions run on, and adding one:
+[HSE-7](20-one-house.md#hse-7-clients).
+
 ## SET-2 · Appearance — shipped
 
 Theme, this device: System, Dark, Light, **Omarchy** (wear the host's current

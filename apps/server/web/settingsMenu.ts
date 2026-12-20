@@ -8,10 +8,12 @@ import { api } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import type { IconName } from './icons.tsx';
 import type { PaletteNode } from './palette.ts';
+import { hasHostsPage } from './machines.ts';
 import { getMode, setThemeMode, type ThemeMode } from './theme.ts';
 
 export const SECTIONS = [
   { id: 'security', label: 'Security', icon: 'shield', detail: 'Devices, passkeys and sign-in' },
+  { id: 'hosts', label: 'Hosts', icon: 'home', detail: 'The machines sessions run on: add, rename, pause, remove' },
   { id: 'appearance', label: 'Appearance', icon: 'view', detail: 'Theme and pictures on this device' },
   { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard', detail: 'Rebind keys on this device' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
@@ -25,6 +27,9 @@ export const SECTIONS = [
 ] as const satisfies ReadonlyArray<{ id: string; label: string; icon: IconName; detail: string }>;
 
 export type Section = (typeof SECTIONS)[number]['id'];
+
+/** The sections an ah has. */
+export const sectionsOf = (features: Record<string, number> | undefined) => SECTIONS.filter((s) => s.id !== 'hosts' || hasHostsPage(features));
 
 export const sectionHash = (id: Section) => (id === 'security' ? 'settings' : `settings/${id}`);
 
@@ -148,7 +153,7 @@ export async function clearUploads(): Promise<string | null> {
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
 /** Palette → Settings: the one-click settings, then every settings page. */
-export function settingsNodes(open: (id: Section) => void): PaletteNode[] {
+export function settingsNodes(open: (id: Section) => void, features?: Record<string, number>): PaletteNode[] {
   const mode = getMode();
   return [
     {
@@ -194,7 +199,7 @@ export function settingsNodes(open: (id: Section) => void): PaletteNode[] {
       label: 'Open settings',
       icon: 'gear',
       detail: 'Hooks, environment, notifications and the rest',
-      children: SECTIONS.map((s) => ({ key: `settings:${s.id}`, label: s.label, icon: s.icon, detail: s.detail, run: () => open(s.id) })),
+      children: sectionsOf(features).map((s) => ({ key: `settings:${s.id}`, label: s.label, icon: s.icon, detail: s.detail, ...(s.id === 'hosts' ? { terms: ['add a machine', 'join'] as const } : {}), run: () => open(s.id) })),
     },
   ];
 }
