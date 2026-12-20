@@ -4,13 +4,15 @@
 // connection answers pings. Losing it says nothing about the processes there.
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { CLOSE, negotiate, parseFrame, parseHello, RUNNER_PROTOCOL, type Result, type ToRunner } from './protocol.ts';
+import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, RUNNER_PROTOCOL, type Result, type ToRunner } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 
 /** How often a host is asked whether it's still there. Away after two and a half of these without an answer. */
 export const PING_MS = Number(process.env.AH_HOST_PING_MS) || 10_000;
 const HELLO_MS = 10_000;
 const CALL_MS = 20_000;
+/** How long a host that's let go has to close its socket itself. */
+const GOODBYE_MS = 1000;
 
 type Link = { ws: WebSocket; generation: number; calls: Map<string, { done: (r: Result) => void; lost: () => void }> };
 
@@ -32,6 +34,10 @@ export class HostLinks {
   private store: HostStore;
   private links = new Map<string, Link>();
   private problems = new Map<string, string>();
+  /** Whether clients were told of other hosts. */
+  private listed = false;
+  /** Connected, and not introduced yet: one per host, so they can't pile up. */
+  private waiting = new Map<string, WebSocket>();
   /** Told when a host comes, goes or changes. */
   changed: () => void = () => {};
 
@@ -48,37 +54,53 @@ export class HostLinks {
     return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null) };
   }
 
-  /** The hosts for the state stream: null while there's only this one, so nothing changes for a House of one. */
-  state(): HostView[] | null {
+  /**
+   * The hosts for the state stream. Undefined while there's only ever been this one, so nothing
+   * changes for a House of one; null once the last of the others is gone, as clients keep a
+   * field they aren't told about.
+   */
+  state(): HostView[] | null | undefined {
     const all = this.store.list();
-    return all.some((h) => h.kind === 'runner') ? all.map((h) => this.view(h)) : null;
+    if (!all.some((h) => h.kind === 'runner')) return this.listed ? null : undefined;
+    this.listed = true;
+    return all.map((h) => this.view(h));
   }
 
   /** A socket whose credential the front door already checked. */
-  accept(ws: WebSocket, host: HostRow): void {
-    const late = setTimeout(() => ws.close(CLOSE.incompatible, 'no hello'), HELLO_MS);
-    ws.once('close', () => clearTimeout(late));
-    ws.once('message', (raw, binary) => {
+  /** `holds`: whether the credential it came with still does (HostStore.holding). */
+  accept(ws: WebSocket, host: HostRow, holds: () => boolean): void {
+    // Revoked, or let in again with a new credential, while this socket was being upgraded.
+    if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
+    this.waiting.get(host.id)?.terminate();
+    this.waiting.set(host.id, ws);
+    const introduced = () => {
       clearTimeout(late);
+      if (this.waiting.get(host.id) === ws) this.waiting.delete(host.id);
+    };
+    const late = setTimeout(() => ws.close(CLOSE.incompatible, 'no hello'), HELLO_MS);
+    ws.once('close', introduced);
+    ws.once('message', (raw, binary) => {
+      introduced();
       const hello = binary ? null : parseHello(parseFrame(raw.toString()));
       const protocol = hello && negotiate(hello.protocol, RUNNER_PROTOCOL);
       if (!hello || !protocol) {
         console.warn(`host ${host.name}: not connected, no common runner protocol (here ${RUNNER_PROTOCOL.min}–${RUNNER_PROTOCOL.max})`);
-        this.problems.set(host.id, hello ? `Its ah speaks runner protocol ${hello.protocol.min}–${hello.protocol.max}, this one ${RUNNER_PROTOCOL.min}–${RUNNER_PROTOCOL.max}. Update the older one.` : 'It connected without saying what it is.');
+        // Why it's away; while another connection of it works, it isn't.
+        if (!this.links.has(host.id)) this.problems.set(host.id, hello ? `Its ah speaks runner protocol ${hello.protocol.min}–${hello.protocol.max}, this one ${RUNNER_PROTOCOL.min}–${RUNNER_PROTOCOL.max}. Update the older one.` : 'It connected without saying what it is.');
         this.changed();
         return ws.close(CLOSE.incompatible, `this hub speaks runner protocol ${RUNNER_PROTOCOL.min}-${RUNNER_PROTOCOL.max}; update the older side`);
       }
       void this.store.connected(host.id, hello.info).then(
-        (generation) => this.open(ws, host, generation, protocol),
+        (generation) => this.open(ws, host, generation, protocol, holds),
         () => ws.close(CLOSE.revoked, 'revoked'),
       );
     });
   }
 
-  private open(ws: WebSocket, host: HostRow, generation: number, protocol: number): void {
-    // Closed, revoked or overtaken while its row was written.
+  private open(ws: WebSocket, host: HostRow, generation: number, protocol: number, holds: () => boolean): void {
+    // Closed, revoked, joined again or overtaken while its row was written.
     if (ws.readyState !== ws.OPEN) return;
-    if (this.store.get(host.id)?.revokedAt) return ws.close(CLOSE.revoked, 'revoked');
+    if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
     const prior = this.links.get(host.id);
     if (prior && prior.generation > generation) return ws.close(CLOSE.replaced, 'replaced');
     const link: Link = { ws, generation, calls: new Map() };
@@ -135,6 +157,9 @@ export class HostLinks {
     const name = this.store.get(id)?.name ?? 'that host';
     if (!link) return Promise.reject(new HostError(503, `${name} is unavailable`, 'host_unavailable'));
     const call = randomUUID();
+    const frame = JSON.stringify({ t: 'call', id: call, op, args } satisfies ToRunner);
+    // One frame too large ends the whole connection, and everything on it.
+    if (Buffer.byteLength(frame) > FRAME_MAX) return Promise.reject(new HostError(413, `that's too large to send to ${name}`));
     return new Promise((resolve, reject) => {
       const lost = () => reject(new HostError(504, `${name} stopped answering; it may have done this`, 'host_lost'));
       const timer = setTimeout(() => {
@@ -151,13 +176,23 @@ export class HostLinks {
           lost();
         },
       });
-      this.tell(link, { t: 'call', id: call, op, args });
+      link.ws.send(frame);
     });
   }
 
-  /** Revoked: its sockets close now. */
+  /**
+   * Its credential holds no more: from here on nothing it says counts, whether or not it
+   * answers the goodbye. What was asked of it is lost.
+   */
   drop(id: string): void {
-    this.links.get(id)?.ws.close(CLOSE.revoked, 'revoked');
+    this.waiting.get(id)?.terminate();
+    const link = this.links.get(id);
+    if (!link) return;
+    this.links.delete(id);
+    this.lose(link);
+    link.ws.close(CLOSE.revoked, 'revoked');
+    setTimeout(() => link.ws.terminate(), GOODBYE_MS).unref();
+    void this.store.seen(id).catch(() => {}).finally(() => this.changed());
   }
 
   close(): void {

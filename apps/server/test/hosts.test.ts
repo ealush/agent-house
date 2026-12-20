@@ -51,6 +51,14 @@ test('one House: a machine joins with a code, comes and goes, and is revoked', a
 
     assert.ok((await http(hub, 'POST', `/api/hosts/${farId}/test`)).json().ok);
     // Managing hosts is the owner's: no session may, not even a Chief.
+    // Nor one whose name can't be read: that isn't you either.
+    for (const said of ['bad!id', '', 'abcd1234, abcd1234']) {
+      for (const path of ['/api/hosts/pair', '/api/auth/signout-all']) {
+        const r = await http(hub, 'POST', path, { body: {}, headers: { 'x-ah-session': said } });
+        assert.deepEqual([r.status, r.json().code], [403, 'invalid_session_token'], `${path} ${JSON.stringify(said)}`);
+      }
+    }
+    for (const [id, code] of [['nobody', 'host_not_found'], [self.id, 'host_is_hub']]) assert.equal((await http(hub, 'PATCH', `/api/hosts/${id}`, { body: {} })).json().code, code);
     for (const [method, path, body] of [['POST', '/api/hosts/pair', {}], ['PATCH', `/api/hosts/${farId}`, { draining: true }], ['DELETE', `/api/hosts/${farId}`, undefined]] as const) {
       assert.equal((await http(hub, method, path, { body, headers: { 'x-ah-session': 'abcd1234' } })).status, 403, path);
     }
@@ -76,10 +84,13 @@ test('one House: a machine joins with a code, comes and goes, and is revoked', a
     assert.ok(again.welcome.generation > twin.welcome.generation);
     await until(() => twin.ws.readyState === WebSocket.CLOSED, 5000, 'the older connection closed');
     // No protocol in common: refused with a reason, not half-connected.
+    wire.cut();
+    again.ws.terminate();
+    await until(async () => !(await hostNamed(restarted, 'far')).online, 10_000, 'away');
     assert.equal((await dial(restarted, { authorization: `Bearer ${secret}` }, hello({ min: 7, max: 9 }))).code, 4400);
     const listed = (await http(restarted, 'GET', '/api/hosts')).json().hosts[1];
-    assert.ok(listed.online || /7–9/.test(listed.problem), JSON.stringify(listed));
-    again.ws.terminate();
+    assert.ok(!listed.online && /7–9/.test(listed.problem), JSON.stringify(listed));
+    wire.mend();
     await until(async () => (await hostNamed(restarted, 'far'))?.online, 10_000, 'the real one back after its twins');
 
     assert.equal((await http(restarted, 'PATCH', `/api/hosts/${farId}`, { body: { name: 'laptop', draining: true } })).json().name, 'laptop');
@@ -91,6 +102,7 @@ test('one House: a machine joins with a code, comes and goes, and is revoked', a
     assert.equal((await dial(restarted, { authorization: `Bearer ${secret}` }, hello())).status, 401);
     await until(() => /revoked/.test(house.far.log()), 5000, 'the far host told');
     await until(async () => !(await hostNamed(restarted, 'laptop')), 5000, 'gone from the list');
+    assert.equal((await http(restarted, 'PATCH', `/api/hosts/${farId}`, { body: {} })).json().code, 'host_not_found');
   } finally {
     await house.close();
   }

@@ -126,7 +126,8 @@ export type CoreViews = {
   spaces: () => SpacesState | null;
   checkouts?: () => CheckoutsState | null;
   fleet?: () => { revision: number } | null;
-  executionHosts?: () => HostView[] | null;
+  /** Undefined: there has only been this one. */
+  executionHosts?: () => HostView[] | null | undefined;
   /** Which of History's conversations to show this pass: a removed Space's are hidden (server/spaces). */
   historyFilter: (live: Array<{ space?: string | null; createdAt: number }>) => (h: HistoryItem) => boolean;
   /**
@@ -644,7 +645,7 @@ export class Core {
         spaces: this.views.spaces(),
         checkouts: this.views.checkouts?.() ?? null,
         fleet: this.views.fleet?.() ?? null,
-        ...(executionHosts ? { executionHosts } : {}),
+        ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
       this.stream.publish(state);

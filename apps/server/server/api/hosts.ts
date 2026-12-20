@@ -37,6 +37,7 @@ export function hostsRoutes({ audit, auth, hosts, hostLinks, joinedElsewhere }: 
     }),
     route('PATCH', /^\/api\/hosts\/([\w-]{1,40})$/, async ({ req, res, m }) => {
       yours(req);
+      hosts.runner(m[1]);
       const body = await readJson(req);
       if (body.draining !== undefined && typeof body.draining !== 'boolean') throw new HttpError(400, 'draining must be a boolean');
       if (body.name !== undefined) await hosts.rename(m[1], str(body.name, 'name', 64));

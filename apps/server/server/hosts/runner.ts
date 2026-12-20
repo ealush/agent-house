@@ -19,6 +19,8 @@ const FIRST_RETRY_MS = 500;
 const LAST_RETRY_MS = 30_000;
 /** After "revoked" or an incompatible hub: asked again now and then, as either can be put right there. */
 const REFUSED_RETRY_MS = 5 * 60_000;
+/** How long a hub has to answer hello. A link that died before it did would otherwise look open for good. */
+const WELCOME_MS = Number(process.env.AH_HOST_WELCOME_MS) || 15_000;
 
 export class Runner {
   private deps: RunnerDeps;
@@ -54,8 +56,9 @@ export class Runner {
   }
 
   private async dial(): Promise<void> {
-    const info = await this.deps.info();
+    const info = await this.deps.info().catch((err) => void console.error('hub: what this host is:', err));
     if (this.stopped) return;
+    if (!info) return void (this.timer = setTimeout(() => void this.dial(), LAST_RETRY_MS));
     const ws = this.socket('/ws/host');
     this.ws = ws;
     let refused = false;
@@ -66,7 +69,11 @@ export class Runner {
       if (silence) clearTimeout(silence);
       if (pingMs) silence = setTimeout(() => ws.terminate(), pingMs * 3);
     };
-    ws.on('open', () => this.tell(ws, { t: 'hello', protocol: RUNNER_PROTOCOL, info }));
+    let unanswered: NodeJS.Timeout | null = null;
+    ws.on('open', () => {
+      unanswered = setTimeout(() => ws.terminate(), WELCOME_MS);
+      this.tell(ws, { t: 'hello', protocol: RUNNER_PROTOCOL, info });
+    });
     ws.on('ping', alive);
     ws.on('unexpected-response', (_req, res) => {
       refused = res.statusCode === 401 || res.statusCode === 403;
@@ -78,6 +85,7 @@ export class Runner {
       alive();
       const f = parseFrame(raw.toString());
       if (f?.t === 'welcome') {
+        if (unanswered) clearTimeout(unanswered);
         pingMs = Number((f as unknown as Welcome).pingMs) || 0;
         alive();
         this.wait = FIRST_RETRY_MS;
@@ -86,6 +94,7 @@ export class Runner {
     });
     ws.on('error', () => {});
     ws.on('close', (code, reason) => {
+      if (unanswered) clearTimeout(unanswered);
       if (silence) clearTimeout(silence);
       if (ws !== this.ws || this.stopped) return;
       this.ws = null;
@@ -101,7 +110,11 @@ export class Runner {
   private async run(ws: WebSocket, id: string, op: string, args: unknown): Promise<void> {
     const answer = await this.answer(op, args);
     // On the connection that asked, or not at all: the hub has given up on an older one.
-    if (ws.readyState === WebSocket.OPEN) this.tell(ws, { t: 'result', id, ...answer });
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const frame = JSON.stringify({ t: 'result', id, ...answer } satisfies ToHub);
+    // One frame too large ends the whole connection, and everything on it.
+    if (Buffer.byteLength(frame) > FRAME_MAX) return this.tell(ws, { t: 'result', id, status: 502, body: { error: 'the answer is too large to send' } });
+    ws.send(frame);
   }
 
   private async answer(op: string, args: unknown): Promise<{ status: number; body: unknown }> {

@@ -62,6 +62,12 @@ export class HostStore {
     return this.list().find((h) => h.id === ref) ?? this.list().find((h) => h.name.toLowerCase() === ref.toLowerCase());
   }
 
+  /** Whether the credential a host has now still holds, asked later: not once it's revoked, or joined again with another. */
+  holding(id: string): () => boolean {
+    const now = this.hashes.get(id);
+    return () => now !== undefined && this.hashes.get(id) === now;
+  }
+
   /** Whose credential this is, if it still holds. */
   byToken(secret: string | undefined): HostRow | null {
     if (!secret || !TOKEN.test(secret)) return null;
@@ -83,7 +89,8 @@ export class HostStore {
     return { host: row, token };
   }
 
-  private joined(id: string): HostRow {
+  /** A machine that joined, or why it isn't one. */
+  runner(id: string): HostRow {
     const h = this.rows.get(id);
     if (!h || h.revokedAt) throw new HostError(404, 'no such host', 'host_not_found');
     if (h.kind !== 'runner') throw new HostError(400, 'this is the hub itself', 'host_is_hub');
@@ -91,7 +98,7 @@ export class HostStore {
   }
 
   async rename(id: string, name: string): Promise<HostRow> {
-    const h = this.joined(id);
+    const h = this.runner(id);
     const next = hostLabel(name);
     if (!next) throw new HostError(400, 'name required');
     const other = this.find(next);
@@ -102,7 +109,7 @@ export class HostStore {
   }
 
   async setDraining(id: string, draining: boolean): Promise<HostRow> {
-    const h = this.joined(id);
+    const h = this.runner(id);
     await this.db.host.update({ where: { id }, data: { draining } });
     h.draining = draining;
     return h;
@@ -110,7 +117,7 @@ export class HostStore {
 
   /** Its credential stops working at once. The row stays: its sessions' history names it. */
   async revoke(id: string): Promise<HostRow> {
-    const h = this.joined(id);
+    const h = this.runner(id);
     this.hashes.delete(id);
     h.revokedAt = now();
     await this.db.host.update({ where: { id }, data: { revokedAt: h.revokedAt, tokenHash: null } });
@@ -119,7 +126,7 @@ export class HostStore {
 
   /** It connected: the connection's number, and what it said of itself. Its name here is the hub's to keep. */
   async connected(id: string, info: HostInfo): Promise<number> {
-    const h = this.joined(id);
+    const h = this.runner(id);
     h.generation++;
     h.info = info;
     h.os = info.os || h.os;

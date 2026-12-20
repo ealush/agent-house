@@ -49,7 +49,7 @@ import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
-import { actorToken, actorUid, HttpError, send, readBody, safeDecode } from './http.ts';
+import { actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -801,17 +801,24 @@ const { auth: authTable, routes } = apiRoutes({
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
 });
 
+/** Said to be a session, and not readable as one: never taken for you instead. */
+function knownActor(req: IncomingMessage): void {
+  if (unreadableActor(req)) throw new HttpError(403, 'unknown session', 'invalid_session_token');
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   let method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
   if (path.startsWith('/api/auth/')) {
     const hit = match(authTable, method, path);
+    if (caller && !hit?.route.public) knownActor(req);
     if (hit && (hit.route.public || caller)) return await hit.route.run({ req, res, url, m: hit.m, caller });
     if (!caller) throw new HttpError(401, 'sign in required');
     throw new HttpError(404, 'not found');
   }
   if (!caller) throw new HttpError(401, 'sign in required'); // belt and braces; handle() already denied
+  knownActor(req);
   // Verify per-session launch secret whenever a request claims a launched session identity.
   core.verifyActorToken(actorUid(req), actorToken(req));
 
@@ -1122,6 +1129,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     url = new URL(req.url ?? '/', 'http://x');
   } catch {}
   const runner = hosts.byToken(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]);
+  const holds = runner && hosts.holding(runner.id);
   const admission = admitUpgrade({
     path: url && safeDecode(url.pathname),
     origin: req.headers.origin !== undefined,
@@ -1132,15 +1140,16 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     self: hostName(),
     runner: !!runner,
   });
-  if (admission.kind === 'runner' && runner) return hostWss.handleUpgrade(req, socket, head, (ws) => {
+  if (admission.kind === 'runner' && runner && holds) return hostWss.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', (err) => console.warn(`host ${runner.name}: socket closed on error: ${err.message}`));
-    hostLinks.accept(ws, runner);
+    hostLinks.accept(ws, runner, holds);
   });
   if (admission.kind !== 'terminal' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
   const { host, windowId } = admission;
   const peer = host ? peers.get(host) : null;
   if (host && !peer) return reject('502 Bad Gateway');
   // Enforce supervision on terminal WebSocket upgrades when a session identity is present.
+  if (unreadableActor(req)) return reject('403 Forbidden');
   const wsActor = actorUid(req);
   if (wsActor && !peer) {
     try {
