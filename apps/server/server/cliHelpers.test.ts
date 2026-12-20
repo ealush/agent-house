@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   applyStateDelta,
   diffFleet,
@@ -9,9 +10,15 @@ import {
   parseDuration,
   parseSseChunk,
   resolvePickerChoice,
+  shellLine,
   type FleetWindow,
   type SseFrame,
 } from './cliHelpers.ts';
+
+test('a command line printed to be run again gives a shell the very same words', () => {
+  const words = ['new', 'claude', '--prompt', `it's "$HOME" \`id\` $(id) !! \\ ~`, '~/code', '', 'two\nlines', '--on=mac'];
+  assert.deepEqual(JSON.parse(execFileSync('sh', ['-c', `${shellLine([process.execPath, '-e', 'console.log(JSON.stringify(process.argv.slice(1)))', '--', ...words])}`], { encoding: 'utf8' })), words);
+});
 
 test('parseDuration and formatDuration handle single, compound and invalid spans', () => {
   assert.equal(parseDuration('30s'), 30);

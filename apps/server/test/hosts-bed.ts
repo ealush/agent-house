@@ -87,6 +87,14 @@ export function joinCli(dir: string, args: string[]) {
   return run(process.execPath, [CLI, 'join', ...args], { env }).then((r) => ({ ok: true, out: r.stdout + r.stderr }), (e) => ({ ok: false, out: `${e.stdout}${e.stderr}` }));
 }
 
+/** `ah`, as you run it on that machine: its words, or a line for a shell. */
+export function ahCli(ah: Ah, words: string[] | string) {
+  const env: NodeJS.ProcessEnv = { ...ah.env, AH_PORT: String(ah.port) };
+  for (const k of Object.keys(env)) if (/^(AH_SESSION|AH_SPACE|AH_ROLE|AH_MANAGED|TMUX)/.test(k)) delete env[k];
+  const asked = typeof words === 'string' ? run('sh', ['-c', `ah() { '${process.execPath}' '${CLI}' "$@"; }\n${words}`], { env }) : run(process.execPath, [CLI, ...words], { env });
+  return asked.then((r) => ({ code: 0, out: r.stdout, err: r.stderr }), (e) => ({ code: e.code as number, out: String(e.stdout), err: String(e.stderr) }));
+}
+
 export async function pairCode(hub: Ah): Promise<string> {
   const r = await http(hub, 'POST', '/api/hosts/pair', { token: hub.localToken() });
   if (r.status !== 200) throw new Error(`pair: ${r.status} ${r.body}`);

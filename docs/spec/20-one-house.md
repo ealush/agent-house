@@ -70,6 +70,9 @@ and is described as that.
   answers with the first result. When the answer is lost, the launch is **uncertain**
   (`launch_uncertain`): the hub settles it from the runner's record once it's back, and never
   starts it again or elsewhere.
+- `ah new` and `session_spawn` name every start. One whose answer was lost says its id, and how to
+  ask again under it (`--request-id`, `requestId`): that says what became of it, and neither the
+  session nor its first message comes twice.
 - The runner starts sessions only inside the folders given at `ah join --root`.
 - Afterwards the uid is enough. Messages, answers, pickers, questions, Stop, model and mode,
   rename, end, resume, the queue, the conversation, the screen, changes and the terminal go to

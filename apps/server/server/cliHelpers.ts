@@ -1,8 +1,18 @@
 // Pure helpers for the ah CLI (bin/cli.js): duration parsing, SSE delta merging,
 // fleet event diffing, picker choice resolution, and human-readable formatting.
+import { createHash } from 'node:crypto';
 import type { Ask, WindowView } from './sessions.ts';
 import type { ScreenOption } from './choices.ts';
 import type { Entry } from './feed/schema.ts';
+
+/** An answer that leaves open whether what was asked for was done: asking again under the same `requestId` says, and never does it twice. */
+export const isUncertain = (code: unknown): boolean => code === 'launch_uncertain' || code === 'host_lost' || code === 'answer_lost';
+
+/** The first message's id, from its session's `requestId`: said again with the start asked again, it's the same message. */
+export const firstMessageId = (requestId: string, what: string): string => `first-${createHash('sha256').update(`${requestId}\0${what}`).digest('hex').slice(0, 32)}`;
+
+/** A command line that gives a shell exactly these words. */
+export const shellLine = (words: string[]): string => words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)).join(' ');
 
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
 

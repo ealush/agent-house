@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
-import { executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
+import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -301,6 +301,34 @@ test('Run on: refused, never moved — unknown, draining, away, outside its fold
     // A refusal that asked nobody isn't remembered: the same name works now.
     assert.equal((await launch({ requestId: 'while-draining' })).status, 201);
     assert.equal((await startedOn(far)).length, 1);
+  } finally {
+    await house.close();
+  }
+});
+
+test('`ah new --on`, its answer lost, says how to ask again: one session, its first message said once', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { hub, far, farProject, wire } = house;
+    wire.mute();
+    // Its words are only right if the line it prints quotes them.
+    const asked = ahCli(hub, ['new', 'shell', '--on', 'far', '--cwd', farProject, '--name', "it's lost", '--prompt', 'echo "said-$((40+2))"', '--json']);
+    await until(async () => far.tmux('list-windows', '-a').trim().split('\n').length > 1, 10_000, 'started there');
+    const lost = await asked;
+    assert.equal(lost.code, 1, lost.out);
+    const again = lost.err.match(/^ {2}(ah new .*--request-id [\w-]+)$/m)?.[1];
+    assert.ok(again, lost.err);
+    const away = await ahCli(hub, again);
+    assert.deepEqual([away.code, away.err.includes(again)], [1, true], away.err);
+
+    wire.mend();
+    const there = await until(async () => { const r = await ahCli(hub, again); return r.code === 0 && JSON.parse(r.out); }, 20_000, 'what became of it');
+    assert.equal((await ahCli(hub, again)).code, 0);
+    assert.deepEqual((await startedOn(far)).map((w: any) => [w.uid, w.title]), [[there.uid, "it's lost"]]);
+    const { id } = (await startedOn(far))[0];
+    const screen = () => far.tmux('capture-pane', '-p', '-S', '-', '-t', id);
+    await until(() => screen().includes('said-42'), 10_000, 'said');
+    assert.equal(screen().match(/^said-42$/gm)?.length, 1, screen());
   } finally {
     await house.close();
   }

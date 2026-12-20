@@ -81,6 +81,39 @@ test('handleMcpRequest initializes with listChanged, lists role-scoped tools, an
   assert.match((denied?.result as { content: Array<{ text: string }> }).content[0].text, /Forbidden/);
 });
 
+test('a spawn whose answer was lost is asked about by its requestId, and what it was told goes by the same id again', async () => {
+  let lost = true;
+  const { calls, api } = fakeApi({
+    'POST /api/windows': () => (lost ? { status: 504, data: { error: "mac hasn't said whether this started.", code: 'launch_uncertain' } } : { status: 201, data: { id: '@9', uid: 'ah-wrk00002' } }),
+    'POST /api/sessions/ah-wrk00002/send': () => ({ status: 200, data: { outcome: 'delivered' } }),
+  });
+  const ctx: McpContext = { role: 'chief', sessionUid: 'ah-chf00001', space: null, managedBy: null, api };
+  const spawn = async (more: object = {}) => {
+    const r = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_spawn', arguments: { preset: 'claude', cwd: '/srv/app', prompt: 'Fix the jump', ...more } } }, ctx);
+    const { content, isError } = r?.result as { content: Array<{ text: string }>; isError?: boolean };
+    return { text: content[0].text, isError };
+  };
+  const body = (path: string, n: number) => calls.filter((c) => c.method === 'POST' && c.path === path)[n].body as Record<string, unknown>;
+
+  const first = await spawn();
+  assert.equal(first.isError, true);
+  const { requestId } = body('/api/windows', 0);
+  assert.match(String(requestId), /^[\w-]{8,64}$/);
+  assert.ok(first.text.includes(String(requestId)) && first.text.includes('cwd "/srv/app"'), first.text);
+
+  lost = false;
+  for (let n = 0; n < 2; n++) {
+    const again = await spawn({ requestId });
+    assert.equal(JSON.parse(again.text).requestId, requestId);
+    assert.deepEqual(body('/api/windows', n + 1), body('/api/windows', 0), 'the same start');
+    assert.deepEqual(body('/api/sessions/ah-wrk00002/send', n), body('/api/sessions/ah-wrk00002/send', 0), 'the same message');
+  }
+  assert.match(String(body('/api/sessions/ah-wrk00002/send', 0).id), /^[\w-]{1,40}$/);
+  // Another start is another one, and so is what it's told.
+  assert.notEqual(JSON.parse((await spawn()).text).requestId, requestId);
+  assert.notEqual(body('/api/sessions/ah-wrk00002/send', 2).id, body('/api/sessions/ah-wrk00002/send', 0).id);
+});
+
 test('chief MCP calls hit the right API routes with Space defaults, priority mapping, and safe wakes', async () => {
   const { calls, api } = fakeApi({
     'GET /api/spaces/Launch/context': () => ({ status: 200, data: { markdown: '# Space: Launch\nReady' } }),

@@ -3,6 +3,7 @@
 // Pure functional core: zero I/O (tested directly with a mock McpApi).
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { firstMessageId, isUncertain } from './cliHelpers.ts';
 
 export type McpRole = 'chief' | 'worker' | 'reviewer' | 'default';
 
@@ -226,6 +227,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
         prompt: { type: 'string', description: 'Optional initial task prompt to send immediately after launch.' },
         worktree: { type: 'boolean', description: 'Explicitly isolate in a git worktree.' },
         muteAlerts: { type: 'boolean', description: 'Mute routine user alerts while Chief supervises (default: true).' },
+        requestId: { type: 'string', description: 'Only to ask again about a spawn whose answer was lost: the requestId it gave, with every other argument the same. It never starts a second one.' },
       },
     },
   },
@@ -681,10 +683,13 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         ...(ctx.sessionUid ? { managedBy: ctx.sessionUid } : {}),
         ...(space ? { space } : {}),
       };
+      const requestId = asStr(args.requestId) ?? randomUUID();
+      const noAnswer = (err: unknown): McpApiResult => ({ status: 504, data: { error: `ah didn't answer: ${(err as Error).message}`, code: 'answer_lost' } });
       const launchRes = await ctx.api.request('POST', '/api/windows', {
         preset,
         cwd: cwd ?? '~',
-        ...(hostId ? { placement: { hostId }, requestId: randomUUID() } : {}),
+        requestId,
+        ...(hostId ? { placement: { hostId } } : {}),
         ...(asStr(args.name) ? { label: asStr(args.name) } : {}),
         ...(space ? { space } : {}),
         ...(asStr(args.mode) ? { mode: asStr(args.mode) } : {}),
@@ -693,16 +698,20 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         ...(typeof args.worktree === 'boolean' ? { worktree: args.worktree } : {}),
         trust: true,
         supervision,
-      });
-      if (launchRes.status >= 400) return errText(apiError(launchRes));
+      }).catch(noAnswer);
+      if (launchRes.status >= 400) {
+        const why = apiError(launchRes);
+        if (!isUncertain((launchRes.data as { code?: unknown } | null)?.code)) return errText(why);
+        return errText(`${why}\nIt may have started. To find out, call session_spawn again with the same arguments, cwd ${JSON.stringify(cwd ?? '~')} and requestId ${JSON.stringify(requestId)}: that never starts a second one.`);
+      }
       const spawned = launchRes.data as { id?: string; uid?: string };
       let promptOutcome: unknown = null;
       const prompt = asStr(args.prompt);
       if (prompt && spawned.uid) {
-        const sendRes = await ctx.api.request('POST', `/api/sessions/${encodeURIComponent(spawned.uid)}/send`, { text: prompt, enter: true });
+        const sendRes = await ctx.api.request('POST', `/api/sessions/${encodeURIComponent(spawned.uid)}/send`, { text: prompt, enter: true, id: firstMessageId(requestId, prompt) }).catch(noAnswer);
         promptOutcome = sendRes.status < 400 ? sendRes.data : { error: apiError(sendRes) };
       }
-      return okText(JSON.stringify({ ...spawned, ...(promptOutcome ? { prompt: promptOutcome } : {}) }, null, 2));
+      return okText(JSON.stringify({ ...spawned, requestId, ...(promptOutcome ? { prompt: promptOutcome } : {}) }, null, 2));
     }
 
     case 'session_read': {
