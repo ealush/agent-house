@@ -304,6 +304,11 @@ export class Push {
     this.save(SUBS_FILE, [...this.devices.values()]);
   }
 
+  /** Once what it has been told is on disk (shutdown). */
+  async settled(): Promise<void> {
+    await this.writing;
+  }
+
   /**
    * Written whole or not at all, one write at a time (as apns.ts writes): a reader (this host
    * starting again, another host started beside it, a test's next host) never finds half a

@@ -487,6 +487,11 @@ export class Apns {
    */
   private writing: Promise<void> = Promise.resolve();
 
+  /** Once what it has been told is on disk (shutdown, tests). */
+  settled(): Promise<void> {
+    return this.writing;
+  }
+
   private persist() {
     this.write(this.file, [...this.devices.values()]);
   }

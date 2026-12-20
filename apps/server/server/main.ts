@@ -1272,6 +1272,8 @@ async function shutdown(sig: string) {
     // the first flush; a second round catches its write too.
     core.registry.flush();
     await core.registry.settled();
+    // Answered already, perhaps not on disk yet: a Space renamed or removed, a device registered.
+    await Promise.all([spaces.flushed(), apns.settled(), core.push.settled()]);
   })().catch((err) => console.error('shutdown drain failed:', err));
   await Promise.race([drain, new Promise((r) => setTimeout(r, 5000))]);
   process.exit(0);
