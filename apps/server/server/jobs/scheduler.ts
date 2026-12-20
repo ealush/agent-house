@@ -511,6 +511,24 @@ export class Scheduler {
     return this.db.jobRun.update({ where: { id: runId }, data: { ...data, updatedAt: now() } });
   }
 
+  /** Accepted, and not written down yet: run id → what to write. */
+  private unwritten = new Map<string, Delivery>();
+
+  /**
+   * What a run asked for was done. Not being able to write that down doesn't make it a failure
+   * (a retry would do it twice): it's written at a later pass.
+   */
+  private async accepted(run: RunRow, patch: Delivery): Promise<void> {
+    const d = { ...patch, acceptedAt: now(), unsureAt: undefined };
+    try {
+      await this.setRun(run.id, { error: null, deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), ...d }) });
+      this.unwritten.delete(run.id);
+    } catch (err) {
+      this.unwritten.set(run.id, d);
+      console.warn(`job run ${run.id} went through, and couldn't be written down yet:`, (err as Error).message);
+    }
+  }
+
   private async setDelivery(run: RunRow, patch: Delivery): Promise<RunRow> {
     return this.setRun(run.id, { deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), ...patch }) });
   }
@@ -566,7 +584,9 @@ export class Scheduler {
     // Not asked this time: still unsure if it was before, or if its session was started and only its
     // message wasn't sent (one that was never started is forgotten: no record of it is left).
     const before = d.unsureAt !== undefined || (askedOf(run)?.action.kind === 'launch' && !!run.sessionUid && !!this.deps.away?.(run.sessionUid));
-    const open = code === 'launch_uncertain' || code === 'host_lost' || (before && (code === 'host_unavailable' || code === 'session_moving'));
+    // Only an answer ends it. This ah failing to ask, or to read its own database, isn't one.
+    const answered = err instanceof JobError || (typeof (err as { status?: unknown }).status === 'number' && code !== 'host_unavailable' && code !== 'session_moving');
+    const open = code === 'launch_uncertain' || code === 'host_lost' || (before && !answered);
     if (!open) return false;
     await this.setDelivery(run, { unsureAt: now() });
     await this.setRun(runId, { error: (err as Error).message });
@@ -630,8 +650,7 @@ export class Scheduler {
       const uid = run.sessionUid ?? this.deps.freshUid();
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0 }) });
       await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
-      await this.setDelivery(run, { launchedAt: now(), acceptedAt: now(), queuedAt: now(), outcome: 'queued', unsureAt: undefined });
-      if (run.error) await this.setRun(run.id, { error: null });
+      await this.accepted(run, { launchedAt: now(), queuedAt: now(), outcome: 'queued' });
     } else {
       const { target: uid, text } = asked.action;
       const again = before.unsureAt !== undefined;
@@ -654,8 +673,7 @@ export class Scheduler {
         if (this.toldIdle.size > 1000) this.toldIdle.clear();
         this.toldIdle.set(told, { text, said, at: now() });
       }
-      await this.setDelivery(run, { acceptedAt: now(), unsureAt: undefined, outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
-      if (run.error) await this.setRun(run.id, { error: null });
+      await this.accepted(run, { outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
     }
   }
 
@@ -1060,6 +1078,11 @@ export class Scheduler {
     for (const run of await this.db.jobRun.findMany({ where: { state: 'running', owner: this.instance } })) {
       if (this.executing.has(run.id)) continue;
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
+      const late = this.unwritten.get(run.id);
+      if (late) {
+        await this.accepted(run, late);
+        continue;
+      }
       const unsureAt = parse<Delivery>(run.deliveryJson, {}).unsureAt;
       if (job && unsureAt !== undefined) {
         if (now() - unsureAt < ASK_AGAIN_SECONDS) continue;

@@ -879,7 +879,7 @@ test('scheduler: excludeRoles prevents two-Chief wake loops and skips waking a C
 test('scheduler: a start another machine never answered for is asked about as the same run, never started as a new one', async () => {
   const b = await bed();
   const asked: string[] = [];
-  let say: 'lost' | 'away' | 'never' | 'started' = 'lost';
+  let say: 'lost' | 'away' | 'broken' | 'never' | 'started' = 'lost';
   const error = (code: string) => Object.assign(new Error(`mac: ${code}`), { code });
   const real = b.deps.launch;
   b.deps.away = (uid) => b.sessions.has(uid);
@@ -887,6 +887,7 @@ test('scheduler: a start another machine never answered for is asked about as th
     asked.push(o.id);
     if (say === 'lost') throw error('launch_uncertain');
     if (say === 'away') throw error('host_unavailable');
+    if (say === 'broken') throw new Error('database is locked');
     if (say === 'never') { b.sessions.delete(o.uid); throw error('host_unavailable'); }
     return real(o);
   };
@@ -902,6 +903,9 @@ test('scheduler: a start another machine never answered for is asked about as th
   say = 'away';
   await later(run);
   assert.equal((await b.sched.run(run)).error, 'mac: host_unavailable', 'still away: still not known');
+  say = 'broken';
+  await later(run);
+  assert.equal((await b.sched.run(run)).state, 'running', 'this ah couldn’t ask: that’s no answer');
   say = 'started';
   await later(run);
   assert.deepEqual([(await b.sched.run(run)).state, (await b.sched.run(run)).error], ['succeeded', null]);
@@ -1024,4 +1028,30 @@ test('scheduler: a job edited while the session it started is at work is still s
   await b.settle();
   const r = await b.sched.run(run);
   assert.deepEqual([r.state, r.outcome.reply, b.launched.length], ['succeeded', 'All good', 1]);
+});
+
+test('scheduler: what was done and couldn’t be written down is written later, not done again', async () => {
+  const b = await bed();
+  let locked = false;
+  const self = b.sched as unknown as { setRun: (id: string, data: { deliveryJson?: string }) => Promise<unknown> };
+  const real = self.setRun.bind(b.sched);
+  // Only the note that it was accepted is refused, so a failure could be written.
+  self.setRun = async (id, data) => { if (locked && data.deliveryJson?.includes('"acceptedAt"')) throw new Error('database is locked'); return real(id, data); };
+  b.sessions.set('A', { uid: 'A', status: 'idle', queue: [], transcript: [] });
+  const runs: string[] = [];
+  const warn = console.warn;
+  console.warn = () => {};
+  for (const action of [launchAction, { kind: 'send', target: 'A', text: 'Only once' }]) {
+    locked = true;
+    const job = await b.sched.create({ name: 'n', action, trigger: { kind: 'manual' }, policy: { retries: 3, backoffSeconds: 0 }, createdBy: 't' });
+    runs.push((await b.sched.runNow(job.id)).id);
+    await b.settle();
+    assert.equal((await b.sched.run(runs.at(-1)!)).state, 'running');
+    locked = false;
+    await b.settle();
+    assert.equal((await b.sched.get(job.id)).runs.length, 1);
+  }
+  console.warn = warn;
+  assert.deepEqual(await Promise.all(runs.map(async (r) => (await b.sched.run(r)).state)), ['succeeded', 'succeeded']);
+  assert.deepEqual([b.launched.length, b.sent.map((x) => x.text)], [1, [launchAction.prompt, 'Only once']]);
 });
