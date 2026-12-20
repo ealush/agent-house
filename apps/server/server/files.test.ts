@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType } from './files.ts';
+import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
 
 // Tests browse under the system temp dir; nothing else is a root.
 setRoots([tmpdir()]);
@@ -106,4 +108,19 @@ test('mediaType knows pictures, video and sound by extension, nothing else', () 
   assert.equal(mediaType('/a/b.png'), 'image/png');
   assert.equal(mediaType('/a/b.m4a'), 'audio/mp4');
   for (const path of ['/a/b.svg', '/a/b.html', '/a/b', '/a/.mp4rc']) assert.equal(mediaType(path), null, path);
+});
+
+test('a file is served whatever it’s called', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
+  const name = 'スクリーンショット "1".txt';
+  await writeFile(join(dir, name), 'seen');
+  const server = createServer((_req, res) => void sendFile(res, join(dir, name), true).catch((err) => res.headersSent || res.writeHead(500).end(String(err))));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    assert.equal(await r.text(), 'seen');
+    assert.equal(decodeURIComponent(/filename\*=UTF-8''(\S+)/.exec(r.headers.get('content-disposition')!)![1]), name);
+  } finally {
+    server.close();
+  }
 });

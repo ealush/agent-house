@@ -16,8 +16,8 @@ import { answerOf, fingerprint, NotAsked, type Launches, type LaunchRow } from '
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
-import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
-import { joinSockets, toResponse } from './pipe.ts';
+import { ALIAS_BASE, aliasOf, asked, hostRoute, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
+import { deliver, joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
@@ -636,6 +636,55 @@ export class Elsewhere {
     // A window in the answer is this session's. (What it made is named as it's made.)
     send(res, reply.status, !op.makes && b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
+  }
+
+  /**
+   * Answers a request of yours about a joined host itself (`?host=<id>`): its files, for now. False
+   * when it names this machine, or none. What isn't asked of hosts is refused: never done here instead.
+   */
+  async atHost(req: IncomingMessage, res: ServerResponse, url: URL, path: string, track: (conn: { close: () => void }) => () => void): Promise<boolean> {
+    const id = url.searchParams.get('host');
+    if (id === null) return false;
+    const host = this.d.hosts.get(id);
+    if (!host || host.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
+    const { method = 'GET' } = req;
+    const r = hostRoute(method, path);
+    if (host.kind === 'local') return false;
+    if (!r) throw new HttpError(501, `${host.name} can't be asked that from here`, 'unsupported_on_host');
+    // A session reads and writes files on its own machine.
+    if (req.headers['x-ah-session'] !== undefined) throw new HttpError(403, "a session can't use another machine's files", 'upward_control_denied');
+    if (!this.d.links.online(id)) throw new HostError(503, `${host.name} is unavailable.`, 'host_unavailable');
+    const query = new URLSearchParams(url.searchParams);
+    query.delete('host');
+    const args = { method, path, query: query.toString() };
+    const note = (status: number) => r.audit && this.d.audit(req, r.audit, { host: id, status, path: (query.get('path') ?? query.get('dir') ?? query.get('name') ?? '').slice(0, 1024) });
+    if (!r.stream) {
+      const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
+      const reply = await this.d.links.call(id, 'host', { ...args, body }, 60_000);
+      note(reply.status);
+      send(res, reply.status, reply.body);
+      return true;
+    }
+    let far: WebSocket | null = null;
+    let out = false;
+    const untrack = track({ close: () => ((out = true), far?.terminate()) });
+    try {
+      const size = Number(req.headers['content-length']);
+      const got = await this.d.links.stream(id, { kind: 'host', ...args, ...(r.stream === 'in' ? (Number.isSafeInteger(size) && req.headers['content-length'] ? { size } : {}) : { range: req.headers.range ?? null }) });
+      if ('refused' in got) return send(res, got.refused.status, got.refused.body), true;
+      far = got.ws;
+      if (out || req.destroyed) far.terminate();
+      if (r.stream === 'out') return await toResponse(far, res), true;
+      // Hung up on: what was sent so far is dropped there.
+      req.on('close', () => !req.complete && far?.terminate());
+      const said = await deliver(req, far).catch(() => null);
+      if (!said) throw new HostError(504, `${host.name} stopped answering`, 'host_lost');
+      note(said.status);
+      send(res, said.status, said.body);
+      return true;
+    } finally {
+      untrack();
+    }
   }
 
   /** One of its operations, asked by the hub itself (moving it). */

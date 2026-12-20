@@ -2,18 +2,16 @@
 // joined host's, asked of it over its connection. Files cross on sockets of their own, at the
 // pace of whoever writes them down, and are checked there against the hash the source gave.
 import { createReadStream } from 'node:fs';
-import { PassThrough, type Readable } from 'node:stream';
 import { WebSocket } from 'ws';
 import { DomainError } from '../errors.ts';
 import type { Manifest, Preflight } from '../migrate/manifest.ts';
 import { HOUSE, type MigrationService } from '../migrate/service.ts';
 import type { HostLinks } from './hub.ts';
 import type { End } from './move.ts';
+import { deliver, drawn, pour } from './pipe.ts';
 import type { Op } from './runner.ts';
-import { parseAnswer } from './protocol.ts';
 import { HostError } from './store.ts';
 
-const HIGH = 2 * 1024 * 1024;
 /** As long as hashing and copying a long conversation takes on a slow disk. */
 const STEP_MS = 120_000;
 
@@ -32,38 +30,6 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     undo: async (id) => void (await s.rollback(id)),
     leave: (_uid, harness, harnessId, copy) => s.putAway(harness, harnessId, copy),
   };
-}
-
-/** Its bytes to a socket, no faster than they're taken. Closes 1000 when that was all. */
-async function pour(from: Readable, ws: WebSocket): Promise<void> {
-  for await (const chunk of from) {
-    if (ws.readyState !== WebSocket.OPEN) throw new HostError(504, 'the connection was lost', 'host_lost');
-    ws.send(chunk as Buffer);
-    while (ws.bufferedAmount > HIGH && ws.readyState === WebSocket.OPEN) await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
-/** What a socket carries, as a stream: whole when it closes with 1000, an error otherwise. `last`: a text frame that ends it. */
-function drawn(ws: WebSocket, last = false): Readable {
-  const out = new PassThrough();
-  let whole = false;
-  ws.on('message', (d, binary) => {
-    if (!binary) return void (last && ((whole = true), out.end()));
-    if (!out.write(d as Buffer)) {
-      ws.pause();
-      out.once('drain', () => ws.resume());
-    }
-  });
-  ws.on('close', (code) => {
-    if (whole) return;
-    if (code === 1000 && !last) out.end();
-    else out.destroy(new HostError(504, 'the connection was lost', 'host_lost'));
-  });
-  ws.on('error', () => {});
-  out.on('error', () => {});
-  if (ws.readyState === WebSocket.OPEN) ws.resume();
-  else out.destroy(new HostError(504, 'the connection was lost', 'host_lost'));
-  return out;
 }
 
 export function farEnd(name: string, hostId: string, links: HostLinks): End {
@@ -91,16 +57,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     receive: async (m, cwd) => void (await ask('receive', { manifest: m, cwd })),
     stage: async (id, f, body) => {
       const ws = await socket({ dir: 'in', id, file: f.name, sha256: f.sha256 });
-      const said = new Promise<string | null>((resolve) => {
-        ws.on('message', (d, binary) => !binary && resolve(d.toString()));
-        ws.on('close', () => resolve(null));
-      });
-      ws.resume();
-      await pour(body, ws);
-      ws.send('end');
-      const answer = await said;
-      ws.terminate();
-      const r = answer === null ? null : parseAnswer(answer);
+      const r = await deliver(body, ws);
       if (!r) throw new HostError(504, `${name} stopped answering`, 'host_lost');
       if (r.status !== 200) throw refusal(r);
     },

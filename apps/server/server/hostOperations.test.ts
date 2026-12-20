@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aliasOf, asked, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
+import { aliasOf, asked, hostRoute, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
 import { negotiate, parseHello, parseInventory } from './hosts/protocol.ts';
 import { within } from './hosts/execute.ts';
 import { fingerprint } from './hosts/launches.ts';
@@ -78,4 +78,9 @@ test('a session starts inside the folders given, links followed', async () => {
 test('the same request is the same whatever order its fields came in', () => {
   assert.equal(fingerprint({ a: 1, b: { c: 2, d: 3 }, requestId: 'x' }), fingerprint({ b: { d: 3, c: 2 }, a: 1, requestId: 'y' }));
   assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
+});
+
+test('what can be asked of another machine itself is the list', () => {
+  for (const [m, p] of [['GET', '/api/fs/list'], ['GET', '/api/fs/media'], ['POST', '/api/upload']] as const) assert.ok(hostRoute(m, p), `${m} ${p}`);
+  for (const [m, p] of [['POST', '/api/fs/list'], ['GET', '/api/fs/list/../../env'], ['GET', '/api/env'], ['POST', '/api/windows'], ['POST', '/api/system/restart'], ['GET', '/api/state'], ['POST', '/api/hosts/pair'], ['GET', '/api/checkouts/ck-1/../../env'], ['POST', '/api/interruptions/restore']] as const) assert.equal(hostRoute(m, p), null, `${m} ${p}`);
 });
