@@ -611,8 +611,11 @@ export class Scheduler {
     const trigger = parse<Trigger>(job.triggerJson, { kind: 'manual' }).kind;
     if ((err as { code?: string }).code !== 'host_unavailable' || trigger === 'cron' || trigger === 'every') return false;
     if (now() - run.createdAt > (parse<Policy>(job.policyJson, {}).timeoutSeconds ?? 6 * 3600)) return false;
-    // As before it was looked at: whether its session is at work, or at a prompt, is asked again.
-    const { count } = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'running' }, data: { state: 'eligible', owner: null, scheduledFor: now() + HOLD_SECONDS, deliveryJson: run.deliveryJson, sessionUid: run.sessionUid, error: (err as Error).message, updatedAt: now() } });
+    // As before it was looked at (whether its session is at work, or at a prompt, is asked again),
+    // and asking for what it asked: what the job says by then is for its next run.
+    const asked = askedOf(await this.db.jobRun.findUniqueOrThrow({ where: { id: run.id } }));
+    const deliveryJson = JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), ...(asked ? { asked } : {}) });
+    const { count } = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'running' }, data: { state: 'eligible', owner: null, scheduledFor: now() + HOLD_SECONDS, deliveryJson, sessionUid: run.sessionUid, error: (err as Error).message, updatedAt: now() } });
     return count > 0;
   }
 

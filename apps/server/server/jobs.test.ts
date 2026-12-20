@@ -1168,12 +1168,18 @@ test('scheduler: what a Chief is to be told while its machine is away is told on
   const run = async () => (await b.sched.get(wake.id)).lastRun!;
   assert.deepEqual([(await run()).state, (await run()).error], ['eligible', 'mac is unavailable. Nothing was sent.']);
   const soon = async () => void (await b.db.jobRun.updateMany({ data: { scheduledFor: 1 } }));
+  // Changed while it waits: that's for its next run (found in review: it went to the new session, in the new words).
+  const told = await b.sched.create({ name: 'Tells', action: { kind: 'send', target: 'chief', text: 'Original' }, trigger: { kind: 'manual' }, createdBy: 't' });
+  await b.sched.runNow(told.id);
+  await b.settle();
+  assert.equal((await b.sched.get(told.id)).lastRun!.state, 'eligible');
+  await b.sched.update(told.id, { action: { kind: 'send', target: 'worker', text: 'Next' } });
   away = false;
   const at = (await run()).scheduledFor - Math.floor(Date.now() / 1000);
   assert.ok(at > 5, 'not asked of it all the time');
   await soon();
   await b.settle();
-  assert.deepEqual([(await run()).state, b.sent.map((x) => x.text)], ['succeeded', ['worker ended']]);
+  assert.deepEqual([(await run()).state, b.sent.map((x) => `${x.uid}: ${x.text}`).sort()], ['succeeded', ['chief: Original', 'chief: worker ended']]);
 
   // A schedule's is for its time: the next one comes.
   away = true;
