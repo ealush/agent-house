@@ -107,7 +107,8 @@ enum SpacePortalLogic {
         }
     }
 
-    /// Resolve a Space's absolute folder path on its host from Space metadata, live rows, or history.
+    /// Resolve a Space's absolute folder path on its host from Space metadata, live rows, or history
+    /// (never a session's on a joined machine: its folder is there).
     static func resolveSpacePath(
         project: InboxProject,
         space: SpaceDTO?,
@@ -116,10 +117,10 @@ enum SpacePortalLogic {
         home: String?
     ) -> String? {
         if let raw = space?.path, let expanded = expandSpacePath(raw, home: home) { return expanded }
-        if let row = rows.first(where: { project.holds($0) }), !row.dto.projectPath.isEmpty {
+        if let row = rows.first(where: { project.holds($0) && $0.dto.host == nil }), !row.dto.projectPath.isEmpty {
             return expandSpacePath(row.dto.projectPath, home: home)
         }
-        if let item = history.first(where: { project.holds($0) }), !item.dto.cwd.isEmpty {
+        if let item = history.first(where: { project.holds($0) && $0.dto.host == nil }), !item.dto.cwd.isEmpty {
             return expandSpacePath(item.dto.cwd, home: home)
         }
         return nil

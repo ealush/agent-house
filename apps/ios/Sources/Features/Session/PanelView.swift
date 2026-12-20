@@ -13,7 +13,8 @@ struct PanelView: View {
         switch panel {
         case .terminal: AttachedTerminalPanel(session: session, scene: scene)
         case .diff: DiffPanel(model: DiffModel(api: session.api, uid: session.ref), session: session, scene: scene)
-        case .files: FilesPanel(model: FilesModel(api: session.api), session: session, scene: scene)
+        // Made again when the session moves: the other machine's folders.
+        case .files: FilesPanel(model: FilesModel(api: session.filesAPI), session: session, scene: scene).id(session.reach.machine?.id)
         case .chat: ChatPanel(model: SideChatModel(api: session.api, uid: session.ref), session: session, scene: scene)
         case .queue: QueuePanel(session: session)
         case .snapshots: SnapshotsPanel(model: SnapshotsModel(api: session.api, uid: session.ref), session: session, scene: scene)

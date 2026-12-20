@@ -58,7 +58,7 @@ enum SwitcherSearch {
         return rows
             .filter { row in
                 let d = row.dto
-                return (has(d.agent ?? d.command, query.host) || has(row.host, query.host)) && has(d.status.rawValue, query.status)
+                return (has(d.agent ?? d.command, query.host) || has(row.host, query.host) || (d.host != nil && has(d.host?.name, query.host))) && has(d.status.rawValue, query.status)
                     && has(d.project, query.project) && has(d.model, query.model)
             }
             .compactMap { row -> (SessionRow, Double)? in
@@ -76,7 +76,7 @@ enum SwitcherSearch {
         if let status = query.status, !"ended saved".contains(status) { return [] }
         return rows
             .filter { row in
-                (has(row.dto.harness, query.host) || has(row.host, query.host)) && has(row.dto.project, query.project) && has(row.dto.model, query.model)
+                (has(row.dto.harness, query.host) || has(row.host, query.host) || (row.dto.host != nil && has(row.dto.host?.name, query.host))) && has(row.dto.project, query.project) && has(row.dto.model, query.model)
             }
             .compactMap { row -> (HistoryRow, Double)? in
                 let score = CommandMatcher.fuzzy(query.text, "\(row.dto.title) \(row.dto.project) \(row.dto.harness)")

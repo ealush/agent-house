@@ -13,7 +13,9 @@ final class UsageModel {
         var title: String { "\(rawValue) Days" }
     }
 
-    let api: APIClient
+    private(set) var api: APIClient
+    /// The joined machine whose agents these are; nil: the host's own.
+    var machine: String? { api.machine }
     var period = Period.month
     private(set) var byDay: UsageReportDTO?
     private(set) var byModel: UsageReportDTO?
@@ -27,8 +29,17 @@ final class UsageModel {
 
     init(api: APIClient) { self.api = api }
 
+    /// Another machine's numbers: the last one's go first.
+    func show(_ machine: String?) {
+        guard machine != self.machine else { return }
+        api = api.on(machine)
+        (byDay, byModel, byProvider, bySession, limits, error) = (nil, nil, nil, nil, nil, nil)
+        loaded = false
+    }
+
     /// The period's reports and the limits, together.
     func load() async {
+        let asked = machine
         let from = Self.day(period.rawValue - 1)
         do {
             let reports = try await settled { [api] in
@@ -39,6 +50,7 @@ final class UsageModel {
                 async let l = api.usageLimits()
                 return try await (d, m, p, s, l)
             }
+            guard asked == machine else { return }
             byDay = reports.0
             byModel = reports.1
             byProvider = reports.2
@@ -47,7 +59,7 @@ final class UsageModel {
             error = nil
             loaded = true
         } catch {
-            if let shown = APIError.shown(error) { self.error = shown }
+            if asked == machine, let shown = APIError.shown(error) { self.error = shown }
         }
     }
 

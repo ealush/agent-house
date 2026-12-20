@@ -2756,7 +2756,7 @@ struct AttachmentTiles: View {
                             } else if let kept = Self.drawn(file) {
                                 // Back in the box (Edit on a message): the picture or the video's
                                 // frame, from the host.
-                                KeptPicture(attachment: kept, side: 64)
+                                KeptPicture(attachment: kept, side: 64, place: hostFiles?.place ?? "")
                             } else {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Image(systemName: "doc.fill").font(.ah(.title3)).foregroundStyle(theme.muted)

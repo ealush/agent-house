@@ -160,7 +160,7 @@ enum SessionMentions {
 @MainActor
 @Observable
 final class MentionFiles {
-    typealias List = @Sendable (String) async throws -> [FsEntry]
+    typealias List = @Sendable (HostPath) async throws -> [FsEntry]
 
     private struct Folder {
         var at: Date
@@ -170,12 +170,15 @@ final class MentionFiles {
     @ObservationIgnored private let list: List
     @ObservationIgnored private let keep: TimeInterval
     @ObservationIgnored private let now: @Sendable () -> Date
-    private var folders: [String: Folder] = [:]
+    private var folders: [HostPath: Folder] = [:]
     /// Being listed now. Not observed: asking happens while a view draws, which must not change
     /// what it reads; only the answer, when it comes, does.
-    @ObservationIgnored private var asking: Set<String> = []
+    @ObservationIgnored private var asking: Set<HostPath> = []
+    @ObservationIgnored private let reach: @MainActor () -> MachineReach
 
-    init(keep: TimeInterval = 20, now: @escaping @Sendable () -> Date = Date.init, list: @escaping List) {
+    /// `reach`: the machine the files are on now, and whether the host lists folders there.
+    init(keep: TimeInterval = 20, now: @escaping @Sendable () -> Date = Date.init, reach: @escaping @MainActor () -> MachineReach = { .here }, list: @escaping List) {
+        self.reach = reach
         self.list = list
         self.keep = keep
         self.now = now
@@ -185,9 +188,11 @@ final class MentionFiles {
     /// answer past its time still stands while the folder is listed again.
     func exists(_ path: String) -> Bool? {
         let (dir, name) = Self.split(path)
-        guard !name.isEmpty else { return false }
-        let folder = folders[dir]
-        if folder.map({ now().timeIntervalSince($0.at) >= keep }) ?? true { look(in: dir) }
+        let reach = reach()
+        guard !name.isEmpty, reach.files else { return false }
+        let place = HostPath(machine: reach.machine?.id, path: dir)
+        let folder = folders[place]
+        if folder.map({ now().timeIntervalSince($0.at) >= keep }) ?? true { look(in: place) }
         return folder?.names.contains(name)
     }
 
@@ -199,7 +204,7 @@ final class MentionFiles {
 
     /// Lists a folder once until it answers. One that can't be listed (missing, outside the
     /// browsable roots) has nothing to open; a failed refresh keeps what was known.
-    private func look(in dir: String) {
+    private func look(in dir: HostPath) {
         guard asking.insert(dir).inserted else { return }
         Task { [list, weak self] in
             let names = (try? await list(dir)).map { Set($0.filter { $0.type == .file }.map(\.name)) }

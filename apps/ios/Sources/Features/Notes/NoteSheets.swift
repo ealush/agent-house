@@ -64,11 +64,11 @@ struct NoteSendSheet: View {
     private var destinations: [NoteHandoff.Destination] {
         guard let hub = scene.hub else { return [] }
         let live = scene.sidebarOrder.filter { $0.dto.agent != nil }.map {
-            NoteHandoff.Destination(key: $0.key, ref: $0.dto.uid, title: $0.title, host: $0.isLocal ? nil : $0.host, live: true)
+            NoteHandoff.Destination(key: $0.key, ref: $0.dto.uid, title: $0.title, host: $0.isLocal ? nil : $0.host, live: true, reach: hub.reach($0))
         }
         guard !insert else { return live }
         let ended = hub.history.filter { $0.dto.harness != "shell" }.prefix(12).map {
-            NoteHandoff.Destination(key: $0.id, ref: $0.dto.ref, title: $0.dto.title, host: $0.isLocal ? nil : $0.host, live: false)
+            NoteHandoff.Destination(key: $0.id, ref: $0.dto.ref, title: $0.dto.title, host: $0.isLocal ? nil : $0.host, live: false, reach: hub.reach($0))
         }
         return live + ended
     }
@@ -172,7 +172,7 @@ struct NoteSendSheet: View {
     private func detail(_ d: NoteHandoff.Destination) -> String {
         var parts: [String] = []
         if let row = scene.hub?.row(d.key) { parts.append(row.word.rawValue); parts.append(row.dto.project) } else { parts.append("Ended: resumes to take it") }
-        if let host = d.host { parts.append(host) }
+        if let host = d.reach.machine?.name ?? d.host { parts.append(host) }
         if !reachable(d) { parts.append("offline") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }

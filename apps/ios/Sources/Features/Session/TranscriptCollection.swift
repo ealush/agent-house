@@ -658,7 +658,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     // MARK: Content
 
     func applyEnvironment(theme: Theme, hostFiles: HostFiles?, reduceMotion: Bool) {
-        if self.theme != theme || self.reduceMotion != reduceMotion {
+        if self.theme != theme || self.reduceMotion != reduceMotion || self.hostFiles?.place != hostFiles?.place || self.hostFiles?.away != hostFiles?.away {
             globalVersion &+= 1
         }
         self.theme = theme
@@ -1055,7 +1055,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         case "c":
             UIPasteboard.general.string = content.blocks[current].text
             scene.toast("Copied the message")
-        case "r":
+        case "r" where session.reach.actions:
             session.restoreRequest = content.blocks[current].text
             session.panel = .snapshots
         case .escape:

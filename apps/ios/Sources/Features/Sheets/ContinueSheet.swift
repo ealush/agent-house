@@ -15,6 +15,7 @@ struct ContinueSheet: View {
                 source: .init(ref: session.ref, title: session.title, agent: agent, host: hostParam),
                 api: session.api,
                 presets: hub.presets(host: hostParam),
+                on: hub.machine(of: session),
                 preset: preset))
         } else {
             HandoffContinue(scene: scene, session: session, preset: preset)

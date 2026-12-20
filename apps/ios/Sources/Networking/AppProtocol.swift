@@ -22,7 +22,7 @@ enum AppProtocol {
         "jobs": 1,
         "logging": 1,
         "media": 1,
-        "multiHostExecution": 4,
+        "multiHostExecution": 9,
         "notes": 2,
         "portable": 1,
         "relaunchInterrupt": 1,

@@ -22,6 +22,8 @@ Any 401 or 4401 signs the account out across windows (fail closed); nothing is r
 
 The protocol has no sequence numbers, so every reconnect starts from a full snapshot; no send, approval or keystroke is ever replayed on reconnect.
 
+A machine joined to the host is asked through the host too, but not under a path of its own: a session’s routes find it by the uid, and the file, usage, agent, worktree and checkout routes take `?host=<machine id>` (`APIClient.on(_:)`). A route that isn’t asked of machines refuses that (`unsupported_on_host`); it’s never done on the host instead.
+
 ## Feed and terminal
 
 - `FeedStream`: the transcript snapshot then appends over SSE, older pages on demand, a sealed cached page painted first (never over live data).

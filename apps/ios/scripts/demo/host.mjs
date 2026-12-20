@@ -467,7 +467,7 @@ if (process.env.DEMO_MACHINE === '1') {
   const joined = await joinCli(its, [`http://127.0.0.1:${ah.port}`, await pairCode(ah), '--name', 'studio', '--root', join(its, 'files')]);
   if (!joined.ok) throw new Error(`studio didn't join: ${joined.out}`);
   for (const profile of ['.zprofile', '.zshrc', '.bash_profile', '.bashrc']) writeFileSync(join(its, 'home', profile), readFileSync(join(dir, 'home', profile)));
-  studio = await startAh({ idleAfter: 2, auth: { mode: 'off' } }, its, { tmux: false });
+  studio = await startAh({ idleAfter: 2, files: { roots: [join(its, 'files'), join(its, 'cache', 'ah', 'uploads')] }, auth: { mode: 'off' } }, its, { tmux: false });
   let there;
   for (let i = 0; i < 40 && !there?.online; i++) (await wait(250), (there = await hostNamed(ah, 'studio')));
   if (!there?.online) throw new Error("studio didn't connect");

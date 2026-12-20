@@ -83,10 +83,13 @@ struct JobLaunchDTO: Codable, Equatable, Sendable {
     var effort: String?
     var mode: String?
     var worktree: Bool?
+    /// The joined machine it starts on (`multiHostExecution` 8); nil: the host itself.
+    var hostId: String?
 
-    private enum CodingKeys: String, CodingKey { case kind, preset, cwd, prompt, name, model, effort, mode, worktree }
+    private enum CodingKeys: String, CodingKey { case kind, preset, cwd, prompt, name, model, effort, mode, worktree, hostId }
 
-    init(preset: String, cwd: String, prompt: String, name: String? = nil, model: String? = nil, effort: String? = nil, mode: String? = nil, worktree: Bool? = nil) {
+    init(preset: String, cwd: String, prompt: String, name: String? = nil, model: String? = nil, effort: String? = nil, mode: String? = nil, worktree: Bool? = nil, hostId: String? = nil) {
+        self.hostId = hostId
         self.preset = preset
         self.cwd = cwd
         self.prompt = prompt
@@ -107,6 +110,7 @@ struct JobLaunchDTO: Codable, Equatable, Sendable {
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         worktree = try c.decodeIfPresent(Bool.self, forKey: .worktree)
+        hostId = try c.decodeIfPresent(String.self, forKey: .hostId)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -120,6 +124,7 @@ struct JobLaunchDTO: Codable, Equatable, Sendable {
         try c.encodeIfPresent(effort, forKey: .effort)
         try c.encodeIfPresent(mode, forKey: .mode)
         try c.encodeIfPresent(worktree, forKey: .worktree)
+        try c.encodeIfPresent(hostId, forKey: .hostId)
     }
 }
 

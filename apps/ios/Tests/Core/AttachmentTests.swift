@@ -118,8 +118,8 @@ private final class Shares: @unchecked Sendable {
     #expect(first == again)
     #expect(first.lastPathComponent == "shot.png")
     #expect(await host.fetched == [upload])
-    #expect(store.sizes[upload] == 10)
-    #expect(store.progress.isEmpty)
+    #expect(store.size(of: upload) == 10)
+    #expect(store.progress(of: upload) == nil)
 }
 
 @MainActor
@@ -139,7 +139,7 @@ private final class Shares: @unchecked Sendable {
     let host = FileHost([upload: tenBytes])
     let store = HostFileStore(api: client(host), folder: scratch())
     #expect(await store.local(upload, atMost: 4) == nil)
-    #expect(store.sizes[upload] == 10)
+    #expect(store.size(of: upload) == 10)
     // Known to be too big: not asked for again just for a thumbnail.
     #expect(await store.local(upload, atMost: 4) == nil)
     #expect(await host.fetched.count == 1)

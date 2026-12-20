@@ -117,6 +117,17 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     #expect(nightly.timeoutMinutes == 60 && nightly.notify)
 }
 
+@Test func aJobOnAnotherMachineStaysThereWhenEdited() throws {
+    let job = JobDTO(id: "jb-9", name: "Nightly", action: .launch(JobLaunchDTO(preset: "claude", cwd: "~/tides", prompt: "Run the tests", hostId: "h-mac")), trigger: .manual)
+    var draft = try #require(JobDraft(job))
+    draft.prompt = "Run the slow tests"
+    let sent = String(decoding: try JSONEncoder().encode(draft.request()), as: UTF8.self)
+    #expect(sent.contains(#""hostId":"h-mac""#), "saved without its machine, it would start on the host")
+    draft.machine = nil
+    #expect(!String(decoding: try JSONEncoder().encode(draft.request()), as: UTF8.self).contains("hostId"), "an older host is never asked for one")
+    #expect(JobsModel.actionWords(job.action, presets: []) == "Starts claude on another machine")
+}
+
 @Test func theFormSaysWhatsMissing() {
     var draft = JobDraft(preset: "claude", cwd: "~/code/orbit")
     #expect(draft.missing == "Say what to ask the agent.")

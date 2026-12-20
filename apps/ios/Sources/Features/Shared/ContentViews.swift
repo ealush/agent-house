@@ -5,6 +5,10 @@ import UIKit
 /// Loads a file from the host through the authenticated file API (images in messages and
 /// widgets, previews). Absent outside a signed-in session.
 struct HostFiles: Sendable {
+    /// Where they are (`APIClient.place`): pictures are kept by it and their path.
+    var place = ""
+    /// They're on a machine the host can't read them from: no file is linked, and no picture shown.
+    var away = false
     let load: @Sendable (String) async -> Data?
     /// Opens a host path (a link to a file, an attachment) or a picture that came inline: Quick
     /// Look in the app, once it's here. None where nothing opens (a review's pictures).
@@ -120,7 +124,7 @@ struct MarkdownView: View {
     }
 
     var body: some View {
-        let blocks = linkingReviews(linkingPulls(linkingSessions(linkingMentions(self.blocks))))
+        let blocks = linkingReviews(linkingPulls(linkingSessions(linkingFiles(self.blocks))))
         // The linking changes words, never which blocks there are.
         let sources = quotesBlocks ? source.map(Markdown.rememberedSources).flatMap { $0.count == blocks.count ? $0 : nil } : nil
         // Each block at the side its own words start from (`Bidi`): a Hebrew paragraph at the
@@ -190,6 +194,10 @@ extension MarkdownView {
             defer { if case .prose(let prose) = run { at += prose.count } else { at += 1 } }
             return (run, at)
         }
+    }
+
+    private func linkingFiles(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        hostFiles?.away == true ? Markdown.withoutFileLinks(blocks) : linkingMentions(blocks)
     }
 
     /// "@path" naming a file that's there: a link that opens it (looked up as it's drawn, drawn
@@ -938,6 +946,25 @@ struct HostImage: View {
     /// taller (a table's cell, whose row took the whole of `maxHeight` around a wide picture).
     var maxWidth: CGFloat?
     @Environment(\.hostFiles) private var hostFiles
+
+    var body: some View {
+        if hostFiles?.away == true, case .hostFile = WidgetModel.imageSource(source) {
+            if !alt.isEmpty { Text(alt).font(.ah(.caption)).foregroundStyle(.secondary) }
+        } else {
+            let key = PictureKey.of(source, in: hostFiles?.place ?? "")
+            PlacedImage(source: source, key: key, alt: alt, maxHeight: maxHeight, maxWidth: maxWidth).id(key)
+        }
+    }
+}
+
+private struct PlacedImage: View {
+    let source: String
+    /// What it's kept under (`PictureKey`).
+    let key: String
+    let alt: String
+    let maxHeight: CGFloat
+    let maxWidth: CGFloat?
+    @Environment(\.hostFiles) private var hostFiles
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @State private var image: UIImage?
@@ -947,14 +974,15 @@ struct HostImage: View {
 
     /// Drawn again (a row laid out anew), it starts as it last ended: the picture, or the line
     /// saying it isn't there. Started over as loading, its row changed height and back.
-    init(source: String, alt: String = "", maxHeight: CGFloat = 360, maxWidth: CGFloat? = nil) {
+    init(source: String, key: String, alt: String, maxHeight: CGFloat, maxWidth: CGFloat?) {
         self.source = source
+        self.key = key
         self.alt = alt
         self.maxHeight = maxHeight
         self.maxWidth = maxWidth
-        _image = State(initialValue: Self.shown.object(forKey: source as NSString))
-        _failed = State(initialValue: Self.missedLately(source))
-        _asked = State(initialValue: Self.askedFor.contains(source))
+        _image = State(initialValue: Self.shown.object(forKey: key as NSString))
+        _failed = State(initialValue: Self.missedLately(key))
+        _asked = State(initialValue: Self.askedFor.contains(key))
     }
 
     /// The web address of a remote picture (read without decoding an inline one's data).
@@ -989,7 +1017,7 @@ struct HostImage: View {
                 // Named, not fetched: a tap asks for it.
                 Button {
                     Haptics.tap()
-                    Self.askedFor.insert(source)
+                    Self.askedFor.insert(key)
                     asked = true
                 } label: {
                     HStack(spacing: 10) {
@@ -1043,16 +1071,16 @@ struct HostImage: View {
     /// was out of reach may be back).
     @MainActor private static var missing: [String: Date] = [:]
 
-    @MainActor private static func missedLately(_ source: String) -> Bool {
-        missing[source].map { Date.now.timeIntervalSince($0) < 60 } ?? false
+    @MainActor private static func missedLately(_ key: String) -> Bool {
+        missing[key].map { Date.now.timeIntervalSince($0) < 60 } ?? false
     }
 
     private func load() async {
-        if let seen = Self.shown.object(forKey: source as NSString) {
+        if let seen = Self.shown.object(forKey: key as NSString) {
             image = seen
             return
         }
-        guard !Self.missedLately(source), remote == nil || asked else { return }
+        guard !Self.missedLately(key), remote == nil || asked else { return }
         // A picture the agent drew comes inline, megabytes of base64: read off the main thread.
         let found = await Task.detached(priority: .userInitiated) { [source] in WidgetModel.imageSource(source) }.value
         let data: Data? = switch found {
@@ -1063,11 +1091,11 @@ struct HostImage: View {
         }
         if let data, let decoded = await Self.decode(data) {
             let bytes = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-            Self.shown.setObject(decoded, forKey: source as NSString, cost: bytes)
+            Self.shown.setObject(decoded, forKey: key as NSString, cost: bytes)
             image = decoded
         }
         failed = image == nil
-        if failed { Self.missing[source] = .now }
+        if failed { Self.missing[key] = .now }
     }
 
     /// A remote picture, asked for: no cookies, cache or credentials go with it, and no more

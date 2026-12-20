@@ -361,6 +361,9 @@ struct SearchHit: Codable, Equatable, Sendable, Hashable {
     let at: Double
     let matches: Int
     let excerpts: [SearchExcerpt]
+    /// The joined machine its session runs on (`multiHostExecution` 7): `host` is then that
+    /// machine's name, and `uid` opens it.
+    var hostId: String? = nil
 }
 
 struct SearchResponse: Codable, Equatable, Sendable {

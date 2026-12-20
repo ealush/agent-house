@@ -161,7 +161,7 @@ struct ShareView: View {
                             mark(session.agent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(session.title).lineLimit(1).foregroundStyle(.primary)
-                                Text([session.host, session.project, word(session.status)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([session.machine?.name ?? session.host, session.project, word(session.status)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()

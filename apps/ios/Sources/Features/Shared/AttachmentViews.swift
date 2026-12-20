@@ -12,27 +12,29 @@ struct AttachmentStrip: View {
     let attachments: [Attachment]
     var alignment: HorizontalAlignment = .leading
     @Environment(\.pictureLook) private var look
+    @Environment(\.hostFiles) private var hostFiles
 
     var body: some View {
+        let place = hostFiles?.place ?? ""
         let visual = attachments.enumerated().filter { $0.element.look != .file }
         let files = attachments.enumerated().filter { $0.element.look == .file }
         // The pictures and videos open together, to swipe through; a file opens on its own.
         let gallery = visual.map(\.element.source)
         VStack(alignment: alignment, spacing: 6) {
             if visual.count == 1, let only = visual.first {
-                AttachmentTile(attachment: only.element, shape: .lone)
+                AttachmentTile(attachment: only.element, shape: .lone, place: place)
             } else if visual.count > 1, look == .stack {
                 AttachmentPile(attachments: visual.map(\.element))
             } else if !visual.isEmpty {
                 FlowLayout(alignment: alignment, spacing: 6) {
-                    ForEach(Array(visual.enumerated()), id: \.element.offset) { place, tile in
-                        AttachmentTile(attachment: tile.element, shape: .square, among: Among(sources: gallery, index: place))
+                    ForEach(Array(visual.enumerated()), id: \.element.offset) { at, tile in
+                        AttachmentTile(attachment: tile.element, shape: .square, place: place, among: Among(sources: gallery, index: at))
                     }
                 }
             }
             if !files.isEmpty {
                 FlowLayout(alignment: alignment, spacing: 6) {
-                    ForEach(files, id: \.offset) { AttachmentTile(attachment: $0.element, shape: .card) }
+                    ForEach(files, id: \.offset) { AttachmentTile(attachment: $0.element, shape: .card, place: place) }
                 }
             }
         }
@@ -55,6 +57,7 @@ extension EnvironmentValues {
 /// many there are. Tapped, they all open in Quick Look from the first, to swipe through.
 struct AttachmentPile: View {
     let attachments: [Attachment]
+    @Environment(\.hostFiles) private var hostFiles
 
     /// Each one under the top: turned and nudged, the nearest one way and the next the other.
     private static let askew: [(degrees: Double, x: CGFloat, y: CGFloat)] = [(6, 6, 1), (-7, -6, 2)]
@@ -63,14 +66,14 @@ struct AttachmentPile: View {
         let under = Array(attachments.dropFirst().prefix(2).enumerated())
         ZStack {
             ForEach(under.reversed(), id: \.offset) { place, attachment in
-                AttachmentTile(attachment: attachment, shape: .square)
+                AttachmentTile(attachment: attachment, shape: .square, place: hostFiles?.place ?? "")
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
                     .rotationEffect(.degrees(Self.askew[place].degrees))
                     .offset(x: Self.askew[place].x, y: Self.askew[place].y)
             }
-            AttachmentTile(attachment: attachments[0], shape: .square, among: Among(sources: attachments.map(\.source), index: 0), pile: attachments)
+            AttachmentTile(attachment: attachments[0], shape: .square, place: hostFiles?.place ?? "", among: Among(sources: attachments.map(\.source), index: 0), pile: attachments)
                 .shadow(color: .black.opacity(0.16), radius: 4, y: 2)
         }
         // Room for the corners turned out past the top one.
@@ -153,6 +156,8 @@ struct AttachmentTile: View {
 
     let attachment: Attachment
     let shape: Shape
+    /// Where its file is (`HostFiles.place`): its thumbnail is kept by that and its path.
+    let place: String
     var among: Among? = nil
     /// On top of a pile: everything in it, counted on the tile and said with it.
     var pile: [Attachment]? = nil
@@ -172,13 +177,16 @@ struct AttachmentTile: View {
 
     /// Drawn again (a row laid out anew), it starts with the thumbnail it had: started over
     /// empty, a lone picture's width came and went.
-    init(attachment: Attachment, shape: Shape, among: Among? = nil, pile: [Attachment]? = nil) {
+    init(attachment: Attachment, shape: Shape, place: String, among: Among? = nil, pile: [Attachment]? = nil) {
         self.attachment = attachment
         self.shape = shape
+        self.place = place
         self.among = among
         self.pile = pile
-        _drawn = State(initialValue: Thumbnails.cached(attachment.source, shape))
+        _drawn = State(initialValue: Thumbnails.cached(PictureKey.of(attachment.source, in: place), shape))
     }
+
+    private var key: String { PictureKey.of(attachment.source, in: place) }
 
     var body: some View {
         Button {
@@ -210,7 +218,7 @@ struct AttachmentTile: View {
         .buttonStyle(TilePress())
         .disabled(hostFiles?.open == nil)
         // Again once its file is here (a video too big for a thumbnail, opened).
-        .task(id: Redraw(source: attachment.source, here: hostFiles?.kept?.has(attachment.source) ?? false)) { await draw() }
+        .task(id: Redraw(key: key, here: hostFiles?.kept?.has(attachment.source) ?? false)) { await draw() }
         .accessibilityLabel(spoken)
         .accessibilityHint(hostFiles?.open == nil ? "" : "Opens it")
     }
@@ -329,7 +337,7 @@ struct AttachmentTile: View {
     // MARK: Drawing
 
     private var size: String? {
-        hostFiles?.kept?.sizes[attachment.source].map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+        hostFiles?.kept?.size(of: attachment.source).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
     }
 
     private var spoken: String {
@@ -343,13 +351,13 @@ struct AttachmentTile: View {
     }
 
     private struct Redraw: Equatable {
-        let source: String
+        let key: String
         let here: Bool
     }
 
     private func draw() async {
         let here = hostFiles?.kept?.has(attachment.source) ?? false
-        guard drawn == nil, here || !Thumbnails.missedLately(attachment.source, shape), Thumbnails.drawable(attachment) else { return }
+        guard drawn == nil, here || !Thumbnails.missedLately(key, shape), Thumbnails.drawable(attachment) else { return }
         let pixels = Thumbnails.pixels(shape, scale: displayScale)
         var made: Thumbnail?
         if let kept = hostFiles?.kept {
@@ -370,7 +378,7 @@ struct AttachmentTile: View {
             if let data { made = await Thumbnails.picture(data, pixels: pixels) }
         }
         guard !Task.isCancelled else { return }
-        Thumbnails.remember(made, for: attachment.source, shape)
+        Thumbnails.remember(made, for: key, shape)
         drawn = made
     }
 }
@@ -380,15 +388,18 @@ struct AttachmentTile: View {
 struct KeptPicture: View {
     let attachment: Attachment
     let side: CGFloat
+    /// What its thumbnail is kept under (`PictureKey`).
+    private let key: String
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
     @State private var drawn: Thumbnail?
 
-    init(attachment: Attachment, side: CGFloat) {
+    init(attachment: Attachment, side: CGFloat, place: String) {
         self.attachment = attachment
         self.side = side
-        _drawn = State(initialValue: Thumbnails.cached(attachment.source, .square))
+        key = PictureKey.of(attachment.source, in: place)
+        _drawn = State(initialValue: Thumbnails.cached(key, .square))
     }
 
     var body: some View {
@@ -408,14 +419,14 @@ struct KeptPicture: View {
                 Image(systemName: "play.fill").font(.ah(.caption2)).foregroundStyle(.white).shadow(radius: 2).padding(6)
             }
         }
-        .task(id: attachment.source) {
-            guard drawn == nil, !Thumbnails.missedLately(attachment.source, .square), let kept = hostFiles?.kept else { return }
+        .task(id: key) {
+            guard drawn == nil, !Thumbnails.missedLately(key, .square), let kept = hostFiles?.kept else { return }
             var made: Thumbnail?
             if let url = await kept.local(attachment.source, atMost: attachment.look == .picture ? nil : HostFileStore.thumbnailLimit) {
                 made = await Thumbnails.draw(attachment, at: url, pixels: Thumbnails.pixels(.square, scale: displayScale))
             }
             guard !Task.isCancelled else { return }
-            Thumbnails.remember(made, for: attachment.source, .square)
+            Thumbnails.remember(made, for: key, .square)
             drawn = made
         }
     }
@@ -486,7 +497,7 @@ struct FetchRing: View {
     var dims = true
 
     var body: some View {
-        FillingRing(fraction: files?.progress[source], size: size, dims: dims)
+        FillingRing(fraction: files?.progress(of: source), size: size, dims: dims)
     }
 }
 
@@ -537,8 +548,7 @@ final class Thumbnail: Sendable {
 /// draws at once, and a sent message's bubble shows what its last one did.
 @MainActor
 enum Thumbnails {
-    /// A cache a shape, keyed by the source as it is (a picture that came inline is megabytes of
-    /// text: never copied into a longer key).
+    /// A cache a shape, by `PictureKey`.
     private static let drawn = caches(of: Thumbnail.self) { $0.totalCostLimit = 48 << 20 }
     /// Sources with nothing to draw, and when: tried again only after a while (a host out of
     /// reach may be back).
@@ -555,20 +565,20 @@ enum Thumbnails {
         return caches
     }
 
-    static func cached(_ source: String, _ shape: AttachmentTile.Shape) -> Thumbnail? {
-        drawn[shape]?.object(forKey: source as NSString)
+    static func cached(_ key: String, _ shape: AttachmentTile.Shape) -> Thumbnail? {
+        drawn[shape]?.object(forKey: key as NSString)
     }
 
-    static func missedLately(_ source: String, _ shape: AttachmentTile.Shape) -> Bool {
-        missed[shape]?.object(forKey: source as NSString).map { Date.now.timeIntervalSince($0 as Date) < 60 } ?? false
+    static func missedLately(_ key: String, _ shape: AttachmentTile.Shape) -> Bool {
+        missed[shape]?.object(forKey: key as NSString).map { Date.now.timeIntervalSince($0 as Date) < 60 } ?? false
     }
 
-    static func remember(_ made: Thumbnail?, for source: String, _ shape: AttachmentTile.Shape) {
+    static func remember(_ made: Thumbnail?, for key: String, _ shape: AttachmentTile.Shape) {
         if let made {
             let bytes = made.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-            drawn[shape]?.setObject(made, forKey: source as NSString, cost: bytes)
+            drawn[shape]?.setObject(made, forKey: key as NSString, cost: bytes)
         } else {
-            missed[shape]?.setObject(NSDate(), forKey: source as NSString)
+            missed[shape]?.setObject(NSDate(), forKey: key as NSString)
         }
     }
 

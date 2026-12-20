@@ -240,10 +240,11 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         view.font = AhType.terminalFont(size)
     }
 
-    /// Uploads to the host, then types the paths (quoted when they need it) where the cursor is.
+    /// Uploads to the machine it's on, then types the paths (quoted when they need it) where the cursor is.
     func upload(files: [(name: String, data: Data)]) {
         guard !files.isEmpty else { return }
-        let api = session.api
+        if let why = session.reach.noFiles { return session.notify(why) }
+        let api = session.filesAPI
         Task { [weak self] in
             do {
                 var paths: [String] = []

@@ -182,14 +182,7 @@ final class NewSessionDraft {
     }
 
     var dirProblem: String? {
-        if let dirRefusal { return dirRefusal }
-        switch dirState {
-        case .file: return "That’s a file, not a folder."
-        case .missing: return "No such folder. A new one goes inside a folder that exists."
-        case .outside where machine != nil: return "\(joined?.name ?? "That machine") creates folders only inside \((joined?.roots ?? []).joined(separator: ", "))."
-        case .outside: return "Agent House creates folders only inside the browsable folders (files.roots in the config)."
-        default: return nil
-        }
+        dirRefusal ?? MachineChoice.folderProblem(dirState, on: joined)
     }
 
     var canStart: Bool {
@@ -225,7 +218,7 @@ final class NewSessionDraft {
         }
         // A note's files (paths in its words) as tiles and chips, as if attached here (SCR-7).
         if let prompt = context.prompt {
-            if let box = attached { box.compose(prompt) } else { text = prompt }
+            if let box = attached { box.compose(prompt, fromHost: true) } else { text = prompt }
         }
         if let name = context.label, label.isEmpty { label = name }
         if let sup = context.supervision {
@@ -236,6 +229,8 @@ final class NewSessionDraft {
             }
         }
         await openOnLastMachine()
+        // A box left on another machine's New session comes to this one's, once that's settled.
+        placeFiles()
         // A note attached as a file: a tile in the box, uploaded to the host it starts on.
         if let file = context.attachment, let box = attached { await box.attach(name: file.name, data: file.data, image: false) }
         await loadProjects()
@@ -283,7 +278,7 @@ final class NewSessionDraft {
     }
 
     /// Another machine: the project's folder there, its own projects, the agents it can run. The
-    /// first message's files stay behind, on the host they went to.
+    /// first message's files go there too, or are let go where they can't.
     func choose(machine next: String?) {
         guard next != machine, phase == .ready, let hub, let machines, let there = machines.machine(next) else { return }
         let from = machine ?? machines.hub.id, folder = cwd, settled = !placing
@@ -316,13 +311,21 @@ final class NewSessionDraft {
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) }
         guard let box, let hub else { return }
         wire(box, api: hub.client(host: host), hub: hub)
-        guard let joined, !box.attachments.isEmpty else { return }
-        for file in box.attachments { box.removeAttachment(file.id) }
-        scene.toast("\(MachineChoice.noFiles(on: joined)): the ones attached were let go")
+        placeFiles()
+    }
+
+    /// What's attached goes to the machine it starts on.
+    private func placeFiles() {
+        if let box, box.place(on: machine, takesFiles: machine == nil || machines?.files == true), let joined {
+            scene.toast("\(MachineChoice.noFiles(on: joined.name)): the ones attached were let go")
+        }
     }
 
     /// Why nothing can be attached to the first message, when it's the machine's doing.
-    var noFiles: String? { machine != nil && preset?.isShell != true ? joined.map(MachineChoice.noFiles) : nil }
+    var noFiles: String? {
+        guard machine != nil, machines?.files != true, preset?.isShell != true else { return nil }
+        return joined.map { MachineChoice.noFiles(on: $0.name) }
+    }
 
     /// A folder whose project is attached to a Space proposes that Space (`spaces` 3); one in
     /// none keeps the Space chosen.
@@ -397,8 +400,7 @@ final class NewSessionDraft {
     /// there's no agent yet to ask for them.
     private func wire(_ box: ComposerModel, api: APIClient, hub: HubStore) {
         let machine = machine
-        let listing = MentionFiles { [api] dir in try await api.list(path: dir, hidden: true, on: machine).entries }
-        box.filesMachine = { machine }
+        let listing = MentionFiles { [api] dir in try await api.list(path: dir.path, hidden: true, on: machine).entries }
         box.mentionLookup = MentionLookup(files: listing, cwd: { [weak self] in self?.filesDir })
         box.filesFolder = { [weak self] in
             guard let self, let dir = self.filesDir, hub.state(host: self.host)?.supports("folderFiles") == true else { return nil }
@@ -424,8 +426,8 @@ final class NewSessionDraft {
     }
 
     /// What's attached, unless it starts a shell (a first command takes no files), or on a joined
-    /// machine, which can't read what's uploaded to the host yet.
-    var attached: ComposerModel? { preset?.isShell == true || machine != nil ? nil : box }
+    /// machine the host can't send files to.
+    var attached: ComposerModel? { preset?.isShell == true || (machine != nil && machines?.files != true) ? nil : box }
 
     /// Dictation, unless it starts a shell (a first command isn't spoken).
     var dictates: DictationModel? { preset?.isShell == true ? nil : dictation }
@@ -518,6 +520,7 @@ final class NewSessionDraft {
         let typed = text
         let whole = box?.message ?? typed
         let message = whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : whole
+        placeFiles()
         let files = attached?.attachments.isEmpty == false ? attached : nil
         error = nil
         withAnimation(animated ? .smooth(duration: 0.4) : nil) {
@@ -1139,10 +1142,11 @@ struct NewSessionScreen: View {
 }
 
 /// The machines of a House as a menu's entries, the chosen one checked; one that can't take a
-/// session now says why under its name and can't be picked.
+/// session now (`starting`), or be asked anything, says why under its name and can't be picked.
 struct MachineOptions: View {
     let machines: [ExecutionHostDTO]
     let selected: String?
+    var starting = true
     let pick: (String) -> Void
 
     var body: some View {
@@ -1151,7 +1155,29 @@ struct MachineOptions: View {
                 Text(machine.name)
                 if let word = machine.stateWord { Text(word) }
             }
-            .disabled(!machine.takesSessions)
+            .disabled(starting ? !machine.takesSessions : !machine.online)
+        }
+    }
+}
+
+/// Which machine of a House a form or a page is about, as its first row: nil is the host itself.
+struct MachineField: View {
+    let machines: Machines
+    let selected: String?
+    var starting = true
+    let pick: (String?) -> Void
+
+    var body: some View {
+        LabeledContent("Machine") {
+            Menu {
+                MachineOptions(machines: machines.all, selected: selected ?? machines.hub.id, starting: starting) { pick($0 == machines.hub.id ? nil : $0) }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(machines.machine(selected)?.name ?? "—")
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                }
+            }
+            .menuOrder(.fixed)
         }
     }
 }

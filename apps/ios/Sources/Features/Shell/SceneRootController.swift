@@ -1249,7 +1249,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let opened = await scene.openReview(forSession: session.ref, branch: branch, project: project)
-            if !opened, session.row?.dto.branch != nil { session.panel = .stack }
+            if !opened, SceneSnapshot.Panel.stack.applies(to: session) { session.panel = .stack }
         }
     })
 
@@ -1370,9 +1370,8 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
             action.accessibilityLabel = other == .terminal ? "Agent Terminal" : "Messages"
             row.append(action)
         }
-        let isLocalSession = session.row?.isLocal ?? session.history?.isLocal ?? false
         let project = session.row?.dto.project ?? session.history?.dto.project
-        if isLocalSession, (session.row?.dto.branch != nil || scene.hub?.reviewLink(for: session.ref, branch: session.row?.dto.branch, project: project) != nil), !session.isSubagent {
+        if scene.reviewable(session), (session.row?.dto.branch != nil || scene.hub?.reviewLink(for: session.ref, branch: session.row?.dto.branch, project: project) != nil) {
             let match = scene.hub?.reviewLink(for: session.ref, branch: session.row?.dto.branch, project: project)
             row.append(UIAction(title: match != nil ? "Open Review" : "Review", image: UIImage(systemName: "square.stack.3d.up")) { [weak self] _ in
                 guard let self else { return }
@@ -1380,7 +1379,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
                 Task { [weak self] in
                     guard let self else { return }
                     let opened = await scene.openReview(forSession: session.ref, branch: branch, project: project)
-                    if !opened, session.row?.dto.branch != nil { session.panel = .stack }
+                    if !opened, SceneSnapshot.Panel.stack.applies(to: session) { session.panel = .stack }
                 }
             })
         }

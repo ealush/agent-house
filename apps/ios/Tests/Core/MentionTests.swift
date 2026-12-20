@@ -71,7 +71,8 @@ import Testing
 @MainActor
 @Test func mentionFilesListsEachFolderOnceAndOnlyFilesCount() async throws {
     let asked = Asked()
-    let files = MentionFiles { dir in
+    let files = MentionFiles { place in
+        let dir = place.path
         await asked.add(dir)
         if dir == "/gone" { throw URLError(.fileDoesNotExist) }
         return [FsEntry(name: "a.md", type: .file, size: 1, mtime: 0), FsEntry(name: "src", type: .dir, size: 0, mtime: 0)]

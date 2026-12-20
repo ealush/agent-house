@@ -32,6 +32,7 @@ iPhone and iPad, iOS/iPadOS 26+, Swift 6 with complete strict concurrency. The `
 - **Account** (`AccountSession`): one host origin, its bearer credential (Keychain), its `APIClient` and `HubStore`. `HubStore` runs one state stream for the hub and one per online peer (under `/h/<peer>`), for the whole app; windows observe it and never open their own. Rejection (401/4401) from any request or stream signs the account out everywhere at once.
 - **Window** (`SceneModel`): route, workspace/panes, sheet/palette/switcher state, focus requests, key scope, toasts. Each UIKit scene has its own, keyed by the scene session's persistent identifier. `SessionModel`s are per window (their feed streams are per viewer, like a browser tab).
 - **Session view** (`SessionModel`): feed stream, composer, queue, notices; created on first display and pruned when no pane or route shows it.
+- **Machine** (`MachineReach`, `APIClient.on(_:)`): a session can run on a machine joined to the host (`docs/spec/20-one-house.md`), still the host’s by its uid. `SessionModel.reach` says which, and what the host carries there; screens leave out the rest. Its paths are that machine’s: they go through `SessionModel.filesAPI`, and anything kept by path is kept by machine and path (`HostPath`, `PictureKey`, `APIClient.place`).
 
 ## UIKit shell
 

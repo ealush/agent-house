@@ -163,7 +163,7 @@ struct BlockRow: View {
                             session.composer.submit(working: session.working)
                             Haptics.tap()
                         }
-                        if !session.isShell {
+                        if !session.isShell, session.reach.actions {
                             Divider()
                             Button("Restore Files from Before This…", systemImage: "clock.arrow.circlepath") {
                                 session.restoreRequest = text
@@ -845,7 +845,8 @@ private struct ToolBodyView: View {
             }
             .buttonStyle(.plain)
             .ahHover()
-            .foregroundStyle(theme.accent)
+            .foregroundStyle(hostFiles?.open == nil ? theme.muted : theme.accent)
+            .disabled(hostFiles?.open == nil)
         }
     }
 

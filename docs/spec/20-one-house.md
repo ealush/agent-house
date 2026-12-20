@@ -17,7 +17,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | artifacts built; conversations while a host is away aren't |
-| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native; Settings → Hosts on web |
+| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
 | HSE-9 Parity | what a session here can do, one on another machine can | built |
 

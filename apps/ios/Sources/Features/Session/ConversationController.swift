@@ -34,7 +34,7 @@ final class ConversationRoom {
     /// Live finger-drag offset while the user scrubs the composer settings tray (nil at rest).
     /// Visual-only: never changes dock height or transcript anchoring.
     var trayDragOffset: CGFloat? = nil
-    @ObservationIgnored var files: HostFiles?
+    var files: HostFiles?
     /// Arms an experimental visual bubble flight from the composer's global rect into the newly placed outgoing row.
     @ObservationIgnored var launchFlight: ((String, CGRect) -> Void)?
 }
@@ -63,6 +63,7 @@ struct ConversationSurface: UIViewControllerRepresentable {
         if room.theme != theme { room.theme = theme }
         if room.paneFocused != paneFocused { room.paneFocused = paneFocused }
         if room.narrow != narrow { room.narrow = narrow }
+        controller.readFiles()
         controller.open = open
         controller.browse = browse
     }
@@ -105,21 +106,6 @@ final class ConversationController: UIViewController {
         self.scene = scene
         self.open = open
         super.init(nibName: nil, bundle: nil)
-        room.files = HostFiles(
-            load: { [hub = session.hub, key = session.key] path in try? await hub.client(forKey: key).file(path) },
-            open: { [weak self] path in await self?.open(path) },
-            browse: { [weak self] sources, index in await self?.browse(sources, index) },
-            kept: session.files,
-            mentions: session.mentionLookup,
-            sessions: { [session] in session.sessionChipLabels() },
-            sessionAgents: { [session] in session.sessionChipAgents() },
-            openSession: { [scene, session] uid in scene.open(session.sessionKey(for: uid)) },
-            pulls: { [hub = session.hub] in hub.reviewableRepos() },
-            pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
-            pullKnown: { [hub = session.hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) },
-            openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } },
-            reviews: { [hub = session.hub] in hub.reviewBranches.map { (origin: hub.api.origin.absoluteString, branches: $0) } },
-            openReview: { [scene] route in scene.openReview(fromSession: route) })
         room.launchFlight = { [weak self] text, globalFrame in
             self?.armSendFlight(text: text, fromGlobalFrame: globalFrame)
         }
@@ -132,6 +118,13 @@ final class ConversationController: UIViewController {
         scroll.onOutgoingLanded = { [weak self] cell in
             self?.flightLanded(on: cell) ?? false
         }
+        readFiles()
+    }
+
+    /// Its files, where they are now: made again when the session moves to another machine.
+    func readFiles() {
+        guard room.files?.place != session.filesAPI.place || room.files?.away == session.reach.files else { return }
+        room.files = HostFiles(of: session, scene: scene, open: { [weak self] path in await self?.open(path) }, browse: { [weak self] sources, index in await self?.browse(sources, index) })
     }
 
     @MainActor required dynamic init?(coder: NSCoder) { fatalError() }

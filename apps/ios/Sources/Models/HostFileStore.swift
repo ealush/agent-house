@@ -6,6 +6,23 @@ import CryptoKit
 import Crypto
 #endif
 
+/// A file by the machine it's on: the same path on two of a House's machines is two files.
+struct HostPath: Hashable, Sendable {
+    /// A joined machine's id; nil: the host itself.
+    var machine: String?
+    var path: String
+}
+
+/// What a picture is kept under, for every session and host the app shows: where its file is
+/// (`APIClient.place`), then its path.
+enum PictureKey {
+    static func of(_ source: String, in place: String) -> String {
+        // One that came inline is its own, wherever it was, and megabytes of text: never copied
+        // into a longer key.
+        source.hasPrefix("data:") ? source : "\(place)\n\(source)"
+    }
+}
+
 /// Copies of host files on this device: an attachment's tile draws its thumbnail from one, and
 /// Quick Look opens the same copy at once rather than fetching it again. An upload never
 /// changes (each is saved under a name of its own), nor does a picture that came inline, so
@@ -17,41 +34,48 @@ final class HostFileStore {
     /// How a copy comes from the host: written to the file as it arrives, given up on past the
     /// limit, telling the closure the share so far (`APIClient.download`).
     /// `media`: through the host's media stream (a picture, video or sound, when it has one).
-    typealias Fetch = @Sendable (_ path: String, _ file: URL, _ limit: Int?, _ media: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws -> APIClient.Download
+    typealias Fetch = @Sendable (_ source: HostPath, _ file: URL, _ limit: Int?, _ media: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws -> APIClient.Download
 
     /// Bigger than this, a file isn't fetched only to draw its thumbnail (a screen recording);
     /// its tile says what it is, and opening it fetches it then.
     static let thumbnailLimit = 10 << 20
 
-    /// The share fetched so far of each copy under way (0 to 1), by host path: its tile shows it.
-    private(set) var progress: [String: Double] = [:]
+    /// The share fetched so far of each copy under way (0 to 1): its tile shows it.
+    private var progress: [HostPath: Double] = [:]
     /// How big each file is, as far as the host has said: one too big to fetch for a thumbnail
     /// still says its size.
-    private(set) var sizes: [String: Int] = [:]
+    private var sizes: [HostPath: Int] = [:]
 
-    /// The copies kept, by host path: observed, so a tile that couldn't draw a big file draws
+    /// The copies kept: observed, so a tile that couldn't draw a big file draws
     /// it once it's been opened.
-    private var kept: [String: URL] = [:]
+    private var kept: [HostPath: URL] = [:]
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let streamsMedia: @MainActor () -> Bool
-    @ObservationIgnored private var running: [String: Task<URL?, Never>] = [:]
+    @ObservationIgnored private var running: [HostPath: Task<URL?, Never>] = [:]
+    @ObservationIgnored private let reach: @MainActor () -> MachineReach
 
     /// `streamsMedia`: whether the host streams media (`features.media`): its pictures and videos
     /// then come through the stream, which also reads the media folders (~/Pictures…), not only
-    /// the folders it browses.
-    init(fetch: @escaping Fetch, folder: URL = HostFileStore.launchFolder, streamsMedia: @escaping @MainActor () -> Bool = { false }) {
+    /// the folders it browses. `reach`: the machine the files are on now (a session can move), and
+    /// whether the host reads files there.
+    init(fetch: @escaping Fetch, folder: URL = HostFileStore.launchFolder, streamsMedia: @escaping @MainActor () -> Bool = { false }, reach: @escaping @MainActor () -> MachineReach = { .here }) {
+        self.reach = reach
         self.fetch = fetch
         self.folder = folder
         self.streamsMedia = streamsMedia
     }
 
-    convenience init(api: APIClient, folder: URL = HostFileStore.launchFolder, streamsMedia: @escaping @MainActor () -> Bool = { false }) {
-        self.init(fetch: { path, file, limit, media, progress in try await api.download(path, to: file, atMost: limit, media: media, progress: progress) }, folder: folder, streamsMedia: streamsMedia)
+    convenience init(api: APIClient, folder: URL = HostFileStore.launchFolder, streamsMedia: @escaping @MainActor () -> Bool = { false }, reach: @escaping @MainActor () -> MachineReach = { .here }) {
+        self.init(fetch: { source, file, limit, media, progress in try await api.on(source.machine).download(source.path, to: file, atMost: limit, media: media, progress: progress) }, folder: folder, streamsMedia: streamsMedia, reach: reach)
     }
 
-    /// Whether a copy of this host path is kept here.
-    func has(_ path: String) -> Bool { kept[path] != nil }
+    private func place(_ path: String) -> HostPath { HostPath(machine: reach().machine?.id, path: path) }
+
+    /// Whether a copy of this path is kept here.
+    func has(_ path: String) -> Bool { kept[place(path)] != nil }
+    func progress(of path: String) -> Double? { progress[place(path)] }
+    func size(of path: String) -> Int? { sizes[place(path)] }
 
     /// This launch's copies, in the temporary folder; an earlier launch's are let go.
     nonisolated static let launchFolder: URL = {
@@ -64,8 +88,9 @@ final class HostFileStore {
     /// it isn't here yet; nil when it can't be had, or is bigger than `limit`.
     func local(_ source: String, atMost limit: Int? = nil) async -> URL? {
         if source.hasPrefix("data:") { return await inline(source) }
-        let path = source
-        guard Uploads.isUpload(path) else { return await download(path, limit: limit, keep: false) }
+        guard reach().files else { return nil }
+        let path = place(source)
+        guard Uploads.isUpload(source) else { return await download(path, limit: limit, keep: false) }
         if let url = kept[path], FileManager.default.fileExists(atPath: url.path) { return url }
         if let limit, let size = sizes[path], size > limit { return nil }
         // One fetch of a file at a time: a thumbnail's under way is the copy Quick Look opens,
@@ -80,11 +105,11 @@ final class HostFileStore {
         return await task.value
     }
 
-    private func download(_ path: String, limit: Int?, keep: Bool) async -> URL? {
-        let name = Uploads.stripTimestamp((path as NSString).lastPathComponent)
+    private func download(_ path: HostPath, limit: Int?, keep: Bool) async -> URL? {
+        let name = Uploads.stripTimestamp((path.path as NSString).lastPathComponent)
         let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = dir.appendingPathComponent(name.isEmpty ? "file" : name)
-        let media = MediaKind(path: path) != nil && streamsMedia()
+        let media = MediaKind(path: path.path) != nil && streamsMedia()
         progress[path] = 0
         defer {
             progress[path] = nil
@@ -113,7 +138,7 @@ final class HostFileStore {
 
     /// In steps of a percent at least, and only while it's still under way (a late hop from
     /// the network mustn't bring a finished ring back).
-    private func progressed(_ path: String, _ share: Double) {
+    private func progressed(_ path: HostPath, _ share: Double) {
         guard let was = progress[path], share >= 1 || share - was >= 0.01 else { return }
         progress[path] = min(1, share)
     }

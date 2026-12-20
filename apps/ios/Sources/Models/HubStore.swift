@@ -332,6 +332,16 @@ final class HubStore {
     /// The hub and the machines that joined it, to start sessions on (`multiHostExecution` 3);
     /// nil with only the hub. Peers are `hosts`.
     var machines: Machines? { Machines(shownState) }
+    /// Those Usage and Worktrees can be about.
+    var pageMachines: Machines? { Machines.pages(shownState) }
+    /// What works for a session by the machine it's on. By last time's state until the host
+    /// answers: a window coming back keeps its panel.
+    func reach(_ machine: SessionHostDTO?, host: String?) -> MachineReach {
+        guard let machine else { return .here }
+        return MachineReach(machine, on: state(host: host) ?? (host == nil || host == hostname ? shownState : nil))
+    }
+    func reach(_ row: SessionRow) -> MachineReach { reach(row.dto.host, host: row.isLocal ? nil : row.host) }
+    func reach(_ item: HistoryRow) -> MachineReach { reach(item.dto.host, host: item.isLocal ? nil : item.host) }
     /// What the Inbox's menu offers (docs/spec/17-spaces.md SPC-6): a `spaces` 3 host's Spaces
     /// and "Not in a Space"; an older host's Spaces and projects worked in, and its plain ones.
     var inboxMenu: InboxMenu {
@@ -394,6 +404,18 @@ final class HubStore {
         }
     }
     var review: ReviewStateDTO? { shownState?.review }
+
+    /// The session a search result is about: its row while it runs, else its record's key. On a
+    /// machine of this House the result's `host` is that machine; the session is the hub's all
+    /// the same, by its uid.
+    func session(of hit: SearchHit) -> (live: SessionRow?, ended: String?) {
+        let local = hit.hostId != nil || hit.host == hostname
+        let live = rows.first { row in
+            (local ? row.isLocal : row.host == hit.host) && (hit.uid.map { row.uid == $0 } ?? (hit.harnessId != nil && row.dto.harnessId == hit.harnessId))
+        }
+        let ref = hit.ref ?? (hit.hostId == nil ? nil : hit.uid)
+        return (live, ref.map { local ? $0 : "\(hit.host)/\($0)" })
+    }
 
     struct SessionReviewMatch: Equatable, Sendable {
         let stackId: String
@@ -598,6 +620,15 @@ final class HubStore {
     func presets(host: String?) -> [PresetDTO] {
         guard let host, host != hostname else { return shownState?.presets ?? [] }
         return peers[host]?.state?.presets ?? []
+    }
+
+    /// The agents where `session` is: the ones its machine can run, when it's on a joined one.
+    func presets(for session: SessionModel) -> [PresetDTO] {
+        MachineChoice.presets(presets(host: session.host), on: machine(of: session))
+    }
+    /// The joined machine `session` is on, as its host lists it.
+    func machine(of session: SessionModel) -> ExecutionHostDTO? {
+        Machines(session.host == nil ? shownState : state(host: session.host))?.joinedMachine(session.reach.machine?.id)
     }
 
     func preset(for row: SessionRow) -> PresetDTO? {

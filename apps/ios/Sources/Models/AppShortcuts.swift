@@ -12,7 +12,7 @@ struct ShortcutSession: Equatable, Sendable, Identifiable {
     let project: String
     let agent: String?
     let word: StatusWord
-    /// The host's name when more than one is in play, so two "api" sessions read apart.
+    /// The machine it runs on when that isn't the host, or the host's name when more than one is in play, so two "api" sessions read apart.
     let host: String?
     let activity: Double
 
@@ -24,7 +24,7 @@ struct ShortcutSession: Equatable, Sendable, Identifiable {
         project = row.dto.project
         agent = row.dto.agent
         word = row.word
-        host = showHost ? row.host : nil
+        host = row.place(multiHost: showHost)
         activity = row.lastActive
     }
 

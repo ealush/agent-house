@@ -14,8 +14,8 @@ struct LaunchState: Equatable, Sendable {
 
     /// `preferChosen`: the model was switched through ah since the agent last said what it
     /// runs (`ModelReport`), so the pick is the newer word.
-    init(preset: PresetDTO?, session: SessionDTO?, preferChosen: Bool = false) {
-        self.preset = preset
+    /// `restarts`: the host can relaunch it. Where it can't, only what changes live is offered.
+    init(preset: PresetDTO?, session: SessionDTO?, preferChosen: Bool = false, restarts: Bool = true) {
         let models = preset?.models ?? []
         // What the agent reports it runs beats what it was launched with (a switch in its own
         // terminal changes only that), unless the model was switched through ah since.
@@ -28,8 +28,10 @@ struct LaunchState: Equatable, Sendable {
         let viaAlias = live != nil && live?.id.lowercased() != session?.model?.lowercased()
         modelLabel = (viaAlias ? Self.shortModel(session?.model) : nil) ?? chosen?.name ?? Self.shortModel(session?.model)
         effort = session?.launchEffort ?? (session?.launchModel != nil ? nil : preset?.defaultEffort)
-        mode = preset?.modes?.first { $0.id == (session?.launchMode ?? "default") }
-        levels = preset.map { Self.levels($0, model: chosen?.id) } ?? []
+        let current = preset?.modes?.first { $0.id == (session?.launchMode ?? "default") }
+        mode = current
+        levels = restarts || preset?.switchEffort != nil ? preset.map { Self.levels($0, model: chosen?.id) } ?? [] : []
+        self.preset = restarts ? preset : preset?.changingLive(mode: current)
     }
 
     /// The effort levels a model takes: its own list, else the agent's.
@@ -408,5 +410,16 @@ struct ModelReport: Equatable, Sendable {
         } else if chosen != self.chosen, chosen != nil {
             pickIsNewer = true
         }
+    }
+}
+
+extension PresetDTO {
+    /// The same agent with only the settings it changes without a restart, and the mode it's in.
+    fileprivate func changingLive(mode: Choice?) -> PresetDTO {
+        PresetDTO(
+            id: id, name: name, command: command, resume: resume, modes: modeCycle == nil ? mode.map { [$0] } : modes,
+            models: switchModel == nil ? nil : models, effort: switchEffort == nil ? nil : effort, defaultModel: defaultModel, defaultEffort: defaultEffort,
+            switchModel: switchModel, switchEffort: switchEffort, resetModel: resetModel, resetEffort: resetEffort, modeCycle: modeCycle,
+            modelArgs: switchModel == nil ? nil : modelArgs, settingsCommands: settingsCommands, feed: feed, available: available, hidden: hidden, trust: trust)
     }
 }

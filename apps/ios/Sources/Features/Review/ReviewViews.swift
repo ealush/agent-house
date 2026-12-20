@@ -897,7 +897,7 @@ struct StackCockpitView: View {
                 Section {
                     ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text, openLayer: openContextLayer)
                         .id("about:\(stack.id)")
-                        .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                        .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
                         .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
                             async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
                             if stack.planPath != nil { await model.loadPlan() }
@@ -1257,7 +1257,7 @@ struct LayerView: View {
                     }
                     .padding()
                 }
-                .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
                 .refreshable {
                     await model.refresh()
                     await model.context.load(stack: stack.id, pr: layer.pr, head: model.layer?.headSha ?? layer.headSha, supported: hostContext, force: true)
@@ -1625,7 +1625,7 @@ struct LayerView: View {
             if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
                     MarkdownView(GitHubHTML.remembered(description.body), compact: true)
-                        .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
+                        .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
             }
         }

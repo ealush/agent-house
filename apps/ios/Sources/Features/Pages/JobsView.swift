@@ -46,7 +46,7 @@ struct JobsView: View {
                     if !model.jobs.isEmpty {
                         Section {
                             ForEach(model.jobs) { job in
-                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets) }
+                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? []) }
                                     .swipeActions(edge: .trailing) { swipes(job) }
                                     .contextMenu { menu(job) }
                             }
@@ -164,6 +164,7 @@ struct JobRow: View {
     let job: JobDTO
     let jobs: [JobDTO]
     let presets: [PresetDTO]
+    let machines: [ExecutionHostDTO]
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -171,7 +172,7 @@ struct JobRow: View {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(job.name).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(2)
-                Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets))")
+                Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
                 if let next = job.nextRunAt, job.state == "scheduled" {
                     Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.faint)
@@ -270,7 +271,7 @@ struct JobDetailView: View {
                 if let job = model.job(id) {
                     Section {
                         LabeledContent("When", value: JobsModel.triggerWords(job.trigger, jobs: model.jobs))
-                        LabeledContent("Does", value: JobsModel.actionWords(job.action, presets: hub.shownState?.presets ?? []))
+                        LabeledContent("Does", value: JobsModel.actionWords(job.action, presets: hub.shownState?.presets ?? [], machines: hub.shownState?.executionHosts ?? []))
                         if let next = job.nextRunAt, job.state == "scheduled" { LabeledContent("Next run", value: JobsModel.when(next)) }
                         LabeledContent("State", value: JobsModel.stateWord(job.state))
                         LabeledContent("Runs so far", value: "\(job.runCount)")
@@ -333,6 +334,9 @@ struct JobDetailView: View {
     @ViewBuilder
     private func launchRows(_ launch: JobLaunchDTO) -> some View {
         LabeledContent("Agent", value: hub.shownState?.presets.first { $0.id == launch.preset }?.name ?? launch.preset)
+        if let machine = launch.hostId {
+            LabeledContent("Machine", value: hub.shownState?.executionHosts?.first { $0.id == machine }?.name ?? "Not in this House any more")
+        }
         LabeledContent("Folder") { Text(launch.cwd).font(.ahMono(.caption)).lineLimit(1).truncationMode(.head) }
         if let model = launch.model { LabeledContent("Model", value: model) }
         if let effort = launch.effort { LabeledContent("Effort", value: effort) }
@@ -395,8 +399,13 @@ struct JobEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
-    private var agents: [PresetDTO] {
-        (hub.shownState?.presets ?? []).filter { $0.available && $0.hidden != true && !$0.command.isEmpty && $0.id != "shell" }
+    private var machines: Machines? { Machines.jobs(hub.shownState) }
+    private var agents: [PresetDTO] { agents(on: draft.machine) }
+    /// What an agent can be on a machine (nil: the host itself), by what it has installed.
+    private func agents(on machine: String?) -> [PresetDTO] {
+        let all = (hub.shownState?.presets ?? []).filter { !$0.command.isEmpty && $0.id != "shell" }
+        guard let machine else { return all.filter { $0.available && $0.hidden != true } }
+        return machines?.joinedMachine(machine).map { MachineChoice.presets(all, on: $0) } ?? []
     }
     private var sessions: [SessionRow] { hub.rows.filter { $0.isLocal && $0.dto.agent != nil } }
     private var preset: PresetDTO? { agents.first { $0.id == draft.preset } }
@@ -461,11 +470,15 @@ struct JobEditor: View {
             }
         }
         .onAppear(perform: start)
-        .task { projects = (try? await hub.api.projects()) ?? [] }
+        .task(id: draft.machine) { projects = (try? await hub.api.projects(on: draft.machine)) ?? [] }
     }
 
     private var launchSection: some View {
         Section {
+            if let machines {
+                MachineField(machines: machines, selected: draft.machine, starting: false) { choose($0) }
+                    .accessibilityIdentifier("job-machine")
+            }
             Picker("Agent", selection: $draft.preset) {
                 ForEach(agents, id: \.id) { Text($0.name).tag($0.id) }
             }
@@ -597,6 +610,21 @@ struct JobEditor: View {
         }
     }
 
+    /// Starts on another machine: in the project's folder there, with an agent it has.
+    private func choose(_ machine: String?) {
+        guard let machines, let to = machines.machine(machine) else { return }
+        let from = draft.cwd
+        draft.machine = machine
+        let there = agents(on: machine)
+        if !there.contains(where: { $0.id == draft.preset }) { draft.preset = there.first?.id ?? "" }
+        Task {
+            let folders = (try? await hub.api.projectMachines(cwd: from))?.folders ?? [:]
+            // Unless you've typed another, or picked another machine, meanwhile.
+            guard draft.machine == machine, draft.cwd == from else { return }
+            draft.cwd = MachineChoice.folder(on: to, from: from, folders: folders)
+        }
+    }
+
     private func start() {
         model.clearError()
         if let job, let existing = JobDraft(job) {
@@ -604,7 +632,7 @@ struct JobEditor: View {
             return
         }
         // A new job: the first agent, in the folder an agent works in now (or home).
-        let cwd = hub.rows.first { $0.isLocal && $0.dto.agent != nil }?.dto.cwd ?? hub.shownState?.home ?? "~"
+        let cwd = hub.rows.first { $0.isLocal && $0.dto.host == nil && $0.dto.agent != nil }?.dto.cwd ?? hub.shownState?.home ?? "~"
         draft = JobDraft(preset: agents.first?.id ?? "", cwd: cwd)
     }
 

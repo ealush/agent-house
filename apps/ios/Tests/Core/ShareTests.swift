@@ -61,6 +61,10 @@ private final class ShareHost: HTTPTransport, @unchecked Sendable {
         (try! JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 
+    /// With a session on another machine ("studio"), and what it carries there.
+    var house = false
+    var multiHost = 6
+
     private func window(_ uid: String, _ title: String, activity: Double) -> [String: Any] {
         ["id": "@\(uid)", "uid": uid, "name": "claude", "title": title, "statusSource": "hook", "project": "orbit-api", "projectPath": "/p/orbit-api", "status": "idle", "agent": "claude", "activity": activity]
     }
@@ -71,8 +75,11 @@ private final class ShareHost: HTTPTransport, @unchecked Sendable {
         record("\(method) \(path)")
         if refuse { return ok(request, ["error": "signed out"], status: 401) }
         if path == "/api/state" {
-            return ok(request, ["api": 28, "hostname": "box", "hosts": [["name": "box", "self": true, "online": true], ["name": "mac", "self": false, "online": true], ["name": "gone", "self": false, "online": false]], "defaultSession": "main",
-                                "windows": [window("u1", "Users latency", activity: 10), window("u2", "Payments", activity: 30)],
+            var far = window("far", "On the studio", activity: 40)
+            far["projectPath"] = "/studio/app"
+            far["host"] = ["id": "h-studio", "name": "studio", "online": true]
+            return ok(request, ["api": 28, "hostname": "box", "features": house ? ["multiHostExecution": multiHost] : [:], "hosts": [["name": "box", "self": true, "online": true], ["name": "mac", "self": false, "online": true], ["name": "gone", "self": false, "online": false]], "defaultSession": "main",
+                                "windows": [window("u1", "Users latency", activity: 10), window("u2", "Payments", activity: 30)] + (house ? [far] : []),
                                 "presets": [["id": "shell", "name": "Shell", "command": "", "available": true], ["id": "claude", "name": "Claude Code", "command": "claude", "available": true]]])
         }
         if path == "/h/mac/api/state" {
@@ -150,6 +157,38 @@ private let photo = SharedItem.file(.init(name: "shot.png", url: URL(fileURLWith
     #expect(host.log.contains("UPLOAD /h/mac/api/upload?name=shot.png"), "the Mac's session gets the Mac's upload")
     #expect(host.sent == ["/home/u/.cache/ah/uploads/x-shot.png\n\nWhy is this red?\n\nhttps://example.com"])
     #expect(!share.canSend, "done: it doesn't go twice")
+}
+
+@Test func aSessionOnAnotherMachineSaysSoAndWhetherFilesReachIt() throws {
+    func sessions(_ version: Int) throws -> [ShareSession] {
+        let json = #"{"api":28,"hostname":"box","features":{"multiHostExecution":\#(version)},"windows":[{"id":"@1","uid":"far","name":"claude","title":"Far","statusSource":"hook","project":"app","projectPath":"/studio/app","status":"idle","agent":"claude","activity":1,"host":{"id":"h-studio","name":"studio","online":true}},{"id":"@2","uid":"near","name":"claude","title":"Near","statusSource":"hook","project":"app","projectPath":"/p/app","status":"idle","agent":"claude","activity":1}]}"#
+        return ShareModel.sessions(try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8)), host: nil)
+    }
+    #expect(try sessions(6).map(\.takesFiles) == [true, true])
+    #expect(try sessions(5).map(\.takesFiles) == [false, true])
+    #expect(try sessions(6).map { $0.machine?.name } == ["studio", nil])
+}
+
+@MainActor
+@Test func aShareIntoASessionOnAnotherMachineUploadsThere() async throws {
+    let host = ShareHost()
+    host.house = true
+    let share = await model(host, items: [photo])
+    #expect(!share.projects.contains { $0.path == "/studio/app" }, "a new session starts on the host, which hasn't that folder")
+    share.destination = .session(try #require(share.sessions.first { $0.uid == "far" }))
+    await share.send()
+    #expect(share.phase == .sent(queued: true))
+    #expect(host.log.contains { $0.hasPrefix("UPLOAD /api/upload?") && $0.contains("host=h-studio") })
+    #expect(host.log.contains("POST /api/sessions/far/send"), "the message goes through the host, as ever")
+
+    let older = ShareHost()
+    older.house = true
+    older.multiHost = 5
+    let refused = await model(older, items: [photo])
+    refused.destination = .session(try #require(refused.sessions.first { $0.uid == "far" }))
+    await refused.send()
+    #expect(refused.phase == .failed("Files can’t go to studio yet. Nothing was sent."))
+    #expect(older.sent.isEmpty && !older.log.contains { $0.hasPrefix("UPLOAD") })
 }
 
 @MainActor

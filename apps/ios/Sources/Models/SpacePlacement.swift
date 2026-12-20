@@ -41,9 +41,9 @@ enum SpacePlacement {
     /// live project counts as that project), and the projects already attached to its Spaces.
     /// Without the cache's folders and the Spaces folder (`spacesRoot`) itself; each once, by name.
     static func knownProjects(rows: [SessionRow], history: [HistoryRow], spaces: [SpaceDTO] = [], host: String, spacesRoot: String?, home: String?) -> [String] {
-        let live = rows.filter { $0.host == host && !$0.dto.projectPath.isEmpty }.map { LaunchState.canonicalProjectPath($0.dto.projectPath) }
+        let live = rows.filter { $0.host == host && $0.dto.host == nil && !$0.dto.projectPath.isEmpty }.map { LaunchState.canonicalProjectPath($0.dto.projectPath) }
         let liveRoots = live.compactMap { SpacePortalLogic.expandSpacePath($0, home: home) }
-        let past = history.filter { $0.host == host && !$0.dto.cwd.isEmpty }.map { item -> String in
+        let past = history.filter { $0.host == host && $0.dto.host == nil && !$0.dto.cwd.isEmpty }.map { item -> String in
             let cwd = LaunchState.canonicalProjectPath(item.dto.cwd)
             guard let expanded = SpacePortalLogic.expandSpacePath(cwd, home: home) else { return cwd }
             return liveRoots.filter { contains($0, expanded) }.max { $0.count < $1.count } ?? cwd

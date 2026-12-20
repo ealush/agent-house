@@ -148,31 +148,31 @@ extension APIClient {
     func checkouts(repo: String? = nil) async throws -> CheckoutsOverviewDTO {
         var query: [URLQueryItem] = []
         if let repo { query.append(URLQueryItem(name: "repo", value: repo)) }
-        return try await call("GET", "/api/checkouts", query: query)
+        return try await call("GET", "/api/checkouts", query: there(query))
     }
 
     func checkout(_ id: String) async throws -> CheckoutDTO {
-        try await call("GET", "/api/checkouts/\(Self.enc(id))")
+        try await call("GET", "/api/checkouts/\(Self.enc(id))", query: there())
     }
 
     func setCheckoutPinned(_ id: String, pinned: Bool) async throws -> CheckoutDTO {
-        try await call("POST", "/api/checkouts/\(Self.enc(id))/pin", json: CheckoutPinBody(pinned: pinned))
+        try await call("POST", "/api/checkouts/\(Self.enc(id))/pin", query: there(), json: CheckoutPinBody(pinned: pinned))
     }
 
     func checkCheckout(_ id: String) async throws -> CheckoutDTO {
-        try await call("POST", "/api/checkouts/\(Self.enc(id))/check", json: EmptyBody())
+        try await call("POST", "/api/checkouts/\(Self.enc(id))/check", query: there(), json: EmptyBody())
     }
 
     func recreateCheckout(_ id: String) async throws -> CheckoutDTO {
-        try await call("POST", "/api/checkouts/\(Self.enc(id))/recreate", json: EmptyBody())
+        try await call("POST", "/api/checkouts/\(Self.enc(id))/recreate", query: there(), json: EmptyBody())
     }
 
     func removeCheckout(_ id: String, force: Bool = false) async throws -> CheckoutRemoveDTO {
         let query = force ? [URLQueryItem(name: "force", value: "1")] : []
-        return try await call("DELETE", "/api/checkouts/\(Self.enc(id))", query: query)
+        return try await call("DELETE", "/api/checkouts/\(Self.enc(id))", query: there(query))
     }
 
     func runCheckoutsGc(dryRun: Bool = false) async throws -> CheckoutGcResultDTO {
-        try await call("POST", "/api/checkouts/gc", json: CheckoutGcBody(dryRun: dryRun))
+        try await call("POST", "/api/checkouts/gc", query: there(), json: CheckoutGcBody(dryRun: dryRun))
     }
 }

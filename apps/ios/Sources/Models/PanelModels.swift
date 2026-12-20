@@ -368,11 +368,11 @@ enum HistoryFilter {
     }
 
     static func matches(_ row: HistoryRow, _ query: String) -> Bool {
-        matches([row.dto.title, row.dto.project, row.dto.harness, row.dto.cwd, row.host, row.dto.model ?? ""], query)
+        matches([row.dto.title, row.dto.project, row.dto.harness, row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? ""], query)
     }
 
     static func matches(_ row: SessionRow, _ query: String) -> Bool {
-        matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.model ?? "", row.dto.branch ?? ""], query)
+        matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? "", row.dto.branch ?? ""], query)
     }
 
     /// Live sessions for Search: the latest active first (pins on top), as the query narrows them.
@@ -704,7 +704,9 @@ final class PreviewModel {
 @MainActor
 @Observable
 final class WorktreesModel {
-    let api: APIClient
+    private(set) var api: APIClient
+    /// The joined machine whose worktrees these are; nil: the host's own.
+    var machine: String? { api.machine }
     private(set) var trees: [WorktreeInfo] = []
     private(set) var error: String?
     private(set) var results: [BulkRemoveResult] = []
@@ -714,13 +716,27 @@ final class WorktreesModel {
 
     init(api: APIClient) { self.api = api }
 
+    /// Another machine's: nothing of the last one's stays on screen, or chosen to be removed.
+    func show(_ machine: String?) {
+        guard machine != self.machine else { return }
+        api = api.on(machine)
+        trees = []
+        results = []
+        error = nil
+        loaded = false
+        endCleanup()
+    }
+
     func load() async {
+        let asked = machine
         do {
-            trees = try await settled { [api] in try await api.worktrees() }
+            let listed = try await settled { [api] in try await api.worktrees() }
+            guard asked == machine else { return }
+            trees = listed
             error = nil
             loaded = true
         } catch {
-            self.error = APIError.shown(error)
+            if asked == machine { self.error = APIError.shown(error) }
         }
     }
 

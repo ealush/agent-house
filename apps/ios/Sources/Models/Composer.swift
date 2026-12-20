@@ -600,6 +600,8 @@ final class ComposerModel {
     }
 
     private let api: APIClient
+    /// The joined machine its session is on, by id: where what's attached goes; nil: the host itself.
+    private(set) var machine: String?
     let outbox: Outbox
     let key: String
     let uid: String
@@ -975,13 +977,16 @@ final class ComposerModel {
     var isRecalling: Bool { cursor >= 0 }
 
     /// A message coming back (Edit on a queued one): its uploads as tiles again, and as chips
-    /// where they were in the words.
-    func compose(_ message: String) {
+    /// where they were in the words. `fromHost`: they're on the host itself (a note's), and are
+    /// copied to the machine this goes to.
+    func compose(_ message: String, fromHost: Bool = false) {
         let (uploads, rest) = Uploads.place(message, taken: Set(attachments.compactMap(\.token)))
         text = rest
         for placed in uploads {
             nextAttachment += 1
-            attachments.append(Attachment(id: nextAttachment, name: placed.upload.name, image: placed.upload.image, path: placed.upload.path, token: placed.token))
+            let file = Attachment(id: nextAttachment, name: placed.upload.name, image: placed.upload.image, path: placed.upload.path, token: placed.token)
+            attachments.append(file)
+            if fromHost, machine != nil { copy(file, from: api.on(nil)) }
         }
     }
 
@@ -1097,7 +1102,7 @@ final class ComposerModel {
     func attach(name: String, data: Data, image: Bool, thumbnail: Data? = nil) async {
         if isShell {
             do {
-                let path = try await api.upload(name: name, data: data)
+                let path = try await api.on(machine).upload(name: name, data: data)
                 text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + Uploads.shellQuote(path) + " "
             } catch {
                 events.append(.failed("Couldn’t attach \(name): \(APIError.wrap(error).message)"))
@@ -1124,7 +1129,7 @@ final class ComposerModel {
         let id = nextAttachment
         attachments.append(Attachment(id: id, name: name, image: image, path: nil))
         placeToken(id)
-        begin(id, name: name) { [weak self, api] progress in
+        begin(id, name: name) { [weak self, api = api.on(machine)] progress in
             let data = try await load()
             if image { await self?.setThumbnail(Self.tile(data), id) }
             return try await api.upload(name: name, data: data, progress: progress)
@@ -1134,7 +1139,7 @@ final class ComposerModel {
 
     private func upload(_ id: Int, name: String, data: Data, thumbnail: Data?) async {
         guard attachments.contains(where: { $0.id == id }) else { return }
-        begin(id, name: name) { [weak self, api] progress in
+        begin(id, name: name) { [weak self, api = api.on(machine)] progress in
             if let thumbnail { await self?.setThumbnail(Self.tile(thumbnail), id) }
             return try await api.upload(name: name, data: data, progress: progress)
         }
@@ -1152,12 +1157,13 @@ final class ComposerModel {
         uploads[id] = Task { [weak self] in
             defer {
                 outbox.endUpload(upload)
-                self?.uploads[id] = nil
+                // Unless it goes again since (`place`): that upload is the attachment's now.
+                if let self, self.attachments.first(where: { $0.id == id })?.upload ?? upload == upload { self.uploads[id] = nil }
                 release?()
             }
             do {
                 let path = try await send { fraction in Task { @MainActor in outbox.progressed(upload, fraction) } }
-                if let self, let i = self.attachments.firstIndex(where: { $0.id == id }) {
+                if let self, let i = self.attachments.firstIndex(where: { $0.id == id && $0.upload == upload }) {
                     if self.isShell {
                         self.attachments.remove(at: i)
                         self.text += (self.text.isEmpty || self.text.hasSuffix(" ") ? "" : " ") + Uploads.shellQuote(path) + " "
@@ -1167,12 +1173,41 @@ final class ComposerModel {
                 }
                 return path
             } catch {
-                if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id }) {
+                if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id && $0.upload == upload }) {
                     self.attachments.removeAll { $0.id == id }
                     self.events.append(.failed("Couldn’t attach \(name): \(APIError.wrap(error).message)"))
                 }
                 throw error
             }
+        }
+    }
+
+    /// The box's session is on `next` from now on: chosen in New session, or moved there. What's
+    /// attached is on the machine it was on, where the agent can't read it, so each file goes
+    /// again, copied from there; with `takesFiles` false nothing can, and it's all let go.
+    /// Says whether it was.
+    @discardableResult
+    func place(on next: String?, takesFiles: Bool = true) -> Bool {
+        guard next != machine else { return false }
+        let from = api.on(machine)
+        machine = next
+        guard !attachments.isEmpty else { return false }
+        guard takesFiles else {
+            for file in attachments { removeAttachment(file.id) }
+            return true
+        }
+        for file in attachments { copy(file, from: from) }
+        return false
+    }
+
+    private func copy(_ file: Attachment, from: APIClient) {
+        let known = file.path, running = uploads[file.id]
+        if let i = attachments.firstIndex(where: { $0.id == file.id }) { attachments[i].path = nil }
+        begin(file.id, name: file.name) { [to = api.on(machine)] progress in
+            var path = known
+            if path == nil { path = try await running?.value }
+            guard let path else { throw CancellationError() }
+            return try await to.copyUpload(path, name: file.name, from: from, progress: progress)
         }
     }
 
@@ -1184,7 +1219,7 @@ final class ComposerModel {
         // A shell's tile too while it comes (it's typed in as a path once it's up).
         attachments.append(Attachment(id: id, name: name, image: false, path: nil))
         placeToken(id)
-        begin(id, name: name) { [weak self, api] progress in
+        begin(id, name: name) { [weak self, api = api.on(machine)] progress in
             let loaded = try await load()
             defer { try? FileManager.default.removeItem(at: loaded.file) }
             await self?.setThumbnail(loaded.thumbnail, id)
@@ -1234,19 +1269,20 @@ final class ComposerModel {
     /// first message goes with them once they're up; each keeps its name, so its path goes
     /// where its chip is in the words that come with it. The other box is left empty.
     func adopt(attachmentsOf other: ComposerModel) {
+        machine = other.machine
         for file in other.attachments {
             nextAttachment += 1
             let id = nextAttachment
             attachments.append(Attachment(id: id, name: file.name, image: file.image, path: file.path, thumbnail: file.thumbnail, upload: file.upload, token: file.token))
             guard file.path == nil, let running = other.uploads[file.id] else { continue }
             uploads[id] = Task { [weak self] in
-                defer { self?.uploads[id] = nil }
+                defer { if let self, self.attachments.first(where: { $0.id == id })?.upload ?? file.upload == file.upload { self.uploads[id] = nil } }
                 do {
                     let path = try await running.value
-                    if let self, let i = self.attachments.firstIndex(where: { $0.id == id }) { self.attachments[i].path = path }
+                    if let self, let i = self.attachments.firstIndex(where: { $0.id == id && $0.upload == file.upload }) { self.attachments[i].path = path }
                     return path
                 } catch {
-                    if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id }) {
+                    if !Task.isCancelled, let self, self.attachments.contains(where: { $0.id == id && $0.upload == file.upload }) {
                         self.attachments.removeAll { $0.id == id }
                         self.events.append(.failed("Couldn’t attach \(file.name): \(APIError.wrap(error).message)"))
                     }
@@ -1303,7 +1339,7 @@ final class ComposerModel {
                         self.suggestions = []
                         return
                     }
-                    let found = (try? await api.folderFiles(folder.dir, query: trigger.query, on: self.filesMachine?())) ?? []
+                    let found = (try? await api.folderFiles(folder.dir, query: trigger.query, on: self.machine)) ?? []
                     let dir = folder.dir.hasSuffix("/") ? String(folder.dir.dropLast()) : folder.dir
                     files = folder.absolute ? found.map { "\(dir)/\($0)" } : found
                 } else {
@@ -1334,8 +1370,6 @@ final class ComposerModel {
     /// Where a box with no session finds files for its @ completion (a note's Space, or home):
     /// a whole path for each when `absolute`. Nil: no @ completion.
     @ObservationIgnored var filesFolder: (@MainActor () -> (dir: String, absolute: Bool)?)?
-    /// The joined machine that folder is on, by id (New session's); nil: the host's own.
-    @ObservationIgnored var filesMachine: (@MainActor () -> String?)?
 
     /// The @mentions in the text that name a file there: chips in the box. Not the one the @
     /// completion is still on (it isn't finished), nor a shell's (its @ is the shell's).
