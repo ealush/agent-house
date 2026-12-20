@@ -399,7 +399,8 @@ struct JobEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
-    private var machines: Machines? { Machines.jobs(hub.shownState) }
+    private var machines: Machines? { Machines.jobs(hub.shownState, chosen: draft.machine) }
+    private var missing: String? { draft.missing(on: machines) }
     private var agents: [PresetDTO] { agents(on: draft.machine) }
     /// What an agent can be on a machine (nil: the host itself), by what it has installed.
     private func agents(on machine: String?) -> [PresetDTO] {
@@ -460,16 +461,22 @@ struct JobEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(job == nil ? (draft.when == .now ? "Start" : "Schedule") : "Save") { save() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(draft.missing != nil || saving)
+                        .disabled(missing != nil || saving)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let missing = draft.missing {
+                if let missing {
                     Text(missing).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar)
                 }
             }
         }
         .onAppear(perform: start)
+        .onChange(of: machines, initial: true) { _, machines in draft.settle(hub: machines?.hub.id) }
+        .task(id: draft.machine) {
+            // Alone, the host doesn't list itself: asked, it says which id is its own.
+            guard draft.machine != nil, machines?.joined.isEmpty == true, let all = try? await hub.api.machines() else { return }
+            draft.settle(hub: all.first(where: \.isHub)?.id)
+        }
         .task(id: draft.machine) { projects = (try? await hub.api.projects(on: draft.machine)) ?? [] }
     }
 
@@ -627,7 +634,8 @@ struct JobEditor: View {
 
     private func start() {
         model.clearError()
-        if let job, let existing = JobDraft(job) {
+        if let job, var existing = JobDraft(job) {
+            existing.settle(hub: Machines.jobs(hub.shownState, chosen: existing.machine)?.hub.id)
             draft = existing
             return
         }

@@ -353,6 +353,9 @@ struct JobDraft: Equatable, Sendable {
         worktree = l.worktree ?? false
     }
 
+    /// `ah job … --on` can name the host itself, which is none here.
+    mutating func settle(hub: String?) { if machine != nil, machine == hub { machine = nil } }
+
     private var launch: JobLaunchDTO {
         JobLaunchDTO(preset: preset, cwd: cwd.trimmingCharacters(in: .whitespaces), prompt: prompt, model: model, effort: effort, mode: mode, worktree: worktree ? true : nil, hostId: machine)
     }
@@ -406,9 +409,18 @@ struct JobDraft: Equatable, Sendable {
 
     func request() -> JobDraftBody { JobDraftBody(name: shownName, action: action, trigger: trigger, policy: policy) }
 
+    private var needsLaunch: Bool { kind == .launch || (kind == .decide && followUp == .launch) }
+
+    /// What's missing, its machine too: the one it starts on can leave the House.
+    func missing(on machines: Machines?) -> String? {
+        if needsLaunch, let machine, let machines, machines.joinedMachine(machine) == nil {
+            return "Choose a machine: the one this starts on isn’t in this House any more."
+        }
+        return missing
+    }
+
     /// What's missing before the host would take it, in the form's words; nil when it's complete.
     var missing: String? {
-        let needsLaunch = kind == .launch || (kind == .decide && followUp == .launch)
         let needsSend = kind == .send || (kind == .decide && followUp == .send)
         if kind == .decide && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Say what to ask you." }
         if needsLaunch {

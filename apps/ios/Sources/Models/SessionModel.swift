@@ -256,8 +256,9 @@ final class SessionModel: Identifiable {
     var acceptsInput: Bool { child == nil || subagentNode?.capabilities.send == true }
     /// What the host says of this subagent: its name, state, parent, capabilities.
     var subagentNode: SubagentNodeDTO? { child.flatMap { subagents.node($0.ref) } }
-    /// Its host reads subagents at all.
-    var hostReadsSubagents: Bool { hub.state(host: host)?.supports("subagents") ?? false }
+    /// Its host reads subagents at all, and for a session on another machine, there too. A
+    /// subagent being shown says so itself.
+    var hostReadsSubagents: Bool { (hub.state(host: host)?.supports("subagents") ?? false) && (child != nil || reach.actions) }
     /// The host may read messages aloud for this device (its Voice settings say whether it does).
     var hostReadsAloud: Bool { hub.state(host: host)?.supports("voice", version: 2) ?? false }
     /// Its host can open a pull request for a branch this session committed on, and the review of it.

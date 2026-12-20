@@ -1106,7 +1106,8 @@ struct BranchSheet: View {
 struct WorktreesView: View {
     @State var model: WorktreesModel
     let scene: SceneModel
-    @State private var removing: WorktreeInfo?
+    /// The one being asked about, and the machine it's on.
+    @State private var removing: (tree: WorktreeInfo, machine: String?)?
     @State private var confirmingBulk = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -1176,12 +1177,17 @@ struct WorktreesView: View {
                 }
             }
             .task(id: model.machine) { await model.watch() }
-            .onChange(of: scene.hub?.pageMachines) { _, machines in if machines?.machine(model.machine) == nil { model.show(nil) } }
+            .onChange(of: scene.hub?.pageMachines) { _, machines in
+                guard machines?.machine(model.machine) == nil else { return }
+                model.show(nil)
+                removing = nil
+                confirmingBulk = false
+            }
             .refreshable { await model.load() }
-            .confirmationDialog("Remove \(removing?.branch ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { tree in
-                Button("Remove Worktree", role: .destructive) { Task { await model.remove(tree, force: WorktreesModel.needsForce(tree)) } }
-            } message: { tree in
-                Text(removeMessage(tree))
+            .confirmationDialog("Remove \(removing?.tree.branch ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { asked in
+                Button("Remove Worktree", role: .destructive) { Task { await model.remove(asked.tree, on: asked.machine, force: WorktreesModel.needsForce(asked.tree)) } }
+            } message: { asked in
+                Text(removeMessage(asked.tree))
             }
             .confirmationDialog("Remove \(model.selected.count) worktree\(model.selected.count == 1 ? "" : "s")?", isPresented: $confirmingBulk, titleVisibility: .visible) {
                 Button("Remove \(model.selected.count)", role: .destructive) {
@@ -1231,7 +1237,7 @@ struct WorktreesView: View {
                 // Red by tint, not role: a destructive action swiped all the way is taken for
                 // the row's deletion, and the list aborts when the row is still there (it is,
                 // until the confirmation says).
-                Button { removing = tree } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
+                Button { removing = (tree, model.machine) } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
             }
         }
         .contextMenu {
@@ -1239,7 +1245,7 @@ struct WorktreesView: View {
             Button("Copy Path", systemImage: "doc.on.doc") { scene.copy(tree.path, say: "the path") }
             if !inUse {
                 Divider()
-                Button("Remove…", systemImage: "trash", role: .destructive) { removing = tree }
+                Button("Remove…", systemImage: "trash", role: .destructive) { removing = (tree, model.machine) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -1293,13 +1299,10 @@ struct WorktreesView: View {
 
     private func shell(_ tree: WorktreeInfo) {
         Task {
-            var request = NewSessionRequest(preset: "shell", cwd: tree.path, session: model.machine == nil ? scene.hub?.hub.state?.defaultSession ?? "" : "", label: tree.branch)
-            if let machine = model.machine {
-                request.placement = .init(hostId: machine)
-                var attempt = LaunchAttempt()
-                request = attempt.name(request)
-            }
-            if await scene.start(request) != nil { scene.sheet = nil }
+            let request = model.shell(in: tree, session: scene.hub?.hub.state?.defaultSession ?? "")
+            guard await scene.start(request, failed: { model.shellEnded(in: tree, $0) }) != nil else { return }
+            model.shellEnded(in: tree, nil)
+            scene.sheet = nil
         }
     }
 }

@@ -42,6 +42,8 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
     /// Machines that don't answer about their files.
     var away: Set<String> = []
     var draft: String?
+    /// What its live stream says.
+    var live: String?
 
     private func take(_ request: URLRequest) -> (path: String, query: [String: String]) {
         let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -73,6 +75,10 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
         let (_, query) = take(request), machine = query["host"] ?? "-"
         let status = away.contains(machine) ? 503 : files.map { $0[machine]?.contains(query["path"] ?? "") == true } ?? true ? 200 : 404
+        if let live, request.url?.path == "/api/events" {
+            let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (ok, AsyncThrowingStream { $0.yield(Data("event: state\ndata: \(live)\n\n".utf8)) })
+        }
         let ok = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         return (ok, AsyncThrowingStream { $0.yield(Data((status == 200 ? "abc" : #"{"error":"no"}"#).utf8)); $0.finish() })
     }
@@ -434,6 +440,62 @@ private let drawn = "/h-mac/.cache/ah/uploads/2026-12-01T10-00-00-000Z-shot.png"
     model.show(nil)
     await model.load()
     #expect(house.lines.map { String($0.split(separator: " ")[2]) } == ["-", "h-mac", "-"])
+}
+
+private func tree(_ path: String) throws -> WorktreeInfo {
+    try JSONDecoder().decode(WorktreeInfo.self, from: Data(#"{"path":"\#(path)","repo":"/r","branch":"fix","head":"abc","dirty":0,"ahead":0,"live":[],"sessions":[],"orphan":false,"sizeBytes":1,"sizePartial":false,"sizeTooLarge":false,"lastActivityAt":1}"#.utf8))
+}
+
+@MainActor
+@Test func aWorktreeIsRemovedOnTheMachineItWasAskedAbout() async throws {
+    let house = FileHouse()
+    let model = WorktreesModel(api: client(house))
+    model.show("h-mac")
+    let asked = (tree: try tree("/w/fix"), machine: model.machine)
+    // mac leaves the House with the question up: the page is the host's again.
+    model.show(nil)
+    await model.remove(asked.tree, on: asked.machine, force: false)
+    #expect(house.lines.count == 1 && house.lines.first?.hasPrefix("DELETE /api/worktrees h-mac") == true, "never the host's checkout at the same path")
+    #expect(model.error == nil, "not this page's")
+    await model.remove(asked.tree, on: model.machine, force: false)
+    #expect(house.lines.dropFirst().first?.hasPrefix("DELETE /api/worktrees -") == true)
+}
+
+@MainActor
+@Test func aWorktreesShellAskedForAgainIsTheSameOne() throws {
+    let model = WorktreesModel(api: client())
+    let a = try tree("/w/a"), b = try tree("/w/b")
+    #expect(model.shell(in: a, session: "main") == NewSessionRequest(preset: "shell", cwd: "/w/a", session: "main", label: "fix"), "on the host, nothing added")
+    model.show("h-mac")
+    let first = model.shell(in: a, session: "main")
+    #expect(first.placement?.hostId == "h-mac" && first.session.isEmpty && first.requestId != nil)
+    model.shellEnded(in: a, .transport("timed out"))
+    #expect(model.shell(in: b, session: "main").requestId != first.requestId)
+    #expect(model.shell(in: a, session: "main") == first, "it may have started: not a second one")
+    model.shellEnded(in: a, nil)
+    #expect(model.shell(in: a, session: "main").requestId != first.requestId)
+}
+
+@MainActor
+@Test func subagentsAreOfferedWhereTheHostReadsThem() async throws {
+    func hub(_ version: Int) async throws -> HubStore {
+        var state = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(house(version))) as? [String: Any])
+        state["features"] = ["multiHostExecution": version, "subagents": 1]
+        state["windows"] = (state["windows"] as? [[String: Any]])?.map { $0.merging(["subagents": ["total": 1, "active": 1, "completed": 0, "failed": 0, "rev": "a"]]) { a, _ in a } }
+        let host = FileHouse()
+        host.live = String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+        let hub = HubStore(api: client(host))
+        hub.start()
+        try await settle { hub.hub.state != nil }
+        return hub
+    }
+    let four = try await hub(4), five = try await hub(5)
+    defer { four.stop(); five.stop() }
+    for key in ["far", "old-far"] {
+        #expect(!session(key, four).hasSubagentsEntry && !session(key, four).hostReadsSubagents, "\(key): an entry that could only say it can't")
+        #expect(session(key, five).hasSubagentsEntry)
+    }
+    #expect(session("here", four).hasSubagentsEntry && session("old-here", four).hasSubagentsEntry, "the host's own as ever")
 }
 
 @MainActor

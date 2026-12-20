@@ -1235,7 +1235,7 @@ struct StartChiefSheet: View {
     private var hostParam: String? { hub.flatMap { project.host == $0.hostname ? nil : project.host } }
     private var hostState: HubStateDTO? { hub?.state(host: hostParam) }
     private var space: SpaceDTO? { hub?.spaces.space(project) }
-    private var machines: Machines? { hostParam == nil ? hub?.machines : nil }
+    private var machines: Machines? { hostParam == nil ? Machines(hub?.shownState, chosen: machine) : nil }
     private var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
     private var machineProblem: String? {
         guard machine != nil else { return nil }

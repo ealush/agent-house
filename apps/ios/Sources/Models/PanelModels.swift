@@ -745,26 +745,44 @@ final class WorktreesModel {
     /// Uncommitted or unpushed work: removing needs an explicit force.
     nonisolated static func needsForce(_ tree: WorktreeInfo) -> Bool { tree.dirty > 0 || tree.ahead > 0 }
 
-    func remove(_ tree: WorktreeInfo, force: Bool) async {
+    /// `on`: the machine it was listed on when you asked. The page can go back to the host
+    /// while you're being asked (that machine left), where the same path is another checkout.
+    func remove(_ tree: WorktreeInfo, on asked: String?, force: Bool) async {
         do {
-            try await api.removeWorktree(tree.path, force: force)
-            await load()
+            try await api.on(asked).removeWorktree(tree.path, force: force)
+            if asked == machine { await load() }
         } catch {
-            self.error = APIError.wrap(error).message
+            if asked == machine { self.error = APIError.wrap(error).message }
         }
     }
 
+    /// Each worktree's shell, while nobody knows whether the last one started: asked for again,
+    /// it's that one.
+    @ObservationIgnored private var shells: [String: LaunchAttempt] = [:]
+
+    /// A shell in a worktree, on its machine. `session`: the host's tmux session for it.
+    func shell(in tree: WorktreeInfo, session: String) -> NewSessionRequest {
+        var request = NewSessionRequest(preset: "shell", cwd: tree.path, session: machine == nil ? session : "", label: tree.branch)
+        if let machine { request.placement = .init(hostId: machine) }
+        return shells[tree.path, default: LaunchAttempt()].name(request)
+    }
+
+    /// What came of it; nil: it started.
+    func shellEnded(in tree: WorktreeInfo, _ error: APIError?) { shells[tree.path]?.ended(error) }
+
     /// The host re-checks every path; what it refused comes back per path.
     func removeSelected(forcing: Set<String>) async {
-        let paths = Array(selected)
+        let paths = Array(selected), asked = machine
         guard !paths.isEmpty else { return }
         do {
-            results = try await api.removeWorktrees(paths, force: paths.filter { forcing.contains($0) })
+            let done = try await api.removeWorktrees(paths, force: paths.filter { forcing.contains($0) })
+            guard asked == machine else { return }
+            results = done
             selected = []
             cleaningUp = false
             await load()
         } catch {
-            self.error = APIError.wrap(error).message
+            if asked == machine { self.error = APIError.wrap(error).message }
         }
     }
 

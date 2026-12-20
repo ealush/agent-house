@@ -33,8 +33,8 @@ struct Machines: Equatable, Sendable {
     }
 
     /// The machines a job can start an agent on.
-    static func jobs(_ state: HubStateDTO?) -> Machines? {
-        state?.supports("multiHostExecution", version: 8) == true ? Machines(state) : nil
+    static func jobs(_ state: HubStateDTO?, chosen: String? = nil) -> Machines? {
+        state?.supports("multiHostExecution", version: 8) == true ? Machines(state, chosen: chosen) : nil
     }
 
     /// The host can have machines join it, whether or not one has (Settings → Hosts).
