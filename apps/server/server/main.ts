@@ -842,10 +842,8 @@ const moves = new Moves({
     const space = core.spaceOf(uid);
     const h = hosts.get(hostId)!;
     await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? launchMeta(s.launch) : {}) } });
-    await core.tick();
-    core.republish();
-    readers.moved(uid);
   },
+  told: [() => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
   leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving']),

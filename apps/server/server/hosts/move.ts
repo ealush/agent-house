@@ -44,6 +44,8 @@ export type MoveDeps = {
    * are still to be put away, and the folder it was in on each host. Resolves once it's in the database; rejects with nothing changed.
    */
   place: (uid: string, hostId: string, cwd: string, s: Manifest['session'], meta: { 'ah.leaving': Left[]; 'ah.was': Record<string, string> }) => Promise<void>;
+  /** What's told once it has moved (the list, the pages reading it): each on its own, and none of them can undo the move. */
+  told: Array<(uid: string) => unknown>;
   /** Where the project at `cwd` on host `from` was last on another, when that one can't tell by itself. */
   folder: (cwd: string, from: string, hostId: string) => Promise<string | null>;
   setMeta: (uid: string, key: string, value: unknown) => void;
@@ -149,8 +151,10 @@ export class Moves {
         ({ cwd } = await to.commit(m.id, uid));
         if (!(await to.verify(m.id))) throw new HostError(502, `${to.name} has the conversation but can't resume it`, 'move_failed');
         await to.arrive(m.id);
-        // From this write on it's the other machine's. Until then what's here is the only one, so
-        // nothing here is put away first; from then on, what's to be put away is written with it.
+        // From this write on it's the other machine's, so it's the last thing that can fail the
+        // move: nothing goes after it in this block, whose failures take back what's there. Until
+        // then what's here is the only one, so nothing here is put away first; from then on, what's
+        // to be put away is written with it.
         const was = { hostId: rec.hostId ?? this.d.self(), harness: plan.m.session.harness, harnessId: plan.m.session.harnessId };
         await this.d.place(uid, hostId, cwd, m.session, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId), was], 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
@@ -158,6 +162,13 @@ export class Moves {
         const back = w ? await this.backWhereItWas(uid) : '';
         const why = err instanceof HostError ? err : new HostError(502, (err as Error).message, 'move_failed');
         throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed');
+      }
+      for (const tell of this.d.told) {
+        try {
+          await tell(uid);
+        } catch (err) {
+          console.warn(`${uid} moved, and not all of ah has caught up yet:`, (err as Error).message);
+        }
       }
       // Where it was: put away now, or when that host is back.
       await this.putAway(uid);

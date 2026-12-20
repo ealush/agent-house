@@ -151,7 +151,7 @@ down, sessions run on and can't be reached until it's back.
   connections; its hash is checked where it arrives, and it's read back before anything else
   changes. If any of it fails, the session is resumed where it was, and the error says so.
 - It's the other machine's from one write in the hub's database, which also says which copy is
-  still to be put away. A write that fails is a move that failed. Nothing is put away before it,
+  still to be put away. A write that fails is a move that failed. Once it's written the move is done: what's refreshed after it can fail without taking it back. Nothing is put away before it,
   and a hub that stops right after it finishes the job when it's back.
 - The host it left puts its copy away in ah's state folder (`moved/`), out of the agent's own
   list, so the conversation can't be resumed twice. A host that's away then does it as it's back.
