@@ -6,9 +6,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Poi
 import { createPortal } from 'react-dom';
 import { calm, EASE_SHEET as EASE } from '../motion.ts';
 import { Icon } from '../icons.tsx';
+import { pictureUrl } from '../safeUrl.ts';
 import { usePictureLook } from './pictureLook.ts';
 
 export type Picture = { src: string; name: string };
+type Shown = { src: string | undefined; name: string };
 
 /** Further than this along, or a flick, goes to the next one. */
 const TURN = 0.18;
@@ -18,13 +20,15 @@ const FLICK = 0.45;
  * A group of pictures that open together. `natural`: a lone picture at its own size (what an
  * agent drew), not a tile.
  */
-export function Pictures({ pictures, natural = false, open: shown, onOpen }: { pictures: Picture[]; natural?: boolean; open?: number | null; onOpen?: (at: number | null) => void }) {
+export function Pictures({ pictures: given, natural = false, open: shown, onOpen }: { pictures: Picture[]; natural?: boolean; open?: number | null; onOpen?: (at: number | null) => void }) {
   // Open on its own, or where its message says (a picture's chip in the words opens it too).
   const [own, setOwn] = useState<number | null>(null);
   const open = onOpen ? (shown ?? null) : own;
   const setOpen = onOpen ?? setOwn;
   const tiles = useRef<(HTMLElement | null)[]>([]);
   const look = usePictureLook();
+  // One whose address isn't a picture's keeps its place, as its name.
+  const pictures = given.map((p) => ({ name: p.name, src: pictureUrl(p.src) ?? undefined }));
   if (!pictures.length) return null;
   const lone = natural && pictures.length === 1;
   const show = (i: number) => (e: MouseEvent) => {
@@ -88,7 +92,7 @@ export function Pictures({ pictures, natural = false, open: shown, onOpen }: { p
 type Drag = { id: number; on: Element; x: number; y: number; axis: 'x' | 'y' | null; dx: number; dy: number; v: number; t: number; last: number };
 
 /** The pictures over everything, the one at `start` first. `tile(i)`: where picture i sits in the page. */
-export function Gallery({ pictures, start, tile, onClose }: { pictures: Picture[]; start: number; tile: (i: number) => HTMLElement | null; onClose: () => void }) {
+function Gallery({ pictures, start, tile, onClose }: { pictures: Shown[]; start: number; tile: (i: number) => HTMLElement | null; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(start);
@@ -186,7 +190,7 @@ export function Gallery({ pictures, start, tile, onClose }: { pictures: Picture[
 
   // The next and the one before load now, so a swipe lands on a picture, not on its loading.
   useEffect(() => {
-    for (const i of [at - 1, at + 1]) if (pictures[i]) new Image().src = pictures[i].src;
+    for (const i of [at - 1, at + 1]) if (pictures[i]?.src) new Image().src = pictures[i].src;
   }, [at]);
 
   const down = (e: PointerEvent) => {

@@ -32,5 +32,6 @@ export function usePictureLook(): PictureLook {
       return () => listeners.delete(l);
     },
     () => look,
+    () => look,
   );
 }
