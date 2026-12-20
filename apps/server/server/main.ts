@@ -877,7 +877,9 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
     await launches.mark(row.requestId, 'failed', 500, { error: 'ah stopped before this started' });
     throw new HttpError(500, 'ah stopped before this started');
   }
-  const result = { id: w?.id ?? rec?.tmux?.windowId ?? '', uid: row.uid };
+  // Going on from another conversation: that's an operation of its own.
+  const link = await portable.store.linkIntoUid(row.uid);
+  const result = { id: w?.id ?? rec?.tmux?.windowId ?? '', uid: row.uid, ...(link ? { operation: await portable.operation(link.id), existed: true } : {}) };
   await launches.mark(row.requestId, 'started', 201, result);
   return result;
 }

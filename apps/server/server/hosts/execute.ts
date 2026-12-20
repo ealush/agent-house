@@ -218,7 +218,26 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         body = JSON.parse(args.body || '{}');
       } catch {}
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HostError(400, 'invalid JSON body');
-      return reply(await ask(route.method, route.path, JSON.stringify({ ...body, uid: a.as, house: a.made }), args));
+      // Written down under that name: the hub asks by it when the answer is lost.
+      const { as } = a as { as: string };
+      const { requestId: _, ...rest } = body as Record<string, unknown>;
+      let out: Awaited<ReturnType<typeof reply>> | undefined;
+      arriving.add(as);
+      try {
+        const result = await d.launches.once(
+          { requestId: as, uid: as, hostId: d.registry.hostId ?? '', fingerprint: '' },
+          async () => {
+            out = await reply(await ask(route.method, route.path, JSON.stringify({ ...rest, uid: as, house: a.made }), args));
+            const b = (out.body ?? {}) as Record<string, unknown>;
+            if (out.status >= 400) throw new DomainError(out.status, String(b.error ?? "it didn't start"), typeof b.code === 'string' ? b.code : undefined);
+            return b;
+          },
+          d.settleLaunch,
+        );
+        return out ?? { status: 200, body: result };
+      } finally {
+        arriving.delete(as);
+      }
     },
 
     // Its repository, for the side chat the hub holds: the change, then read-only questions about it.

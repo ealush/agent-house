@@ -216,3 +216,66 @@ test('a session’s rights over one there hold for what it makes of it', async (
     await house.close();
   }
 });
+
+// Reported in review (2026-12-20): one fork asked for twice, its first answer lost, was two sessions.
+test('a fork, or going on in another agent, whose answer is lost is asked about, and asked again is the same one', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farProject } = house;
+    const { uid } = await farAgent(house, 'codex');
+    await say(hub, uid, 'The number is forty one');
+    await feedHas(hub, uid, 'Got: The number is forty one');
+    for (const [path, body, made] of [
+      [`/api/sessions/${uid}/fork`, { name: 'a copy', requestId: 'one-fork-please' }, (b: any) => b.uid],
+      [`/api/portable/conversations/${uid}/continue`, { to: 'claude', name: 'goes on', idempotencyKey: 'one-continuation' }, (b: any) => b.operation.childUid],
+    ] as const) {
+      const named = async () => (await state(hub)).windows.filter((w: any) => w.host && w.title === body.name);
+      const ask = () => http(hub, 'POST', path, { body });
+      // Its machine hears what it's asked, and what it says back never comes.
+      house.wire.mute();
+      const first = ask();
+      await until(async () => (await state(house.far)).windows.some((w: any) => w.title === body.name), 20_000, 'made there');
+      house.wire.cut();
+      const lost = await first;
+      assert.deepEqual([lost.status, lost.json().code], [504, 'launch_uncertain'], lost.body);
+      house.wire.mend();
+      const again = await until(async () => { const r = await ask(); return r.json().code !== 'launch_uncertain' && r.json().code !== 'host_unavailable' && r; }, 30_000, 'what became of it');
+      assert.ok(again.status < 300, again.body);
+      const w = await until(async () => (await named())[0], 20_000, 'here too');
+      assert.equal(made(again.json()), w.uid);
+      assert.equal(made((await ask()).json()), w.uid);
+      assert.equal((await named()).length, 1);
+    }
+    assert.equal(git(farProject, 'worktree', 'list').split('\n').length, 2, 'one worktree, for one fork');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a session started again whose answer is lost, and which ended since, still takes the old one’s place', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far } = house;
+    const { uid } = await farAgent(house, 'codex');
+    await say(hub, uid, 'hello');
+    await feedHas(hub, uid, 'Got: hello');
+    await http(hub, 'POST', `/api/sessions/${uid}/pin`, { body: { pinned: true } });
+    const ask = () => http(hub, 'POST', `/api/sessions/${uid}/relaunch`, { body: { effort: 'high' } });
+    // Past the moment a message just sent still holds it.
+    const sent = Date.now();
+    await until(async () => Date.now() - sent > 5500 && (await windowOf(hub, uid))?.status !== 'busy', 15_000, 'done');
+    house.wire.mute();
+    const first = ask();
+    const next = await until(async () => (await started(far)).find((w: any) => w.uid !== uid && w.agent), 20_000, 'started again there');
+    house.wire.cut();
+    assert.equal((await first).json().code, 'launch_uncertain');
+    far.tmux('kill-window', '-t', next.id);
+    await until(async () => !(await started(far)).some((w: any) => w.uid === next.uid), 10_000, 'ended there');
+    house.wire.mend();
+    const past = await until(async () => (await state(hub)).history.find((h: any) => h.ref === next.uid), 20_000, 'in History');
+    assert.equal(past.pinned, true, 'with what was the old one’s');
+    assert.equal((await state(hub)).history.some((h: any) => h.ref === uid), false, 'and the old one is no more');
+  } finally {
+    await house.close();
+  }
+});

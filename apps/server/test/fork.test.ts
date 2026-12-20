@@ -86,7 +86,9 @@ test('fork end to end: copied transcript, own worktree, lineage, honest refusals
       const parent = state.windows.find((w: any) => w.uid === parentUid);
       return parent && ['idle', 'attention'].includes(parent.status);
     }, 15000, 'resumed parent ready to fork');
-    const forked = await http(ah, 'POST', `/api/sessions/${parentUid}/fork`, { body: { name: 'proj risky', prompt: 'try the risky approach' } });
+    const ask = { body: { name: 'proj risky', prompt: 'try the risky approach', requestId: 'the-risky-one' } };
+    const forked = await http(ah, 'POST', `/api/sessions/${parentUid}/fork`, ask);
+    assert.deepEqual((await http(ah, 'POST', `/api/sessions/${parentUid}/fork`, ask)).json(), forked.json(), 'asked for again, it is the same one');
     assert.equal(forked.status, 201, forked.body);
     const out = forked.json();
     assert.match(out.branch, /^ah\/proj-risky-/);

@@ -358,12 +358,21 @@ test('one that takes another’s place whose answer is lost: it has its place wh
   let as = '';
   h.link.call = async (_op, args) => ((as = args.as), Promise.reject(new HostError(504, 'gone', 'host_lost')));
   const req = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', headers: {} }) as unknown as IncomingMessage;
-  await assert.rejects(e.handle(req, {} as ServerResponse, new URL('http://x/'), '/api/sessions/old1/relaunch', () => () => {}), { code: 'host_lost' });
+  await assert.rejects(e.handle(req, {} as ServerResponse, new URL('http://x/'), '/api/sessions/old1/relaunch', () => () => {}), { code: 'launch_uncertain' });
   // Still neither: the host says what it runs before it got that far.
   await e.inventory(h.host.id, says(win('old1', '@1', { agent: 'claude' })), () => true);
   assert.ok(h.registry.get(as), 'kept for if it comes up');
   await e.inventory(h.host.id, says(win(as, '@2', { agent: 'claude' })), () => true);
   assert.deepEqual(replaced, [['old1', as]]);
   assert.deepEqual([h.registry.get(as)?.meta['ah.order'], h.registry.get(as)?.lifecycle, h.registry.get('old1')], [7, 'live', undefined]);
+  // The same for one that ended before its host was back: its record there says it was made.
+  await e.inventory(h.host.id, says(win(as, '@2', { agent: 'claude' })), () => true);
+  const now = as;
+  const again = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', headers: {} }) as unknown as IncomingMessage;
+  await assert.rejects(e.handle(again, {} as ServerResponse, new URL('http://x/'), `/api/sessions/${now}/relaunch`, () => () => {}), { code: 'launch_uncertain' });
+  h.link.call = async (op, args) => (assert.deepEqual([op, args.requestId], ['receipt', as]), { status: 200, body: { state: 'started', status: 201, result: { uid: as, id: '@3' } } });
+  await e.inventory(h.host.id, says(), () => true);
+  await e.settleAll(h.host.id);
+  assert.deepEqual([replaced.at(-1), h.registry.get(as)?.lifecycle, h.registry.get(now)], [[now, as], 'ended', undefined]);
   await h.registry.settled();
 });

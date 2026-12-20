@@ -6,6 +6,7 @@ import { ModelPicker, Popover, effectiveModel, effortsFor, usePreset, type Pick 
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
+import { Presses } from './newPlace.ts';
 import { Loading } from './states.tsx';
 
 export type ForkTarget = { ref: string; host: string; harness: string | null; title: string };
@@ -34,6 +35,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
   const [pick, setPick] = useState<Pick>({});
   const [inherited, setInherited] = useState<Pick>({});
   const [busy, setBusy] = useState(false);
+  const presses = useRef(new Presses());
   const [error, setError] = useState<string | null>(null);
   const preset = usePreset(target.host, target.harness);
 
@@ -69,15 +71,17 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const out = await client.fork(target.ref, {
+      const asked = {
         ...(name.trim() ? { name: name.trim() } : {}),
         ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
         ...(modes.length > 1 ? { mode } : {}),
         ...(pick.model !== inherited.model ? { model: pick.model ?? 'default' } : {}),
         ...(pick.effort !== inherited.effort ? { effort: pick.effort ?? 'default' } : {}),
-      });
+      };
+      const out = await client.fork(target.ref, { ...asked, requestId: presses.current.id(asked) });
       onForked(out.uid);
     } catch (err) {
+      presses.current.failed(err);
       setError(errorText(err));
       setBusy(false);
     }

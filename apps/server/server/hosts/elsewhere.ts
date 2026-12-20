@@ -2,6 +2,7 @@
 // (docs/spec/20-one-house.md, HSE-3): starting one there, what's known of them, and turning a
 // request about one into an operation its host runs. The hub decides (supervision, Spaces,
 // order); the host does. Nothing here reads a path, a window or a transcript of this machine.
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebSocket } from 'ws';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
@@ -10,7 +11,7 @@ import { actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
 import { type Registry, type SessionRecord } from '../registry.ts';
 import type { HistoryItem, WindowView } from '../sessions.ts';
 import type { ControlAction } from '../supervision.ts';
-import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts';
+import { answerOf, fingerprint, NotAsked, type Launches, type LaunchRow } from './launches.ts';
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
@@ -26,6 +27,8 @@ import type { Readers } from './reading.ts';
 const START_MS = 90_000;
 /** A fork waits for its parent's turn to end, up to two minutes, and then starts like any. */
 const MAKE_MS = 210_000;
+/** A launch kept for one that another session made. Its host knows it by the uid it was given. */
+const MAKE = 'make:';
 /** What ran on a host is kept for while it's away, at most this often. */
 const KEEP_EVERY_MS = 5_000;
 
@@ -75,8 +78,6 @@ export class Elsewhere {
   private kept = new Map<string, { which: string; at: number; later: NodeJS.Timeout | null }>();
   /** Sessions being asked of a host right now: no list it sent before can say they ended. */
   private asking = new Set<string>();
-  /** Asked for, and never answered: until when one may still come up. */
-  private unsure = new Map<string, number>();
   private settling = new Set<string>();
   /** Asked to settle again while that was going on. */
   private unsettled = new Set<string>();
@@ -159,15 +160,9 @@ export class Elsewhere {
       const sup = supervisionOf(this.d.registry.get(w.uid)?.meta);
       if (sup?.role === 'chief' && before !== 'live') this.d.chiefUp(w.uid, sup.space ?? this.d.spaceOf(w.uid));
       if (w.continued?.linkId) this.links.set(w.continued.linkId, w.uid);
-      this.unsure.delete(w.uid);
       await this.follow(w.uid);
     }
-    for (const [uid, until] of this.unsure) {
-      if (Date.now() < until || this.d.registry.get(uid)?.hostId !== hostId || said.starting.includes(uid)) continue;
-      this.unsure.delete(uid);
-      this.d.registry.remove(uid);
-    }
-    this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking, ...this.unsure.keys()]));
+    this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
     await this.keep(hostId, mine);
     this.d.changed();
   }
@@ -376,10 +371,11 @@ export class Elsewhere {
     const host = this.d.hosts.get(row.hostId);
     const uncertain = () => new HostError(504, `${host?.name ?? 'That host'} hasn't said whether this started. ah asks when it's back, and won't start it again.`, 'launch_uncertain');
     if (!host || !this.d.links.online(row.hostId)) throw uncertain();
-    const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: row.requestId }).catch(() => null);
+    const makes = row.requestId.startsWith(MAKE);
+    const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: makes ? row.uid : row.requestId }).catch(() => null);
     const said = reply?.status === 200 ? (reply.body as { state?: string; status?: number | null; result?: Record<string, unknown> }) : null;
     if (said?.state === 'started') {
-      const result = await this.result(row.hostId, row.uid, said.result).catch(() => null);
+      const result = await (makes ? this.made(row.hostId, row.uid, said.result) : this.result(row.hostId, row.uid, said.result)).catch(() => null);
       if (!result || !(await this.d.launches.mark(row.requestId, 'started', 201, result).then(() => true, () => false))) throw uncertain();
       const open = (await this.d.launches.open(row.hostId)).map((l) => l.uid);
       const known = this.known.get(row.hostId);
@@ -445,41 +441,67 @@ export class Elsewhere {
   /**
    * One there that makes another: a fork, this one again with other settings, one in another agent.
    * It's known here, with its place in the House, before its host is asked to make it, so it's
-   * never a stranger when it comes up, even when the answer is lost.
+   * never a stranger when it comes up. Once for each name a client gives it, as a start is: an
+   * answer that's lost is asked about, and asking again never makes a second one.
    */
   private async make(rec: SessionRecord, op: Operation, args: Record<string, unknown> & { body: string | null }): Promise<Reply> {
     const hostId = rec.hostId!;
-    const uid = this.d.registry.freshId();
-    let asked: { name?: unknown; to?: unknown } = {};
+    let asked: { name?: unknown; to?: unknown; requestId?: unknown; idempotencyKey?: unknown } = {};
     try {
       asked = JSON.parse(args.body || '{}') ?? {};
     } catch {}
-    this.asking.add(uid);
-    this.d.registry.elsewhere(hostId, uid, {
-      host: rec.host,
-      harness: op.makes === 'continue' && typeof asked.to === 'string' ? asked.to : rec.harness,
-      cwd: rec.cwd,
-      title: typeof asked.name === 'string' && asked.name.trim() ? asked.name.trim().slice(0, 80) : rec.title,
-      status: 'busy',
-      lifecycle: 'starting',
-      lastActivityAt: Math.floor(Date.now() / 1000),
-      meta: { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) },
-    });
-    this.d.registry.flush();
-    try {
-      const reply = await this.d.links.call(hostId, 'make', { ...args, as: uid, made: this.house(uid) }, MAKE_MS);
-      const b = (reply.body ?? {}) as { uid?: unknown; operation?: { id?: unknown; childUid?: unknown } };
-      const made = op.makes === 'continue' ? b.operation?.childUid : b.uid;
-      if (reply.status >= 400 || made !== uid) this.d.registry.remove(uid);
-      else await this.follow(uid);
-      return reply;
-    } catch (err) {
-      if (err instanceof HostError && err.code === 'host_lost') this.unsure.set(uid, Date.now() + 5 * 60_000);
-      else this.d.registry.remove(uid);
-      throw err;
-    } finally {
-      this.asking.delete(uid);
-    }
+    const given = op.makes === 'continue' ? asked.idempotencyKey : asked.requestId;
+    const requestId = `${MAKE}${op.makes}:${rec.id}:${typeof given === 'string' && given.length <= 120 ? given : randomUUID()}`;
+    const uid = this.d.registry.freshId();
+    const result = await this.d.launches.once(
+      // A continuation's key is its name whatever else is asked with it, as on its own machine.
+      { requestId, uid, hostId, fingerprint: op.makes === 'continue' ? '' : fingerprint(asked) },
+      async () => {
+        this.asking.add(uid);
+        let reply: Reply;
+        try {
+          this.d.registry.elsewhere(hostId, uid, {
+            host: rec.host,
+            harness: op.makes === 'continue' && typeof asked.to === 'string' ? asked.to : rec.harness,
+            cwd: rec.cwd,
+            title: typeof asked.name === 'string' && asked.name.trim() ? asked.name.trim().slice(0, 80) : rec.title,
+            status: 'busy',
+            lifecycle: 'starting',
+            lastActivityAt: Math.floor(Date.now() / 1000),
+            meta: { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) },
+          });
+          await this.d.registry.written(uid).catch(() => {
+            throw new NotAsked(503, 'this ah couldn’t save the session, so nothing was started: try again', 'not_saved');
+          });
+          reply = await this.d.links.call(hostId, 'make', { ...args, as: uid, made: this.house(uid) }, MAKE_MS);
+        } catch (err) {
+          if (err instanceof HostError && err.code === 'host_lost') throw this.unknown(hostId, `${rec.host} stopped answering while this was starting. ah finds out whether it did when it's back, and won't do it again.`);
+          this.d.registry.remove(uid);
+          throw err instanceof HostError ? new NotAsked(err.status, err.message, err.code) : err;
+        } finally {
+          this.asking.delete(uid);
+        }
+        if (reply.status >= 400) {
+          const no = refusal(reply);
+          if (no.code === 'launch_uncertain') throw this.unknown(hostId, no.message);
+          this.d.registry.remove(uid);
+          // Refused, nothing was made: asking again is a first time.
+          throw new NotAsked(no.status, no.message, no.code);
+        }
+        return await this.made(hostId, uid, reply.body);
+      },
+      (row) => this.settle(row),
+    );
+    return { status: op.makes === 'relaunch' || result.existed === true ? 200 : 201, body: result };
+  }
+
+  /** What its host made for `uid`: this one, or one there already (gone on as itself), and then `uid` is nobody's. */
+  private async made(hostId: string, uid: string, said: unknown): Promise<Record<string, unknown>> {
+    const body = (said && typeof said === 'object' && !Array.isArray(said) ? said : {}) as Record<string, unknown>;
+    const child = (body.operation as { childUid?: unknown } | null | undefined)?.childUid ?? body.uid;
+    if (child === uid) await this.follow(uid);
+    else this.d.registry.remove(uid);
+    return this.shown(hostId, typeof child === 'string' ? child : uid, body);
   }
 
   /** One that took another's place, once it runs: what's kept of the old one is its own, and the old one is no more. */
@@ -487,7 +509,8 @@ export class Elsewhere {
     const old = this.d.registry.get(uid)?.meta['ah.replaces'];
     if (typeof old !== 'string') return;
     this.d.registry.setMeta(uid, 'ah.replaces', undefined);
-    await this.d.replaced(old, uid);
+    // It runs already: what fails here is only this ah's note of it.
+    await this.d.replaced(old, uid).catch((err) => console.error(`${uid} took ${old}'s place, and not all that was its own came along:`, (err as Error).message));
     this.d.registry.remove(old);
   }
 
@@ -594,9 +617,8 @@ export class Elsewhere {
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
     if (op.name === 'subagents') this.remember(rec.id, b);
-    // A window in the answer is this session's, or the one's it made.
-    const whose = op.makes && typeof (b as { uid?: unknown } | null)?.uid === 'string' ? (b as { uid: string }).uid : rec.id;
-    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, whose, b as Record<string, unknown>) : b);
+    // A window in the answer is this session's. (What it made is named as it's made.)
+    send(res, reply.status, !op.makes && b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
   }
 

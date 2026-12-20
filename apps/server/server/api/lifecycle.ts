@@ -4,6 +4,7 @@ import * as t from '../tmux.ts';
 import { withCatalog } from '../catalog.ts';
 import { expandHome } from '../config.ts';
 import { defaultName, resolveDir } from '../core.ts';
+import { DomainError } from '../errors.ts';
 import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
@@ -21,7 +22,7 @@ import { decision, namedByHub } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { Moves } from '../hosts/move.ts';
 import type { Places } from '../hosts/places.ts';
-import { fingerprint, type Launches, type LaunchRow } from '../hosts/launches.ts';
+import { fingerprint, NotAsked, type Launches, type LaunchRow } from '../hosts/launches.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
@@ -66,6 +67,14 @@ export type LifecycleRouteDeps = {
   /** Auto-subscribes a newly started Chief of Staff to Space worker events (waiting / finished). */
   subscribeChief?: (o: { uid: string; space: string | null }) => Promise<void>;
 };
+
+/** What a client calls this start or fork, to ask about it again when its answer is lost. */
+function requestIdOf(body: Record<string, unknown>): string | null {
+  if (body.requestId === undefined) return null;
+  const id = str(body.requestId, 'requestId', 64);
+  if (!/^[\w-]{8,64}$/.test(id)) throw new HttpError(400, 'invalid requestId');
+  return id;
+}
 
 /** Writes what a start did to the audit log, for the route that was asked. */
 type Log = (event: string, detail: Record<string, unknown>) => void;
@@ -300,8 +309,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         hostId = by.hostId!;
         body.cwd ??= by.cwd;
       }
-      const requestId = body.requestId === undefined ? null : str(body.requestId, 'requestId', 64);
-      if (requestId !== null && !/^[\w-]{8,64}$/.test(requestId)) throw new HttpError(400, 'invalid requestId');
+      const requestId = requestIdOf(body);
       // From this host's hub: it named the session, and has decided about its Space and supervision.
       const named = namedByHub(body).uid ?? null;
       const log: Log = (event, detail) => audit(req, event, detail);
@@ -339,16 +347,17 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
           throw new HttpError(403, 'only the human user may fork a session into a dangerous/bypass permission mode', 'upward_control_denied');
         }
       }
-      const out = await core.fork(m[1], {
-        name: opt('name', 80),
-        prompt: opt('prompt', MESSAGE_MAX),
-        model: opt('model', 80),
-        effort: opt('effort', 20),
-        mode,
-        ...namedByHub(body),
-      });
-      audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
-      return send(res, 201, out);
+      const requestId = requestIdOf(body);
+      const uid = namedByHub(body).uid ?? core.registry.freshId();
+      const fork = async () => {
+        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), model: opt('model', 80), effort: opt('effort', 20), mode, ...namedByHub(body), uid });
+        audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
+        return out;
+      };
+      if (!requestId) return send(res, 201, await fork());
+      // Refused, nothing was made: asking again is a first time.
+      const once = () => fork().catch((err) => { throw err instanceof DomainError ? new NotAsked(err.status, err.message, err.code) : err; });
+      return send(res, 201, await launches.once({ requestId: `fork:${m[1]}:${requestId}`, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, once, settleHere));
     }),
     // To another host of this House, under its own uid (server/hosts/move.ts).
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/move$/, async ({ req, res, m }) => {

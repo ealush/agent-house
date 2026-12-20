@@ -197,8 +197,11 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   there), recovery and its controls, restoring one that was cut off, and its companion terminal.
 - **One that makes another**: fork, relaunch with other settings, going on in another agent. The hub
   names the new session and gives it its place (Space, Chief, pin, order, label) before it asks, so
-  it's never a stranger when it comes up, even when the answer is lost. Relaunched, it takes the
-  old one's place, with its mail, tasks and workers.
+  it's never a stranger when it comes up. Both ends write it down under that name, as a start is: an
+  answer that's lost is `launch_uncertain`, settled from its machine's record once it's back, and
+  one asked for again by its name (`requestId`; going on in another agent, `idempotencyKey`) is the
+  same one. Relaunched, it takes the old one's place, with its mail, tasks and workers, also when it
+  ended before that was known.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

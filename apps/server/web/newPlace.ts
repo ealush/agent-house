@@ -81,7 +81,7 @@ export async function folderOn(machine: string, from: Place, folders: Record<str
 }
 
 /**
- * One press of Start: what it asks, under an id. Pressed again for the same thing after an answer
+ * One press of Start, or of Fork: what it asks, under an id. Pressed again for the same thing after an answer
  * that may not be the last word (lost, or `launch_uncertain`), it keeps its id, and the host says
  * what became of it instead of starting another. Anything else is a new press.
  */
