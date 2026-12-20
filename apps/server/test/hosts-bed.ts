@@ -61,7 +61,8 @@ export async function relay(target: number): Promise<Relay> {
 export type House = { hub: Ah; far: Ah; wire: Relay; farId: string; project: string; farProject: string; farBin: string; restartHub: () => Promise<Ah>; restartFar: () => Promise<Ah>; close: () => Promise<void> };
 
 /** Fast enough that a test sees a host go, slow enough that a busy machine isn't called away. */
-export const PING_MS = 500;
+/** A heartbeat quick enough to test losing a host; a process starved for two of them counts as lost. */
+export const QUICK_PING_MS = 1000;
 
 const withEnv = async <T>(env: Record<string, string>, fn: () => Promise<T>): Promise<T> => {
   const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
@@ -90,11 +91,12 @@ export async function pairCode(hub: Ah): Promise<string> {
 export const executionHosts = async (hub: Ah): Promise<any[]> => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().executionHosts ?? [];
 export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(hub)).find((h) => h.name === name);
 
-export async function startHouse(config: Record<string, unknown> = {}, agents: unknown[] = []): Promise<House> {
+/** `pingMs`: only where a test freezes a host or its link. Otherwise the real heartbeat, which a busy machine doesn't miss. */
+export async function startHouse({ agents = [], pingMs }: { agents?: unknown[]; pingMs?: number } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
-  const common = { auth: { mode: 'off' }, idleAfter: 1, ...config };
-  const start = (d: { dir: string; bin: string }) => withEnv({ AH_HOST_PING_MS: String(PING_MS) }, () => startAh({ ...common, presets: [...fakePresets(d.bin), ...agents] }, d.dir));
+  const common = { auth: { mode: 'off' }, idleAfter: 1 };
+  const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, presets: [...fakePresets(d.bin), ...agents] }, d.dir));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
   const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);

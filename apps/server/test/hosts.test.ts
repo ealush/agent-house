@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
-import { executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf } from './hosts-bed.ts';
+import { executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -23,15 +23,26 @@ const dial = (ah: Ah, headers: Record<string, string>, hello?: unknown) =>
     ws.on('message', (m) => resolve({ welcome: JSON.parse(m.toString()), ws }));
     ws.on('close', (code) => resolve({ code, ws }));
   });
-/** The secret ah gave a session, as its own processes have it. */
+/**
+ * The secret ah gave a session, as its own processes have it. macOS hides its own shells'
+ * environment (System Integrity Protection), so there it's read from what the shell started.
+ */
 const sessionToken = (pid: string) => {
-  const env = existsSync('/proc') ? readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0') : execFileSync('ps', ['eww', '-o', 'command=', '-p', pid], { encoding: 'utf8' }).split(' ');
-  return env.find((v) => v.startsWith('AH_SESSION_TOKEN='))!.split('=')[1].trim();
+  const tokenIn = (env: string[]) => env.find((v) => v.startsWith('AH_SESSION_TOKEN='))?.split('=')[1].trim();
+  if (existsSync('/proc')) return tokenIn(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0'))!;
+  const procs = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/));
+  const tree = [pid];
+  for (const at of tree) tree.push(...procs.filter(([, parent]) => parent === at).map(([p]) => p));
+  for (const p of tree) {
+    const token = tokenIn(execFileSync('ps', ['eww', '-o', 'command=', '-p', p], { encoding: 'utf8' }).split(' '));
+    if (token) return token;
+  }
+  throw new Error(`no session token under process ${pid}`);
 };
 const hello = (protocol = { min: 1, max: 1 }) => ({ t: 'hello', protocol, info: { name: 'x', os: 'linux', version: null, features: {}, agents: [], roots: [] } });
 
 test('one House: a machine joins with a code, comes and goes, and is revoked', async () => {
-  const house = await startHouse();
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
   try {
     const { hub, far, wire, farId } = house;
     // The credential is the far host's alone: its file is owner-only, the hub keeps a hash, no log says it.
@@ -296,7 +307,7 @@ test('Run on: refused, never moved — unknown, draining, away, outside its fold
 });
 
 test('Run on: an answer lost, both ends restarted, the host asleep — one session, and no false end', async () => {
-  const house = await startHouse();
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
   try {
     const { farId, farProject, wire } = house;
     const body = { preset: 'shell', cwd: farProject, label: 'lost', placement: { hostId: farId }, requestId: 'lost-answer-1' };
@@ -399,12 +410,14 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
 test('Run on: a prompt there is answered from the hub, and the guardrail reads that host’s screen', async () => {
   const picker = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), 'ah-keys-'));
-  const house = await startHouse({}, [{ id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} push ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }]);
+  const house = await startHouse({ agents: [{ id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} push ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }] });
   try {
     const { hub, farId, farProject, project } = house;
     const typed = () => (existsSync(`${dir}/keys.log`) ? readFileSync(`${dir}/keys.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))).join('') : '');
-    const chief = (await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project, supervision: { role: 'chief' } } })).json();
-    const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'asker', cwd: farProject, placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief.uid } } })).json();
+    const chief = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, supervision: { role: 'chief' } } })).json();
+    const asker = await http(hub, 'POST', '/api/windows', { body: { preset: 'asker', cwd: farProject, placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief.uid } } });
+    assert.equal(asker.status, 201, asker.body);
+    const { uid } = asker.json();
     const w = await until(async () => { const x = await windowOf(hub, uid); return x?.status === 'waiting' && x.ask?.options?.length && x; }, 15_000, 'it asks');
     const pid = hub.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim();
     const secret = sessionToken(pid);
