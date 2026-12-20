@@ -105,6 +105,8 @@ export async function answerAsk(d: HubSide, hostId: string, ask: Ask, signal?: A
   if (!crosses(ask.method, path)) throw new HostError(501, "a session on another host can't do that yet", 'unsupported_on_host');
   const rec = d.get(ask.uid);
   if (!rec || rec.id !== ask.uid || rec.hostId !== hostId || (rec.lifecycle !== 'live' && rec.lifecycle !== 'starting')) throw new HostError(403, 'unknown session', 'invalid_session_token');
+  // A host can say it runs anything. Only one this House started there asks it for something.
+  if (rec.meta['ah.stranger'] === true) throw new HostError(403, 'this session wasn’t started from this House, so it can’t use it', 'invalid_session_token');
   shellElsewhere(d, hostId, ask, path);
   const { origin, headers } = d.local();
   return fetch(origin + ask.path, {

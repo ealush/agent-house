@@ -106,7 +106,10 @@ and is described as that.
   answer, stop, rename, start, end), Spaces and their memory, notes, tasks, mail and scheduled
   work. Not sign-ins, hosts, settings, files, updates or the companion terminal.
 - A shell is a command line: a session can't start one on another machine, or type into one there,
-  now or on a schedule.
+  now or on a schedule, whichever machine it's on, the hub included. Nor can it open a terminal on
+  another machine, whatever runs in it. You can do all of it.
+- A session a host says it runs, that this House didn't start there, is shown and yours to use. It
+  can't ask the hub for anything: a host could otherwise make one up.
 - A Chief of Staff can run on any host and supervise sessions on every host. It's woken by what
   happens to a worker wherever the worker runs. Sessions mail, broadcast and share tasks as
   before. Its agent is told its role, its Chief and its Space as it starts and as it resumes.

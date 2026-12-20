@@ -1885,6 +1885,17 @@ export class Core {
   }
 
   /**
+   * A shell is a command line. A session starts and uses them on its own machine only: one that
+   * took over a machine of the House must not reach the others through it, nor the hub's reach them.
+   */
+  assertShellAt(actorUid: string, hostId: string | null): void {
+    const here = this.registry.hostId ?? null;
+    const rec = this.registry.get(actorUid);
+    const from = !rec || this.registry.isLocal(rec) ? here : (rec.hostId ?? null);
+    if (from !== (hostId ?? here)) throw new CoreError(403, "a session can't use a shell on another machine", 'unsupported_on_host');
+  }
+
+  /**
    * Enforces strict unidirectional control (`CoS > session`) and self-control guardrails
    * when `actorUid` is set. Returns `'upward_communicate'` when a child sends upward.
    */
@@ -1895,6 +1906,9 @@ export class Core {
       if (action !== 'send') throw new CoreError(403, `session ${actorUid} may only message ${targetUid}`, 'upward_control_denied');
       return 'upward_communicate';
     }
+    // Its terminal is a command line too, whatever runs in it.
+    const target = actorUid && !hub ? this.registry.get(targetUid) : undefined;
+    if (target && (target.harness === 'shell' || action === 'terminal')) this.assertShellAt(actorUid!, target.hostId ?? null);
     const verdict = checkSessionControl({
       actorUid,
       targetUid,

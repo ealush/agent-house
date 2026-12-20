@@ -149,3 +149,49 @@ test('what a session on a joined host asks of the hub: only as itself, only what
     await house.close();
   }
 });
+
+// Checked only for what a joined host passed on, the hub's own sessions could: a Chief there
+// typed into a shell on any machine of the House, at once or on a schedule.
+test('no session uses a shell on another machine, the hub’s included', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject, project } = house;
+    const chief = await start(house, { label: 'chief', supervision: { role: 'chief' } }, 'hub');
+    const shellAt = async (body: object) => (await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', ...body } })).json().uid as string;
+    const [there, here] = [await shellAt({ cwd: farProject, placement: { hostId: farId } }), await shellAt({ cwd: project })];
+    const agentThere = await start(house, { label: 'there' }, 'far');
+    const as = await identityOf(hub, chief);
+    const ask = (method: string, path: string, body?: unknown) => http(hub, method, path, { headers: as, ...(body ? { body } : {}) });
+    const refused = (r: { status: number; body: string; json: () => any }, what: string) => assert.deepEqual([r.status, r.json().code], [403, 'unsupported_on_host'], `${what}: ${r.body}`);
+
+    refused(await ask('POST', '/api/windows', { preset: 'shell', cwd: farProject, placement: { hostId: farId } }), 'started');
+    refused(await ask('POST', `/api/sessions/${there}/send`, { text: 'touch /tmp/nope' }), 'typed in');
+    refused(await ask('POST', `/api/sessions/${there}/send`, { text: 'touch /tmp/nope', enter: false }), 'typed in, unsent');
+    // Its own machine's shells and the other's agents are its to use.
+    assert.equal((await ask('POST', `/api/sessions/${here}/send`, { text: 'true' })).status, 200);
+    assert.equal((await ask('POST', `/api/sessions/${agentThere}/send`, { text: 'hello' })).status, 200);
+    // A terminal is a command line, whatever runs in it.
+    const open = async (uid: string) => {
+      const w = await windowOf(hub, uid);
+      const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/ws/${encodeURIComponent(w.id)}?cols=80&rows=24`, { headers: { ...as, origin: `http://127.0.0.1:${hub.port}` } } as never);
+      return new Promise<string>((r) => {
+        ws.onopen = () => (ws.close(), r('open'));
+        ws.onerror = () => r('refused');
+      });
+    };
+    assert.deepEqual([await open(here), await open(there), await open(agentThere)], ['open', 'refused', 'refused']);
+
+    // On a schedule: refused when it runs, however its target was named and whoever's job it became.
+    const runOf = async (id: string) => until(async () => { const j = (await http(hub, 'GET', `/api/jobs/${id}`)).json(); return j.lastRun?.state === 'failed' && j.lastRun; }, 15_000, 'the run refused');
+    for (const action of [{ kind: 'send', target: there, text: 'touch /tmp/nope' }]) {
+      const job = await ask('POST', '/api/jobs', { name: 'x', action, trigger: { kind: 'manual' } });
+      assert.equal(job.status, 201, job.body);
+      await ask('POST', `/api/jobs/${job.json().id}/run`);
+      assert.match((await runOf(job.json().id)).error, /shell on another machine/);
+    }
+    // Yours to do.
+    assert.equal((await http(hub, 'POST', `/api/sessions/${there}/send`, { body: { text: 'true' } })).status, 200);
+  } finally {
+    await house.close();
+  }
+});

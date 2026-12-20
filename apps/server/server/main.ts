@@ -62,7 +62,7 @@ import { PortableStore } from './portable/store.ts';
 import { portableApi } from './portable/api.ts';
 import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
-import { Scheduler } from './jobs/scheduler.ts';
+import { jobSession, Scheduler } from './jobs/scheduler.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
@@ -298,7 +298,8 @@ const scheduler = new Scheduler(getDb(), {
   // A job keeps its saved worktree choice; none means in place (never a branch per run).
   launch: async (o) => {
     const cwd = await resolveDir(o.cwd);
-    const jobActor = o.createdBy?.startsWith('session:') ? o.createdBy.slice('session:'.length) : null;
+    const jobActor = jobSession(o.createdBy);
+    if (jobActor && o.preset === 'shell') core.assertShellAt(jobActor, core.registry.hostId);
     if (jobActor && o.mode) {
       const checked = await sessions.checkLaunch(o.preset, { model: o.model, effort: o.effort, mode: o.mode });
       if (checked.dangerous) {
@@ -1244,6 +1245,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
       core.verifyActorToken(wsActor, actorToken(req));
       const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
       if (rec) core.assertControl(wsActor, rec.id, 'terminal');
+      // One on another machine that's no session's own window: the shell beside one.
+      else if (isAlias(windowId)) throw new HttpError(403, 'not a session of this ah');
     } catch {
       return reject('403 Forbidden');
     }
