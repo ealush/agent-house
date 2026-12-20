@@ -4,6 +4,7 @@
 import type { Auth } from '../auth.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { HostLinks } from '../hosts/hub.ts';
+import type { Places } from '../hosts/places.ts';
 import type { HostStore } from '../hosts/store.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
 import type { IncomingMessage } from 'node:http';
@@ -15,6 +16,7 @@ export type HostsRouteDeps = {
   hosts: HostStore;
   hostLinks: HostLinks;
   elsewhere: Elsewhere;
+  places: Places;
   /** Whether this ah is itself a host of another House. */
   joinedElsewhere: boolean;
 };
@@ -23,13 +25,23 @@ function yours(req: IncomingMessage) {
   if (actorUid(req)) throw new HttpError(403, 'only you may manage hosts, not a session', 'upward_control_denied');
 }
 
-export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, joinedElsewhere }: HostsRouteDeps): Route[] {
+export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, places, joinedElsewhere }: HostsRouteDeps): Route[] {
   const full = (id: string) => {
     const h = hosts.get(id)!;
     return { ...hostLinks.view(h), createdAt: h.createdAt, version: h.info?.version ?? null, features: h.info?.features ?? {}, agents: h.info?.agents ?? [], roots: h.info?.roots ?? [] };
   };
   return [
     route('GET', /^\/api\/hosts$/, ({ res }) => send(res, 200, { hosts: hosts.list().map((h) => full(h.id)) })),
+    // Where you last started a session on this project, and its folder on each host.
+    route('GET', /^\/api\/hosts\/last$/, async ({ res, url }) => send(res, 200, await places.of((url.searchParams.get('cwd') ?? '').slice(0, 1024), (id) => !!hosts.get(id) && !hosts.get(id)!.revokedAt))),
+    // A joined host's folders, for the new-session form; this one's own are at /api/dir and the rest.
+    route('GET', /^\/api\/hosts\/([\w-]{1,40})\/(projects|dir|list|complete)$/, async ({ req, res, url, m }) => {
+      yours(req);
+      const h = hosts.runner(m[1]);
+      if (hostLinks.online(h.id) && hostLinks.protocol(h.id) < 2) throw new HttpError(501, `${h.name} runs an older ah that can't list its folders: type the path`, 'unsupported_on_host');
+      const out = await hostLinks.call(h.id, 'look', { what: m[2], query: url.searchParams.toString() });
+      return send(res, out.status, out.body);
+    }),
     route('POST', /^\/api\/hosts\/pair$/, ({ req, res, caller }) => {
       yours(req);
       if (joinedElsewhere) throw new HttpError(409, 'this machine is a host of another House: pair with its hub', 'host_not_hub');

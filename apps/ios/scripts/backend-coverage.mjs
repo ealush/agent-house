@@ -58,6 +58,8 @@ const PENDING = {
   'POST /api/migrations': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/retry': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/cancel': 'Move a session to another host.',
+  'GET /api/hosts/last': 'New session: the machine to start on (docs/spec/20-one-house.md, HSE-7).',
+  'GET /api/hosts/([\\w-]{1,40})/(projects|dir|list|complete)': 'New session: the machine to start on (docs/spec/20-one-house.md, HSE-7).',
   'GET /api/hosts': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
   'POST /api/hosts/pair': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
   'PATCH /api/hosts/([\\w-]{1,40})': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',

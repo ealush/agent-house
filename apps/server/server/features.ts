@@ -60,8 +60,11 @@ export const FEATURES: Record<string, number> = {
    * answered, stopped and opened by its uid like any other (what isn't there yet answers 501
    * `unsupported_on_host`). `executionHosts` in the state, once there is more than one.
    * 2: a session there uses `ah` as one here does, and a Chief of Staff can run there.
+   * 3: `executionHosts` say their agents and folders; GET /api/hosts/:id/projects|dir|list|complete
+   * answer for a host as /api/projects, /api/dir, /api/fs/list and /api/fs/complete do here;
+   * GET /api/hosts/last?cwd= says where you last started a session on that project.
    */
-  multiHostExecution: 2,
+  multiHostExecution: 3,
   /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
   relaunchInterrupt: 1,
   /**

@@ -19,6 +19,7 @@ import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
 import { decision } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
+import type { Places } from '../hosts/places.ts';
 import { fingerprint, type Launches, type LaunchRow } from '../hosts/launches.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -54,6 +55,7 @@ export type LifecycleRouteDeps = {
   config: Config;
   core: Core;
   elsewhere: Elsewhere;
+  places: Places;
   launches: Launches;
   /** How a start this ah wrote down and then stopped in the middle of ended. */
   settleHere: (row: LaunchRow) => Promise<Record<string, unknown>>;
@@ -83,7 +85,7 @@ function placementOf(body: Record<string, unknown>): string | null {
   return id;
 }
 
-export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
+export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
   /** Starts a session on this machine: what `POST /api/windows` answers. */
   const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log): Promise<Record<string, unknown>> => {
     const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
@@ -299,10 +301,15 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
       // From this host's hub: it named the session, and has decided about its Space and supervision.
       const named = decision.getStore() && typeof body.uid === 'string' && /^[\w-]{1,40}$/.test(body.uid) ? body.uid : null;
       const log: Log = (event, detail) => audit(req, event, detail);
-      if (hostId && hostId !== core.registry.hostId) return send(res, 201, await startElsewhere(req, hostId, requestId ?? randomUUID(), body, log));
+      // Yours only: where an agent starts its workers says nothing about where you work.
+      const started = async (out: Record<string, unknown>) => {
+        if (!actorUid(req) && !decision.getStore()) await places.used(hostId ?? core.registry.hostId ?? '', shortPath(expandHome(String(body.cwd ?? '~')))).catch((err) => console.error('hosts: where this started:', err));
+        return send(res, 201, out);
+      };
+      if (hostId && hostId !== core.registry.hostId) return await started(await startElsewhere(req, hostId, requestId ?? randomUUID(), body, log));
       const uid = named ?? core.registry.freshId();
-      if (!requestId) return send(res, 201, await start(req, body, uid, log));
-      return send(res, 201, await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log), settleHere));
+      if (!requestId) return await started(await start(req, body, uid, log));
+      return await started(await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log), settleHere));
     }),
     // Sessions are addressed by registry id, or `harness:harnessId` for discovered history.
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m }) => {

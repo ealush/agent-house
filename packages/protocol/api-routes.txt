@@ -39,6 +39,8 @@ PUT    ^\/api\/sessions\/([\w-]{1,40})\/space$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/order$
 DELETE ^\/api\/sessions\/([\w:.-]{1,80})$
 GET    ^\/api\/hosts$
+GET    ^\/api\/hosts\/last$
+GET    ^\/api\/hosts\/([\w-]{1,40})\/(projects|dir|list|complete)$
 POST   ^\/api\/hosts\/pair$
 PATCH  ^\/api\/hosts\/([\w-]{1,40})$
 POST   ^\/api\/hosts\/([\w-]{1,40})\/test$

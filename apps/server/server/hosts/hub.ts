@@ -52,6 +52,9 @@ export type HostView = {
   draining: boolean;
   /** Why it can't connect, when it tries and that's known (no runner protocol in common). */
   problem: string | null;
+  /** What a joined host said it can run, and the folders sessions start in there; absent for this one. */
+  agents?: string[];
+  roots?: string[];
 };
 
 export class HostLinks {
@@ -89,7 +92,7 @@ export class HostLinks {
 
   view(h: HostRow): HostView {
     const online = h.kind === 'local' || this.online(h.id);
-    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null) };
+    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null), ...(h.kind === 'runner' ? { agents: (h.info?.agents ?? []).filter((a) => a.available).map((a) => a.id), roots: h.info?.roots ?? [] } : {}) };
   }
 
   /**

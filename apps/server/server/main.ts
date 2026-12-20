@@ -76,6 +76,7 @@ import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
+import { Places } from './hosts/places.ts';
 import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
 import { operations } from './hosts/execute.ts';
@@ -806,7 +807,7 @@ core.connect({
   onChiefActive: (o) => ensureChiefSubscriptions(o),
   onChiefInactive: (uid) => void scheduler.cancelByOwner(`system:chief:${uid}`).catch(() => {}),
 });
-setRoots([...config.files.roots.map(expandHome), expandHome(config.spaces.root), spacesStateDir]);
+setRoots([...config.files.roots.map(expandHome), ...(joined?.roots ?? []).map(expandHome), expandHome(config.spaces.root), spacesStateDir]);
 setMediaRoots((config.files.media ?? []).map(expandHome));
 setArtifactRoots((config.files.artifacts ?? []).map(expandHome));
 
@@ -826,7 +827,7 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places: new Places(getDb()), launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
