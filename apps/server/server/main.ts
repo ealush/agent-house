@@ -30,6 +30,7 @@ import { Drafts } from './drafts.ts';
 import { setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
+import { listeningPorts } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes } from 'node:crypto';
 import * as t from './tmux.ts';
@@ -688,12 +689,18 @@ const isPreviewPort = (p: number) => p === ahPort() || (p >= config.preview.port
 /** Keeps previews in step with sessions: back after a restart or a resume, gone with the session. */
 async function syncPreviews() {
   const running = new Set(previews.list().map((p) => p.uid));
-  for (const rec of core.registry.all()) {
+  for (const rec of core.registry.everywhere()) {
     const want = (rec.meta['ah.preview'] as { target?: number } | undefined)?.target;
-    const live = running.has(rec.id) || want ? await core.sessionPids(rec.id) : null;
-    if (want && live && !running.has(rec.id)) await previews.start(rec.id, want).catch((err) => console.warn(`preview for ${rec.id}: ${(err as Error).message}`));
+    if (!running.has(rec.id) && !want) continue;
+    // One elsewhere stays while its host is away: it's back with it.
+    const there = !core.registry.isLocal(rec);
+    const live = there ? rec.lifecycle === 'live' : await core.sessionPids(rec.id);
+    if (want && live && !running.has(rec.id)) await previews.start(rec.id, want, there ? (port) => elsewhere.reach(rec.id, port) : null).catch((err) => console.warn(`preview for ${rec.id}: ${(err as Error).message}`));
     if (running.has(rec.id) && !live) await previews.stop(rec.id);
+    running.delete(rec.id);
   }
+  // Gone under another name (relaunched there), or forgotten.
+  for (const uid of running) await previews.stop(uid);
 }
 async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: string | null }) {
   const owner = `system:chief:${uid}`;
@@ -1542,6 +1549,10 @@ const runner: Runner | null = joined
         shellOf: async (uid) => {
           const shell = await terminals.get(uid);
           return shell ? { id: shell.id, epoch: await tmuxEpoch() } : null;
+        },
+        portsOf: async (uid) => {
+          const pids = await core.sessionPids(uid);
+          return pids && (await listeningPorts(pids)).filter((p) => !isPreviewPort(p));
         },
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;

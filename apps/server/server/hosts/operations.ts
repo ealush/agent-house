@@ -101,6 +101,10 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
   ['DELETE', /^$/],
   // Core.send knows where the session is: who it's from and what you typed are kept here.
   ['POST', /^send$/],
+  // Its dev server, shown by the hub's own preview (preview.ts) through a connection to that port there.
+  ['GET', /^preview$/],
+  ['PUT', /^preview$/],
+  ['DELETE', /^preview$/],
   // Side chat: its subscriptions and its history are the hub's; the repository is asked about there (about.ts).
   ['GET', /^chat$/],
   ['POST', /^chat$/],

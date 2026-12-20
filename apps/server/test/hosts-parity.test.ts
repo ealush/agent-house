@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
@@ -277,5 +277,62 @@ test('a session started again whose answer is lost, and which ended since, still
     assert.equal((await state(hub)).history.some((h: any) => h.ref === uid), false, 'and the old one is no more');
   } finally {
     await house.close();
+  }
+});
+
+/** A request to a port of this machine, as a browser here sends it. */
+const browse = (port: number, path: string) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: { host: `localhost:${port}`, connection: 'keep-alive' } }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => resolve({ status: res.statusCode!, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+const DEV = `node -e "const s=require('http').createServer((q,r)=>r.end(q.url==='/big'?'x'.repeat(3e6):'dev server there at '+q.headers.host));s.on('upgrade',(q,k)=>{k.write('HTTP/1.1 101 OK\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n');k.on('data',d=>k.write('echo '+d))});s.listen(0,'127.0.0.1',function(){console.log('LISTENING='+this.address().port)})"`;
+
+test('a dev server of a session there is shown by the hub, and no other port of that machine is', async () => {
+  const house = await startHouse();
+  const secret = createServer((_q, r) => r.end('not yours'));
+  await new Promise<void>((r) => secret.listen(0, '127.0.0.1', r));
+  try {
+    const { hub, far, farId, farProject } = house;
+    const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: farProject, worktree: false, placement: { hostId: farId } } })).json();
+    const w = await until(() => windowOf(far, uid), 10_000, 'the shell');
+    await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: DEV } });
+    const dev = Number(await until(async () => /LISTENING=(\d+)/.exec(far.tmux('capture-pane', '-p', '-t', w.id))?.[1], 10_000, 'the dev server up'));
+    const at = `/api/sessions/${uid}/preview`;
+    await until(async () => (await http(hub, 'GET', at)).json().ports?.includes(dev), 10_000, 'its port, found there');
+    const on = await http(hub, 'PUT', at, { body: { target: dev } });
+    assert.equal(on.status, 200, on.body);
+    const { port } = on.json().preview;
+    assert.deepEqual(await browse(port, '/'), { status: 200, body: `dev server there at localhost:${dev}` });
+    assert.equal((await browse(port, '/big')).body.length, 3e6);
+    assert.equal((await Promise.all(Array.from({ length: 40 }, () => browse(port, '/')))).filter((r) => r.status === 200).length, 40, 'a page of many files');
+
+    // Live reload's socket goes through too.
+    const echoed = await new Promise<string>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path: '/hmr', headers: { host: `localhost:${port}`, connection: 'Upgrade', upgrade: 'websocket' } });
+      req.on('upgrade', (_r, s) => (s.on('data', (d) => (resolve(String(d)), s.destroy())), s.write('hello')));
+      req.on('error', reject);
+      req.end();
+      setTimeout(() => reject(new Error('no echo')), 5000).unref();
+    });
+    assert.equal(echoed, 'echo hello');
+
+    // Something else that listens there isn't the session's, and isn't reached.
+    const other = (secret.address() as AddressInfo).port;
+    await http(hub, 'PUT', at, { body: { target: other } });
+    const no = await browse(port, '/');
+    assert.ok(no.status === 502 && !no.body.includes('not yours'), no.body);
+
+    assert.equal((await http(hub, 'DELETE', at)).status, 200);
+    assert.equal((await http(hub, 'GET', at)).json().preview, null);
+  } finally {
+    await house.close();
+    secret.close();
   }
 });

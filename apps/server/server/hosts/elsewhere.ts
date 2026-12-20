@@ -4,7 +4,8 @@
 // order); the host does. Nothing here reads a path, a window or a transcript of this machine.
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { WebSocket } from 'ws';
+import type { Duplex } from 'node:stream';
+import { createWebSocketStream, type WebSocket } from 'ws';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
 import { actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
@@ -668,6 +669,26 @@ export class Elsewhere {
     const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
+  }
+
+  /** What its processes listen on there: a dev server's port, for a preview. */
+  async ports(uid: string): Promise<{ ports: number[]; live: boolean }> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const reply = await this.d.links.call(rec.hostId!, 'ports', { uid });
+    if (reply.status !== 200) throw refusal(reply);
+    const b = (reply.body ?? {}) as { ports?: unknown; live?: unknown };
+    return { ports: Array.isArray(b.ports) ? b.ports.filter((p): p is number => Number.isInteger(p) && p > 0 && p < 65536).slice(0, 100) : [], live: b.live === true };
+  }
+
+  /** A connection to one of them, there. */
+  async reach(uid: string, port: number): Promise<Duplex> {
+    const rec = this.d.registry.get(uid);
+    if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
+    this.reachable(rec);
+    const far = await this.d.links.stream(rec.hostId!, { kind: 'port', uid, port });
+    if ('refused' in far) throw refusal(far.refused);
+    return createWebSocketStream(far.ws);
   }
 
   /** Its repository, for the side chat held here: the change, and how the rest of it is asked about. */
