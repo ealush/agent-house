@@ -246,3 +246,24 @@ test('why a host can’t connect is said while it’s away, not while it works; 
     h.close();
   }
 });
+
+// `writeHead(9999)` throws, after compression outside any request: one answer ended the hub.
+test('an answer whose status isn’t one is a 502, whatever the host meant by it', async () => {
+  const h = await hub();
+  try {
+    const far = await h.dial();
+    await until(() => h.links.online('far'), 'connected');
+    for (const status of [9999, 99, -1, 200.5, '200', null, 101]) {
+      const asked = h.links.call('far', 'x', {});
+      await until(() => far.got.at(-1)?.t === 'call', 'asked');
+      far.ws.send(JSON.stringify({ t: 'result', id: far.got.pop().id, status, body: { ok: true } }));
+      assert.deepEqual([status, (await asked).status], [status, 502]);
+    }
+    const asked = h.links.call('far', 'x', {});
+    await until(() => far.got.at(-1)?.t === 'call', 'asked');
+    far.ws.send(JSON.stringify({ t: 'result', id: far.got.pop().id, status: 404, body: { error: 'no' } }));
+    assert.deepEqual(await asked, { status: 404, body: { error: 'no' } });
+  } finally {
+    h.close();
+  }
+});

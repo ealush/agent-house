@@ -4,7 +4,7 @@
 // connection answers pings. Losing it says nothing about the processes there.
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, RUNNER_PROTOCOL, type Result, type ToRunner } from './protocol.ts';
+import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, parseResult, RUNNER_PROTOCOL, type Result, type ToRunner } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 
 /** How often a host is asked whether it's still there. Away after two and a half of these without an answer. */
@@ -121,10 +121,11 @@ export class HostLinks {
       // Late frames of a connection that was replaced say nothing any more.
       if (binary || this.links.get(host.id) !== link) return;
       const f = parseFrame(raw.toString());
-      if (f?.t !== 'result' || typeof f.id !== 'string' || typeof f.status !== 'number') return;
-      const call = link.calls.get(f.id);
-      link.calls.delete(f.id);
-      call?.done(f as unknown as Result);
+      const said = f?.t === 'result' ? parseResult(f) : null;
+      if (!said) return;
+      const call = link.calls.get(said.id);
+      link.calls.delete(said.id);
+      call?.done(said);
     });
     ws.on('close', () => {
       clearInterval(ping);

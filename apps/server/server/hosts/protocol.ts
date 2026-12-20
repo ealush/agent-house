@@ -62,6 +62,16 @@ export function parseFrame(raw: string): ({ t: string } & Record<string, unknown
   }
 }
 
+/** A status a host named, as one HTTP has for an answer; else that one. */
+export const statusOf = (v: unknown, or: number): number => (Number.isInteger(v) && (v as number) >= 200 && (v as number) <= 599 ? (v as number) : or);
+
+/** A host's answer to a call, or null when it isn't one. Its status becomes a client's: one HTTP hasn't would end this process. */
+export function parseResult(f: Record<string, unknown>): Result | null {
+  if (typeof f.id !== 'string') return null;
+  const status = statusOf(f.status, 0);
+  return { t: 'result', id: f.id, ...(status ? { status, body: f.body } : { status: 502, body: { error: 'that host gave an answer that can’t be read' } }) };
+}
+
 /** A host's name as others see and type it (`--on <name>`). */
 export function hostLabel(v: unknown): string {
   return text(v, 64).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
