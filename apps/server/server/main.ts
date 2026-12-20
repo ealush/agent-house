@@ -771,6 +771,7 @@ const elsewhere = new Elsewhere({
   assertControl: (actor, uid, action) => core.assertControl(actor, uid, action),
   spaceOf: (uid) => core.spaceOf(uid),
   subagentHere: (ref) => core.hasSubagent(ref),
+  linkHere: async (id) => !!(await portable.store.link(id)),
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
   madeFrom: (rec, how) => core.madeFrom(rec, how),
   replaced: (from, to) => core.replaced(from, to),

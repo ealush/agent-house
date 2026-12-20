@@ -44,6 +44,8 @@ export type ElsewhereDeps = {
   spaceOf: (uid: string) => string | null;
   /** Whether that subagent's transcript is on this machine. */
   subagentHere: (ref: string) => Promise<boolean>;
+  /** Whether that continuation (`lk-…`) was made on this machine. */
+  linkHere: (id: string) => Promise<boolean>;
   draftOf: (uid: string) => { text: string; at: number } | null;
   /** What this House keeps of a session made from that one (Core.madeFrom). */
   madeFrom: (rec: SessionRecord, how: NonNullable<Operation['makes']>) => Record<string, unknown>;
@@ -68,6 +70,13 @@ const refusal = (r: Reply): DomainError => {
   const b = (r.body ?? {}) as { error?: unknown; code?: unknown };
   return new HostError(r.status, typeof b.error === 'string' ? b.error : 'that host refused', typeof b.code === 'string' ? b.code : undefined);
 };
+
+/** Kept in `map` as its latest, and only so many of them: a host names as many as it likes. */
+function latest(map: Map<string, string>, key: string, value: string): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > 5000) map.delete(map.keys().next().value!);
+}
 
 export class Elsewhere {
   private d: ElsewhereDeps;
@@ -159,7 +168,7 @@ export class Elsewhere {
       });
       const sup = supervisionOf(this.d.registry.get(w.uid)?.meta);
       if (sup?.role === 'chief' && before !== 'live') this.d.chiefUp(w.uid, sup.space ?? this.d.spaceOf(w.uid));
-      if (w.continued?.linkId) this.links.set(w.continued.linkId, w.uid);
+      if (w.continued?.linkId) this.link(w.continued.linkId, w.uid);
       await this.follow(w.uid);
     }
     this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
@@ -537,6 +546,14 @@ export class Elsewhere {
 
   /** Continuations made there (`lk-…`), and from which session. */
   private links = new Map<string, string>();
+
+  /** A host says which of its continuations is whose; never of one that's another host's. */
+  private link(id: string, uid: string): void {
+    const was = this.links.get(id);
+    if (!/^lk-[0-9a-f]{8}$/.test(id) || (was && this.d.registry.get(was) && this.d.registry.get(was)!.hostId !== this.d.registry.get(uid)?.hostId)) return;
+    latest(this.links, id, uid);
+  }
+
   /** Subagents named by themselves alone (`codex:<thread>`), and whose they are: as their trees said. */
   private children = new Map<string, string>();
 
@@ -544,12 +561,7 @@ export class Elsewhere {
     const { nodes } = (tree ?? {}) as { nodes?: unknown };
     for (const n of Array.isArray(nodes) ? nodes : []) {
       if (typeof n?.ref !== 'string' || !/^[\w-]+:[\w-]+$/.test(n.ref)) continue;
-      this.children.delete(n.ref);
-      this.children.set(n.ref, uid);
-    }
-    for (const old of this.children.keys()) {
-      if (this.children.size <= 5000) break;
-      this.children.delete(old);
+      latest(this.children, n.ref, uid);
     }
   }
 
@@ -577,6 +589,9 @@ export class Elsewhere {
     if (found === 'no-window') throw new HttpError(404, 'no such window');
     // A conversation here that ah didn't start is in no record: its subagents are still this machine's.
     if (found.child && (await this.d.subagentHere(found.child))) return false;
+    // A continuation made here is this machine's, whatever a host calls its own.
+    const asks = path.match(/^\/api\/portable\/operations\/(lk-[0-9a-f]{8})/)?.[1];
+    if (asks && (await this.d.linkHere(asks))) return false;
     const { rec, window } = found;
     const as = window ? windowRoute(req.method ?? 'GET', found.rest) : { method: req.method ?? 'GET', rest: found.rest };
     const what = as ? asked(as.method, as.rest) : { kind: 'unsupported' as const };
@@ -613,7 +628,7 @@ export class Elsewhere {
     }
     const reply = op.makes ? await this.make(rec, op, args) : await this.d.links.call(rec.hostId!, 'session', args, 60_000);
     const link = (reply.body as { operation?: { id?: unknown } } | null)?.operation?.id;
-    if (typeof link === 'string') this.links.set(link, rec.id);
+    if (typeof link === 'string') this.link(link, rec.id);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
     if (op.name === 'subagents') this.remember(rec.id, b);
