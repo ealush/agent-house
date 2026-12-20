@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { mainRepo, toplevel, worktreeRoot } from '../git.ts';
-import { lsof } from '../procs.ts';
+import { lsof, lsofNames } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
 
 const exec = promisify(execFile);
@@ -180,21 +180,26 @@ export async function deleteUnusedBranch(repoRoot: string, branch: string | null
 /**
  * Whether any process runs in `dir` (or below it), by its working directory: a dev server,
  * editor or simulator an agent started outlives the tmux window. Linux reads /proc; elsewhere
- * (macOS) lsof is asked.
+ * (macOS) lsof is asked. A folder is kept when they can't be read: what's removed is gone.
  */
 export async function pathInUse(dir: string): Promise<boolean> {
-  if (process.platform !== 'linux') {
-    const real = await realpath(dir).catch(() => resolve(dir));
-    return (await lsof('-a', '-d', 'cwd', '-u', String(process.getuid?.() ?? ''), '-Fn')).split('\n').some((l) => l === `n${real}` || l.startsWith(`n${real}/`));
-  }
-  const root = resolve(dir);
-  const pids = await readdir('/proc').catch(() => [] as string[]);
+  const root = await realpath(dir).catch(() => resolve(dir));
+  if (process.platform !== 'linux') return worksIn(await lsof(['-a', '-d', 'cwd', '-u', String(process.getuid?.() ?? ''), '-Fn']), root);
+  const pids = await readdir('/proc').catch(() => null);
+  if (!pids) return true;
   for (const pid of pids) {
     if (!/^\d+$/.test(pid)) continue;
     const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => '');
     if (cwd === root || cwd.startsWith(root + '/')) return true;
   }
   return false;
+}
+
+/** Whether one of the working directories lsof named is `dir` or below it. ah has one too, so none at all is no answer. */
+export function worksIn(said: string | null, dir: string): boolean {
+  const names = lsofNames(said ?? '').map((n) => n.normalize());
+  const root = dir.normalize();
+  return !names.length || names.some((n) => n === root || n.startsWith(root + '/'));
 }
 
 /**

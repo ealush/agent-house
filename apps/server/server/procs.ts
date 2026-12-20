@@ -131,10 +131,19 @@ export function listeningSockets(table: string): Map<string, number> {
   return out;
 }
 
-/** What lsof prints for `args`; nothing found is an exit code of its own, and no error. macOS keeps it out of a service's PATH. */
-export async function lsof(...args: string[]): Promise<string> {
-  const bin = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof';
-  return exec(bin, ['-w', '-nP', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 10_000 }).then((r) => r.stdout, (err: { stdout?: string }) => err.stdout ?? '');
+/**
+ * What lsof prints for `args`, or null when it couldn't look. Nothing found is an exit code 1 and no
+ * error; so is an answer less what it was asked for and didn't find. macOS keeps it out of a service's PATH.
+ */
+export async function lsof(args: string[], bin = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof'): Promise<string | null> {
+  return exec(bin, ['-w', '-nP', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 10_000 }).then((r) => r.stdout, (err: { code?: unknown; stdout?: string; stderr?: string }) => (err.code === 1 && !err.stderr?.trim() ? (err.stdout ?? '') : null));
+}
+
+/** The names in `lsof -Fn`, as they are: without a locale (a service has none) it spells what isn't ASCII in hex. */
+export function lsofNames(text: string): string[] {
+  const told: Record<string, string> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+  const plain = (s: string) => Buffer.from(Buffer.from(s).toString('latin1').replace(/\\(?:x([0-9a-f]{2})|(.))/g, (_, hex, c) => (hex ? String.fromCharCode(parseInt(hex, 16)) : (told[c] ?? c))), 'latin1').toString();
+  return text.split('\n').filter((l) => l[0] === 'n').map((l) => plain(l.slice(1)));
 }
 
 /** Parses `lsof -Fn` of listening sockets: the ports a browser on this machine can reach. */
@@ -150,7 +159,7 @@ export function lsofPorts(text: string): number[] {
  */
 export async function listeningPorts(pids: number[]): Promise<number[]> {
   if (!pids.length) return [];
-  if (process.platform !== 'linux') return lsofPorts(await lsof('-a', '-p', pids.join(','), '-iTCP', '-sTCP:LISTEN', '-Fn'));
+  if (process.platform !== 'linux') return lsofPorts((await lsof(['-a', '-p', pids.join(','), '-iTCP', '-sTCP:LISTEN', '-Fn'])) ?? '');
   const sockets = new Map<string, number>();
   for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
     const text = await readFile(table, 'utf8').catch(() => '');
