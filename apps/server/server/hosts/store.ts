@@ -84,14 +84,41 @@ export class HostStore {
     return null;
   }
 
-  /** A new host, with the only copy of its credential. */
-  async enroll(o: { name: string; os: string }): Promise<{ host: HostRow; token: string }> {
+  /** The host that had this credential, revoked or not: proof of which machine it is, never a way in. */
+  private async formerly(was: { hostId: string; token: string } | null): Promise<HostRow | null> {
+    if (!was || !TOKEN.test(was.token) || this.rows.get(was.hostId)?.kind !== 'runner') return null;
+    const kept = (await this.db.host.findUnique({ where: { id: was.hostId }, select: { tokenHash: true } }))?.tokenHash;
+    return kept && timingSafeEqual(Buffer.from(kept), Buffer.from(sha256(was.token))) ? this.rows.get(was.hostId)! : null;
+  }
+
+  /**
+   * A host joins, and gets the only copy of its credential. One that was here before, and has
+   * the credential it had then (`was`), is the same host: what still runs there is its own.
+   */
+  async enroll(o: { name: string; os: string; was?: { hostId: string; token: string } | null }): Promise<{ host: HostRow; token: string }> {
+    const before = await this.formerly(o.was ?? null);
     const wanted = hostLabel(o.name) || 'host';
+    /** The name it gets: the one it asks for, or the first free one after it. */
+    const free = async (tx: Pick<PrismaClient, 'host'>) => {
+      const taken = await names(tx, before?.id);
+      let name = wanted;
+      for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${wanted}-${i}`;
+      return name;
+    };
     const token = `ahr_${randomBytes(32).toString('base64url')}`;
+    if (before) {
+      const name = await this.db.$transaction(async (tx) => {
+        const name = await free(tx);
+        await tx.host.update({ where: { id: before.id }, data: { name, os: o.os, tokenHash: sha256(token), revokedAt: null, draining: false } });
+        return name;
+      });
+      Object.assign(before, { name, os: o.os, revokedAt: null, draining: false });
+      this.hashes.set(before.id, sha256(token));
+      return { host: before, token };
+    }
     const row: HostRow = { id: randomUUID(), kind: 'runner', name: wanted, os: o.os, createdAt: now(), lastSeenAt: null, revokedAt: null, draining: false, generation: 0, info: null };
     await this.db.$transaction(async (tx) => {
-      const taken = await names(tx);
-      for (let i = 2; taken.has(row.name.toLowerCase()); i++) row.name = `${wanted}-${i}`;
+      row.name = await free(tx);
       await tx.host.create({ data: { id: row.id, kind: row.kind, name: row.name, os: row.os, createdAt: row.createdAt, tokenHash: sha256(token) } });
     });
     this.rows.set(row.id, row);
@@ -126,14 +153,17 @@ export class HostStore {
     return h;
   }
 
-  /** Its credential stops working at once. The row stays: its sessions' history names it. */
+  /**
+   * Its credential stops working at once (only `hashes` lets one in). The row stays: its sessions'
+   * history names it, and the credential's hash tells the same machine if you let it join again.
+   */
   async revoke(id: string): Promise<HostRow> {
     const h = this.runner(id);
     // Before anything that can fail. It's still listed until that's written down: a restart would
     // let it in again, so revoking it has to be something you can still do.
     this.hashes.delete(id);
     const at = now();
-    await this.db.host.update({ where: { id }, data: { revokedAt: at, tokenHash: null } });
+    await this.db.host.update({ where: { id }, data: { revokedAt: at } });
     h.revokedAt = at;
     return h;
   }

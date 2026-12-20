@@ -59,6 +59,8 @@ and is described as that.
 
 ## HSE-3 Run on
 
+- Joining the same hub again, with a new code, is the same host: the machine shows the credential
+  it had, which no longer lets it in but says which it is, and what still runs there is back.
 - `POST /api/windows` takes `placement: { hostId }` and `requestId`; the CLI takes
   `ah new … --on <host>`. A named host is a hard constraint: unavailable, draining or unknown
   is an error, never another host. A constraint ah doesn't support yet (`requires`, `source`)

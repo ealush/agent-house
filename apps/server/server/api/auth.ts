@@ -63,8 +63,9 @@ export function authRoutes({ auth, address, hosts, joinedElsewhere }: AuthRouteD
       const name = str(body.name, 'name', 64);
       const os = str(body.os ?? '', 'os', 40);
       auth.spendHostCode(req, str(body.code, 'code', 40));
-      const { host, token } = await hosts.enroll({ name, os });
-      auth.audit('host.joined', { host: host.id, name: host.name, os });
+      const was = body.was && typeof body.was === 'object' ? (body.was as Record<string, unknown>) : null;
+      const { host, token } = await hosts.enroll({ name, os, was: was && { hostId: str(was.hostId, 'was.hostId', 40), token: str(was.token, 'was.token', 80) } });
+      auth.audit('host.joined', { host: host.id, name: host.name, os, ...(host.generation ? { again: true } : {}) });
       return send(res, 201, { hostId: host.id, name: host.name, token });
     }),
     publicRoute('POST', /^\/api\/auth\/logout$/, ({ res, caller }) => {

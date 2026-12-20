@@ -44,10 +44,13 @@ export async function joinHouse(o: { hub: string; code: string; name: string; ro
   if (existsSync(join(o.stateDir, 'ah.db')) && !existsSync(file(o.stateDir))) {
     throw new HostError(409, `${o.stateDir} belongs to an ah of its own, which this leaves alone. Join from another state directory, with its own tmux (XDG_STATE_HOME and TMUX_TMPDIR).`, 'already_a_hub');
   }
+  // Here before: the same host again, whose sessions are still its own. Said to that hub only.
+  const before = readJoined(o.stateDir);
+  const was = before?.hub === hub ? { hostId: before.hostId, token: before.token } : undefined;
   const res = await fetch(`${hub}/api/auth/host/join`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ah': '1' },
-    body: JSON.stringify({ code: o.code, name: o.name, os: process.platform }),
+    body: JSON.stringify({ code: o.code, name: o.name, os: process.platform, was }),
     // Never to wherever a redirect points: the answer holds a credential.
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),

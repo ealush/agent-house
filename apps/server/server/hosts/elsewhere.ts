@@ -46,6 +46,8 @@ const refusal = (r: Reply): DomainError => {
 
 export class Elsewhere {
   private d: ElsewhereDeps;
+  /** What a host claimed of another's, said once in the log. */
+  private refused = new Set<string>();
   private known = new Map<string, Known>();
   private keptAt = new Map<string, number>();
 
@@ -95,7 +97,8 @@ export class Elsewhere {
     const windows = said.windows.filter((w) => {
       const rec = this.d.registry.get(w.uid);
       if (!rec || rec.hostId === hostId) return true;
-      console.warn(`host ${host.name}: said it runs ${w.uid}, which is another host's session`);
+      if (!this.refused.has(`${hostId}/${w.uid}`)) console.warn(`host ${host.name}: said it runs ${w.uid}, which is another host's session`);
+      this.refused.add(`${hostId}/${w.uid}`);
       return false;
     });
     const mine = { ...said, windows };

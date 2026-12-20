@@ -402,6 +402,19 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
     await until(async () => !(await windowOf(hub, worker)), 5000, 'no longer running, as far as anyone here knows');
     assert.equal((await http(hub, 'POST', `/api/sessions/${worker}/send`, { body: { text: 'x' } })).json().code, 'host_not_found');
     assert.equal((await startedOn(house.far)).length, 1, 'its process runs on there');
+
+    // Let in again with a new code: the same machine, so the session still running there is back.
+    await house.far.stop();
+    const address = `http://127.0.0.1:${house.wire.port}`;
+    const again = await joinCli(house.far.dir, [address, await pairCode(hub), '--name', 'far', '--root', join(house.far.dir, 'files')]);
+    assert.ok(again.ok, again.out);
+    await house.restartFar();
+    const returned = await until(async () => { const x = await windowOf(hub, worker); return x?.host.online && x; }, 15_000, 'the same session, after joining again');
+    assert.deepEqual([returned.host.id, returned.supervision.managedBy], [farId, chief]);
+    // Another machine can't say it's that one without what it had.
+    const claimed = await http(hub, 'POST', '/api/auth/host/join', { body: { code: await pairCode(hub), name: 'other', os: 'linux', was: { hostId: farId, token: `ahr_${'x'.repeat(43)}` } } });
+    assert.equal(claimed.status, 201, claimed.body);
+    assert.notEqual(claimed.json().hostId, farId);
   } finally {
     await house.close();
   }
