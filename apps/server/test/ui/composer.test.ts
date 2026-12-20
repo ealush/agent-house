@@ -752,7 +752,10 @@ async function asIOSKeyboard(page: import('playwright-core').Page) {
 test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
   await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
-  await page.locator('.gui-feed > *').first().waitFor();
+  // The whole conversation drawn, not its first part: one arriving later moves its foot, read
+  // below as the keyboard having left it somewhere else (CI, and main, now and then).
+  const lastSeq = (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).json().entries.at(-1).seq as number;
+  await page.locator(`.gui-feed [data-seq="${lastSeq}"]`).first().waitFor();
   await page.evaluate(() => localStorage.removeItem('ah.keyboardRide'));
   const keyboard = (h: number) => page.evaluate((h) => (window as unknown as { keyboard: (h: number) => void }).keyboard(h), h);
   // The slides: animations on .session-main's own parts (the box's, the conversation's).
