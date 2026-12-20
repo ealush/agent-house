@@ -13,6 +13,14 @@ export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e || 'Unknown error');
 }
 
+/**
+ * A part of the page that couldn't be loaded, in the words of Chrome, Firefox, Safari (two of them)
+ * and Vite's own for a stylesheet. Not any error from what ran once it had loaded.
+ */
+export function isMissingChunk(e: unknown): boolean {
+  return e instanceof Error && /dynamically imported module|importing a module script failed|not a valid javascript mime type|unable to preload css/i.test(e.message);
+}
+
 /** Why the live state stopped arriving, for the sidebar. */
 export function reachText(e: unknown): string {
   return isNetworkError(e) ? "Can't reach the host. Reconnecting…" : `Can't reach server: ${errorText(e)}`;

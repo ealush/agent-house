@@ -329,6 +329,18 @@ test('Settings says when the browser blocks ah’s notifications, and the switch
   }
 });
 
+test('a browser that can’t turn its notifications back on keeps the page it opened', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await notifications({ chosen: { waiting: true, done: true, preview: 'private' }, subscribes: false });
+  try {
+    await page.locator('.notify-off', { hasText: 'subscription was lost' }).waitFor();
+    // ah tries once the page is idle, a moment after it opens, and is told no.
+    await page.waitForTimeout(3000);
+    assert.equal(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type), 'navigate', 'not loaded again');
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a subscription lost says so; Turn On Again subscribes with what was chosen, its contents hidden too', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, endpoint, host } = await notifications({ chosen: { waiting: true, done: true, preview: 'private' }, subscribes: false });
   try {
@@ -341,7 +353,8 @@ test('a subscription lost says so; Turn On Again subscribes with what was chosen
     assert.deepEqual(await host(), { events: { waiting: true, done: true }, preview: 'private' });
     await toggle(page, 'Hide what they say').click();
     await until(async () => (await host()).preview === 'full', 5000, 'shown again');
-    assert.equal(await toggle(page, 'Hide what they say').isChecked(), false);
+    // The switch follows the host's answer.
+    await until(async () => !(await toggle(page, 'Hide what they say').isChecked()), 5000, 'the switch off');
   } finally {
     await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
     await ctx.close();
