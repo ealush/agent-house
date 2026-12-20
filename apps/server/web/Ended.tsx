@@ -9,6 +9,7 @@ import { surfaceFor } from './surface.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
+import { machineNote } from './machines.ts';
 
 type Props = {
   item: HistoryItem;
@@ -26,7 +27,7 @@ type Props = {
 /** A stand-in window for reading an ended conversation in the GUI surface. */
 function readOnlyWin(item: HistoryItem, feed: string): Win {
   return {
-    id: '', host: item.host, key: '', session: '', index: 0, name: item.title, title: item.title, uid: item.ref,
+    id: '', host: item.host, runsOn: item.runsOn, key: '', session: '', index: 0, name: item.title, title: item.title, uid: item.ref,
     agent: item.harness, harnessId: item.harnessId, model: item.model, statusSource: 'activity', command: item.harness,
     cwd: item.cwd, project: item.project, projectPath: item.cwd, branch: null, worktree: !!item.worktree,
     status: 'idle', detail: null, ask: null, answerable: false, viewers: 0, devices: [], activity: item.at, createdAt: item.at,
@@ -120,7 +121,7 @@ export function EndedSession({ item, client, feed, narrow, onResume, onClose, cl
               <span className="name static">{item.title}</span>
               <span className="eyebrow">
                 <span className={pill}>{endedWord}</span>
-                {[agent ? name : 'Shell', item.project].filter(Boolean).join(' · ')}
+                {[agent ? name : 'Shell', item.project, machineNote(item, false)].filter(Boolean).join(' · ')}
               </span>
             </div>
             {reviewPill}
@@ -128,7 +129,7 @@ export function EndedSession({ item, client, feed, narrow, onResume, onClose, cl
         ) : (
           <>
             <div className="session-title">
-              <span className="eyebrow">{[item.project, agent ? name : item.cwd, shortModel(item.model)].filter(Boolean).join(' · ')}</span>
+              <span className="eyebrow">{[item.project, agent ? name : item.cwd, shortModel(item.model), machineNote(item, false)].filter(Boolean).join(' · ')}</span>
               <span className="name static">{item.title}</span>
             </div>
             <div className="session-pills">
@@ -159,7 +160,7 @@ export function EndedSession({ item, client, feed, narrow, onResume, onClose, cl
               <p>
                 <strong>{item.title}</strong> {cut ? 'was interrupted' : 'ended'} {age(item.at) === 'now' ? 'just now' : `${age(item.at)} ago`}.
               </p>
-              <p className="hint">{verb} starts {agent ? `${name} on the same conversation` : 'a shell'} in {item.cwd}.</p>
+              <p className="hint">{verb} starts {agent ? `${name} on the same conversation` : 'a shell'} in {item.cwd}{item.runsOn ? ` on ${item.runsOn.name}` : ''}.</p>
             </div>
           )}
           {cut && (

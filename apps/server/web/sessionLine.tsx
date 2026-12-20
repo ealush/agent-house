@@ -4,14 +4,17 @@
 // else text left in its box, "Draft: …"; else its usage limit; else the last thing said
 // ("You: …" for yours), never the last tool it ran; else, only while it works, what it's
 // doing. With none of those, which agent and model it is. Ended ones say so. The project leads only when
-// the list isn't already grouped by project, the host only with several hosts.
+// the list isn't already grouped by project, the host only with several hosts,
+// or when the session runs on one joined to this one (machines.ts).
 // Commands read as code, everything else as words.
 import { Fragment, type ReactNode } from 'react';
 import type { HistoryItem, Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
 import { readAsk } from './askView.ts';
+import { machineName, machineNote } from './machines.ts';
 
-type Where = { project?: boolean; host?: boolean };
+/** `status`: its status is in words beside the line, which says when its machine is away. */
+type Where = { project?: boolean; host?: boolean; status?: boolean };
 
 const join = (parts: ReactNode[]): ReactNode => (
   <>
@@ -87,13 +90,13 @@ function doing(w: Win, open: boolean): ReactNode {
 
 /** A live session's line. `open`: the session is on screen beside the list. */
 export function sessionLine(w: Win, where: Where = {}, open = false): ReactNode {
-  return join([where.host ? w.host : null, where.project ? w.project : null, doing(w, open)]);
+  return join([(where.status ? machineName : machineNote)(w, !!where.host), where.project ? w.project : null, doing(w, open)]);
 }
 
 /** A past conversation's line: which agent and model, where, and that it ended. */
 export function historyLine(h: HistoryItem, where: Where = {}): ReactNode {
   return join([
-    where.host ? h.host : null,
+    machineNote(h, !!where.host),
     where.project ? h.project : null,
     look(h.harness).name,
     shortModel(h.model),

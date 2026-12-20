@@ -18,6 +18,7 @@ import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
+import { machineName, machineNote } from './machines.ts';
 import { statusClass, statusCounts, statusWord, unseen } from './status.ts';
 import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
@@ -112,9 +113,9 @@ export function keepSearch(s: InboxSearch) {
 const PRESS_MS = 800;
 
 
-const where = (w: Win, multiHost: boolean) => {
+const where = (w: Win, machine: string | null) => {
   const spaceLabel = w.space && w.space !== w.project ? `${w.space} · ${w.project}` : (w.space || w.project);
-  return [multiHost ? w.host : null, spaceLabel].filter(Boolean).join(' · ');
+  return [machine, spaceLabel].filter(Boolean).join(' · ');
 };
 
 /** The home screen: what's blocked on you first, then what's working, then the rest; or every session by project or host. */
@@ -611,7 +612,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
           </>
         )}
         <span className="meta">
-          {[name, modelLabel, where(w, multiHost)].filter(Boolean).map((t) => (
+          {[name, modelLabel, where(w, machineNote(w, multiHost))].filter(Boolean).map((t) => (
             <span key={t} className="tag">{t}</span>
           ))}
         </span>
@@ -691,6 +692,8 @@ export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, in
         pin: (w) => latest.current.actions?.pin(w),
         fork: (w) => latest.current.actions?.fork(w),
         kill: (w) => latest.current.actions?.kill(w),
+        movable: (host, agent) => !!latest.current.actions?.movable(host, agent),
+        move: (w) => latest.current.actions?.move(w),
       },
     }),
     [],
@@ -713,8 +716,8 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
   const now = useNow();
   const { color } = look(w.agent);
   const place = inProject
-    ? [multiHost ? w.host : null, w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
-    : where(w, multiHost);
+    ? [machineName(w, multiHost), w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
+    : where(w, machineName(w, multiHost));
   const pill = <span className={`pill ${statusClass(w) === 'idle' ? '' : statusClass(w)}`}>{statusWord(w)}</span>;
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   const said = narrow ? null : snippet(w);
@@ -747,7 +750,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
                 </span>
                 <span className="sub">
                   {manager ? `Under ${manager.title || manager.name} · ` : ''}
-                  {sessionLine(w, { project: !inProject, host: multiHost })}
+                  {sessionLine(w, { project: !inProject, host: multiHost, status: true })}
                 </span>
               </span>
               <span className="when">

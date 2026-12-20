@@ -56,6 +56,7 @@ import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
+import { MOVE_MACHINE, machineNote, machinesOf, movesMachine } from './machines.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -258,8 +259,9 @@ export function App({ onLock }: { onLock: () => void }) {
   const [making, setMaking] = useState<{ host?: string; project?: string } | null>(null);
   const [shared, setShared] = useState<string | null>(takeShared);
   const [forking, setForking] = useState<ForkTarget | null>(null);
-  /** Move to another host: the History item being moved, while its dialog is open. */
-  const [moving, setMoving] = useState<{ ref: string; host: string; title: string } | null>(null);
+  /** Move to another machine (or host): the session being moved, while its dialog is open. `copies`: a peer can have a copy of it. */
+  const [moving, setMoving] = useState<{ ref: string; host: string; title: string; live: boolean; on?: string; copies: boolean } | null>(null);
+  const moveSession = (w: Win) => setMoving({ ref: w.uid, host: w.host, title: w.title || w.name, live: true, on: w.runsOn?.id, copies: false });
   /** A conversation's usage, in its sheet (web/SessionUsage.tsx). */
   const [usageOf, setUsageOf] = useState<{ uid: string; host?: string; title: string } | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -921,7 +923,7 @@ export function App({ onLock }: { onLock: () => void }) {
       key: `session:${w.key}`,
       label: w.title,
       agent: w.agent,
-      detail: [statusWord(w), w.agent ? look(w.agent).name : 'Shell', multi ? w.host : null, w.project].filter(Boolean).join(' · '),
+      detail: [statusWord(w), w.agent ? look(w.agent).name : 'Shell', machineNote(w, multi), w.project].filter(Boolean).join(' · '),
       run: () => open(w.key),
       beside: () => openTile(w.key),
     }));
@@ -1015,7 +1017,7 @@ export function App({ onLock }: { onLock: () => void }) {
     const near = nearPane(path);
     const host = near?.host ?? state?.hostname ?? '';
     try {
-      const out = await clientFor(host).create({ preset: 'shell', cwd: near?.projectPath ?? '~', session: near?.session ?? state?.defaultSession ?? '', label: '', resume: false });
+      const out = await clientFor(host).create({ preset: 'shell', cwd: near?.projectPath ?? '~', session: near?.session ?? state?.defaultSession ?? '', label: '', resume: false, ...(near?.runsOn ? { placement: { hostId: near.runsOn.id } } : {}) });
       await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
       fillPane(path, keyFor(host, out.uid));
     } catch (e) {
@@ -1198,7 +1200,9 @@ export function App({ onLock }: { onLock: () => void }) {
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
   const missing = useRef(0);
   useEffect(() => {
-    if (!state || !selected || current || ended || layout || isLegacyKey(selected)) {
+    // One on its way to another machine is on neither list for a moment: it's back as it lands.
+    const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
+    if (!state || !selected || current || ended || layout || onItsWay || isLegacyKey(selected)) {
       missing.current = 0;
       return;
     }
@@ -1503,7 +1507,7 @@ export function App({ onLock }: { onLock: () => void }) {
           onOpenHit={openSearchHit}
           onForget={forget}
           onFork={(h) => setForking({ ref: h.ref, host: h.host, harness: h.harness, title: h.title })}
-          onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title })}
+          onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title, live: false, on: h.runsOn?.id, copies: !h.runsOn })}
           onCancelSearch={narrow ? cancelSearchTab : undefined}
         />
       )}
@@ -1597,6 +1601,8 @@ export function App({ onLock }: { onLock: () => void }) {
     pin: (w) => void clientFor(w.host).pin(w.uid, !w.pinned).then(() => refresh(w.host), (e) => showError(e, "Couldn't pin")),
     fork: (w) => setForking({ ref: w.uid, host: w.host, harness: w.agent, title: w.title }),
     kill: terminate,
+    movable: (host, agent) => movesMachine(hostState(host), agent),
+    move: moveSession,
   };
   const settingsPart = useSectionPart();
   const sideOverRef = useRef<HTMLDivElement>(null);
@@ -1866,8 +1872,14 @@ export function App({ onLock }: { onLock: () => void }) {
         <MoveDialog
           client={clientFor(moving.host)}
           target={moving}
-          hosts={state.hosts.filter((x) => x.online && x.name !== moving.host).map((x) => x.name)}
+          hosts={moving.copies ? state.hosts.filter((x) => x.online && x.name !== moving.host).map((x) => x.name) : []}
+          machines={machinesOf(hostState(moving.host), MOVE_MACHINE)}
           onClose={() => setMoving(null)}
+          onArrived={(name) => {
+            setMoving(null);
+            flash(`Moved to ${name}`);
+            void refresh(moving.host);
+          }}
           onMoved={(host, uid) => {
             setMoving(null);
             void resume(host, uid);

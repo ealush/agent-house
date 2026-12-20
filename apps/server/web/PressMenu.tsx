@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Win } from './api.ts';
 import { contextMenu } from './contextMenu.ts';
 import { haptic } from './haptic.ts';
+import { MOVE_LABEL } from './machines.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { commandLabel, runCommandSoon } from './shortcuts.ts';
 import { confirmTerminate } from './Sidebar.tsx';
@@ -167,7 +168,7 @@ function PressMenu({ anchor, items, onClose }: { anchor: HTMLElement; items: Pre
 }
 
 /** What a session row's held-finger menu can do without opening the session first. */
-export type SessionActions = { open: (w: Win) => void; pin: (w: Win) => void; fork: (w: Win) => void; kill: (w: Win) => void };
+export type SessionActions = { open: (w: Win) => void; pin: (w: Win) => void; fork: (w: Win) => void; kill: (w: Win) => void; /** Whether a session of this agent, listed by this ah, can go on on another machine. */ movable: (host: string, agent: string | null) => boolean; move: (w: Win) => void };
 export const SessionActionsContext = createContext<SessionActions | null>(null);
 
 /** A session row's menu: the desktop sidebar row's choices, in its words (Sidebar.tsx). */
@@ -193,6 +194,7 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
           { label: commandLabel('fork'), icon: 'fork' as const, run: () => a.fork(w) },
         ]
       : []),
+    ...(a.movable(w.host, w.agent) ? [{ label: MOVE_LABEL, icon: 'reload' as const, run: () => a.move(w) }] : []),
     {
       label: commandLabel('terminate'),
       icon: 'trash',

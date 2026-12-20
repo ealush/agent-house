@@ -122,9 +122,9 @@ export function SearchResults({
   // A chosen project is on its own host already.
   const applied = project ? { ...filters, host: null } : filters;
   const live = filterLive(state.windows, applied)
-    .filter((w) => !words.length || matches(words, [w.title, w.project, w.agent, look(w.agent).name, w.model, w.host, w.cwd, w.branch]))
+    .filter((w) => !words.length || matches(words, [w.title, w.project, w.agent, look(w.agent).name, w.model, w.host, w.runsOn?.name, w.cwd, w.branch]))
     .sort((a, b) => lastActive(b) - lastActive(a));
-  const past = filterPast(state.history, applied).filter((h) => !words.length || matches(words, [h.title, h.project, h.harness, h.model, h.host, h.cwd]));
+  const past = filterPast(state.history, applied).filter((h) => !words.length || matches(words, [h.title, h.project, h.harness, h.model, h.host, h.runsOn?.name, h.cwd]));
   // This device's notes, by their words (found offline too); after the live sessions, as the app has them.
   const book = useNotes();
   const notes = onOpenNote ? searchNotes(book.list(), queryText) : [];

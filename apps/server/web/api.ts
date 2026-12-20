@@ -40,6 +40,23 @@ export type FleetTask = {
 };
 
 export type Status = 'busy' | 'idle' | 'waiting' | 'attention';
+/** The joined host a session runs on (docs/spec/20-one-house.md); one on the ah it's read from has none. */
+export type RunsOn = { id: string; name: string; online: boolean; lastSeenAt: number | null };
+/** A machine sessions run on: this ah itself (`local`), or a host that joined it, with what it can start and where. */
+export type ExecutionHost = {
+  id: string;
+  name: string;
+  kind: 'local' | 'runner';
+  os?: string | null;
+  online: boolean;
+  lastSeenAt?: number | null;
+  draining: boolean;
+  problem?: string | null;
+  /** The agents it can run, by preset id, and the folders its sessions start in. A joined host's only. */
+  agents?: string[];
+  roots?: string[];
+};
+
 export type AttachedTerminal = { id: string; cwd: string; command: string; busy: boolean };
 
 export type Win = {
@@ -48,6 +65,8 @@ export type Win = {
   /** Added client-side: which machine, and a selection key unique across machines. */
   host: string;
   key: string;
+  /** Set when it runs on a host joined to `host`; everything about it is still asked of `host`. */
+  runsOn?: RunsOn | null;
   session: string;
   index: number;
   name: string;
@@ -232,6 +251,8 @@ export type Gate = {
 export type HistoryItem = {
   ref: string;
   host: string;
+  /** The joined host it ran on, and resumes on. */
+  runsOn?: RunsOn | null;
   kind: 'ended' | 'saved';
   harness: string;
   harnessId: string | null;
@@ -436,6 +457,8 @@ export type State = {
   checkouts?: CheckoutsState | null;
   hostname: string;
   hosts: Host[];
+  /** Where sessions run (server/hosts), once another machine joined this one; null or absent before. Not `hosts`, which are peers. */
+  executionHosts?: ExecutionHost[] | null;
   home: string;
   defaultSession: string;
   sessions: string[];
@@ -670,7 +693,7 @@ export function hostApi(base: string) {
     projects: () => r<string[]>('GET', '/api/projects'),
     /** Whether a path is a folder, a folder ah would create, or unusable; `root` is where new projects go. */
     dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
-    create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; space?: string; supervision?: Supervision | null }) =>
+    create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; space?: string; supervision?: Supervision | null; /** On a joined host, named; `requestId` is one press, so asking again never starts a second. */ placement?: { hostId: string }; requestId?: string }) =>
       r<{ id: string; uid: string; checkoutId?: string; worktree?: string; branch?: string }>('POST', '/api/windows', body),
     setSupervision: (uid: string, patch: Record<string, unknown>) =>
       r<{ uid: string; supervision: Supervision | null }>('PUT', `/api/sessions/${enc(uid)}/supervision`, patch),
@@ -993,6 +1016,14 @@ export async function waitForWindow(
   return false;
 }
 
+/** The server's `host` on a row is the joined host it runs on; here `host` is which ah lists it (hostMerge.ts). */
+function placed<T extends Win | HistoryItem>(x: T): T {
+  const on = x.host as unknown;
+  if (!on || typeof on !== 'object') return x;
+  const { host: _, ...rest } = x;
+  return { ...rest, runsOn: on as RunsOn } as T;
+}
+
 /**
  * Fills in what an older server doesn't send, so a page that's newer than the
  * running daemon degrades (with a "restart ah" banner) instead of crashing.
@@ -1002,7 +1033,7 @@ export function normalize(s: State): State {
     ...s,
     hosts: s.hosts ?? [{ name: s.hostname, self: true, online: true }],
     windows: (s.windows ?? []).map((w) => ({
-      ...w,
+      ...placed(w),
       title: w.title ?? w.name,
       uid: w.uid ?? w.id,
       devices: w.devices ?? [],
@@ -1022,7 +1053,7 @@ export function normalize(s: State): State {
       fork: w.fork ?? null,
       continued: w.continued ?? null,
     })),
-    history: (s.history ?? []).map((h) => ({ ...h, fork: h.fork ?? null, continued: h.continued ?? null })),
+    history: (s.history ?? []).map((h) => ({ ...placed(h), fork: h.fork ?? null, continued: h.continued ?? null })),
   };
 }
 

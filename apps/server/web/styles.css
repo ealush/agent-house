@@ -14199,6 +14199,35 @@ button.note-went {
 .ns-place-menu .field {
   padding: 8px 10px;
 }
+/* The folder, and the machine it's on when there's more than one: "in app ⌄ on mac ⌄". */
+.ns-where {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  position: relative;
+}
+.ns-where.alone {
+  display: contents;
+}
+/* Either menu opens under the pair, in the middle: from its own button it would leave a phone's screen. */
+.ns-where:not(.alone) .popover-wrap {
+  position: static;
+}
+.ns-where:not(.alone) .popover {
+  left: 50%;
+  translate: -50%;
+  transform-origin: top center;
+}
+.ns-prompt .icon-btn[aria-disabled='true'] {
+  opacity: 0.4;
+}
+.picker-state {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
 .ns-chips {
   display: flex;
   flex-wrap: wrap;
