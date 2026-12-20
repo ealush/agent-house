@@ -329,6 +329,9 @@ final class HubStore {
     var phase: ConnectionPhase { hub.phase }
     var hosts: [HostDTO] { shownState?.hosts ?? [] }
     var multiHost: Bool { hosts.count > 1 }
+    /// The hub and the machines that joined it, to start sessions on (`multiHostExecution` 3);
+    /// nil with only the hub. Peers are `hosts`.
+    var machines: Machines? { Machines(shownState) }
     /// What the Inbox's menu offers (docs/spec/17-spaces.md SPC-6): a `spaces` 3 host's Spaces
     /// and "Not in a Space"; an older host's Spaces and projects worked in, and its plain ones.
     var inboxMenu: InboxMenu {

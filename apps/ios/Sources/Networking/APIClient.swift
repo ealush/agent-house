@@ -186,7 +186,10 @@ struct APIClient: Sendable {
 
     // MARK: Sessions
 
-    func create(_ body: NewSessionRequest) async throws -> CreatedWindow { try await call("POST", "/api/windows", json: body) }
+    func create(_ body: NewSessionRequest) async throws -> CreatedWindow {
+        // A joined machine has a minute and a half to answer the host.
+        try await call("POST", "/api/windows", json: body, timeout: body.placement == nil ? nil : 120)
+    }
     func order(_ uid: String, _ order: Double) async throws { try await perform("POST", "\(s(uid))/order", json: ["order": order]) }
     func rename(_ uid: String, _ name: String) async throws { try await perform("PUT", "\(s(uid))/name", json: ["name": name]) }
     func terminate(_ uid: String) async throws { try await perform("POST", "\(s(uid))/terminate") }

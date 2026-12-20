@@ -238,6 +238,8 @@ final class SceneModel {
         case continueIn(key: String, preset: String?)
         /// A conversation's family across agents (`features.portable`).
         case lineage(String)
+        /// Move to Another Machine (`multiHostExecution` 4), by the session's key.
+        case move(String)
         /// The composer's draft in a larger editor (a long message).
         case draft(String)
         /// A note's hand-off: send it to a session, or put it in a session's box (by note id).
@@ -289,6 +291,7 @@ final class SceneModel {
             case .sessionMenu(let k): return "menu:\(k)"
             case .continueIn(let k, let p): return "continue:\(k):\(p ?? "")"
             case .lineage(let k): return "lineage:\(k)"
+            case .move(let k): return "move:\(k)"
             case .draft(let k): return "draft:\(k)"
             case .noteSend(let k, let insert): return "note-send:\(k):\(insert)"
             case .noteSaveFile(let k): return "note-save:\(k)"
@@ -781,7 +784,8 @@ final class SceneModel {
         switch hub.phase {
         case .offline: return "Offline"
         case .polling: return "Reconnecting"
-        default: return nil
+        // The hub answers, and the machine this one runs on doesn't.
+        default: return hub.slot(key).row.flatMap { row in row.unavailable ? row.dto.host.map { "\($0.name) is unavailable" } : nil }
         }
     }
 
@@ -2260,8 +2264,8 @@ final class SceneModel {
         open(key)
     }
 
-    /// Asks the host for a session; its key, or nil having said why not.
-    func create(_ request: NewSessionRequest, host: String? = nil) async -> String? {
+    /// Asks the host for a session; its key, or nil having said why not (and told `failed`).
+    func create(_ request: NewSessionRequest, host: String? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
         do {
             let created = try await hub.client(host: host).create(request)
@@ -2269,7 +2273,9 @@ final class SceneModel {
             app.preferences.noteAgent(request.preset)
             return host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
         } catch {
-            toast("Couldn’t start it: \(APIError.wrap(error).message)", error: true)
+            let error = APIError.wrap(error)
+            failed?(error)
+            toast(LaunchAttempt.words(error, for: request), error: true)
             return nil
         }
     }
@@ -2277,6 +2283,13 @@ final class SceneModel {
     /// The session's host carries conversations between agents itself (`features.portable`).
     func portable(_ session: SessionModel) -> Bool {
         hub?.state(host: SessionKey(session.key)?.host)?.supports("portable") ?? false
+    }
+
+    /// The session can go to another machine of the House (`MoveRules`).
+    func canMove(_ session: SessionModel) -> Bool {
+        guard session.child == nil else { return false }
+        if let row = session.row { return MoveRules.offered(row, machines: hub?.machines) }
+        return session.history.map { MoveRules.offered($0, machines: hub?.machines) } ?? false
     }
 
     /// The session's host reads its agent's usage (`features.usage`), and it runs there now.
@@ -2295,14 +2308,16 @@ final class SceneModel {
 
     /// Start a session and open it once the host lists it.
     @discardableResult
-    func start(_ request: NewSessionRequest, host: String? = nil, prompt: String? = nil, intoPane: LayoutNode.Path? = nil) async -> String? {
+    func start(_ request: NewSessionRequest, host: String? = nil, prompt: String? = nil, intoPane: LayoutNode.Path? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
         let api = hub.client(host: host)
         let created: CreatedWindow
         do {
             created = try await api.create(request)
         } catch {
-            toast("Couldn’t start it: \(APIError.wrap(error).message)", error: true)
+            let error = APIError.wrap(error)
+            failed?(error)
+            toast(LaunchAttempt.words(error, for: request), error: true)
             return nil
         }
         let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
@@ -2331,7 +2346,13 @@ final class SceneModel {
     func newShell(into path: LayoutNode.Path) async {
         guard let hub else { return }
         let near = workspace.layout?.leaves().map(\.sessionKey).filter { !LayoutNode.isPick($0) }.compactMap { hub.row($0) }.first
-        let request = NewSessionRequest(preset: "shell", cwd: near?.dto.projectPath ?? "~", session: near?.dto.session ?? hub.hub.state?.defaultSession ?? "", label: "")
+        var request = NewSessionRequest(preset: "shell", cwd: near?.dto.projectPath ?? "~", session: near?.dto.session ?? hub.hub.state?.defaultSession ?? "", label: "")
+        // Beside a session on a joined machine, on that machine: its folder is there.
+        if let there = near?.dto.host {
+            request.placement = .init(hostId: there.id)
+            var attempt = LaunchAttempt()
+            request = attempt.name(request)
+        }
         _ = await start(request, host: near.flatMap { $0.isLocal ? nil : $0.host }, intoPane: path)
     }
 

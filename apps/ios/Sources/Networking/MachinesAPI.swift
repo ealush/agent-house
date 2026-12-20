@@ -1,0 +1,116 @@
+import Foundation
+
+// One House (docs/spec/20-one-house.md, feature `multiHostExecution`): the machines that run
+// sessions for the host this app talks to. They aren't peers (`HostDTO`, `/h/<peer>`): a session
+// on one is the hub's own, by its uid, and only says where it runs.
+
+/// A machine sessions run on: the hub itself (`local`), or one that joined it (`runner`).
+struct ExecutionHostDTO: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    /// "local" or "runner"; a kind this build doesn't know is left out of the choices.
+    let kind: String
+    var os: String? = nil
+    let online: Bool
+    var lastSeenAt: Double? = nil
+    /// It takes no new sessions; the ones there go on.
+    var draining: Bool? = nil
+    /// Why it can't connect, when that's known.
+    var problem: String? = nil
+    /// The presets a joined machine can run; nil for the hub.
+    var agents: [String]? = nil
+    /// The folders sessions start in on a joined machine; nil for the hub.
+    var roots: [String]? = nil
+}
+
+/// The joined machine a session runs on (`host` on sessions and History); nil: the hub.
+struct SessionHostDTO: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let online: Bool
+    var lastSeenAt: Double? = nil
+}
+
+/// Where you last started a session on a project, and its folder on each machine (by id).
+struct ProjectMachinesDTO: Codable, Equatable, Sendable {
+    var last: String? = nil
+    var folders: [String: String] = [:]
+}
+
+/// What moving a session to a machine would do; nothing has changed.
+struct MovePlanDTO: Codable, Equatable, Sendable {
+    struct Requirement: Codable, Equatable, Hashable, Sendable {
+        let code: String
+        let blocking: Bool
+        let message: String
+    }
+    let ok: Bool
+    let hostId: String
+    let host: String
+    /// Its folder there; nil when the machine can't tell which it is.
+    let cwd: String?
+    let requirements: [Requirement]
+}
+
+/// A session that moved: the same uid, on `hostId` now.
+struct MovedSessionDTO: Codable, Equatable, Sendable {
+    let uid: String
+    let hostId: String
+    var cwd: String? = nil
+    /// It was running, and was started again there.
+    let resumed: Bool
+    /// It moved, and something after that didn't go: for the person to read.
+    var problem: String? = nil
+}
+
+extension APIClient {
+    // MARK: Machines (`features.multiHostExecution`)
+
+    /// Where you last started a session on the project at `cwd`, from any device.
+    func projectMachines(cwd: String) async throws -> ProjectMachinesDTO {
+        try await call("GET", "/api/hosts/last", query: [URLQueryItem(name: "cwd", value: cwd)])
+    }
+
+    /// Project folders to start in: the host's own, or a joined machine's (by id).
+    func projects(on machine: String?) async throws -> [String] {
+        guard let machine else { return try await projects() }
+        return try await call("GET", "/api/hosts/\(Self.enc(machine))/projects")
+    }
+
+    func dir(_ path: String, on machine: String?) async throws -> DirStatus {
+        guard let machine else { return try await dir(path) }
+        return try await call("GET", "/api/hosts/\(Self.enc(machine))/dir", query: [URLQueryItem(name: "path", value: path)])
+    }
+
+    func list(path: String?, hidden: Bool, on machine: String?) async throws -> FsListing {
+        guard let machine else { return try await list(path: path, hidden: hidden) }
+        var query: [URLQueryItem] = []
+        if let path { query.append(URLQueryItem(name: "path", value: path)) }
+        if hidden { query.append(URLQueryItem(name: "hidden", value: "1")) }
+        return try await call("GET", "/api/hosts/\(Self.enc(machine))/list", query: query)
+    }
+
+    func folderFiles(_ dir: String, query: String, on machine: String?) async throws -> [String] {
+        guard let machine else { return try await folderFiles(dir, query: query) }
+        return try await call("GET", "/api/hosts/\(Self.enc(machine))/complete", query: [URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "q", value: query)])
+    }
+
+    /// What moving a session to `machine` would do (`multiHostExecution` 4). `cwd`: its folder
+    /// there, when it isn't the one the machine finds by itself.
+    func movePlan(_ uid: String, to machine: String, cwd: String? = nil) async throws -> MovePlanDTO {
+        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, preview: true))
+    }
+
+    /// Moves it: stopped, carried over and started again there when it runs, which can take a
+    /// minute. Asked again after an answer that was lost, it answers as done.
+    func move(_ uid: String, to machine: String, cwd: String? = nil, acceptWarnings: Bool) async throws -> MovedSessionDTO {
+        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, acceptWarnings: acceptWarnings), timeout: 240)
+    }
+}
+
+private struct MoveBody: Encodable {
+    let hostId: String
+    let cwd: String?
+    var preview: Bool? = nil
+    var acceptWarnings: Bool? = nil
+}

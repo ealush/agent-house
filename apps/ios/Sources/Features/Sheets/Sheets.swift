@@ -17,6 +17,7 @@ struct SceneSheet: View {
         case .sendLater(let key): sessionSheet(key) { SendLaterSheet(scene: scene, session: $0) }
         case .continueIn(let key, let preset): sessionSheet(key) { ContinueSheet(scene: scene, session: $0, preset: preset) }
         case .lineage(let key): sessionSheet(key) { LineageSheet(scene: scene, session: $0) }
+        case .move(let key): sessionSheet(key) { MoveSheet(scene: scene, session: $0) }
         case .branch(let key): sessionSheet(key) { BranchSheet(scene: scene, session: $0) }
         case .worktrees: if let hub = scene.hub { WorktreesView(model: WorktreesModel(api: hub.api), scene: scene) }
         case .jobs: if let hub = scene.hub { JobsView(model: JobsModel(api: hub.api), scene: scene, hub: hub) }
@@ -68,6 +69,18 @@ struct NewSessionSheet: View {
     let context: SceneModel.NewSessionContext
     @Environment(\.theme) private var theme
     @State private var host: String?
+    /// The joined machine it starts on, by id (docs/spec/20-one-house.md); nil: the host itself.
+    @State private var machine: String?
+    /// Why it isn't the machine last used on this project.
+    @State private var machineNote: String?
+    /// The folder before the last change of machine, to go straight back to.
+    @State private var before: MachineChoice.Before?
+    /// The folder on the machine just chosen is being worked out.
+    @State private var placing = false
+    /// The machine won't look in that folder, in its words.
+    @State private var dirRefusal: String?
+    /// A start whose answer didn't come: the next Start asks about the same one.
+    @State private var attempt = LaunchAttempt()
     @State private var presetID = ""
     @State private var cwd = ""
     @State private var dirState: DirState?
@@ -101,8 +114,10 @@ struct NewSessionSheet: View {
     @State private var editingFolder = false
 
     private var hub: HubStore? { scene.hub }
+    private var machines: Machines? { host == nil ? hub?.machines : nil }
+    private var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
     private var presets: [PresetDTO] {
-        let all = hub?.presets(host: host).filter(\.offered) ?? []
+        let all = MachineChoice.presets(hub?.presets(host: host) ?? [], on: joined)
         let recent = scene.app.preferences.recentAgents
         return all.sorted { a, b in (recent.firstIndex(of: a.id) ?? 99, a.isShell ? 1 : 0) < (recent.firstIndex(of: b.id) ?? 99, b.isShell ? 1 : 0) }
     }
@@ -112,6 +127,24 @@ struct NewSessionSheet: View {
         NavigationStack {
             AhForm {
                 if let error { Banner(text: error, tone: .error) }
+                if let machines {
+                    Section {
+                        LabeledContent("Machine") {
+                            Menu {
+                                MachineOptions(machines: machines.all, selected: machine ?? machines.hub.id) { choose(machine: $0 == machines.hub.id ? nil : $0) }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(machine == nil ? machines.hub.name : joined?.name ?? "—")
+                                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                                }
+                            }
+                            .menuOrder(.fixed)
+                        }
+                        .accessibilityIdentifier("new-session-machine")
+                    } footer: {
+                        if let line = machineProblem ?? machineNote { Text(line) }
+                    }
+                }
                 if let hub, hub.multiHost {
                     Picker("Host", selection: $host) {
                         ForEach(hub.hosts, id: \.name) { h in
@@ -119,6 +152,9 @@ struct NewSessionSheet: View {
                         }
                     }
                     .onChange(of: host) { _, next in
+                        machine = nil
+                        machineNote = nil
+                        placing = false
                         // Each host has its own tmux sessions.
                         let tmux = LaunchState.tmuxChoices(sessions: hub.state(host: next)?.sessions ?? [], defaultSession: hub.state(host: next)?.defaultSession ?? "")
                         tmuxSession = tmux.initial
@@ -246,18 +282,21 @@ struct NewSessionSheet: View {
                         .focused($promptFocused)
                         // Kept for the next time it opens, until it starts a session.
                         .onChange(of: prompt) { _, words in if context.prompt == nil { scene.newSessionSheetPrompt = words } }
-                    if let file = context.attachment, preset?.isShell != true {
+                    if let file = context.attachment, preset?.isShell != true, machine == nil {
                         Label("\(file.name) attached", systemImage: "doc.text").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 }
                 Section("More") {
                     TextField("Name (optional)", text: $label)
-                    Picker("tmux session", selection: $tmuxSession) {
-                        ForEach(hub?.state(host: host)?.sessions ?? [], id: \.self) { Text($0).tag(Optional($0)) }
-                        Text("New…").tag(String?.none)
-                    }
-                    if tmuxSession == nil {
-                        TextField("New tmux session name", text: $newTmux).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    // The host's own: a joined machine's aren't listed, and it picks.
+                    if machine == nil {
+                        Picker("tmux session", selection: $tmuxSession) {
+                            ForEach(hub?.state(host: host)?.sessions ?? [], id: \.self) { Text($0).tag(Optional($0)) }
+                            Text("New…").tag(String?.none)
+                        }
+                        if tmuxSession == nil {
+                            TextField("New tmux session name", text: $newTmux).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        }
                     }
                     if preset?.resume != nil { Toggle("Resume its last conversation here", isOn: $resume) }
                     TextField("Extra arguments", text: $extraArgs).font(.ahMono(.body)).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -269,7 +308,7 @@ struct NewSessionSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(busy ? "Starting…" : "Start") { Task { await start() } }
-                        .disabled(busy || preset == nil || cwd.trimmingCharacters(in: .whitespaces).isEmpty || dirProblem != nil || (tmuxSession == nil && newTmux.trimmingCharacters(in: .whitespaces).isEmpty))
+                        .disabled(busy || preset == nil || cwd.trimmingCharacters(in: .whitespaces).isEmpty || dirProblem != nil || machineProblem != nil || placing || (machine == nil && tmuxSession == nil && newTmux.trimmingCharacters(in: .whitespaces).isEmpty))
                         .keyboardShortcut(.return, modifiers: .command)
                         .buttonStyle(.glassProminent)
                 }
@@ -283,15 +322,15 @@ struct NewSessionSheet: View {
                 effort = LaunchState.effort(for: next, preset: preset, chosen: chosen, current: effort)
             }
             .onChange(of: effort) { _, next in picked["\(presetID)|\(model ?? "default")"] = next ?? "default" }
-            .task(id: "\(host ?? "")|\(cwd)") {
+            .task(id: "\(host ?? "")|\(machine ?? "")|\(placing)|\(cwd)") {
                 // Say what the folder is while it's typed (after a pause), not only on Start.
                 try? await Task.sleep(for: .milliseconds(cwd.isEmpty ? 0 : 300))
-                guard !Task.isCancelled, !cwd.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                guard !Task.isCancelled, !placing, !cwd.trimmingCharacters(in: .whitespaces).isEmpty else { return }
                 await checkDir()
             }
             .sheet(isPresented: $browsing) {
                 if let hub {
-                    FolderPicker(api: hub.client(host: host), start: cwd.isEmpty ? nil : cwd) { picked in cwd = picked }
+                    FolderPicker(api: hub.client(host: host), machine: machine, start: cwd.isEmpty ? nil : cwd) { picked in cwd = picked }
                 }
             }
             .task {
@@ -306,13 +345,80 @@ struct NewSessionSheet: View {
                 }
                 prompt = context.prompt ?? scene.newSessionSheetPrompt
                 if let name = context.label, label.isEmpty { label = name }
-                projects = (try? await hub?.client(host: host).projects()) ?? []
+                await openOnLastMachine()
+                await loadProjects()
             }
         }
     }
 
+    /// The machine chosen can't take a session now.
+    private var machineProblem: String? {
+        guard machine != nil else { return nil }
+        return joined.map(\.stateLine) ?? "That machine is no longer part of this House"
+    }
+
+    /// As New session's own screen opens (`NewSessionDraft`): on the machine last used for this project.
+    private func openOnLastMachine() async {
+        guard let hub, let machines, host == nil, !cwd.isEmpty else { return }
+        let asked = cwd
+        let project = try? await hub.client(host: nil).projectMachines(cwd: asked)
+        guard host == nil, machine == nil, before == nil, !placing, !busy, cwd == asked else { return }
+        let wanted = context.preset.flatMap { id in hub.presets(host: nil).first { $0.id == id } }
+        let choice = MachineChoice.opening(
+            asked, machines: hub.machines ?? machines, project: project, seenOn: MachineChoice.seen(asked, rows: hub.rows),
+            holdsFiles: context.attachment != nil,
+            lacks: { there in wanted.flatMap { w in MachineChoice.presets([w], on: there).isEmpty ? w.name : nil } })
+        machine = choice.machine
+        machineNote = choice.note
+        cwd = choice.folder
+        if choice.machine != nil { machineChanged() }
+    }
+
+    private func choose(machine next: String?) {
+        guard next != machine, !busy, let hub, let machines, let there = machines.machine(next) else { return }
+        let from = machine ?? machines.hub.id, folder = cwd, settled = !placing
+        machine = next
+        machineNote = nil
+        machineChanged()
+        placing = true
+        Task {
+            let project = folder.isEmpty ? nil : try? await hub.client(host: nil).projectMachines(cwd: folder)
+            guard machine == next, host == nil else { return }
+            placing = false
+            if cwd == folder, !folder.isEmpty {
+                let led = MachineChoice.folder(on: there, from: folder, folders: project?.folders ?? [:], before: before)
+                before = settled ? .init(machine: from, folder: folder, became: led) : nil
+                cwd = led
+            }
+            await loadProjects()
+        }
+    }
+
+    private func machineChanged() {
+        projects = []
+        root = nil
+        dirState = nil
+        dirRefusal = nil
+        if !presets.contains(where: { $0.id == presetID }), let first = presets.first {
+            presetID = first.id
+            applyDefaults(first)
+        }
+        if let joined, let file = context.attachment, preset?.isShell != true {
+            scene.toast("\(MachineChoice.noFiles(on: joined)): it starts without \(file.name)")
+        }
+    }
+
+    private func loadProjects() async {
+        guard let hub else { return }
+        let asked = host, there = machine
+        let listed = (try? await hub.client(host: asked).projects(on: there)) ?? []
+        if host == asked, machine == there { projects = listed }
+    }
+
     private var dirProblem: String? {
+        if let dirRefusal { return dirRefusal }
         switch dirState {
+        case .outside where machine != nil: return "\(joined?.name ?? "That machine") creates folders only inside \((joined?.roots ?? []).joined(separator: ", "))."
         case .file: return "That’s a file, not a folder."
         case .missing: return "No such folder. A new one goes inside a folder that exists."
         case .outside: return "Agent House creates folders only inside the browsable folders (files.roots in the config)."
@@ -340,7 +446,17 @@ struct NewSessionSheet: View {
 
     private func checkDir() async {
         guard let hub else { return }
-        let status = try? await hub.client(host: host).dir(cwd.trimmingCharacters(in: .whitespaces))
+        let path = cwd, asked = host, there = machine
+        var status: DirStatus?
+        var refusal: String?
+        do {
+            status = try await hub.client(host: asked).dir(path.trimmingCharacters(in: .whitespaces), on: there)
+        } catch {
+            // Outside the folders sessions may start in there, which it names.
+            if there != nil, case .forbidden(let why) = APIError.wrap(error) { refusal = why }
+        }
+        guard cwd == path, host == asked, machine == there else { return }
+        dirRefusal = refusal
         dirState = status?.state
         if let status { root = status.root }
     }
@@ -373,15 +489,16 @@ struct NewSessionSheet: View {
         let chosenModel = LaunchState.chosenModel(listed: model, typed: customModel, preset: preset)
         let chosenEffort = effort != nil && (effort != preset.defaultEffort || chosenModel != nil) ? effort : nil
         let request = NewSessionRequest(
-            preset: preset.id, cwd: cwd.trimmingCharacters(in: .whitespaces), session: tmuxSession ?? newTmux.trimmingCharacters(in: .whitespaces), label: label,
+            preset: preset.id, cwd: cwd.trimmingCharacters(in: .whitespaces), session: machine != nil ? "" : tmuxSession ?? newTmux.trimmingCharacters(in: .whitespaces), label: label,
             resume: resume && preset.resume != nil, worktree: worktree && !create, create: create ? true : nil, git: create ? gitInit : nil,
             mode: mode == "default" ? nil : mode, model: chosenModel, effort: chosenEffort,
             extraArgs: extraArgs.trimmingCharacters(in: .whitespaces).isEmpty ? nil : extraArgs.trimmingCharacters(in: .whitespaces),
-            trust: preset.trust != nil && trust ? true : nil)
+            trust: preset.trust != nil && trust ? true : nil,
+            placement: machine.map { .init(hostId: $0) })
         // A note attached: uploaded to the host it starts on, its path leading the first
         // message, as the box sends a file (`ComposerModel.submit`).
         var first = prompt
-        if let file = context.attachment, preset.isShell == false {
+        if let file = context.attachment, preset.isShell == false, machine == nil {
             do {
                 let path = try await hub.client(host: host).upload(name: file.name, data: file.data)
                 first = ([Uploads.shellQuote(path)] + (prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [prompt])).joined(separator: " ")
@@ -390,7 +507,8 @@ struct NewSessionSheet: View {
                 return
             }
         }
-        if let key = await scene.start(request, host: host, prompt: first, intoPane: context.intoPane) {
+        if let key = await scene.start(attempt.name(request), host: host, prompt: first, intoPane: context.intoPane, failed: { attempt.ended($0) }) {
+            attempt.ended(nil)
             if let noteId = context.noteId { scene.noteStarted(noteId, key: key, host: host) }
             if !preset.isShell {
                 scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
@@ -437,17 +555,20 @@ private struct PathLabel: View {
 /// The host's folders, one level at a time, to pick where something starts.
 struct FolderPicker: View {
     let api: APIClient
+    /// The joined machine whose folders they are, by id; nil: the host's own.
+    let machine: String?
     let start: String?
     let pick: (String) -> Void
     @State private var model: FilesModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
-    init(api: APIClient, start: String?, pick: @escaping (String) -> Void) {
+    init(api: APIClient, machine: String? = nil, start: String?, pick: @escaping (String) -> Void) {
         self.api = api
+        self.machine = machine
         self.start = start
         self.pick = pick
-        _model = State(initialValue: FilesModel(api: api))
+        _model = State(initialValue: FilesModel(api: api, machine: machine))
     }
 
     var body: some View {

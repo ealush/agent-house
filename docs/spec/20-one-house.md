@@ -17,7 +17,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
-| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | web: built, less Settings → Hosts; native: not built |
+| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native, less Settings → Hosts |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
 
 ## The acceptance demo
@@ -127,8 +127,7 @@ and is described as that.
 
 ## HSE-7 Clients
 
-What the web does, from `multiHostExecution` 3 and only once a host has joined. The app doesn't
-yet.
+What the web and the native app do, from `multiHostExecution` 3 and only once a host has joined.
 
 - **New session** asks which machine: "in *folder* on *machine*", a menu with this ah, the joined
   hosts and, after them, peers. One that's unavailable or draining says so and can't be picked.
@@ -156,14 +155,7 @@ yet.
   change it) and what to know first, agree to that, and it's moved. It's the same session, with
   its link, its Space and its place in lists. A running one goes on there; an ended one stays
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
-- Not yet: Settings → Hosts (`ah hosts` lists, renames, drains and revokes them), and all of it
-  in the app.
-
-## What doesn't change
-
-With no joined host, nothing: same form, same state, same routes. Peers keep `/h/<host>/` and
-`--host`. The hub is the only writer of shared state and there is no failover: with the hub
-down, sessions run on and can't be reached until it's back.
+- Not yet: Settings → Hosts (`ah hosts` lists, renames, drains and revokes them).
 
 ## HSE-8 Moving a session
 
@@ -197,3 +189,9 @@ down, sessions run on and can't be reached until it's back.
   connection or the hub leaves a copy nothing uses: it's taken back when that host is there again.
 - Not brought along: a running terminal's screen, the agent's own child processes, files attached
   before (their text references stay), snapshots and the session's environment variables.
+
+## What doesn't change
+
+With no joined host, nothing: same form, same state, same routes. Peers keep `/h/<host>/` and
+`--host`. The hub is the only writer of shared state and there is no failover: with the hub
+down, sessions run on and can't be reached until it's back.

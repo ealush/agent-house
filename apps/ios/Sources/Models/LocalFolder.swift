@@ -44,10 +44,10 @@ extension SceneModel {
     var localFolder: String? { focusedSession?.row.flatMap(localFolder(for:)) }
 
     /// `row`'s folder when it's on this device's disk: this window's host is this machine (a
-    /// loopback host) and the session is the host's own, not a peer's. Nil otherwise, and
-    /// wherever the platform opens no folders (`AppModel.openFolder`).
+    /// loopback host) and the session is the host's own, not a peer's or a joined machine's. Nil
+    /// otherwise, and wherever the platform opens no folders (`AppModel.openFolder`).
     func localFolder(for row: SessionRow) -> String? {
-        guard app.openFolder != nil, row.isLocal, let origin = account?.origin, Self.isThisDevice(origin), !row.dto.cwd.isEmpty else { return nil }
+        guard app.openFolder != nil, row.isLocal, row.dto.host == nil, let origin = account?.origin, Self.isThisDevice(origin), !row.dto.cwd.isEmpty else { return nil }
         return row.dto.cwd
     }
 

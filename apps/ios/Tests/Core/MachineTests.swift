@@ -1,0 +1,350 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+// One House (docs/spec/20-one-house.md): which machine New session opens on and where, the
+// agents it offers there, a start that's never made twice, and moving a session to another machine.
+
+private let machinesJSON = #"""
+[{"id":"h-box","name":"box","kind":"local","os":"linux","online":true,"lastSeenAt":null,"draining":false,"problem":null},
+ {"id":"h-mac","name":"mac","kind":"runner","os":"darwin","online":true,"lastSeenAt":null,"draining":false,"problem":null,"agents":["claude","codex","shell"],"roots":["~/code","~/work"]},
+ {"id":"h-nas","name":"nas","kind":"runner","os":"linux","online":false,"lastSeenAt":1790000000,"draining":false,"problem":null,"agents":["claude"],"roots":["/srv/code"]}]
+"""#
+
+private func state(_ hosts: String? = machinesJSON, version: Int? = 4, windows: String = "[]", history: String = "[]") throws -> HubStateDTO {
+    let features = version.map { #","features":{"multiHostExecution":\#($0)}"# } ?? ""
+    let listed = hosts.map { #","executionHosts":\#($0)"# } ?? ""
+    return try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":\#(windows),"history":\#(history)\#(features)\#(listed)}"#.utf8))
+}
+
+private func machines(version: Int = 4) throws -> Machines { try #require(Machines(state(version: version))) }
+
+private func session(_ uid: String, status: String = "idle", agent: String? = "claude", host: String? = nil, online: Bool = true, path: String = "~/code/app", activity: Double = 1) -> String {
+    let there = host.map { #","host":{"id":"\#($0)","name":"mac","online":\#(online),"lastSeenAt":null}"# } ?? ""
+    let runs = agent.map { #","agent":"\#($0)""# } ?? ""
+    return #"{"id":"@\#(uid)","uid":"\#(uid)","name":"\#(uid)","statusSource":"hook","project":"app","projectPath":"\#(path)","status":"\#(status)","activity":\#(activity)\#(runs)\#(there)}"#
+}
+
+private func row(_ json: String, isLocal: Bool = true) throws -> SessionRow {
+    SessionRow(key: "k", host: isLocal ? "box" : "peer", isLocal: isLocal, dto: try JSONDecoder().decode(SessionDTO.self, from: Data(json.utf8)))
+}
+
+private func preset(_ id: String, available: Bool = true, hidden: Bool = false) throws -> PresetDTO {
+    try JSONDecoder().decode(PresetDTO.self, from: JSONSerialization.data(withJSONObject: ["id": id, "name": id, "command": id == "shell" ? "" : id, "available": available, "hidden": hidden]))
+}
+
+// MARK: What the host says
+
+@Test func theMachinesAndWhereEachSessionRunsDecode() throws {
+    let windows = "[\(session("a")),\(session("b", host: "h-mac", online: false))]"
+    let history = #"[{"ref":"c","kind":"ended","harness":"codex","title":"Old","host":{"id":"h-mac","name":"mac","online":true,"lastSeenAt":null}},{"ref":"d","kind":"ended","harness":"codex","title":"Here","host":null}]"#
+    let state = try state(windows: windows, history: history)
+    let mac = try #require(state.executionHosts?.first { $0.id == "h-mac" })
+    #expect(mac.agents == ["claude", "codex", "shell"] && mac.roots == ["~/code", "~/work"])
+    #expect(state.executionHosts?.first?.agents == nil, "the hub lists none")
+    #expect(state.windows[0].host == nil)
+    #expect(state.windows[1].host == SessionHostDTO(id: "h-mac", name: "mac", online: false))
+    #expect(state.history[0].host?.name == "mac" && state.history[1].host == nil)
+    // Kept in the sealed list too.
+    let kept = try JSONDecoder().decode(HubStateDTO.self, from: JSONEncoder().encode(state))
+    #expect(kept == state)
+}
+
+@Test func anOlderHostOrOneAloneHasNoMachinesToChooseFrom() throws {
+    let older = try state(nil, version: nil, windows: "[\(session("a"))]")
+    #expect(older.executionHosts == nil && older.windows[0].host == nil)
+    #expect(Machines(older) == nil)
+    #expect(Machines(try state("null")) == nil, "only the hub")
+    #expect(Machines(try state(version: 2)) == nil, "it can't say what each can run")
+    #expect(Machines(nil) == nil)
+    let odd = try state(#"{"soon":true}"#)
+    #expect(odd.executionHosts == nil, "a list it can't read is left out, never the state")
+    let three = try machines(version: 3)
+    #expect(three.all.map(\.name) == ["box", "mac", "nas"] && !three.moves)
+    #expect(try machines().moves)
+}
+
+@Test func aPatchReplacesAndClearsTheMachines() throws {
+    var reducer = HubStateReducer()
+    let whole = String(decoding: try JSONEncoder().encode(state()), as: UTF8.self)
+    try reducer.apply(ServerSentEvent(name: "state", data: whole))
+    #expect(reducer.state?.executionHosts?.count == 3)
+    try reducer.apply(ServerSentEvent(name: "patch", data: #"{"home":"/home/me"}"#))
+    #expect(reducer.state?.executionHosts?.count == 3, "left out: as it was")
+    try reducer.apply(ServerSentEvent(name: "patch", data: #"{"executionHosts":[{"id":"h-mac","name":"mini","kind":"runner","online":false}]}"#))
+    #expect(reducer.state?.executionHosts?.map(\.name) == ["mini"])
+    try reducer.apply(ServerSentEvent(name: "patch", data: #"{"executionHosts":null}"#))
+    #expect(reducer.state?.executionHosts == nil)
+}
+
+@Test func aMachineSaysWhyItTakesNoSessions() throws {
+    let all = try machines()
+    let mac = try #require(all.machine("h-mac")), nas = try #require(all.machine("h-nas"))
+    #expect(mac.takesSessions && mac.stateWord == nil && mac.stateLine == nil)
+    #expect(!nas.takesSessions && nas.stateWord == "Unavailable" && nas.stateLine == "nas is unavailable")
+    let draining = ExecutionHostDTO(id: "d", name: "old", kind: "runner", online: true, draining: true)
+    #expect(!draining.takesSessions && draining.stateWord == "Draining")
+    #expect(all.machine(nil)?.name == "box" && all.joinedMachine("h-box") == nil && all.machine("gone") == nil)
+}
+
+// MARK: Where New session opens
+
+@Test func itOpensOnTheMachineLastUsedWithItsFolderThere() throws {
+    let all = try machines()
+    let used = ProjectMachinesDTO(last: "h-mac", folders: ["h-mac": "~/work/app", "h-box": "~/code/app"])
+    #expect(MachineChoice.opening("~/code/app", machines: all, project: used) == MachineChoice(machine: "h-mac", folder: "~/work/app"))
+    let here = ProjectMachinesDTO(last: "h-box", folders: ["h-mac": "~/work/app", "h-box": "~/code/app"])
+    #expect(MachineChoice.opening("~/code/app", machines: all, project: here) == MachineChoice(machine: nil, folder: "~/code/app"))
+    #expect(MachineChoice.opening("~/work/app", machines: all, project: here) == MachineChoice(machine: nil, folder: "~/code/app"), "the other machine's path, as the hub has it")
+    #expect(MachineChoice.opening("~/a", machines: all, project: nil) == MachineChoice(machine: nil, folder: "~/a"), "no answer")
+    #expect(MachineChoice.opening("~/a", machines: all, project: ProjectMachinesDTO()) == MachineChoice(machine: nil, folder: "~/a"), "never started one there")
+    #expect(MachineChoice.opening("~/a", machines: all, project: ProjectMachinesDTO(last: "gone")).machine == nil)
+}
+
+@Test func aMachineThatCantTakeItIsntPickedAndThatsSaid() throws {
+    let all = try machines()
+    let away = MachineChoice.opening("~/code/app", machines: all, project: ProjectMachinesDTO(last: "h-nas", folders: ["h-nas": "/srv/code/app"]))
+    #expect(away.machine == nil && away.folder == "~/code/app")
+    #expect(away.note == "nas is unavailable. This starts on box.")
+    let used = ProjectMachinesDTO(last: "h-mac", folders: ["h-mac": "~/code/app"])
+    let files = MachineChoice.opening("~/code/app", machines: all, project: used, holdsFiles: true)
+    #expect(files.machine == nil && files.note == "Files can’t go to mac yet. This starts on box.")
+    let agent = MachineChoice.opening("~/code/app", machines: all, project: used, lacks: { _ in "Gemini" })
+    #expect(agent.machine == nil && agent.note == "mac doesn’t have Gemini. This starts on box.")
+}
+
+@Test func aProjectOnlySeenOnAnotherMachineOpensThere() throws {
+    let all = try machines()
+    let there = try row(session("w", host: "h-mac", path: "~/code/app", activity: 5))
+    #expect(MachineChoice.seen("~/code/app", rows: [there]) == "h-mac")
+    #expect(MachineChoice.seen("~/code/app", rows: [there, try row(session("x", path: "~/code/app"))]) == nil, "the hub has it too")
+    #expect(MachineChoice.seen("~/code/other", rows: [there]) == nil)
+    #expect(MachineChoice.opening("~/code/app", machines: all, project: ProjectMachinesDTO(), seenOn: "h-mac") == MachineChoice(machine: "h-mac", folder: "~/code/app"))
+    #expect(MachineChoice.opening("~/code/app", machines: all, project: ProjectMachinesDTO(last: "h-box"), seenOn: "h-mac").machine == nil, "your own last start decides")
+}
+
+@Test func changingTheMachineFindsTheFolderThere() throws {
+    let all = try machines()
+    let mac = try #require(all.machine("h-mac"))
+    #expect(MachineChoice.folder(on: mac, from: "~/code/app", folders: ["h-mac": "~/work/app"]) == "~/work/app")
+    #expect(MachineChoice.folder(on: mac, from: "~/code/app", folders: [:]) == "~/code/app", "inside a folder it may start in")
+    #expect(MachineChoice.folder(on: mac, from: "~/code", folders: [:]) == "~/code")
+    for elsewhere in ["~/codes/app", "/home/me/code/app", "~/code/../secret", "~"] {
+        #expect(MachineChoice.folder(on: mac, from: elsewhere, folders: [:]) == "~/code", "\(elsewhere)")
+    }
+    #expect(MachineChoice.folder(on: all.hub, from: "~/code", folders: [:]) == "~/code", "the hub has no such limit")
+    // Straight back: the folder it was, not the stand-in.
+    let before = MachineChoice.Before(machine: "h-box", folder: "/srv/site", became: "~/code")
+    #expect(MachineChoice.folder(on: all.hub, from: "~/code", folders: [:], before: before) == "/srv/site")
+    #expect(MachineChoice.folder(on: all.hub, from: "~/code/app", folders: [:], before: before) == "~/code/app", "another folder chosen since")
+}
+
+@Test func aMachineOffersTheAgentsItCanRun() throws {
+    let all = [try preset("shell"), try preset("claude"), try preset("codex", available: false), try preset("gemini"), try preset("muse", hidden: true)]
+    #expect(MachineChoice.presets(all, on: nil).map(\.id) == ["shell", "claude", "gemini"])
+    let mac = try machines().machine("h-mac")
+    #expect(MachineChoice.presets(all, on: mac).map(\.id) == ["shell", "claude", "codex"], "codex too, which the hub itself can't run")
+    #expect(MachineChoice.presets(all, on: try machines().hub).map(\.id) == ["shell", "claude", "gemini"])
+}
+
+// MARK: Starting once
+
+@Test func aStartOnAMachineIsNamedAndAskedAgainByTheSameName() throws {
+    var attempt = LaunchAttempt()
+    var made = 0
+    let fresh = { made += 1; return "id-\(made)" }
+    var here = NewSessionRequest(preset: "claude", cwd: "~/a", session: "main", label: "")
+    #expect(attempt.name(here, fresh: fresh) == here, "nothing added for the hub itself")
+    let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(here)) as? [String: Any])
+    #expect(plain["placement"] == nil && plain["requestId"] == nil)
+
+    here.placement = .init(hostId: "h-mac")
+    let first = attempt.name(here, fresh: fresh)
+    #expect(first.requestId == "id-1")
+    let body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any])
+    #expect((body["placement"] as? [String: String]) == ["hostId": "h-mac"] && body["requestId"] as? String == "id-1")
+
+    attempt.ended(.server(status: 504, message: "mac stopped answering"))
+    #expect(attempt.name(here, fresh: fresh).requestId == "id-1", "it may have started: the same one")
+    attempt.ended(.transport("timed out"))
+    #expect(attempt.name(here, fresh: fresh).requestId == "id-1")
+    var other = here
+    other.cwd = "~/b"
+    #expect(attempt.name(other, fresh: fresh).requestId == "id-2", "another start")
+    attempt.ended(.server(status: 503, message: "mac is unavailable. Nothing was started."))
+    #expect(attempt.name(other, fresh: fresh).requestId == "id-3", "it was refused: a new one")
+    attempt.ended(nil)
+    #expect(attempt.unsettled == nil)
+}
+
+@Test func aStartThatMayHaveHappenedIsntCalledFailed() {
+    var request = NewSessionRequest(preset: "claude", cwd: "~/a", session: "", label: "")
+    #expect(LaunchAttempt.words(.conflict("no"), for: request) == "Couldn’t start it: no")
+    #expect(LaunchAttempt.words(.server(status: 504, message: "slow"), for: request) == "Couldn’t start it: slow")
+    request.placement = .init(hostId: "h-mac")
+    #expect(LaunchAttempt.words(.conflict("mac is draining"), for: request) == "Couldn’t start it: mac is draining")
+    #expect(LaunchAttempt.words(.server(status: 504, message: "mac stopped answering while starting this."), for: request) == "mac stopped answering while starting this.")
+    #expect(LaunchAttempt.words(.transport("The request timed out."), for: request).hasSuffix("sending again won’t start a second one."))
+}
+
+// MARK: Rows
+
+@Test func aRowSaysItsMachineAndWhenItsAway() throws {
+    let here = try row(session("a")), there = try row(session("b", host: "h-mac")), away = try row(session("c", host: "h-mac", online: false))
+    #expect(here.place(multiHost: false) == nil && here.place(multiHost: true) == "box")
+    #expect(there.place(multiHost: false) == "mac" && there.place(multiHost: true) == "mac")
+    #expect(!here.unavailable && !there.unavailable && away.unavailable)
+}
+
+// MARK: Moving
+
+@Test func onlySomeSessionsCanMove() throws {
+    let all = try machines()
+    #expect(MoveRules.offered(try row(session("a")), machines: all))
+    #expect(MoveRules.offered(try row(session("a", host: "h-mac")), machines: all), "and back to the hub")
+    #expect(!MoveRules.offered(try row(session("a", host: "h-mac", online: false)), machines: all), "its machine isn't there to take it from")
+    #expect(!MoveRules.offered(try row(session("a", agent: "gemini")), machines: all))
+    #expect(!MoveRules.offered(try row(session("a", agent: nil)), machines: all), "a shell")
+    #expect(!MoveRules.offered(try row(session("a"), isLocal: false), machines: all), "a peer's")
+    #expect(!MoveRules.offered(try row(session("a")), machines: try machines(version: 3)), "a host that can't move one")
+    #expect(!MoveRules.offered(try row(session("a")), machines: nil))
+
+    func past(_ kind: String, harness: String = "codex") throws -> HistoryRow {
+        HistoryRow(host: "box", isLocal: true, dto: try JSONDecoder().decode(HistoryItemDTO.self, from: Data(#"{"ref":"c","kind":"\#(kind)","harness":"\#(harness)","title":"Old"}"#.utf8)))
+    }
+    #expect(MoveRules.offered(try past("ended"), machines: all))
+    #expect(!MoveRules.offered(try past("saved"), machines: all), "never a session of ah's")
+    #expect(!MoveRules.offered(try past("ended", harness: "shell"), machines: all))
+}
+
+@Test func aSessionAtWorkWaitsToMove() {
+    #expect(MoveRules.wait(.busy) != nil && MoveRules.wait(.waiting) != nil)
+    #expect(MoveRules.wait(.idle) == nil && MoveRules.wait(.attention) == nil && MoveRules.wait(nil) == nil)
+}
+
+/// A host that previews and makes moves, and answers for a joined machine's folders.
+private final class MovingHost: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var requests: [(line: String, body: [String: Any])] = []
+    var cwd: Any = "~/code/app"
+    var requirements: [[String: Any]] = [["code": "dirty", "blocking": false, "message": "2 files aren’t committed. They stay behind."]]
+    var refuse: (status: Int, message: String)?
+    var lost = false
+
+    var bodies: [[String: Any]] { lock.withLock { requests.map(\.body) } }
+    var lines: [String] { lock.withLock { requests.map(\.line) } }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let path = request.url!.path
+        lock.withLock { requests.append(("\(request.httpMethod ?? "GET") \(path)\(request.url!.query.map { "?\($0)" } ?? "")", body)) }
+        func ok(_ object: Any, status: Int = 200) -> (Data, HTTPURLResponse) {
+            (try! JSONSerialization.data(withJSONObject: object), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        if path.hasSuffix("/projects") { return ok(["~/code/app"]) }
+        if path.hasSuffix("/dir") { return ok(["state": "dir", "root": "~/code", "git": true, "hasHead": true]) }
+        if path.hasSuffix("/list") { return ok(["path": "~/code", "parent": NSNull(), "entries": [], "roots": ["~/code"]]) }
+        if path.hasSuffix("/complete") { return ok(["a.md"]) }
+        if path.hasSuffix("/last") { return ok(["last": "h-mac", "folders": ["h-mac": "~/work/app"]]) }
+        let to = body["hostId"] as? String ?? ""
+        if body["preview"] as? Bool == true {
+            return ok(["ok": !requirements.contains { $0["blocking"] as? Bool == true }, "hostId": to, "host": "mac", "cwd": body["cwd"] ?? cwd, "requirements": requirements])
+        }
+        if lost { throw URLError(.timedOut) }
+        if let refuse { return ok(["error": refuse.message, "code": "session_busy"], status: refuse.status) }
+        return ok(["uid": "u1", "hostId": to, "cwd": "~/code/app", "resumed": true, "id": "@900001"])
+    }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { fatalError("not used") }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+private func client(_ host: MovingHost) -> APIClient {
+    APIClient(origin: URL(string: "https://box.tail.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+}
+
+@Test func aJoinedMachinesFoldersAreAskedOfTheHubByItsId() async throws {
+    let host = MovingHost()
+    let api = client(host)
+    #expect(try await api.projectMachines(cwd: "~/code/app") == ProjectMachinesDTO(last: "h-mac", folders: ["h-mac": "~/work/app"]))
+    #expect(try await api.projects(on: "h-mac") == ["~/code/app"])
+    #expect(try await api.dir("~/code", on: "h-mac").root == "~/code")
+    #expect(try await api.list(path: nil, hidden: true, on: "h-mac").path == "~/code")
+    #expect(try await api.folderFiles("~/code", query: "a", on: "h-mac") == ["a.md"])
+    _ = try await api.projects(on: nil)
+    #expect(host.lines == [
+        "GET /api/hosts/last?cwd=~/code/app", "GET /api/hosts/h-mac/projects", "GET /api/hosts/h-mac/dir?path=~/code",
+        "GET /api/hosts/h-mac/list?hidden=1", "GET /api/hosts/h-mac/complete?dir=~/code&q=a", "GET /api/projects",
+    ])
+}
+
+@MainActor
+@Test func aMoveIsPreviewedThenMadeWithWhatWasShownAccepted() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    #expect(move.destinations.map(\.name) == ["mac", "nas"], "not where it is")
+    #expect(move.destination == "h-mac")
+    #expect(!move.canMove, "not before the host has said what it does")
+    await move.refresh()
+    #expect(host.lines == ["POST /api/sessions/u1/move"])
+    #expect(host.bodies[0]["preview"] as? Bool == true && host.bodies[0]["hostId"] as? String == "h-mac" && host.bodies[0]["cwd"] == nil)
+    #expect(move.plan?.cwd == "~/code/app" && move.plan?.requirements.first?.message.hasPrefix("2 files") == true)
+    #expect(move.canMove)
+
+    move.folder = "~/work/app"
+    #expect(move.plan == nil && !move.canMove, "another folder: asked again")
+    await move.refresh()
+    let moved = await move.move()
+    #expect(moved?.uid == "u1" && moved?.resumed == true)
+    let sent = try #require(host.bodies.last)
+    #expect(sent["preview"] == nil && sent["cwd"] as? String == "~/work/app" && sent["acceptWarnings"] as? Bool == true)
+}
+
+@MainActor
+@Test func aMoveWithSomethingInTheWayOrNoFolderCantGo() async throws {
+    let host = MovingHost()
+    host.requirements = [["code": "no_agent", "blocking": true, "message": "mac doesn’t have Codex."]]
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    #expect(!move.canMove)
+    #expect(await move.move() == nil && host.bodies.count == 1, "nothing was asked")
+    host.requirements = []
+    host.cwd = NSNull()
+    await move.refresh()
+    #expect(move.plan?.cwd == nil && !move.canMove, "a folder has to be chosen")
+}
+
+@MainActor
+@Test func aRefusedMoveSaysWhyAndAsksAgainWhatItWouldDo() async throws {
+    let host = MovingHost()
+    host.refuse = (409, "it’s working: wait until it’s done, or stop it, then move it")
+    let move = MoveModel(uid: "u1", agent: "claude", from: "h-mac", machines: try machines(), api: client(host))
+    #expect(move.destinations.map(\.name) == ["box", "nas"] && move.destination == "h-box")
+    await move.refresh()
+    #expect(await move.move() == nil)
+    #expect(move.moveError == "it’s working: wait until it’s done, or stop it, then move it")
+    #expect(host.bodies.last?["preview"] as? Bool == true)
+    #expect(move.canMove && !move.moving, "it can be tried again")
+}
+
+/// The move may well have gone: a new preview would only say it's there already, so what was
+/// shown stands and the same move is asked for again.
+@MainActor
+@Test func aMoveWhoseAnswerIsLostIsAskedForAgain() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "claude", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    host.lost = true
+    #expect(await move.move() == nil)
+    #expect(move.moveError?.hasSuffix("trying again is safe.") == true && move.canMove)
+    #expect(host.bodies.last?["preview"] == nil, "no second preview")
+    #expect(move.arrived(on: "h-mac") && !move.arrived(on: "h-box") && !move.arrived(on: nil), "its row says when it got there")
+    host.lost = false
+    #expect(await move.move()?.hostId == "h-mac")
+}

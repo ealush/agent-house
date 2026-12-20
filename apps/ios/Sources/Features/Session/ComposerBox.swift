@@ -64,6 +64,12 @@ enum ComposerRole {
         }
     }
 
+    /// Why files don't go in, where they would otherwise: New session's on a joined machine.
+    var noFiles: String? {
+        if case .newSession(let draft, _) = self { return draft.noFiles }
+        return nil
+    }
+
     /// The box takes typing: New session's not while it starts.
     var editable: Bool {
         switch self {
@@ -258,6 +264,8 @@ struct ComposerBox<Action: View>: View {
                     DictationCancel(dictation: dictation, composer: composer)
                 } else if role.takesFiles {
                     AttachMenu(composer: composer, recall: recall).disabled(!role.editable)
+                } else if let reason = role.noFiles {
+                    AttachOff(reason: reason) { role.notify(reason, in: scene) }
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { attachSize = $0 }

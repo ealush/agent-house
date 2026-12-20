@@ -534,6 +534,13 @@ private struct SessionHeader: View {
             scene.hub?.rows.first(where: { $0.host == row.host && $0.uid == uid })
         }
         HStack(spacing: 8) {
+            if let machine = row.dto.host {
+                // The joined machine it runs on; one not there is said beside the title too.
+                Label(machine.name, systemImage: "desktopcomputer")
+                    .lineLimit(1)
+                    .foregroundStyle(row.unavailable ? theme.danger : theme.muted)
+                    .accessibilityLabel(row.unavailable ? "On \(machine.name), unavailable" : "On \(machine.name)")
+            }
             if let effectiveSpace {
                 Button {
                     scene.openSpace(InboxProject(host: row.host, name: effectiveSpace))
@@ -858,6 +865,7 @@ struct SessionAction: Identifiable {
                 endedReview,
                 session.isShell ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
                 session.isShell ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },
+                scene.canMove(session) ? SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer") { scene.sheet = .move(session.key) } : nil,
                 session.isShell || !scene.portable(session) ? nil : SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage")) { scene.sheet = .lineage(session.key) },
                 SessionAction(title: session.history?.dto.pinned == true ? "Unpin" : "Pin", symbol: session.history?.dto.pinned == true ? "pin.slash" : "pin") { Task { await session.togglePin() } },
                 session.hasSubagentsEntry ? SessionAction(title: "Subagents…", symbol: SubagentGlyph.symbol) { scene.showSubagents(session.key) } : nil,
@@ -888,6 +896,7 @@ struct SessionAction: Identifiable {
         if session.row?.dto.fork != nil { work.append(SessionAction(title: "Forks…", symbol: "square.on.square") { scene.sheet = .forks(session.key) }) }
         if session.hasSubagentsEntry { work.append(SessionAction(title: "Subagents…", symbol: SubagentGlyph.symbol) { scene.showSubagents(session.key) }) }
         if !session.isShell && session.hasGUI { work.append(SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) }) }
+        if scene.canMove(session) { work.append(SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer") { scene.sheet = .move(session.key) }) }
         if !session.isShell && scene.portable(session) { work.append(SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage")) { scene.sheet = .lineage(session.key) }) }
         if scene.usage(session) { work.append(SessionAction(title: "Usage", symbol: CommandCatalog.icon("session-usage")) { scene.sheet = .sessionUsage(session.key) }) }
         if scene.canSendLater(session) { work.append(SessionAction(title: "Send Later…", symbol: "clock.badge") { scene.sheet = .sendLater(session.key) }) }
@@ -926,13 +935,16 @@ private struct EndedBanner: View {
     let item: HistoryRow
     @Environment(\.theme) private var theme
 
+    /// The joined machine it ran on, when that isn't there now.
+    private var away: String? { item.dto.host.flatMap { $0.online ? nil : $0.name } }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "moon.zzz").foregroundStyle(theme.muted).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("This session has ended").font(.ah(.subheadline).weight(.semibold))
                 // A message resumes it only where there's a composer to send one from.
-                Text(session.surface == .gui && session.hasGUI ? "Resume it to continue, or just send a message: that resumes it first." : "Resume starts it again in the same folder.")
+                Text(away.map { "\($0) is unavailable. It can be resumed there once it’s back." } ?? (session.surface == .gui && session.hasGUI ? "Resume it to continue, or just send a message: that resumes it first." : "Resume starts it again in the same folder."))
                     .font(.ah(.caption)).foregroundStyle(theme.muted)
             }
             Spacer()
@@ -949,7 +961,7 @@ private struct EndedBanner: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(theme.accentStrong)
-            .disabled(resuming)
+            .disabled(resuming || away != nil)
             .accessibilityLabel(resuming ? "Resuming" : "Resume")
         }
         .padding(12)

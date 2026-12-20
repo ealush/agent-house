@@ -10,10 +10,25 @@ final class NewSessionDraft {
     let scene: SceneModel
     let context: SceneModel.NewSessionContext
 
+    /// The peer it starts on; nil: the host itself, or a machine that joined it (`machine`).
     var host: String?
+    /// The joined machine it starts on, by id (docs/spec/20-one-house.md); nil: the host itself.
+    private(set) var machine: String?
+    /// Why it isn't the machine last used on this project.
+    private(set) var machineNote: String?
+    /// The machine or the folder was chosen here: neither changes by itself from then on.
+    private var placeChosen = false
+    /// The folder on the machine just chosen is being worked out.
+    private var placing = false
+    /// The folder before the last change of machine, to go straight back to.
+    private var before: MachineChoice.Before?
+    /// A start whose answer didn't come: the next Send asks about the same one.
+    private var attempt = LaunchAttempt()
     var presetID = ""
     var cwd = ""
     private(set) var dirState: DirState?
+    /// The machine won't look in that folder, in its words.
+    private(set) var dirRefusal: String?
     /// Where new folders go on this host.
     private(set) var root: String?
     var gitInit = true
@@ -77,9 +92,21 @@ final class NewSessionDraft {
 
     private var hub: HubStore? { scene.hub }
 
+    /// The machines to choose from: the host and those that joined it. Nil with only the host,
+    /// and for a peer, which has its own.
+    var machines: Machines? { host == nil ? hub?.machines : nil }
+    /// The joined machine chosen, as it is now; nil on the host itself.
+    var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
+    /// The machine chosen can't take a session now.
+    var machineProblem: String? {
+        guard machine != nil else { return nil }
+        guard let joined else { return "That machine is no longer part of this House" }
+        return joined.stateLine
+    }
+
     /// The agents to start, the ones started lately first, a shell last.
     var presets: [PresetDTO] {
-        let all = hub?.presets(host: host).filter(\.offered) ?? []
+        let all = MachineChoice.presets(hub?.presets(host: host) ?? [], on: joined)
         let recent = scene.app.preferences.recentAgents
         return all.sorted { a, b in (recent.firstIndex(of: a.id) ?? 99, a.isShell ? 1 : 0) < (recent.firstIndex(of: b.id) ?? 99, b.isShell ? 1 : 0) }
     }
@@ -116,7 +143,8 @@ final class NewSessionDraft {
     /// folder. An older host only takes the Space.
     func choose(space next: String?) {
         spaceName = next
-        guard placesSpaces, let next, let space = hostSpaces.first(where: { $0.name == next }),
+        // A Space's projects are folders on the host: on a joined machine only the Space changes.
+        guard placesSpaces, machine == nil, let next, let space = hostSpaces.first(where: { $0.name == next }),
               let folder = SpacePlacement.proposedFolder(for: space, current: cwd, home: hub?.state(host: host)?.home),
               folder != cwd else { return }
         choose(folder: folder)
@@ -154,9 +182,11 @@ final class NewSessionDraft {
     }
 
     var dirProblem: String? {
+        if let dirRefusal { return dirRefusal }
         switch dirState {
         case .file: return "That’s a file, not a folder."
         case .missing: return "No such folder. A new one goes inside a folder that exists."
+        case .outside where machine != nil: return "\(joined?.name ?? "That machine") creates folders only inside \((joined?.roots ?? []).joined(separator: ", "))."
         case .outside: return "Agent House creates folders only inside the browsable folders (files.roots in the config)."
         default: return nil
         }
@@ -164,7 +194,9 @@ final class NewSessionDraft {
 
     var canStart: Bool {
         phase == .ready && preset != nil && !cwd.trimmingCharacters(in: .whitespaces).isEmpty && dirProblem == nil
-            && (tmuxSession != nil || !newTmux.trimmingCharacters(in: .whitespaces).isEmpty)
+            && machineProblem == nil && !placing
+            // A joined machine has tmux sessions of its own: it picks.
+            && (machine != nil || tmuxSession != nil || !newTmux.trimmingCharacters(in: .whitespaces).isEmpty)
             // Not mid-dictation: its words aren't all in the box yet.
             && dictation?.isBusy != true
     }
@@ -203,6 +235,7 @@ final class NewSessionDraft {
                 supervisionChoice = .worker(manager)
             }
         }
+        await openOnLastMachine()
         // A note attached as a file: a tile in the box, uploaded to the host it starts on.
         if let file = context.attachment, let box = attached { await box.attach(name: file.name, data: file.data, image: false) }
         await loadProjects()
@@ -217,6 +250,11 @@ final class NewSessionDraft {
     func choose(host next: String?) {
         guard next != host else { return }
         host = next
+        machine = nil
+        machineNote = nil
+        before = nil
+        placing = false
+        placeChosen = true
         resetTmux()
         makeBox()
         projects = []
@@ -226,12 +264,74 @@ final class NewSessionDraft {
         Task { await loadProjects() }
     }
 
+    /// The machine you last started a session on, for this project, with its folder there
+    /// (`MachineChoice.opening`). Not once a machine or a folder was chosen here, nor once it starts.
+    private func openOnLastMachine() async {
+        guard let hub, let machines, !placeChosen else { return }
+        let asked = cwd
+        let project = try? await hub.client(host: nil).projectMachines(cwd: asked)
+        guard !placeChosen, phase == .ready, host == nil, cwd == asked else { return }
+        let wanted = context.preset.flatMap { id in hub.presets(host: nil).first { $0.id == id } }
+        let choice = MachineChoice.opening(
+            asked, machines: hub.machines ?? machines, project: project, seenOn: MachineChoice.seen(asked, rows: hub.rows),
+            holdsFiles: context.attachment != nil || box?.attachments.isEmpty == false,
+            lacks: { there in wanted.flatMap { w in MachineChoice.presets([w], on: there).isEmpty ? w.name : nil } })
+        machine = choice.machine
+        machineNote = choice.note
+        cwd = choice.folder
+        if choice.machine != nil { machineChanged() }
+    }
+
+    /// Another machine: the project's folder there, its own projects, the agents it can run. The
+    /// first message's files stay behind, on the host they went to.
+    func choose(machine next: String?) {
+        guard next != machine, phase == .ready, let hub, let machines, let there = machines.machine(next) else { return }
+        let from = machine ?? machines.hub.id, folder = cwd, settled = !placing
+        machine = next
+        machineNote = nil
+        placeChosen = true
+        machineChanged()
+        placing = true
+        Task {
+            let project = try? await hub.client(host: nil).projectMachines(cwd: folder)
+            // Changed again meanwhile: that one works it out.
+            guard machine == next, host == nil else { return }
+            placing = false
+            // A folder chosen there meanwhile stands.
+            if cwd == folder {
+                let led = MachineChoice.folder(on: there, from: folder, folders: project?.folders ?? [:], before: before)
+                before = settled ? .init(machine: from, folder: folder, became: led) : nil
+                cwd = led
+                await checkDir()
+            }
+            await loadProjects()
+        }
+    }
+
+    private func machineChanged() {
+        projects = []
+        root = nil
+        dirState = nil
+        dirRefusal = nil
+        if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) }
+        guard let box, let hub else { return }
+        wire(box, api: hub.client(host: host), hub: hub)
+        guard let joined, !box.attachments.isEmpty else { return }
+        for file in box.attachments { box.removeAttachment(file.id) }
+        scene.toast("\(MachineChoice.noFiles(on: joined)): the ones attached were let go")
+    }
+
+    /// Why nothing can be attached to the first message, when it's the machine's doing.
+    var noFiles: String? { machine != nil && preset?.isShell != true ? joined.map(MachineChoice.noFiles) : nil }
+
     /// A folder whose project is attached to a Space proposes that Space (`spaces` 3); one in
     /// none keeps the Space chosen.
     func choose(folder: String) {
         cwd = folder
+        placeChosen = true
         if placesSpaces, let attached = folderSpace(folder) { spaceName = attached }
         dirState = nil
+        dirRefusal = nil
         Task { await checkDir() }
     }
 
@@ -296,7 +396,9 @@ final class NewSessionDraft {
     /// starts in (a host that lists a folder's files), # the sessions on its host. No / commands:
     /// there's no agent yet to ask for them.
     private func wire(_ box: ComposerModel, api: APIClient, hub: HubStore) {
-        let listing = MentionFiles { [api] dir in try await api.list(path: dir, hidden: true).entries }
+        let machine = machine
+        let listing = MentionFiles { [api] dir in try await api.list(path: dir, hidden: true, on: machine).entries }
+        box.filesMachine = { machine }
         box.mentionLookup = MentionLookup(files: listing, cwd: { [weak self] in self?.filesDir })
         box.filesFolder = { [weak self] in
             guard let self, let dir = self.filesDir, hub.state(host: self.host)?.supports("folderFiles") == true else { return nil }
@@ -321,8 +423,9 @@ final class NewSessionDraft {
         dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak hub] in hub?.state(host: host)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
     }
 
-    /// What's attached, unless it starts a shell (a first command takes no files).
-    var attached: ComposerModel? { preset?.isShell == true ? nil : box }
+    /// What's attached, unless it starts a shell (a first command takes no files), or on a joined
+    /// machine, which can't read what's uploaded to the host yet.
+    var attached: ComposerModel? { preset?.isShell == true || machine != nil ? nil : box }
 
     /// Dictation, unless it starts a shell (a first command isn't spoken).
     var dictates: DictationModel? { preset?.isShell == true ? nil : dictation }
@@ -336,20 +439,29 @@ final class NewSessionDraft {
 
     private func loadProjects() async {
         guard let hub else { return }
-        let asked = host
-        let listed = (try? await hub.client(host: asked).projects()) ?? []
+        let asked = host, there = machine
+        let listed = (try? await hub.client(host: asked).projects(on: there)) ?? []
         var seen = Set<String>()
         let clean = listed.map(LaunchState.canonicalProjectPath).filter { seen.insert($0).inserted }
-        if host == asked { projects = clean }
+        if host == asked, machine == there { projects = clean }
     }
 
     func checkDir() async {
         guard let hub else { return }
         let path = cwd.trimmingCharacters(in: .whitespaces)
         guard !path.isEmpty else { return }
-        let status = try? await hub.client(host: host).dir(path)
-        // An answer for a folder since changed is the old one's.
-        guard cwd.trimmingCharacters(in: .whitespaces) == path else { return }
+        let asked = host, there = machine
+        var status: DirStatus?
+        var refusal: String?
+        do {
+            status = try await hub.client(host: asked).dir(path, on: there)
+        } catch {
+            // Outside the folders sessions may start in there, which it names.
+            if there != nil, case .forbidden(let why) = APIError.wrap(error) { refusal = why }
+        }
+        // An answer for a folder or a machine since changed is the old one's.
+        guard cwd.trimmingCharacters(in: .whitespaces) == path, host == asked, machine == there else { return }
+        dirRefusal = refusal
         dirState = status?.state
         if let status { root = status.root }
     }
@@ -382,14 +494,18 @@ final class NewSessionDraft {
             }
         }()
         return NewSessionRequest(
-            preset: preset.id, cwd: LaunchState.canonicalProjectPath(cwd.trimmingCharacters(in: .whitespaces)), session: tmuxSession ?? newTmux.trimmingCharacters(in: .whitespaces), label: label,
+            preset: preset.id, cwd: LaunchState.canonicalProjectPath(cwd.trimmingCharacters(in: .whitespaces)),
+            // A joined machine's own default: the host's tmux sessions aren't there.
+            session: machine != nil ? "" : tmuxSession ?? newTmux.trimmingCharacters(in: .whitespaces), label: label,
             resume: resume && preset.resume != nil, worktree: worktreeChoice, create: create ? true : nil, git: create ? gitInit : nil,
             mode: mode == "default" ? nil : mode, model: chosenModel, effort: chosenEffort,
             extraArgs: extra.isEmpty ? nil : extra,
             trust: preset.trust != nil && trust ? true : nil,
-            // `spaces` 3: only a Space other than the folder's project's ("" for none).
-            space: placesSpaces ? SpacePlacement.requestSpace(chosen: cleanExplicitSpace, folderSpace: folderSpace) : cleanExplicitSpace,
-            supervision: supervision)
+            // `spaces` 3: only a Space other than the folder's project's ("" for none). A folder on
+            // a joined machine puts it in none, so the one chosen is always said.
+            space: placesSpaces && machine == nil ? SpacePlacement.requestSpace(chosen: cleanExplicitSpace, folderSpace: folderSpace) : cleanExplicitSpace,
+            supervision: supervision,
+            placement: machine.map { .init(hostId: $0) })
     }
 
     /// The first message (or none) starts it: the choices give way, the message stays as the
@@ -411,7 +527,8 @@ final class NewSessionDraft {
             sent = shown.isEmpty ? nil : shown
             text = ""
         }
-        guard let key = await scene.create(request(preset), host: host) else {
+        let key = await scene.create(attempt.name(request(preset)), host: host, failed: { [weak self] in self?.attempt.ended($0) })
+        guard let key else {
             // Not started: everything back as it was, the words in the box (its chips stayed).
             withAnimation(animated ? .smooth(duration: 0.3) : nil) {
                 phase = .ready
@@ -420,6 +537,7 @@ final class NewSessionDraft {
             }
             return
         }
+        attempt.ended(nil)
         if !preset.isShell {
             scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
                 scene.app.preferences.launchMemory[preset.id], mode: mode, model: LaunchState.chosenModel(listed: model, typed: customModel, preset: preset) ?? model,
@@ -490,7 +608,10 @@ struct NewSessionScreen: View {
         .background(theme.surface)
         // A folder from Finder is where it starts (a host on this Mac, and the hub's own).
         .macFolderDrop { url in
-            if draft.host == nil, let folder = scene.startingFolder(dropped: url) { draft.choose(folder: folder) } else { scene.toast("Drop a folder on this Mac to start there") }
+            if draft.host == nil, let folder = scene.startingFolder(dropped: url) {
+                draft.choose(machine: nil)
+                draft.choose(folder: folder)
+            } else { scene.toast("Drop a folder on this Mac to start there") }
         }
         .task { await draft.load() }
         // With a keyboard attached the box takes it as the screen comes in, and whenever the
@@ -516,7 +637,7 @@ struct NewSessionScreen: View {
         .sheet(isPresented: $showingMore) { NewSessionMore(draft: draft) }
         .sheet(isPresented: $choosingFolder) {
             if let hub = scene.hub {
-                FolderPicker(api: hub.client(host: draft.host), start: draft.cwd.isEmpty ? nil : draft.cwd) { draft.choose(folder: $0) }
+                FolderPicker(api: hub.client(host: draft.host), machine: draft.machine, start: draft.cwd.isEmpty ? nil : draft.cwd) { draft.choose(folder: $0) }
             }
         }
         .alert("Folder", isPresented: $typingFolder) {
@@ -526,7 +647,7 @@ struct NewSessionScreen: View {
             Button("Use This Folder") { if !typedFolder.trimmingCharacters(in: .whitespaces).isEmpty { draft.choose(folder: typedFolder.trimmingCharacters(in: .whitespaces)) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("A folder on the host. One that doesn’t exist yet is made when the session starts.")
+            Text("A folder on \(draft.joined?.name ?? "the host"). One that doesn’t exist yet is made when the session starts.")
         }
     }
 
@@ -552,11 +673,12 @@ struct NewSessionScreen: View {
         .padding(.vertical, 10)
     }
 
-    /// Where it starts: the host (with more than one), then the folder.
+    /// Where it starts: the machine or host (with more than one), then the folder.
     var place: String { NewSessionScreen.place(draft) }
 
     static func place(_ draft: NewSessionDraft) -> String {
-        [draft.scene.hub?.multiHost == true ? (draft.host ?? draft.scene.hub?.hostname) : nil, draft.folderName].compactMap { $0 }.joined(separator: " · ")
+        let host = draft.machines.map { draft.joined?.name ?? $0.hub.name } ?? (draft.scene.hub?.multiHost == true ? (draft.host ?? draft.scene.hub?.hostname) : nil)
+        return [host, draft.folderName].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: The conversation it will be
@@ -599,7 +721,16 @@ struct NewSessionScreen: View {
                         Text(draft.preset?.name ?? "New session")
                             .font(.ah(.title2).weight(.semibold))
                             .contentTransition(.opacity)
-                        folderLine
+                        if let machines = draft.machines {
+                            // One line when both fit; the machine under the folder on a phone's
+                            // width, or at a large text size.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 0) { folderLine; machineLine(machines) }
+                                VStack(spacing: 0) { folderLine; machineLine(machines) }
+                            }
+                        } else {
+                            folderLine
+                        }
                         hint
                     }
                     .padding(.horizontal, 24)
@@ -671,11 +802,13 @@ struct NewSessionScreen: View {
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// Under the agent: what the first message does, or what the folder needs first.
+    /// Under the agent: why it isn't on the machine last used, then what the first message does,
+    /// or what the folder needs first.
     @ViewBuilder
     private var hint: some View {
         Group {
-            if let problem = draft.dirProblem {
+            if let note = draft.machineNote { Label(note, systemImage: "desktopcomputer").foregroundStyle(theme.text2) }
+            if let problem = draft.machineProblem ?? draft.dirProblem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(theme.danger)
             } else if draft.dirState == .new {
                 Label("Starting makes \(draft.folderName) in \((draft.cwd as NSString).deletingLastPathComponent)", systemImage: "folder.badge.plus")
@@ -756,6 +889,36 @@ struct NewSessionScreen: View {
         #endif
         .tint(.primary)
         .accessibilityLabel("Folder, \(draft.folderName)")
+    }
+
+    /// "on mac", the machine's name a menu of the House's machines; one that can't take a
+    /// session now says why and can't be picked.
+    private func machineLine(_ machines: Machines) -> some View {
+        let name = draft.machine == nil ? machines.hub.name : draft.joined?.name ?? "—"
+        return Menu {
+            Section("Start on") { MachineOptions(machines: machines.all, selected: draft.machine ?? machines.hub.id) { draft.choose(machine: $0 == machines.hub.id ? nil : $0) } }
+        } label: {
+            HStack(spacing: 5) {
+                Text("on").foregroundStyle(theme.muted)
+                Image(systemName: "desktopcomputer")
+                    .imageScale(.small)
+                    .foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent)
+                Text(name).foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent).lineLimit(1)
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(theme.muted)
+            }
+            .font(.ah(.title3).weight(.medium))
+            .padding(.horizontal, 12)
+            .frame(minHeight: control)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
+        .tint(.primary)
+        .accessibilityLabel("Machine, \(name)")
+        .accessibilityIdentifier("new-session-machine")
     }
 
     /// Model, effort and permissions, as a running session's chips show them.
@@ -975,6 +1138,24 @@ struct NewSessionScreen: View {
     }
 }
 
+/// The machines of a House as a menu's entries, the chosen one checked; one that can't take a
+/// session now says why under its name and can't be picked.
+struct MachineOptions: View {
+    let machines: [ExecutionHostDTO]
+    let selected: String?
+    let pick: (String) -> Void
+
+    var body: some View {
+        ForEach(machines) { machine in
+            Toggle(isOn: Binding(get: { machine.id == selected }, set: { _ in pick(machine.id) })) {
+                Text(machine.name)
+                if let word = machine.stateWord { Text(word) }
+            }
+            .disabled(!machine.takesSessions)
+        }
+    }
+}
+
 /// The rest of what a new session can start with, behind More: where it runs, its worktree,
 /// its tmux session, a name, extra arguments and what it skips. Changes apply as they're made.
 struct NewSessionMore: View {
@@ -1021,12 +1202,15 @@ struct NewSessionMore: View {
                 }
                 Section("More") {
                     TextField("Name (optional)", text: $draft.label)
-                    Picker("tmux session", selection: $draft.tmuxSession) {
-                        ForEach(draft.scene.hub?.state(host: draft.host)?.sessions ?? [], id: \.self) { Text($0).tag(Optional($0)) }
-                        Text("New…").tag(String?.none)
-                    }
-                    if draft.tmuxSession == nil {
-                        TextField("New tmux session name", text: $draft.newTmux).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    // The host's own: a joined machine's aren't listed, and it picks.
+                    if draft.machine == nil {
+                        Picker("tmux session", selection: $draft.tmuxSession) {
+                            ForEach(draft.scene.hub?.state(host: draft.host)?.sessions ?? [], id: \.self) { Text($0).tag(Optional($0)) }
+                            Text("New…").tag(String?.none)
+                        }
+                        if draft.tmuxSession == nil {
+                            TextField("New tmux session name", text: $draft.newTmux).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        }
                     }
                     TextField("Extra arguments", text: $draft.extraArgs).font(.ahMono(.body)).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }

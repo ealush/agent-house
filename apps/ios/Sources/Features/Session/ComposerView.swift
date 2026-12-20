@@ -2598,6 +2598,29 @@ struct QueueTrayView: View {
     }
 }
 
+/// The box's + where nothing can be attached: faded, and a tap says why.
+struct AttachOff: View {
+    let reason: String
+    let explain: () -> Void
+    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+
+    var body: some View {
+        Button(action: explain) {
+            Image(systemName: "plus")
+                .font(.system(size: control * 0.41, weight: .medium))
+                .foregroundStyle(theme.faint)
+                .frame(width: control - 12, height: control - 12)
+                .contentShape(Circle())
+                .touchTarget()
+        }
+        .buttonStyle(.plain)
+        .help(reason)
+        .accessibilityLabel("Attach, off")
+        .accessibilityHint(reason)
+    }
+}
+
 /// + in a box's corner: attach from the photo library, the camera, Files or the clipboard
 /// (and, in a session's box, go back to the previous message). The upload starts as soon as
 /// something's picked. A session's composer and New session's box both have it.

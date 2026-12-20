@@ -688,7 +688,7 @@ private struct AskCard: View {
                     AgentMark(agent: row.dto.agent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                        Text([hub.multiHost ? row.host : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        Text([row.place(multiHost: hub.multiHost), row.unavailable ? "unavailable" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                         if typeSize.isAccessibilitySize { Elapsed(seconds: row.lastActive).font(.ah(.caption)).foregroundStyle(theme.faint) }
                     }
                     Spacer()
@@ -802,7 +802,7 @@ struct SessionRowView: View, Equatable {
     /// Everything the row shows, in the order it matters: name, status, what's said, then
     /// pinned, queued, a terminal, a fork, and when (the label replaced all of those).
     private var spoken: String {
-        var parts = ["\(row.title), \(row.word.rawValue)"]
+        var parts = ["\(row.title), \(row.unavailable ? "its machine is unavailable" : row.word.rawValue)"]
         if row.dto.supervision?.role == .chief { parts.append("Chief of Staff") }
         if !detail.isEmpty { parts.append(detail) }
         if row.dto.pinned { parts.append("Pinned") }
@@ -822,7 +822,7 @@ struct SessionRowView: View, Equatable {
         let onAccent = prominence == .increased
         // A status in words ("needs you") on the sidebar's narrow row goes on the line under
         // the title: beside it, it left the title a few letters ("Rotate…").
-        let wordsUnder = dense && !stacked && row.word.asksForAttention
+        let wordsUnder = dense && !stacked && !row.unavailable && row.word.asksForAttention
         if dense || stacked {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent)
@@ -842,7 +842,7 @@ struct SessionRowView: View, Equatable {
                 // The title takes the room first; the status keeps its own size beside it.
                 .layoutPriority(1)
                 Spacer(minLength: 4)
-                if !stacked && !wordsUnder { status(onAccent: onAccent, compact: dense && !row.word.asksForAttention).fixedSize() }
+                if !stacked && !wordsUnder { status(onAccent: onAccent, compact: dense && !row.unavailable && !row.word.asksForAttention).fixedSize() }
             }
         } else {
             // A page's row, with room: a larger mark, the title with when it last moved
@@ -868,7 +868,7 @@ struct SessionRowView: View, Equatable {
                         if row.dto.queued > 0 {
                             Text("\(row.dto.queued) queued").font(.ah(.caption2)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint).contentTransition(.numericText(value: Double(row.dto.queued)))
                         }
-                        if row.word != .idle { StatusPill(word: row.word, detail: row.dto.detail) }
+                        if row.unavailable { unavailable(onAccent) } else if row.word != .idle { StatusPill(word: row.word, detail: row.dto.detail) }
                     }
                 }
             }
@@ -928,9 +928,14 @@ struct SessionRowView: View, Equatable {
 
     private func status(onAccent: Bool, compact: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            StatusPill(word: row.word, compact: compact, detail: row.dto.detail)
+            if row.unavailable { unavailable(onAccent) } else { StatusPill(word: row.word, compact: compact, detail: row.dto.detail) }
             if row.dto.queued > 0 { Text("\(row.dto.queued) queued").font(.ah(.caption2)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint).contentTransition(.numericText(value: Double(row.dto.queued))) }
         }
+    }
+
+    /// In its status's place while its machine isn't there: the status is only as last seen.
+    private func unavailable(_ onAccent: Bool) -> some View {
+        Text("Unavailable").font(.ah(.caption)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
     }
 
     /// Where it is (host, Space/project) and the last thing said in it (`SessionSnippet`).
@@ -938,7 +943,7 @@ struct SessionRowView: View, Equatable {
         (place + [snippet].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// Where it is: its host when there are several, the Space it's in and its project (the
+    /// Where it is: the joined machine it runs on (or its host when there are several), the Space it's in and its project (the
     /// project alone inside that Space's list, or for one in no Space).
     private var place: [String] {
         let spaceLabel: String = {
@@ -946,7 +951,7 @@ struct SessionRowView: View, Equatable {
             guard let s = row.spaceName, s != shownSpace else { return project }
             return s == project || project.isEmpty ? s : "\(s) · \(project)"
         }()
-        return [multiHost ? row.host : nil, spaceLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return [row.place(multiHost: multiHost), spaceLabel].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
     private var snippet: String? { SessionSnippet.line(row.dto, open: isOpen) }
@@ -1311,6 +1316,9 @@ struct SessionRowMenu: View {
         if row.dto.agent != nil && row.dto.feed != nil {
             Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
         }
+        if MoveRules.offered(row, machines: hub.machines) {
+            Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(row.key) }
+        }
         if hub.placesSpaces(host: row.isLocal ? nil : row.host) {
             MoveToSpaceMenu(row: row, scene: scene, hub: hub)
         } else if hub.state(host: row.isLocal ? nil : row.host)?.supports("spaces", version: 2) == true {
@@ -1586,7 +1594,7 @@ struct HistoryRowView: View {
                         if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
                         Text(item.dto.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).foregroundStyle(theme.text)
                     }
-                    Text([hub.multiHost ? item.host : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · "))
+                    Text([item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · "))
                         .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                     if typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at).font(.ah(.caption)).foregroundStyle(theme.faint) }
                 }
@@ -1612,6 +1620,9 @@ struct HistoryRowView: View {
             if item.dto.harness != "shell" {
                 Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(item.id) }
                 Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: item.id, preset: nil) }
+            }
+            if MoveRules.offered(item, machines: hub.machines) {
+                Button("Move to Another Machine…", systemImage: "desktopcomputer") { scene.sheet = .move(item.id) }
             }
             Button("Hide from History", systemImage: "eye.slash", role: .destructive) { hide() }
         }
