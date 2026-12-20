@@ -47,7 +47,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -90,7 +90,7 @@ export type SessionLite = {
   agent: string | null;
   status: string;
   cwd: string;
-  /** It works on another machine of the House, in a clone of these GitHub repositories (no `cwd`: that folder isn't here). */
+  /** It works on another machine of the House, in a clone of the first of these GitHub repositories, which also has the others' (no `cwd`: that folder isn't here). */
   remotes?: () => Promise<string[]>;
   branch: string | null;
   live: boolean;
@@ -505,10 +505,18 @@ export class ReviewService {
   /** The repository here a session works in. Of one on another machine: the clone here of its repository. */
   private async repoFor(sess: SessionLite): Promise<string | null> {
     if (!sess.remotes) return sess.cwd ? this.mainOf(sess.cwd) : null;
-    const names = await sess.remotes().catch(() => []);
-    if (!names.length) return null;
-    for (const root of await this.roots()) for (const name of names) if (await this.clones(root, name)) return root;
+    const [name] = await sess.remotes().catch(() => []);
+    if (!name) return null;
+    for (const root of await this.roots()) if ((await this.nameOf(root)) === name) return root;
     return null;
+  }
+
+  /** The GitHub repository a checkout here is a clone of, as `githubNames` says it first: a fork isn't its upstream. */
+  private names = new Map<string, string>();
+  private async nameOf(root: string): Promise<string | null> {
+    const name = this.names.get(root) ?? (await githubNames(root))[0];
+    if (name) this.names.set(root, name);
+    return name ?? null;
   }
 
   /** Repositories here: those under review first, then your sessions', your projects' and Spaces'. */
@@ -1019,6 +1027,7 @@ export class ReviewService {
     const maker = from ? (await this.deps.sessions()).find((x) => x.uid === from) : undefined;
     if (from && !maker) throw new ReviewError(404, 'session not found');
     // Only this checkout's sessions are picked for you; one in another clone is offered, never assumed.
+    // One on another machine that could as well be it leaves it to you.
     const sugg = await this.ownerSuggestions(id, { clones: false });
     const onBranch = sugg.filter((s) => s.reason === 'branch');
     // A session already fixing another open review is busy with that one: a PR that isn't on its
@@ -1026,7 +1035,7 @@ export class ReviewService {
     const owning = new Set((await this.db.reviewStack.findMany({ where: { state: 'open', NOT: { id } }, select: { ownerUid: true } })).flatMap((x) => x.ownerUid ?? []));
     const liveInRepo = sugg.filter((s) => s.live && !owning.has(s.uid));
     const only = onBranch.length === 1 ? onBranch[0] : onBranch.length === 0 && liveInRepo.length === 1 ? liveInRepo[0] : null;
-    const who = maker ?? only;
+    const who = maker ?? (only?.remotes ? null : only);
     if (who) await this.db.reviewStack.update({ where: { id }, data: { ownerUid: who.uid, ownerKey: who.key, originUid: who.uid, originKey: who.key } });
     await this.refreshState();
     // The first fetch of every layer can take a while on a big stack: the page opens now and fills in.
@@ -1738,8 +1747,8 @@ export class ReviewService {
 
   /** Sessions that could own the stack, best first: on one of its branches (or detached at a layer's head), then in its repo. */
   /**
-   * Sessions that can take a stack's findings: in its checkout, or (with `clones`) in another
-   * clone of the same GitHub repository, where a fixer may well work.
+   * Sessions that can take a stack's findings: in its checkout, or in another clone of the same
+   * GitHub repository, where a fixer may well work: on this machine (with `clones`), or on another.
    */
   async ownerSuggestions(id: string, { clones = true } = {}): Promise<(SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[]> {
     const s = await this.stack(id);
@@ -1752,8 +1761,8 @@ export class ReviewService {
       if (!sess.agent) continue;
       const root = await this.repoFor(sess);
       // The session that made the stack counts even after it ended, or when it works elsewhere now.
-      // One on another machine is in another clone, whichever clone here it's known by.
-      if ((root !== s.repoRoot || sess.remotes) && !made(sess) && !(clones && root && (await this.clones(root, s.repo)))) continue;
+      const another = sess.remotes ? (await sess.remotes().catch((): string[] => [])).includes(s.repo.toLowerCase()) : clones && root && (await this.clones(root, s.repo));
+      if (root !== s.repoRoot && !made(sess) && !another) continue;
       let onBranch = !!(sess.branch && heads.has(sess.branch));
       if (!onBranch && !sess.branch && sess.cwd && shas.size) {
         const head = await resolve(sess.cwd, 'HEAD');

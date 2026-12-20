@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diff, diffStat, fetchStack, patchId, pin, prRef, branchRef, remoteFor, resolve, showAt, sinceReview, unpinStack, mergeBase } from './review/git.ts';
+import { diff, diffStat, fetchStack, githubNames, patchId, pin, prRef, branchRef, remoteFor, resolve, showAt, sinceReview, unpinStack, mergeBase } from './review/git.ts';
 import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder } from './review/stack.ts';
 import { mergePr, rollup, listPrs, GhError } from './review/gh.ts';
 
@@ -38,6 +38,20 @@ async function world() {
   };
   return { remote, work, local, g, commit, publish };
 }
+
+test('a checkout is known by the GitHub repository it’s a clone of, then by the others it takes from', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-names-'));
+  const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { stdio: 'pipe' });
+  g('init', '-q');
+  const named = (remotes: Record<string, string>) => {
+    for (const r of String(g('remote')).split('\n').filter(Boolean)) g('remote', 'remove', r);
+    for (const [name, url] of Object.entries(remotes)) g('remote', 'add', name, url);
+    return githubNames(dir);
+  };
+  for (const url of ['https://github.com/Me/Proj.git', 'https://github.com/me/proj/', 'https://me:secret@github.com/me/proj', 'git@github.com:me/proj.git', 'github.com:me/proj', 'ssh://git@github.com/me/proj.git', 'ssh://git@ssh.github.com:443/me/proj.git']) assert.deepEqual(await named({ origin: url }), ['me/proj'], url);
+  for (const url of ['https://evilgithub.com/me/proj.git', 'git@evilgithub.com:me/proj.git', 'https://github.com.evil.com/me/proj', 'https://github.com@evil.com/me/proj', 'https://evil.com/github.com/me/proj', 'git@evil.com:github.com/me/proj', '/srv/github.com/me/proj', 'https://gitlab.com/me/proj']) assert.deepEqual(await named({ origin: url }), [], url);
+  assert.deepEqual(await named({ a: 'https://github.com/org/proj', origin: 'git@github.com:me/proj.git', z: 'https://github.com/other/proj' }), ['me/proj', 'org/proj', 'other/proj']);
+});
 
 test('fetchStack pins PR heads and branches without touching the checkout; patch-id survives a rebase', async () => {
   const w = await world();

@@ -235,7 +235,8 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
 
 - **Review** (`multiHostExecution` 9) knows a session on another machine by its checkout's GitHub repository: the review is
   of this machine's clone of it, found by what's pushed. The session owns stacks and takes findings
-  like one here in another clone: offered, never picked for you.
+  like one here in another clone: offered, never picked for you, and neither is one here that it
+  could as well be. The repository is its `origin`: a fork isn't its upstream.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's
