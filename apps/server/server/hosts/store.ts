@@ -84,6 +84,15 @@ export class HostStore {
     return null;
   }
 
+  private turn: Promise<unknown> = Promise.resolve();
+
+  /** Letting a host in again and revoking it, one at a time: the later one is what holds, here and as written. */
+  private inTurn<T>(f: () => Promise<T>): Promise<T> {
+    const next = this.turn.then(f);
+    this.turn = next.catch(() => {});
+    return next;
+  }
+
   /** The host that had this credential, revoked or not: proof of which machine it is, never a way in. */
   private async formerly(was: { hostId: string; token: string } | null): Promise<HostRow | null> {
     if (!was || !TOKEN.test(was.token) || this.rows.get(was.hostId)?.kind !== 'runner') return null;
@@ -106,7 +115,7 @@ export class HostStore {
       return name;
     };
     const token = `ahr_${randomBytes(32).toString('base64url')}`;
-    if (before) {
+    if (before) return this.inTurn(async () => {
       const name = await this.db.$transaction(async (tx) => {
         const name = await free(tx);
         await tx.host.update({ where: { id: before.id }, data: { name, os: o.os, tokenHash: sha256(token), revokedAt: null, draining: false } });
@@ -115,7 +124,7 @@ export class HostStore {
       Object.assign(before, { name, os: o.os, revokedAt: null, draining: false });
       this.hashes.set(before.id, sha256(token));
       return { host: before, token };
-    }
+    });
     const row: HostRow = { id: randomUUID(), kind: 'runner', name: wanted, os: o.os, createdAt: now(), lastSeenAt: null, revokedAt: null, draining: false, generation: 0, info: null };
     await this.db.$transaction(async (tx) => {
       row.name = await free(tx);
@@ -162,9 +171,12 @@ export class HostStore {
     // Before anything that can fail. It's still listed until that's written down: a restart would
     // let it in again, so revoking it has to be something you can still do.
     this.hashes.delete(id);
-    const at = now();
-    await this.db.host.update({ where: { id }, data: { revokedAt: at } });
-    h.revokedAt = at;
+    await this.inTurn(async () => {
+      const at = now();
+      this.hashes.delete(id);
+      await this.db.host.update({ where: { id }, data: { revokedAt: at } });
+      h.revokedAt = at;
+    });
     return h;
   }
 

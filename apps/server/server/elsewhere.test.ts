@@ -209,3 +209,35 @@ test('a subagent of a conversation here is this machine’s, whatever a host cal
   assert.equal(await e.handle(req, res, url, path, () => () => {}), false);
   await h.registry.settled();
 });
+
+test('revoked while it joins again, or the other way round: the later one holds, after a restart too', async () => {
+  const h = await house();
+  const slow = { next: null as Promise<void> | null };
+  const db = { host: { findMany: h.db.host.findMany, findUnique: h.db.host.findUnique, create: h.db.host.create, update: async (a: any) => {
+    const wait = slow.next;
+    slow.next = null;
+    await wait;
+    return h.db.host.update(a);
+  } } } as unknown as ElsewhereDeps['db'];
+  const store = new HostStore(db);
+  await store.load();
+  let { host, token } = await store.enroll({ name: 'near', os: 'linux' });
+  for (const last of ['revoked', 'joined'] as const) {
+    const again = () => store.enroll({ name: 'near', os: 'linux', was: { hostId: host.id, token } });
+    const held = gate();
+    slow.next = held.wait;
+    const joins: Promise<{ token: string }> = last === 'revoked' ? again() : store.revoke(host.id).then(() => ({ token }));
+    await turn();
+    const second = last === 'revoked' ? store.revoke(host.id) : again();
+    await turn();
+    held.open();
+    const [first, then] = await Promise.all([joins, second]);
+    token = last === 'revoked' ? first.token : (then as { token: string }).token;
+    const restarted = new HostStore(h.db);
+    await restarted.load();
+    for (const s of [store, restarted]) assert.deepEqual([!!s.byToken(token), s.list().some((x) => x.id === host.id)], last === 'revoked' ? [false, false] : [true, true], last);
+    // Let in again for the other way round.
+    if (last === 'revoked') token = (await again()).token;
+  }
+  await h.registry.settled();
+});

@@ -96,7 +96,7 @@ test('revoking a host ends its connection even when that can’t be written down
   ws.once('open', () => ws.send(JSON.stringify(hello())));
   try {
     await until(() => links.online(host.id), 'connected');
-    const del = hostsRoutes({ audit: () => {}, hosts: store, hostLinks: links } as unknown as Parameters<typeof hostsRoutes>[0]).find((r) => r.method === 'DELETE')!;
+    const del = hostsRoutes({ audit: () => {}, hosts: store, hostLinks: links, elsewhere: { letGo: () => {} } } as unknown as Parameters<typeof hostsRoutes>[0]).find((r) => r.method === 'DELETE')!;
     let status = 0;
     const res = { setHeader() {}, writeHead(s: number) { status = s; return this; }, end() {} };
     const revoke = () => del.run({ req: { headers: {} }, res, m: [null, host.id] } as unknown as Parameters<typeof del.run>[0]);
