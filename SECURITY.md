@@ -103,7 +103,8 @@ Previews (a session's dev server, `server/preview.ts`) are proxied on ports of t
 own (47600–47699 by default), each published with `tailscale serve`. A preview requires the
 same Serve identity and sign-in as ah, never forwards ah's session cookie or Tailscale
 identity headers to the dev server, drops any `Set-Cookie` that would overwrite ah's, and
-may be framed only by ah and itself. Being another origin, the previewed page can't read
+may be framed only by ah and itself. What it has open, live reload's socket included, ends
+with the sign-in that opened it. Being another origin, the previewed page can't read
 ah's pages; ah's exact-Origin check keeps it from writing to ah or opening a terminal.
 Mappings a crashed ah left behind are removed at start (only ours: a port proxied to
 itself).

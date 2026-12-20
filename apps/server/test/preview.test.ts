@@ -3,7 +3,8 @@
 // after ah restarts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import type { Socket } from 'node:net';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 /** GET on a preview port, as a browser on this machine would (Host = localhost:<port>). */
@@ -67,6 +68,40 @@ test('a dev server in a session is previewed behind ah’s sign-in, and survives
     assert.equal((await http(ah, 'GET', `/api/sessions/${uid}/preview`, { cookie })).json().preview, null);
     await assert.rejects(viaPreview(back.port, '/', cookie), 'its port is closed');
   } finally {
+    await cleanup(ah);
+  }
+});
+
+const DEV6 = `node -e "const s=require('http').createServer((q,r)=>r.end('the session’s own'));s.on('upgrade',(q,k)=>{k.on('error',()=>{});k.write('HTTP/1.1 101 OK\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n')});s.listen(PORT,'::1',()=>console.log('UP='+6))"`;
+
+test('a preview goes to the session’s own server whichever address that has, and what’s open ends with the sign-in', async () => {
+  const ah: Ah = await startAh();
+  const other = createServer((_q, r) => r.end('not the session’s'));
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+  try {
+    const target = (other.address() as { port: number }).port;
+    const cookie = await signIn(ah);
+    const { id, uid } = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'shell', cwd: `${ah.dir}/files` } })).json();
+    await http(ah, 'POST', `/api/sessions/${uid}/send`, { cookie, body: { text: DEV6.replace('PORT', String(target)) } });
+    await until(async () => /UP=6/.test(ah.tmux('capture-pane', '-p', '-t', id)), 10000, 'dev server up');
+    const { port } = (await http(ah, 'PUT', `/api/sessions/${uid}/preview`, { cookie, body: { target } })).json().preview;
+    assert.equal((await viaPreview(port, '/', cookie)).body, 'the session’s own');
+
+    // Live reload's socket, then this device signs out.
+    const socket = await new Promise<Socket>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path: '/hmr', headers: { host: `localhost:${port}`, cookie, connection: 'Upgrade', upgrade: 'websocket' }, agent: false });
+      req.on('upgrade', (_r, s) => resolve(s as Socket));
+      req.on('error', reject);
+      req.end();
+    });
+    let ended = false;
+    socket.on('error', () => {}).on('close', () => (ended = true)).resume();
+    assert.equal((await http(ah, 'POST', '/api/auth/logout', { cookie })).status, 200);
+    await until(async () => ended, 5000, 'its live socket ended');
+    assert.equal((await viaPreview(port, '/', cookie)).status, 401);
+  } finally {
+    other.closeAllConnections();
+    other.close();
     await cleanup(ah);
   }
 });

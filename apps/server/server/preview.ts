@@ -13,7 +13,7 @@
 // and with Host/Origin rewritten to localhost so the dev server's own host
 // checks pass. Only ah's page may frame it.
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse, type IncomingHttpHeaders } from 'node:http';
-import { connect, type AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -22,8 +22,15 @@ import { promisify } from 'node:util';
 export const AH_COOKIES = new Set(['ah_session', '__Host-ah_session']);
 
 export type PreviewDeps = {
+  /**
+   * Where a session runs now, and a connection to what listens on a port for it there: asked for
+   * each connection, as both change.
+   */
+  at: (uid: string) => { host: string; away: boolean; reach: (port: number) => Promise<Duplex> };
   /** Gate + sign-in, as for ah itself. Null when allowed, else the status and reason. */
   authorize: (req: IncomingMessage) => { status: number; reason: string } | null;
+  /** Has `conn` closed when the sign-in that asked for it ends. */
+  track: (req: IncomingMessage, conn: { close: () => void }) => () => void;
   /** Origins allowed to frame a preview: ah's own. */
   frameAncestors: () => string[];
   /** Publishes a loopback port on the tailnet (`tailscale serve`), or null when there is no tailnet. */
@@ -34,10 +41,10 @@ export type PreviewDeps = {
 
 export type Preview = { uid: string; target: number; port: number; published: boolean };
 
-/** A connection to a port on the machine the session runs on (server/hosts/elsewhere.ts). */
-export type Reach = (port: number) => Promise<Duplex>;
+type Conn = { close: () => void };
 
-type Open = Preview & { server: Server; reach: Reach | null };
+/** `host`: the machine whose port it is. `conns`: what's open through it. */
+type Open = Preview & { host: string; server: Server; conns: Set<Conn> };
 
 /** Request headers for the dev server: no ah cookie, no Tailscale identity, Host and Origin as if local. */
 export function upstreamHeaders(h: IncomingHttpHeaders, target: number): IncomingHttpHeaders {
@@ -125,18 +132,18 @@ export class Previews {
   }
 
   /** One preview per session: a new target keeps its port (the pane's URL stays). */
-  async start(uid: string, target: number, reach: Reach | null = null): Promise<Preview> {
+  async start(uid: string, target: number): Promise<Preview> {
     if (!Number.isInteger(target) || target < 1 || target > 65535) throw new Error('invalid port');
     const used = new Set([...this.open.values()].map((p) => p.port));
     // (Another machine's ports are its own.)
-    if (!reach && (used.has(target) || (target >= this.deps.range[0] && target <= this.deps.range[1]))) throw new Error('that port is a preview itself');
+    const { host, away } = this.deps.at(uid);
+    if (!away && (used.has(target) || (target >= this.deps.range[0] && target <= this.deps.range[1]))) throw new Error('that port is a preview itself');
     const existing = this.open.get(uid);
     if (existing) {
-      existing.target = target;
-      existing.reach = reach;
+      Object.assign(existing, { target, host });
       return this.get(uid)!;
     }
-    const entry = { uid, target, port: 0, published: false, reach } as Open;
+    const entry = { uid, target, port: 0, published: false, host, conns: new Set<Conn>() } as Open;
     entry.server = createServer((req, res) => this.http(entry, req, res));
     entry.server.on('upgrade', (req, socket, head) => this.upgrade(entry, req, socket, head));
     entry.port = await this.listen(entry.server, used);
@@ -156,6 +163,8 @@ export class Previews {
     const p = this.open.get(uid);
     if (!p) return;
     this.open.delete(uid);
+    // Live reload's sockets too, which the server no longer counts as its own.
+    for (const c of p.conns) c.close();
     p.server.closeAllConnections?.();
     await new Promise<void>((r) => p.server.close(() => r()));
     if (p.published) await this.deps.publish?.remove(p.port).catch(() => {});
@@ -163,6 +172,23 @@ export class Previews {
 
   async stopAll(): Promise<void> {
     await Promise.all([...this.open.keys()].map((uid) => this.stop(uid)));
+  }
+
+  /** A connection to the port the preview is of. Moved, the session has no such port: the other machine's isn't what was asked for. */
+  private async reach(p: Open): Promise<Duplex> {
+    const at = this.deps.at(p.uid);
+    if (at.host !== p.host) throw new Error('its session moved to another machine');
+    return at.reach(p.target);
+  }
+
+  /** Has `conn` end with its sign-in, and with the preview. Returns what to call when it's over. */
+  private hold(p: Open, req: IncomingMessage, conn: Conn): () => void {
+    p.conns.add(conn);
+    const untrack = this.deps.track(req, conn);
+    return () => {
+      p.conns.delete(conn);
+      untrack();
+    };
   }
 
   private async listen(server: Server, used: Set<number>): Promise<number> {
@@ -189,16 +215,13 @@ export class Previews {
       return res.end(page('Sign in to ah first', 'This preview is part of your ah. Open ah on this device and sign in, then reload.'));
     }
     const headers = upstreamHeaders(req.headers, p.target);
-    const { reach } = p;
-    // Elsewhere, each request has a connection of its own, and it ends with it.
-    const to = reach
-      ? { headers: { ...headers, connection: 'close' }, createConnection: (_: unknown, ready: (err: Error | null, socket: Duplex) => void) => void reach(p.target).then((s) => ready(null, s), (err) => ready(err, undefined as never)) }
-      : { headers };
-    const up = request({ host: '127.0.0.1', port: p.target, method: req.method, path: req.url, ...to }, (r) => {
+    // Each request has a connection of its own, checked as it's made, and it ends with it.
+    const up = request({ port: p.target, method: req.method, path: req.url, headers: { ...headers, connection: 'close' }, createConnection: (_, ready) => void this.reach(p).then((s) => ready(null, s), (err) => ready(err, undefined as never)) }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.statusMessage, downstreamHeaders(r.headers, this.deps.frameAncestors()));
       r.pipe(res);
     });
-    res.on('close', () => up.destroy());
+    const over = this.hold(p, req, { close: () => (up.destroy(), res.destroy()) });
+    res.on('close', () => (over(), up.destroy()));
     up.on('error', () => {
       if (res.headersSent) return res.destroy();
       res.writeHead(502, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': frameAncestors(this.deps.frameAncestors()) });
@@ -209,33 +232,29 @@ export class Previews {
 
   /** Live reload (Vite, webpack, Storybook): the WebSocket handshake goes through as-is, rewritten the same way. */
   private upgrade(p: Open, req: IncomingMessage, socket: Duplex, head: Buffer) {
+    socket.on('error', () => socket.destroy());
     if (this.deps.authorize(req)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
-    const speak = (up: Duplex) => {
-      const headers = upstreamHeaders(req.headers, p.target);
-      const lines = [`${req.method} ${req.url} HTTP/1.1`];
-      for (const [k, v] of Object.entries(headers)) for (const one of Array.isArray(v) ? v : [v]) lines.push(`${k}: ${one}`);
-      up.write(lines.join('\r\n') + '\r\n\r\n');
-      if (head.length) up.write(head);
-      up.pipe(socket);
-      socket.pipe(up);
-    };
-    const tie = (up: Duplex) => {
-      const end = () => {
-        up.destroy();
-        socket.destroy();
-      };
-      up.on('error', end);
-      socket.on('error', end);
-      up.on('close', () => socket.destroy());
-      socket.on('close', () => up.destroy());
-      if (socket.destroyed) up.destroy();
-    };
-    if (p.reach) return void p.reach(p.target).then((up) => (tie(up), speak(up)), () => socket.destroy());
-    const up = connect(p.target, '127.0.0.1', () => speak(up));
-    tie(up);
+    const over = this.hold(p, req, { close: () => socket.destroy() });
+    socket.on('close', over);
+    this.reach(p).then(
+      (up) => {
+        up.on('error', () => socket.destroy());
+        up.on('close', () => socket.destroy());
+        socket.on('close', () => up.destroy());
+        if (socket.destroyed) return void up.destroy();
+        const headers = upstreamHeaders(req.headers, p.target);
+        const lines = [`${req.method} ${req.url} HTTP/1.1`];
+        for (const [k, v] of Object.entries(headers)) for (const one of Array.isArray(v) ? v : [v]) lines.push(`${k}: ${one}`);
+        up.write(lines.join('\r\n') + '\r\n\r\n');
+        if (head.length) up.write(head);
+        up.pipe(socket);
+        socket.pipe(up);
+      },
+      () => socket.destroy(),
+    );
   }
 }
 

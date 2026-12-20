@@ -2,6 +2,7 @@
 // running inside a pane (node-based CLIs all show up as "node" in tmux).
 import { execFile } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
+import { connect, type Socket } from 'node:net';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -108,25 +109,29 @@ export function descendants(children: Map<number, Proc[]>, root: number, include
   return out;
 }
 
-/** Hex address from /proc/net/tcp{,6} that a browser on this machine can reach (any, or loopback). */
-function reachable(hex: string): boolean {
-  return (
-    /^0+$/.test(hex) || // 0.0.0.0 or ::
-    hex === '0100007F' || // 127.0.0.1
-    hex === '00000000000000000000000001000000' || // ::1
-    hex === '0000000000000000FFFF00000100007F' // ::ffff:127.0.0.1
-  );
-}
+/** A socket some process listens on that a browser on this machine can reach. `owner`: its inode, or its process where only lsof says. */
+export type Bound = { owner: string; host: string; port: number };
 
-/** Parses /proc/net/tcp{,6}: listening sockets by inode → port. */
-export function listeningSockets(table: string): Map<string, number> {
-  const out = new Map<string, number>();
+/** A port a session listens on, and the addresses that lead to it and to nothing else's. */
+export type Listener = { port: number; at: string[] };
+
+/** Addresses in /proc/net/tcp{,6} that a browser on this machine can reach (any, or loopback). */
+const REACHABLE: Record<string, string> = {
+  '00000000': '0.0.0.0',
+  '0100007F': '127.0.0.1',
+  '00000000000000000000000000000000': '::',
+  '00000000000000000000000001000000': '::1',
+  '0000000000000000FFFF00000100007F': '127.0.0.1', // ::ffff:127.0.0.1
+};
+
+/** Parses /proc/net/tcp{,6}: the listening sockets. */
+export function listeningSockets(table: string): Bound[] {
+  const out: Bound[] = [];
   for (const line of table.split('\n').slice(1)) {
     const f = line.trim().split(/\s+/);
     if (f.length < 10 || f[3] !== '0A') continue; // 0A = LISTEN
     const [addr, port] = f[1].split(':');
-    if (!reachable(addr)) continue;
-    out.set(f[9], parseInt(port, 16));
+    if (REACHABLE[addr]) out.push({ owner: f[9], host: REACHABLE[addr], port: parseInt(port, 16) });
   }
   return out;
 }
@@ -146,27 +151,54 @@ export function lsofNames(text: string): string[] {
   return text.split('\n').filter((l) => l[0] === 'n').map((l) => plain(l.slice(1)));
 }
 
-/** Parses `lsof -Fn` of listening sockets: the ports a browser on this machine can reach. */
-export function lsofPorts(text: string): number[] {
-  const ports = [...text.matchAll(/^n(?:\*|127\.0\.0\.1|\[::1?\]|\[::ffff:127\.0\.0\.1\]):(\d+)$/gm)].map((m) => Number(m[1]));
-  return [...new Set(ports)].sort((a, b) => a - b);
+/** Parses `lsof -Fpnt`: the listening sockets, by the process that has them. */
+export function lsofSockets(text: string): Bound[] {
+  const out: Bound[] = [];
+  let owner = '';
+  let six = false;
+  for (const line of text.split('\n')) {
+    const v = line.slice(1);
+    if (line[0] === 'p') owner = v;
+    else if (line[0] === 't') six = v === 'IPv6';
+    else if (line[0] === 'n') {
+      const m = /^(\*|127\.0\.0\.1|\[::1?\]|\[::ffff:127\.0\.0\.1\]):(\d+)$/.exec(v);
+      if (m) out.push({ owner, host: m[1] === '*' ? (six ? '::' : '0.0.0.0') : m[1].replace(/^\[(?:::ffff:)?|\]$/g, ''), port: Number(m[2]) });
+    }
+  }
+  return out;
 }
 
 /**
- * TCP ports these processes listen on: what a dev server started in a session
+ * The ports `mine` listen on, and how to reach each. One that listens on every address is reached
+ * over loopback, and not over one another process took for itself on the same port (macOS lets it).
+ */
+export function listenersOf(all: Bound[], mine: (owner: string) => boolean): Listener[] {
+  const out = new Map<number, Set<string>>();
+  for (const b of all.filter((x) => mine(x.owner))) {
+    const taken = (...hosts: string[]) => all.some((x) => x.port === b.port && hosts.includes(x.host) && !mine(x.owner));
+    const at = out.get(b.port) ?? new Set<string>();
+    if (b.host === '::1' || (b.host === '::' && !taken('::1'))) at.add('::1');
+    // A socket on :: usually takes IPv4 too; where it doesn't, nothing answers there.
+    if (b.host === '127.0.0.1' || (b.host === '0.0.0.0' && !taken('127.0.0.1')) || (b.host === '::' && !taken('127.0.0.1', '0.0.0.0'))) at.add('127.0.0.1');
+    if (at.size) out.set(b.port, at);
+  }
+  return [...out].map(([port, at]) => ({ port, at: [...at] })).sort((a, b) => a.port - b.port);
+}
+
+/**
+ * The TCP ports these processes listen on: what a dev server started in a session
  * serves on. Linux's /proc, where sockets are matched by inode through each
  * process's fds; lsof where there is none (macOS).
  */
-export async function listeningPorts(pids: number[]): Promise<number[]> {
+export async function listeners(pids: number[]): Promise<Listener[]> {
   if (!pids.length) return [];
-  if (process.platform !== 'linux') return lsofPorts((await lsof(['-a', '-p', pids.join(','), '-iTCP', '-sTCP:LISTEN', '-Fn'])) ?? '');
-  const sockets = new Map<string, number>();
-  for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
-    const text = await readFile(table, 'utf8').catch(() => '');
-    for (const [inode, port] of listeningSockets(text)) sockets.set(inode, port);
+  if (process.platform !== 'linux') {
+    const own = new Set(pids.map(String));
+    return listenersOf(lsofSockets((await lsof(['-iTCP', '-sTCP:LISTEN', '-Fpnt'])) ?? ''), (pid) => own.has(pid));
   }
-  if (!sockets.size) return [];
-  const ports = new Set<number>();
+  const all = (await Promise.all(['/proc/net/tcp', '/proc/net/tcp6'].map((table) => readFile(table, 'utf8').catch(() => '')))).flatMap(listeningSockets);
+  if (!all.length) return [];
+  const own = new Set<string>();
   await Promise.all(
     pids.map(async (pid) => {
       const fds = await readdir(`/proc/${pid}/fd`).catch(() => [] as string[]);
@@ -174,11 +206,49 @@ export async function listeningPorts(pids: number[]): Promise<number[]> {
         fds.map(async (fd) => {
           const link = await readlink(`/proc/${pid}/fd/${fd}`).catch(() => '');
           const inode = /^socket:\[(\d+)\]$/.exec(link)?.[1];
-          const port = inode && sockets.get(inode);
-          if (port) ports.add(port);
+          if (inode) own.add(inode);
         }),
       );
     }),
   );
-  return [...ports].sort((a, b) => a - b);
+  return listenersOf(all, (inode) => own.has(inode));
+}
+
+/** A connection to `port` here, at the first of these addresses that takes one. */
+export async function dial(port: number, at: string[]): Promise<Socket> {
+  let why: unknown = new Error(`nothing to reach on port ${port}`);
+  for (const host of at) {
+    try {
+      return await new Promise<Socket>((ok, no) => {
+        const s = connect({ port, host }, () => (s.off('error', no), ok(s)));
+        s.once('error', no);
+      });
+    } catch (err) {
+      why = err;
+    }
+  }
+  throw why;
+}
+
+/**
+ * `look`, once at a time for each key, for many who ask at once (a page asks for hundreds of files).
+ * Whoever asks while it runs gets the next one: never an answer from before they asked.
+ */
+export function afresh<T>(look: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const running = new Map<string, Promise<T>>();
+  const next = new Map<string, Promise<T>>();
+  return (key) => {
+    const waiting = next.get(key);
+    if (waiting) return waiting;
+    const before = running.get(key);
+    const mine: Promise<T> = (before ? before.then(() => {}, () => {}) : Promise.resolve())
+      .then(() => {
+        next.delete(key);
+        running.set(key, mine);
+        return look(key);
+      })
+      .finally(() => running.get(key) === mine && running.delete(key));
+    next.set(key, mine);
+    return mine;
+  };
 }

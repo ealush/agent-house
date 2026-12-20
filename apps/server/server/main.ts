@@ -30,7 +30,7 @@ import { Drafts } from './drafts.ts';
 import { setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
-import { listeningPorts } from './procs.ts';
+import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes } from 'node:crypto';
 import * as t from './tmux.ts';
@@ -674,17 +674,42 @@ const gate = new Gate();
 // sign-in, each on a port of its own. Tests and setups without Tailscale skip
 // publishing (AH_PREVIEW_PUBLISH=0); the loopback port still works locally.
 const ahPort = () => (server?.address() as AddressInfo | null)?.port ?? PORT;
+const isPreviewPort = (p: number) => p === ahPort() || (p >= config.preview.ports[0] && p <= config.preview.ports[1]);
+/** What a session's processes listen on, on this machine; null when it isn't running here. */
+const listensOn = afresh(async (uid) => {
+  const pids = await core.sessionPids(uid);
+  return pids && (await listeners(pids)).filter((l) => !isPreviewPort(l.port));
+});
 const previews = new Previews({
+  at: (uid) => {
+    const rec = core.registry.get(uid);
+    const away = !!rec && !core.registry.isLocal(rec);
+    return {
+      host: rec?.hostId ?? '',
+      away,
+      reach: async (port) => {
+        if (away) return elsewhere.reach(uid, port);
+        const own = (await listensOn(uid))?.find((l) => l.port === port);
+        // One you typed may be something else's here (a container's).
+        return dial(port, own?.at ?? ['127.0.0.1', '::1']);
+      },
+    };
+  },
   authorize: (req) => {
     const verdict = gate.check(req);
     if (!verdict.ok) return { status: verdict.status, reason: verdict.reason };
     return auth.identify(req) ? null : { status: 401, reason: 'sign in required' };
   },
+  track: (req, conn) => {
+    const caller = auth.identify(req);
+    if (caller) return auth.track(caller, conn);
+    conn.close();
+    return () => {};
+  },
   frameAncestors: () => [...(gate.tailnet ? [`https://${gate.tailnet.dnsName}`] : []), `http://localhost:${ahPort()}`, `http://127.0.0.1:${ahPort()}`],
   publish: process.env.AH_PREVIEW_PUBLISH === '0' ? null : { add: (p) => (gate.tailnet ? tailscalePublish.add(p) : Promise.reject(new Error('no tailnet'))), remove: tailscalePublish.remove },
   range: config.preview.ports,
 });
-const isPreviewPort = (p: number) => p === ahPort() || (p >= config.preview.ports[0] && p <= config.preview.ports[1]);
 
 /** Keeps previews in step with sessions: back after a restart or a resume, gone with the session. */
 async function syncPreviews() {
@@ -695,7 +720,7 @@ async function syncPreviews() {
     // One elsewhere stays while its host is away: it's back with it.
     const there = !core.registry.isLocal(rec);
     const live = there ? rec.lifecycle === 'live' : await core.sessionPids(rec.id);
-    if (want && live && !running.has(rec.id)) await previews.start(rec.id, want, there ? (port) => elsewhere.reach(rec.id, port) : null).catch((err) => console.warn(`preview for ${rec.id}: ${(err as Error).message}`));
+    if (want && live && !running.has(rec.id)) await previews.start(rec.id, want).catch((err) => console.warn(`preview for ${rec.id}: ${(err as Error).message}`));
     if (running.has(rec.id) && !live) await previews.stop(rec.id);
     running.delete(rec.id);
   }
@@ -865,7 +890,7 @@ const moves = new Moves({
     await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? { ...launchMeta(m.session.launch), ...(await migrations.carried(m.id)) } : {}) } });
     core.moved(uid);
   },
-  told: [() => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
+  told: [(uid) => void previews.stop(uid), () => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
   folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
   setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
   written: (uid) => core.registry.written(uid),
@@ -955,7 +980,7 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
@@ -1550,10 +1575,7 @@ const runner: Runner | null = joined
           const shell = await terminals.get(uid);
           return shell ? { id: shell.id, epoch: await tmuxEpoch() } : null;
         },
-        portsOf: async (uid) => {
-          const pids = await core.sessionPids(uid);
-          return pids && (await listeningPorts(pids)).filter((p) => !isPreviewPort(p));
-        },
+        listensOn,
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;
           const root = await core.rootOfSubagent(ref);

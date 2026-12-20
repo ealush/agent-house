@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
+import { dial } from './procs.ts';
 import { Previews, downstreamHeaders, staleMappings, stripCookies, upstreamHeaders } from './preview.ts';
 
 /** A stand-in dev server that echoes what it was sent, with headers a real one might set. */
@@ -36,13 +37,20 @@ function get(port: number, path: string, headers: Record<string, string> = {}) {
 
 function setup(opts: { signedIn?: boolean } = {}) {
   const published: string[] = [];
+  /** Where the session runs, and who's connected; both as a test says. */
+  const house = { host: 'here', ports: {} as Record<string, number>, conns: new Set<{ close: () => void }>() };
   const previews = new Previews({
+    at: () => {
+      const { host } = house;
+      return { host, away: host !== 'here', reach: (port) => dial(house.ports[host] ?? port, ['127.0.0.1']) };
+    },
+    track: (_req, conn) => (house.conns.add(conn), () => house.conns.delete(conn)),
     authorize: (req) => (opts.signedIn === false || !/ah_session=good/.test(req.headers.cookie ?? '') ? { status: 401, reason: 'sign in required' } : null),
     frameAncestors: () => ['https://box.test.ts.net', 'http://localhost:7681'],
     publish: { add: async (p) => void published.push(`+${p}`), remove: async (p) => void published.push(`-${p}`) },
     range: [47600, 47640],
   });
-  return { previews, published };
+  return { previews, published, house };
 }
 
 test('upstream requests lose ah’s cookie and Tailscale identity, and look local', () => {
@@ -114,6 +122,58 @@ test('live reload: the WebSocket goes through, rewritten, and only when signed i
   } finally {
     await previews.stopAll();
     await dev.close();
+  }
+});
+
+/** An open live-reload socket through a preview. */
+const live = (port: number) =>
+  new Promise<{ ended: Promise<void>; host: string }>((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/hmr`, { headers: { host: `localhost:${port}`, cookie: 'ah_session=good' } });
+    const ended = new Promise<void>((r) => ws.on('close', () => r()));
+    ws.on('message', (d) => resolve({ ended, host: JSON.parse(d.toString()).host }));
+    ws.on('error', reject);
+  });
+const soon = (p: Promise<unknown>, what: string) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`still open: ${what}`)), 3000).unref())]);
+
+test('what’s open through a preview ends with its sign-in, and with the preview', async () => {
+  const dev = await devServer();
+  const { previews, house } = setup();
+  try {
+    const p = await previews.start('u1', dev.port);
+    const one = await live(p.port);
+    assert.equal(house.conns.size, 1);
+    for (const c of house.conns) c.close();
+    await soon(one.ended, 'signed out');
+    assert.equal(house.conns.size, 0, 'nothing kept for it');
+    const two = await live(p.port);
+    await soon(previews.stop('u1'), 'the preview itself');
+    await soon(two.ended, 'stopped');
+    assert.equal((await previews.start('u1', dev.port)).target, dev.port);
+    await get(p.port, '/', { cookie: 'ah_session=good' });
+    assert.equal(house.conns.size, 0);
+  } finally {
+    await previews.stopAll();
+    await dev.close();
+  }
+});
+
+test('a preview is of a port on the machine it was asked for: moved, its session has it no more', async () => {
+  const [a, b] = [await devServer(), await devServer()];
+  const { previews, house } = setup();
+  try {
+    house.ports = { here: a.port, there: b.port };
+    const p = await previews.start('u1', 5173);
+    const ask = () => get(p.port, '/', { cookie: 'ah_session=good' });
+    assert.equal((await ask()).status, 200);
+    house.host = 'there';
+    assert.equal((await ask()).status, 502);
+    assert.deepEqual([a.seen.length, b.seen.length], [1, 0]);
+    assert.equal((await previews.start('u1', 5173)).port, p.port);
+    assert.equal((await ask()).status, 200, 'asked for there');
+    assert.deepEqual([a.seen.length, b.seen.length], [1, 1]);
+  } finally {
+    await previews.stopAll();
+    await Promise.all([a.close(), b.close()]);
   }
 });
 

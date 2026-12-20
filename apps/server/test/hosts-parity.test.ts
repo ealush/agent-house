@@ -294,6 +294,41 @@ const browse = (port: number, path: string) =>
 
 const DEV = `node -e "const s=require('http').createServer((q,r)=>r.end(q.url==='/big'?'x'.repeat(3e6):'dev server there at '+q.headers.host));s.on('upgrade',(q,k)=>{k.write('HTTP/1.1 101 OK\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n');k.on('data',d=>k.write('echo '+d))});s.listen(0,'127.0.0.1',function(){console.log('LISTENING='+this.address().port)})"`;
 
+test('a preview ends when its session moves, and what’s open through it', async () => {
+  const house = await startHouse();
+  const here = createServer((_q, r) => r.end('on the hub'));
+  here.on('upgrade', (_q, s) => s.on('error', () => {}).write('HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'));
+  await new Promise<void>((r) => here.listen(0, '127.0.0.1', r));
+  try {
+    const { hub, farId, farProject, project } = house;
+    const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, worktree: false } })).json();
+    await until(async () => (await windowOf(hub, uid))?.harnessId, 20_000, 'up');
+    await say(hub, uid, 'Show me the page');
+    const at = `/api/sessions/${uid}/preview`;
+    // A port you typed: something else's, on this machine.
+    const { port } = (await http(hub, 'PUT', at, { body: { target: (here.address() as AddressInfo).port } })).json().preview;
+    assert.equal((await browse(port, '/')).body, 'on the hub');
+    const socket = await new Promise<import('node:stream').Duplex>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path: '/hmr', headers: { host: `localhost:${port}`, connection: 'Upgrade', upgrade: 'websocket' } });
+      req.on('upgrade', (_r, s) => resolve(s)).on('error', reject).end();
+    });
+    let ended = false;
+    socket.on('error', () => {}).on('close', () => (ended = true)).resume();
+    const out = await until(async () => {
+      const r = await http(hub, 'POST', `/api/sessions/${uid}/move`, { body: { hostId: farId, cwd: farProject, acceptWarnings: true }, timeout: 60_000 } as any);
+      return r.json().code !== 'session_busy' && r;
+    }, 20_000, 'done with its turn');
+    assert.equal(out.status, 200, out.body);
+    await until(() => ended, 5000, 'what was open, ended');
+    assert.equal((await http(hub, 'GET', at)).json().preview, null);
+    await assert.rejects(browse(port, '/'), { code: 'ECONNREFUSED' });
+  } finally {
+    here.closeAllConnections();
+    here.close();
+    await house.close();
+  }
+});
+
 test('a dev server of a session there is shown by the hub, and no other port of that machine is', async () => {
   const house = await startHouse();
   const secret = createServer((_q, r) => r.end('not yours'));
@@ -328,6 +363,24 @@ test('a dev server of a session there is shown by the hub, and no other port of 
     await http(hub, 'PUT', at, { body: { target: other } });
     const no = await browse(port, '/');
     assert.ok(no.status === 502 && !no.body.includes('not yours'), no.body);
+
+    // Nor what takes its port once it's gone, however short the time since it was seen there.
+    await http(hub, 'PUT', at, { body: { target: dev } });
+    assert.equal((await browse(port, '/')).status, 200);
+    far.tmux('send-keys', '-t', w.id, 'C-c');
+    const squatter = createServer((_q, r) => r.end('not yours'));
+    await until(() => new Promise<boolean>((r) => squatter.once('error', () => r(false)).listen(dev, '127.0.0.1', () => r(true))), 5000, 'its port free');
+    try {
+      const gone = await browse(port, '/');
+      assert.ok(gone.status === 502 && !gone.body.includes('not yours'), gone.body);
+      // Its own, back on the same port at another address, with the other still there.
+      await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: DEV.replace("listen(0,'127.0.0.1'", `listen(${dev},'::1'`) } });
+      await until(async () => (await browse(port, '/')).status === 200, 10_000, 'it, back');
+      assert.equal((await browse(port, '/')).body, `dev server there at localhost:${dev}`);
+    } finally {
+      squatter.closeAllConnections();
+      squatter.close();
+    }
 
     assert.equal((await http(hub, 'DELETE', at)).status, 200);
     assert.equal((await http(hub, 'GET', at)).json().preview, null);
