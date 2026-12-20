@@ -307,7 +307,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
-    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode });
+    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, uid: o.uid, house: o.house });
     return { uid: out.uid, harnessId: out.harnessId };
   },
   isDir: (p) => sessions.isDir(p),
@@ -772,6 +772,8 @@ const elsewhere = new Elsewhere({
   spaceOf: (uid) => core.spaceOf(uid),
   subagentHere: (ref) => core.hasSubagent(ref),
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
+  madeFrom: (rec, how) => core.madeFrom(rec, how),
+  replaced: (from, to) => core.replaced(from, to),
   chiefUp: (uid, space) => void ensureChiefSubscriptions({ uid, space }).catch((err) => console.warn(`chief subscriptions for ${uid}: ${(err as Error).message}`)),
   changed: () => core.republish(),
 });

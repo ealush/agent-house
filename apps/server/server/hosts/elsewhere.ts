@@ -14,7 +14,7 @@ import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
-import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
+import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
 import { joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import type { RepoTools } from '../sidechat.ts';
@@ -24,6 +24,8 @@ import type { Readers } from './reading.ts';
 
 /** A start takes as long as a worktree and its setup do. */
 const START_MS = 90_000;
+/** A fork waits for its parent's turn to end, up to two minutes, and then starts like any. */
+const MAKE_MS = 210_000;
 /** What ran on a host is kept for while it's away, at most this often. */
 const KEEP_EVERY_MS = 5_000;
 
@@ -40,6 +42,10 @@ export type ElsewhereDeps = {
   /** Whether that subagent's transcript is on this machine. */
   subagentHere: (ref: string) => Promise<boolean>;
   draftOf: (uid: string) => { text: string; at: number } | null;
+  /** What this House keeps of a session made from that one (Core.madeFrom). */
+  madeFrom: (rec: SessionRecord, how: NonNullable<Operation['makes']>) => Record<string, unknown>;
+  /** A session goes on under a new uid: what's kept of the old one here follows. */
+  replaced: (oldUid: string, newUid: string) => Promise<void>;
   /** A Chief of Staff runs there now: what wakes it is set up. */
   chiefUp: (uid: string, space: string | null) => void;
   /** Something here changed: the clients are told. */
@@ -69,6 +75,8 @@ export class Elsewhere {
   private kept = new Map<string, { which: string; at: number; later: NodeJS.Timeout | null }>();
   /** Sessions being asked of a host right now: no list it sent before can say they ended. */
   private asking = new Set<string>();
+  /** Asked for, and never answered: until when one may still come up. */
+  private unsure = new Map<string, number>();
   private settling = new Set<string>();
   /** Asked to settle again while that was going on. */
   private unsettled = new Set<string>();
@@ -150,8 +158,16 @@ export class Elsewhere {
       });
       const sup = supervisionOf(this.d.registry.get(w.uid)?.meta);
       if (sup?.role === 'chief' && before !== 'live') this.d.chiefUp(w.uid, sup.space ?? this.d.spaceOf(w.uid));
+      if (w.continued?.linkId) this.links.set(w.continued.linkId, w.uid);
+      this.unsure.delete(w.uid);
+      await this.follow(w.uid);
     }
-    this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
+    for (const [uid, until] of this.unsure) {
+      if (Date.now() < until || this.d.registry.get(uid)?.hostId !== hostId || said.starting.includes(uid)) continue;
+      this.unsure.delete(uid);
+      this.d.registry.remove(uid);
+    }
+    this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking, ...this.unsure.keys()]));
     await this.keep(hostId, mine);
     this.d.changed();
   }
@@ -426,6 +442,55 @@ export class Elsewhere {
     this.d.changed();
   }
 
+  /**
+   * One there that makes another: a fork, this one again with other settings, one in another agent.
+   * It's known here, with its place in the House, before its host is asked to make it, so it's
+   * never a stranger when it comes up, even when the answer is lost.
+   */
+  private async make(rec: SessionRecord, op: Operation, args: Record<string, unknown> & { body: string | null }): Promise<Reply> {
+    const hostId = rec.hostId!;
+    const uid = this.d.registry.freshId();
+    let asked: { name?: unknown; to?: unknown } = {};
+    try {
+      asked = JSON.parse(args.body || '{}') ?? {};
+    } catch {}
+    this.asking.add(uid);
+    this.d.registry.elsewhere(hostId, uid, {
+      host: rec.host,
+      harness: op.makes === 'continue' && typeof asked.to === 'string' ? asked.to : rec.harness,
+      cwd: rec.cwd,
+      title: typeof asked.name === 'string' && asked.name.trim() ? asked.name.trim().slice(0, 80) : rec.title,
+      status: 'busy',
+      lifecycle: 'starting',
+      lastActivityAt: Math.floor(Date.now() / 1000),
+      meta: { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) },
+    });
+    this.d.registry.flush();
+    try {
+      const reply = await this.d.links.call(hostId, 'make', { ...args, as: uid, made: this.house(uid) }, MAKE_MS);
+      const b = (reply.body ?? {}) as { uid?: unknown; operation?: { id?: unknown; childUid?: unknown } };
+      const made = op.makes === 'continue' ? b.operation?.childUid : b.uid;
+      if (reply.status >= 400 || made !== uid) this.d.registry.remove(uid);
+      else await this.follow(uid);
+      return reply;
+    } catch (err) {
+      if (err instanceof HostError && err.code === 'host_lost') this.unsure.set(uid, Date.now() + 5 * 60_000);
+      else this.d.registry.remove(uid);
+      throw err;
+    } finally {
+      this.asking.delete(uid);
+    }
+  }
+
+  /** One that took another's place, once it runs: what's kept of the old one is its own, and the old one is no more. */
+  private async follow(uid: string): Promise<void> {
+    const old = this.d.registry.get(uid)?.meta['ah.replaces'];
+    if (typeof old !== 'string') return;
+    this.d.registry.setMeta(uid, 'ah.replaces', undefined);
+    await this.d.replaced(old, uid);
+    this.d.registry.remove(old);
+  }
+
   // ---------- asking something of one
 
   /** The session on another host that a path or window names; `null`: it names none of these. */
@@ -438,12 +503,17 @@ export class Elsewhere {
     }
     // Its conversation as text (server/portable): reading it is asked there, anything else isn't there yet.
     const portable = path.match(/^\/api\/portable\/conversations\/([\w:.-]{1,80})(?:\/(.*))?$/);
-    const m = portable ? [portable[0], portable[1], portable[2] ? `portable/${portable[2]}` : 'conversation'] : path.match(/^\/api\/sessions\/([\w:.-]{1,80})(?:\/(.*))?$/);
+    const link = path.match(/^\/api\/portable\/operations\/(lk-[0-9a-f]{8})(\/(?:retry|cancel))?$/);
+    const made = link && this.links.get(link[1]);
+    if (link && !made) return null;
+    const m = link ? [link[0], made!, `operation/${link[1]}${link[2] ?? ''}`] : portable ? [portable[0], portable[1], portable[2] ? `portable/${portable[2]}` : 'conversation'] : path.match(/^\/api\/sessions\/([\w:.-]{1,80})(?:\/(.*))?$/);
     const uid = m && this.d.registry.uidOf(m[1]);
     const rec = uid ? this.d.registry.get(uid) : this.childOf(m?.[1] ?? '');
     return rec && !this.d.registry.isLocal(rec) ? { rec, rest: uid ? (m![2] ?? '') : `child/${m![2] ?? ''}`, window: false, ...(uid ? {} : { child: m![1] }) } : null;
   }
 
+  /** Continuations made there (`lk-…`), and from which session. */
+  private links = new Map<string, string>();
   /** Subagents named by themselves alone (`codex:<thread>`), and whose they are: as their trees said. */
   private children = new Map<string, string>();
 
@@ -518,11 +588,15 @@ export class Elsewhere {
       }
       return true;
     }
-    const reply = await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    const reply = op.makes ? await this.make(rec, op, args) : await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    const link = (reply.body as { operation?: { id?: unknown } } | null)?.operation?.id;
+    if (typeof link === 'string') this.links.set(link, rec.id);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
     if (op.name === 'subagents') this.remember(rec.id, b);
-    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
+    // A window in the answer is this session's, or the one's it made.
+    const whose = op.makes && typeof (b as { uid?: unknown } | null)?.uid === 'string' ? (b as { uid: string }).uid : rec.id;
+    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, whose, b as Record<string, unknown>) : b);
     return true;
   }
 

@@ -16,8 +16,8 @@ test('what can be asked of a session elsewhere is the list, and the rest is refu
   assert.equal(op('GET', 'feed/stream'), 'feed.stream');
   assert.equal(op('POST', 'queue/q1/send-now'), 'queue.send-now');
   for (const [m, r] of [['POST', 'pin'], ['PUT', 'space'], ['PUT', 'draft'], ['POST', 'send'], ['DELETE', '']]) assert.equal(op(m, r), 'hub', r);
-  for (const [m, r, name] of [['POST', 'branches', 'branches.switch']] as const) assert.equal(op(m, r), name);
-  for (const [m, r] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'answer'], ['GET', 'feed/../../env'], ['POST', 'exec'], ['GET', '']]) assert.equal(op(m, r), 'unsupported', `${m} ${r}`);
+  for (const [m, r, name] of [['POST', 'fork', 'fork'], ['POST', 'relaunch', 'relaunch'], ['POST', 'branches', 'branches.switch']] as const) assert.equal(op(m, r), name);
+  for (const [m, r] of [['POST', 'fork-info'], ['GET', 'relaunch'], ['GET', 'answer'], ['GET', 'feed/../../env'], ['POST', 'exec'], ['GET', '']]) assert.equal(op(m, r), 'unsupported', `${m} ${r}`);
   assert.deepEqual(windowRoute('DELETE', ''), { method: 'POST', rest: 'terminate' });
 });
 

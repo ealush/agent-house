@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
+import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import { ensureMigrated, getDb } from './db.ts';
@@ -37,7 +38,7 @@ async function house(over: Partial<ElsewhereDeps> = {}) {
   const launches = new Launches(db);
   const link = { online: true, call: async (_op: string, _args: any): Promise<{ status: number; body: unknown }> => ({ status: 200, body: {} }), stream: async (): Promise<unknown> => ({}) };
   const links = { online: () => link.online, protocol: () => 2, call: (_id: string, op: string, args: unknown) => link.call(op, args), stream: () => link.stream(), view: (h: unknown) => h } as unknown as HostLinks;
-  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, readers: new Readers(), audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, draftOf: () => null, chiefUp: () => {}, changed: () => {}, ...over, ...d });
+  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, readers: new Readers(), audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, draftOf: () => null, madeFrom: (rec) => ({ ...rec.meta }), replaced: async () => {}, chiefUp: () => {}, changed: () => {}, ...over, ...d });
   const start = (e: Elsewhere, requestId: string, meta: () => Record<string, unknown> = () => ({})) => e.start({ log: () => {}, hostId: host.id, requestId, fingerprint: requestId, actor: null, body: { preset: 'shell', cwd: '~' }, meta });
   const kept = async () => (JSON.parse((await db.host.findUnique({ where: { id: host.id } }))!.inventoryJson ?? '{"windows":[]}') as Inventory).windows.map((w) => w.uid);
   return { db, host, registry, launches, link, make, start, kept };
@@ -345,5 +346,24 @@ test('revoked while it joins again, or the other way round: the later one holds,
     // Let in again for the other way round.
     if (last === 'revoked') token = (await again()).token;
   }
+  await h.registry.settled();
+});
+
+test('one that takes another’s place whose answer is lost: it has its place when it comes up, and the old one goes', async () => {
+  const h = await house();
+  const replaced: string[][] = [];
+  const e = h.make({ replaced: async (from, to) => void replaced.push([from, to]) });
+  await e.inventory(h.host.id, says(win('old1', '@1', { agent: 'claude' })), () => true);
+  h.registry.setMeta('old1', 'ah.order', 7);
+  let as = '';
+  h.link.call = async (_op, args) => ((as = args.as), Promise.reject(new HostError(504, 'gone', 'host_lost')));
+  const req = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', headers: {} }) as unknown as IncomingMessage;
+  await assert.rejects(e.handle(req, {} as ServerResponse, new URL('http://x/'), '/api/sessions/old1/relaunch', () => () => {}), { code: 'host_lost' });
+  // Still neither: the host says what it runs before it got that far.
+  await e.inventory(h.host.id, says(win('old1', '@1', { agent: 'claude' })), () => true);
+  assert.ok(h.registry.get(as), 'kept for if it comes up');
+  await e.inventory(h.host.id, says(win(as, '@2', { agent: 'claude' })), () => true);
+  assert.deepEqual(replaced, [['old1', as]]);
+  assert.deepEqual([h.registry.get(as)?.meta['ah.order'], h.registry.get(as)?.lifecycle, h.registry.get('old1')], [7, 'live', undefined]);
   await h.registry.settled();
 });

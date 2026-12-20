@@ -17,9 +17,17 @@ export type Operation = {
   stream?: boolean;
   /** About one of its subagents, the only part: its transcript is beside its parent's, there. */
   child?: boolean;
+  /** Makes another session, which the hub names before it's asked: a copy, this one again, or one that carries on from it. */
+  makes?: 'fork' | 'relaunch' | 'continue';
   /** Its path after `/api/sessions/:uid/`, from its parts. Without it, its name is. */
   at?: (parts: string[]) => string;
+  /** Its whole path there, when it isn't one of a session's. */
+  route?: (uid: string, parts: string[]) => string;
 };
+
+const conversation = (uid: string) => `/api/portable/conversations/${uid}`;
+/** A continuation, by the id its machine gave it (`lk-…`). */
+const LINK = '(lk-[0-9a-f]{8})';
 
 export const OPERATIONS: readonly Operation[] = [
   { name: 'answer', method: 'POST', path: /^answer$/, action: 'answer', audit: 'session.answer' },
@@ -58,8 +66,18 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'recovery.control', method: 'POST', path: /^recovery$/, action: 'recovery', audit: 'recovery.control', at: () => 'recovery' },
   { name: 'restore', method: 'POST', path: /^restore$/, action: 'recovery', audit: 'session.restore' },
   { name: 'usage', method: 'GET', path: /^usage$/, action: null, audit: null },
+  { name: 'fork-info', method: 'GET', path: /^fork-info$/, action: null, audit: null },
+  { name: 'fork', method: 'POST', path: /^fork$/, action: 'fork', audit: 'session.fork', makes: 'fork' },
+  { name: 'relaunch', method: 'POST', path: /^relaunch$/, action: 'relaunch', audit: 'session.relaunch', makes: 'relaunch' },
   // `ah conversation` and the Chief's session_read: the whole of it, as text.
-  { name: 'conversation', method: 'GET', path: /^conversation$/, action: null, audit: null, stream: true },
+  { name: 'conversation', method: 'GET', path: /^conversation$/, action: null, audit: null, stream: true, route: conversation },
+  // Going on in another agent, on the machine its conversation is on.
+  { name: 'portable.preview', method: 'POST', path: /^portable\/preview$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/preview` },
+  { name: 'portable.continue', method: 'POST', path: /^portable\/continue$/, action: 'fork', audit: 'portable.continue', makes: 'continue', route: (uid) => `${conversation(uid)}/continue` },
+  { name: 'portable.lineage', method: 'GET', path: /^portable\/lineage$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/lineage` },
+  { name: 'operation', method: 'GET', path: new RegExp(`^operation/${LINK}$`), action: null, audit: null, at: ([id]) => `operation/${id}`, route: (_uid, [id]) => `/api/portable/operations/${id}` },
+  { name: 'operation.retry', method: 'POST', path: new RegExp(`^operation/${LINK}/retry$`), action: 'fork', audit: 'portable.retry', at: ([id]) => `operation/${id}/retry`, route: (_uid, [id]) => `/api/portable/operations/${id}/retry` },
+  { name: 'operation.cancel', method: 'POST', path: new RegExp(`^operation/${LINK}/cancel$`), action: 'fork', audit: 'portable.cancel', at: ([id]) => `operation/${id}/cancel`, route: (_uid, [id]) => `/api/portable/operations/${id}/cancel` },
   { name: 'feed', method: 'GET', path: /^feed$/, action: null, audit: null, stream: true },
   { name: 'feed.prompts', method: 'GET', path: /^feed\/prompts$/, action: null, audit: null, stream: true },
   { name: 'feed.stream', method: 'GET', path: /^feed\/stream$/, action: null, audit: null, stream: true },
@@ -141,8 +159,8 @@ export function routeOf(name: string, a: Pick<OpArgs, 'uid' | 'parts' | 'query'>
   const m = rest.match(op.path);
   if (!m || m.slice(1).some((p, i) => (p ?? '') !== (a.parts[i] ?? ''))) return null;
   if (op.child) return child ? { method: op.method, path: `/api/sessions/${child}/${rest.slice('child/'.length)}${a.query ? `?${a.query}` : ''}` } : null;
-  if (name === 'conversation') return { method: 'GET', path: `/api/portable/conversations/${a.uid}${a.query ? `?${a.query}` : ''}` };
-  return { method: op.method, path: `/api/sessions/${a.uid}/${rest}${a.query ? `?${a.query}` : ''}` };
+  const path = op.route ? op.route(a.uid, a.parts) : `/api/sessions/${a.uid}/${rest}`;
+  return { method: op.method, path: a.query ? `${path}?${a.query}` : path };
 }
 
 /**

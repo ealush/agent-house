@@ -205,6 +205,22 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
 
     move: moveOp(d.move, (cwd) => within(cwd, d.roots)),
 
+    // One that makes another session: what it makes has the name and the place in the House the hub gave.
+    make: async (a) => {
+      const args = opArgs(a);
+      const op = OPERATIONS.find((o) => o.name === a.op);
+      const route = args && op?.makes ? routeOf(op.name, args) : null;
+      if (!args || !route || typeof a.as !== 'string' || d.registry.get(a.as)) throw bad();
+      known(args.uid);
+      told(args.uid, a.house);
+      let body: unknown;
+      try {
+        body = JSON.parse(args.body || '{}');
+      } catch {}
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HostError(400, 'invalid JSON body');
+      return reply(await ask(route.method, route.path, JSON.stringify({ ...body, uid: a.as, house: a.made }), args));
+    },
+
     // Its repository, for the side chat the hub holds: the change, then read-only questions about it.
     repo: async (a) => {
       const now = await d.windowOf(known(a.uid).id);
@@ -223,7 +239,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     session: async (a) => {
       const args = opArgs(a);
       const route = args && routeOf(String(a.op), args);
-      if (!args || !route || OPERATIONS.find((o) => o.name === a.op)?.stream) throw bad();
+      const op = OPERATIONS.find((o) => o.name === a.op);
+      if (!args || !route || op?.stream || op?.makes) throw bad();
       known(args.uid);
       told(args.uid, a.house);
       return reply(await ask(route.method, route.path, args.body, args));

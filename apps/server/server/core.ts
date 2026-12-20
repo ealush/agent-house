@@ -41,7 +41,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
-import { decision } from './hosts/decision.ts';
+import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
@@ -1210,7 +1210,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string } = {}): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const native = !!this.config.presets.find((p) => p.id === parent.harness)?.fork;
@@ -1237,7 +1237,7 @@ export class Core {
       throw new CoreError(400, (err as Error).message);
     }
     await this.tick();
-    const forkUid = this.registry.freshId();
+    const forkUid = o.uid ?? this.registry.freshId();
     const { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
       const live = (await this.current()).windows.find((w) => w.uid === parent.uid);
       const found = (await discover()).find((x) => x.harness === parent.harness && x.harnessId === parent.harnessId);
@@ -1293,7 +1293,6 @@ export class Core {
       return { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout };
     });
 
-    const parentSup = parent.rec ? supervisionOf(parent.rec.meta as Record<string, unknown>) : null;
     const parentChosen = parent.rec ? chosenSpace(parent.rec.meta) : undefined;
     const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(wt.path) : parentChosen;
     const preparedSpace = forkSpaceLookup && this.prepareSpaceContext
@@ -1301,11 +1300,10 @@ export class Core {
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
-    // Transitive supervision on fork: a supervised session's fork inherits its supervision & Space.
-    const inheritedSup = parentSup?.managedBy ? { ...parentSup, role: parentSup.role === 'chief' ? 'worker' as const : parentSup.role } : parentSup?.space ? { space: parentSup.space } : null;
+    const forked = this.forkedMeta(parent);
     const forkPointer = this.composeLaunchPointer({
-      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
-      supervision: inheritedSup,
+      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer({ 'ah.house': o.house }),
+      supervision: o.house ?? supervisionOf(forked),
       spaceName: forkSpaceLookup,
       hasMcp: !!preset.mcp,
     });
@@ -1333,14 +1331,6 @@ export class Core {
       await rollbackCheckout();
       throw new CoreError(400, (err as Error).message);
     }
-    const parentFork: ForkMeta | null = parent.rec ? forkMetaOf(parent.rec) : null;
-    const forkMeta: ForkMeta = {
-      parentUid: parent.uid,
-      rootUid: parentFork?.rootUid ?? parent.uid,
-      rootTitle: parentFork?.rootTitle ?? parent.title,
-      forkedAt: now(),
-      forkSeq: this.registry.forksOf(parent.uid).length + 1,
-    };
     let session = this.config.defaultSession;
     if (parent.rec?.tmux?.session && (await t.hasSession(parent.rec.tmux.session))) session = parent.rec.tmux.session;
     // The fork's conversation is the copy, resumed; or one the agent makes, adopted when it
@@ -1364,10 +1354,8 @@ export class Core {
           ...launchMeta,
           'ah.worktree': wt,
           ...(checkoutId ? { 'ah.checkoutId': checkoutId } : {}),
-          ...(inheritedSup ? { 'ah.supervision': inheritedSup } : {}),
-          ...(parentChosen !== undefined ? { 'ah.space': parentChosen ?? '' } : {}),
-          'ah.order': this.nextOrder(),
-          'ah.fork': forkMeta,
+          ...forked,
+          ...(o.house ? { 'ah.house': o.house } : {}),
           ...(anew ? { 'ah.knownTranscripts': [given] } : {}),
           // ah's copy that Muse opened as a conversation of its own: the fork's, not History's.
           ...(copied && FORK_OPENS_ANEW.has(parent.harness) ? { 'ah.forkCopy': copied.harnessId } : {}),
@@ -1387,6 +1375,46 @@ export class Core {
     // A fork whose conversation its agent makes (Codex forking its own, Muse opening the copy as
     // a new one) has none to name yet: '' (a string, as apps read it).
     return { uid: out.uid, id: out.windowId, harnessId: copied && !FORK_OPENS_ANEW.has(parent.harness) ? copied.harnessId : '', worktree: wt.path, branch: wt.branch, base: head.head.slice(0, 7), prompt };
+  }
+
+  /** What a fork has of its parent's: whose it is, its Space, and that it's one. A supervised session's fork is supervised too. */
+  private forkedMeta(parent: { uid: string; title: string; rec?: SessionRecord }): Record<string, unknown> {
+    const sup = supervisionOf(parent.rec?.meta);
+    const inherited = sup?.managedBy ? { ...sup, role: sup.role === 'chief' ? 'worker' as const : sup.role } : sup?.space ? { space: sup.space } : null;
+    const chosen = parent.rec ? chosenSpace(parent.rec.meta) : undefined;
+    const before: ForkMeta | null = parent.rec ? forkMetaOf(parent.rec) : null;
+    const fork: ForkMeta = {
+      parentUid: parent.uid,
+      rootUid: before?.rootUid ?? parent.uid,
+      rootTitle: before?.rootTitle ?? parent.title,
+      forkedAt: now(),
+      forkSeq: this.registry.forksOf(parent.uid).length + 1,
+    };
+    return {
+      ...(inherited ? { 'ah.supervision': inherited } : {}),
+      ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
+      'ah.order': this.nextOrder(),
+      'ah.fork': fork,
+    };
+  }
+
+  /** What this House keeps of a session that one on another host makes, or becomes (server/hosts/elsewhere.ts). */
+  madeFrom(rec: SessionRecord, how: 'fork' | 'relaunch' | 'continue'): Record<string, unknown> {
+    if (how === 'relaunch') return { ...rec.meta };
+    if (how === 'fork') return this.forkedMeta({ uid: rec.id, title: rec.title, rec });
+    const space = this.spaceOf(rec.id);
+    const chief = this.chiefOwning(space);
+    return { 'ah.order': this.nextOrder(), 'ah.space': space ?? '', ...(chief ? { 'ah.supervision': claimedBy(null, chief) } : {}) };
+  }
+
+  /** `oldUid` goes on as `newUid`: what others keep of it follows. */
+  async replaced(oldUid: string, newUid: string): Promise<void> {
+    // Preserve Chief / supervisor continuity across relaunch: rebind all managed workers' managedBy.
+    for (const child of this.registry.everywhere()) {
+      const sup = supervisionOf(child.meta as Record<string, unknown>);
+      if (sup?.managedBy === oldUid) this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: newUid });
+    }
+    await Promise.resolve(this.onRekey?.(oldUid, newUid)).catch(() => {});
   }
 
   // ---------- send (F8 alive/dead branch, F22 durable queue)
@@ -2525,7 +2553,7 @@ export class Core {
    * launch flag, and it's wanted most with a prompt on screen): the turn is stopped, the
    * session restarts with the change, and the agent is asked to carry on, first in line.
    */
-  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean } = {}): Promise<{ uid: string; id: string }> {
+  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
     const state = await this.current();
@@ -2639,6 +2667,7 @@ export class Core {
         command: plan.command,
         harnessId,
         pendingResume: true,
+        ...(opts.uid ? { uid: opts.uid } : {}),
         env: preparedSpace?.env,
         meta: { ...kept, ...plan.meta },
         // The old agent must be gone before the new one resumes the conversation:
@@ -2666,14 +2695,7 @@ export class Core {
     }
     await this.snapshots.rekey(uid, out.uid);
     await this.checkoutPort?.transferOwner(uid, out.uid).catch(() => {});
-    // Preserve Chief / supervisor continuity across relaunch: rebind all managed workers' managedBy.
-    for (const child of this.registry.everywhere()) {
-      const sup = supervisionOf(child.meta as Record<string, unknown>);
-      if (sup?.managedBy === uid) {
-        this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: out.uid });
-      }
-    }
-    await Promise.resolve(this.onRekey?.(uid, out.uid)).catch(() => {});
+    await this.replaced(uid, out.uid);
     const snap = rec?.meta['ah.snapshots'];
     if (snap !== undefined) this.registry.setMeta(out.uid, 'ah.snapshots', snap);
     // The turn it was on was cut off: asked to carry on before anything queued goes in.

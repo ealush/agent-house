@@ -38,7 +38,7 @@ const AGAIN_MS = Number(process.env.AH_HOST_AGAIN_MS) || 30_000;
 /** An answer about a window the hub may not have heard of: one just started or resumed, or a receipt of that. */
 const namesWindow = (body: unknown) => {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  return (typeof b.id === 'string' && b.id.startsWith('@')) || b.resumed === true || b.state === 'started' || (!!b.terminal && typeof b.terminal === 'object');
+  return (typeof b.id === 'string' && b.id.startsWith('@')) || b.resumed === true || b.state === 'started' || [b.terminal, b.operation].some((x) => !!x && typeof x === 'object');
 };
 
 export class Runner {

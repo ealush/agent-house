@@ -195,6 +195,10 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
 - **The session** (`multiHostExecution` 5): rollback and snapshots, switching branches, its usage,
   its subagents and their conversations, side chat (kept on the hub; its tools read the repository
   there), recovery and its controls, restoring one that was cut off, and its companion terminal.
+- **One that makes another**: fork, relaunch with other settings, going on in another agent. The hub
+  names the new session and gives it its place (Space, Chief, pin, order, label) before it asks, so
+  it's never a stranger when it comes up, even when the answer is lost. Relaunched, it takes the
+  old one's place, with its mail, tasks and workers.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
-import { startHouse, started, state, terminal, windowOf } from './hosts-bed.ts';
+import { identityOf, startHouse, started, state, terminal, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
 
@@ -142,6 +142,76 @@ test('a session there waits out its provider’s limit, and is seen and steered 
     assert.equal(paused.status, 200, paused.body);
     await until(async () => (await windowOf(hub, uid))?.recovery?.nextAttemptAt === null, 10_000, 'paused');
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/recovery`, { body: { auto: false } })).json().auto, false);
+  } finally {
+    await house.close();
+  }
+});
+
+test('fork, relaunch and going on in another agent happen on its machine, and each has its place in the House', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farProject } = house;
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+    const chief = await farAgent(house, 'claude', { space: 'Alpha', supervision: { role: 'chief', space: 'Alpha' }, label: 'chief' });
+    const { uid } = await farAgent(house, 'codex', { space: 'Alpha', label: 'worker' });
+    const mine = async (u: string) => until(async () => { const w = await windowOf(hub, u); return w?.harnessId && w; }, 20_000, 'up');
+    assert.equal((await windowOf(hub, uid)).supervision.managedBy, chief.uid);
+    await say(hub, uid, 'The number is forty one');
+    await feedHas(hub, uid, 'Got: The number is forty one');
+    await until(async () => (await windowOf(hub, uid))?.status !== 'busy', 10_000, 'done');
+
+    const info = await http(hub, 'GET', `/api/sessions/${uid}/fork-info`);
+    assert.deepEqual([info.status, info.json().canFork], [200, true], info.body);
+    const fork = await http(hub, 'POST', `/api/sessions/${uid}/fork`, { body: { name: 'a copy' } });
+    assert.equal(fork.status, 201, fork.body);
+    const copy = await mine(fork.json().uid);
+    assert.equal(copy.id, fork.json().id, 'the answer names its window');
+    assert.deepEqual([copy.host.name, copy.space, copy.supervision.managedBy, copy.fork.parentUid], ['far', 'Alpha', chief.uid, uid]);
+    assert.ok(git(farProject, 'worktree', 'list').includes(fork.json().branch), 'its worktree is on that machine');
+    await feedHas(hub, copy.uid, 'forty one');
+
+    await http(hub, 'POST', `/api/sessions/${uid}/pin`, { body: { pinned: true } });
+    const again = await http(hub, 'POST', `/api/sessions/${uid}/relaunch`, { body: { effort: 'high' } });
+    assert.equal(again.status, 200, again.body);
+    const back = await mine(again.json().uid);
+    assert.deepEqual([back.id, back.pinned, back.space, back.supervision.managedBy, back.launchEffort], [again.json().id, true, 'Alpha', chief.uid, 'high']);
+    assert.equal((await state(hub)).history.some((h: any) => h.ref === uid), false, 'one session, not itself and an ended one');
+    await feedHas(hub, back.uid, 'forty one');
+
+    // A Chief started again keeps its workers.
+    // (Not while it's hearing that one of them is done.)
+    const chief2 = await until(async () => (await http(hub, 'POST', `/api/sessions/${chief.uid}/relaunch`, { body: {} })).json().uid, 20_000, 'the Chief idle, and started again');
+    await mine(chief2);
+    assert.equal((await windowOf(hub, back.uid)).supervision.managedBy, chief2);
+
+    const plan = await http(hub, 'POST', `/api/portable/conversations/${back.uid}/preview`, { body: { to: 'claude' } });
+    assert.equal(plan.status, 200, plan.body);
+    const on = await http(hub, 'POST', `/api/portable/conversations/${back.uid}/continue`, { body: { to: 'claude' } });
+    assert.equal(on.status, 201, on.body);
+    const op = on.json().operation;
+    const child = await mine(op.childUid);
+    assert.deepEqual([child.host.name, child.agent, child.space, child.supervision.managedBy], ['far', 'claude', 'Alpha', chief2]);
+    await until(async () => (await http(hub, 'GET', `/api/portable/operations/${op.id}`)).json().state === 'linked', 20_000, 'handed over');
+    assert.equal((await http(hub, 'GET', `/api/portable/conversations/${child.uid}/lineage`)).json().edges.length >= 1, true);
+
+    assert.equal((await started(hub)).length, 0, 'nothing of it runs on the hub');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a session’s rights over one there hold for what it makes of it', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, project } = house;
+    const other = await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project } });
+    const { uid } = await farAgent(house);
+    const asOther = await identityOf(hub, other.json().uid);
+    for (const path of [`/api/sessions/${uid}/fork`, `/api/sessions/${uid}/relaunch`, `/api/portable/conversations/${uid}/continue`, `/api/sessions/${uid}/terminal`, `/api/sessions/${uid}/recovery`, `/api/sessions/${uid}/snapshots/1/restore`]) {
+      const r = await http(hub, 'POST', path, { body: { to: 'codex' }, headers: asOther });
+      assert.equal(r.status, 403, `${path}: ${r.body}`);
+    }
+    assert.equal((await http(hub, 'GET', '/api/state')).json().windows.filter((w: any) => w.host?.id === farId && w.session !== '_harness').length, 1);
   } finally {
     await house.close();
   }

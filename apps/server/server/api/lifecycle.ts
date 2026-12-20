@@ -17,7 +17,7 @@ import type { AttachedTerminals } from '../attachedTerminal.ts';
 import type { Config, Preset } from '../config.ts';
 import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
-import { decision } from '../hosts/decision.ts';
+import { decision, namedByHub } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { Moves } from '../hosts/move.ts';
 import type { Places } from '../hosts/places.ts';
@@ -303,7 +303,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = body.requestId === undefined ? null : str(body.requestId, 'requestId', 64);
       if (requestId !== null && !/^[\w-]{8,64}$/.test(requestId)) throw new HttpError(400, 'invalid requestId');
       // From this host's hub: it named the session, and has decided about its Space and supervision.
-      const named = decision.getStore() && typeof body.uid === 'string' && /^[\w-]{1,40}$/.test(body.uid) ? body.uid : null;
+      const named = namedByHub(body).uid ?? null;
       const log: Log = (event, detail) => audit(req, event, detail);
       // Yours only: where an agent starts its workers says nothing about where you work.
       const started = async (out: Record<string, unknown>) => {
@@ -345,6 +345,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         model: opt('model', 80),
         effort: opt('effort', 20),
         mode,
+        ...namedByHub(body),
       });
       audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
       return send(res, 201, out);
