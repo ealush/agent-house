@@ -1,6 +1,7 @@
 // What a joined host does for its hub (docs/spec/20-one-house.md, HSE-3), by name. Most of it
 // is this ah's own routes, asked over loopback for one of its own sessions: the same code, the
 // same checks and the same guardrails as a request made here. The hub has no other way in.
+import { createReadStream } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -20,7 +21,7 @@ import type { End } from './move.ts';
 import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
-import { drawn, fromResponse } from './pipe.ts';
+import { drawn, fromResponse, pour } from './pipe.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { HostError } from './store.ts';
@@ -40,6 +41,8 @@ export type ExecuteDeps = {
   shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   /** What its processes listen on there, less this ah's own; null when it isn't running. */
   listensOn: (uid: string) => Promise<Listener[] | null>;
+  /** A file a session here is giving the hub, by the name it was offered under. */
+  offered: (offer: string) => string | null;
   /** Through these conversations; with `lineage`, only those of it. */
   search: (params: SearchParams, lineage: string | null) => Promise<SearchResponse>;
   /** The ref of that session's subagent with this id; null when it has none. */
@@ -350,6 +353,11 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         if (r.stream === 'in') return stream(a.stream, (ws) => take(path, typeof a.size === 'number' ? a.size : null, ws));
         const range = typeof a.range === 'string' ? a.range.slice(0, 100) : null;
         return stream(a.stream, async (ws, gone) => fromResponse(await ask('GET', path, null, { actor: null, mode: 'control' }, gone, range ? { range } : {}), ws));
+      }
+      if (a.kind === 'offer') {
+        const file = typeof a.offer === 'string' ? d.offered(a.offer) : null;
+        if (!file) throw new HostError(404, 'no such file was offered', 'not_found');
+        return stream(a.stream, async (ws) => (await pour(createReadStream(file), ws), ws.close(1000)));
       }
       if (a.kind === 'port') {
         const { id } = known(a.uid);

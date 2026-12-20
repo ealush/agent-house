@@ -4,7 +4,7 @@
 // order); the host does. Nothing here reads a path, a window or a transcript of this machine.
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Duplex } from 'node:stream';
+import type { Duplex, Readable } from 'node:stream';
 import { createWebSocketStream, type WebSocket } from 'ws';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
@@ -17,7 +17,7 @@ import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
 import { ALIAS_BASE, aliasOf, asked, hostRoute, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
-import { deliver, joinSockets, toResponse } from './pipe.ts';
+import { deliver, drawn, joinSockets, toResponse } from './pipe.ts';
 import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
@@ -742,6 +742,15 @@ export class Elsewhere {
     } finally {
       untrack();
     }
+  }
+
+  /** A file that session handed to its own ah for this one (main.ts, artifactToHub), as it arrives. */
+  async file(uid: string, offer: string): Promise<Readable> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const got = await this.d.links.stream(rec.hostId!, { kind: 'offer', offer });
+    if ('refused' in got) throw refusal(got.refused);
+    return drawn(got.ws);
   }
 
   /** The sessions in those folders, by their windows' numbers here. One that isn't known here has none. */

@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { expandHome, loadConfig } from '../server/config.ts';
+import { expandHome, isExecutableOnPath, loadConfig } from '../server/config.ts';
 import { permissionLevelOf, resolvePermissionMode } from '../server/launch.ts';
 import { buildChiefBrief } from '../server/supervision.ts';
 import { statusWord } from '../web/status.ts';
@@ -623,7 +623,13 @@ export async function run(cmd, args) {
       if (!hub || !code) fail('usage: ah join <hub address> <pairing code> [--name N] [--root DIR]…');
       const { joinHouse } = await import('../server/hosts/joined.ts');
       const joined = await joinHouse({ hub, code, name, roots: roots.length ? roots : config.projectRoots.map((r) => resolve(expandHome(r))), stateDir: STATE }).catch((e) => fail(e.message));
-      return console.log(`joined ${joined.hub} as ${joined.name}. Sessions from it may start in:\n${joined.roots.map((r) => `  ${r}`).join('\n')}\nStart it with \`ah serve\` (or restart it).`);
+      const { hooksStatus } = await import('../server/hooks.ts');
+      const hooked = hooksStatus();
+      const todo = [
+        ...(isExecutableOnPath('ah', process.env.PATH ?? '') ? [] : ['No `ah` on your PATH: agents here can use it only through their ah tools, not in a shell. `pnpm link --global` in its checkout puts it there.']),
+        ...((hooked.claude.wired || !isExecutableOnPath('claude', process.env.PATH ?? '')) && (hooked.codex.wired || !isExecutableOnPath('codex', process.env.PATH ?? '')) ? [] : ['Agents here don\'t tell ah when they start and stop, so it reads that off their screens, later and less exactly. `ah hooks install` on this machine has them tell it.']),
+      ];
+      return console.log(`joined ${joined.hub} as ${joined.name}. Sessions from it may start in:\n${joined.roots.map((r) => `  ${r}`).join('\n')}\nStart it with \`ah serve\` (or restart it).${todo.map((t) => `\n\n${t}`).join('')}`);
     }
     case 'whoami': {
       const json = flag(args, '--json');
@@ -2461,17 +2467,12 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           const src = args.shift() || fail('usage: ah space artifacts add <file> [space] [--name <as>] [--json]');
           const asName = opt(args, '--name', undefined);
           const name = args.shift() || (await mySpace());
-          const ctx = await call('GET', `/api/spaces/${encodeURIComponent(name)}/context`);
           const baseName = asName || src.split('/').pop();
           if (!baseName || baseName.includes('/') || baseName.includes('..') || baseName.startsWith('.')) {
             fail('invalid artifact filename');
           }
-          const destDir = ctx.artifactsDir;
-          await call('POST', '/api/fs/mkdir', { path: destDir }, { throwOnError: true }).catch(() => {});
-          const dest = `${destDir.replace(/\/+$/, '')}/${baseName}`;
           const content = readFileSync(src);
-          const u = new URL(apiPath('/api/fs/upload'), BASE);
-          u.searchParams.set('dir', destDir);
+          const u = new URL(apiPath(`/api/spaces/${encodeURIComponent(name)}/artifacts`), BASE);
           u.searchParams.set('name', baseName);
           const selfUid = currentSessionUid();
           const selfToken = currentSessionToken();
@@ -2489,9 +2490,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
             body: content,
           });
           if (!upRes.ok) fail(`upload failed (${upRes.status}): ${await upRes.text()}`);
-          // Refresh Space context snapshot so the new artifact appears immediately.
-          const refreshed = await call('GET', `/api/spaces/${encodeURIComponent(name)}/context`).catch(() => null);
-          const item = refreshed?.artifacts?.find((a) => a.name === baseName) ?? { name: baseName, path: dest, bytes: content.length };
+          const item = await upRes.json();
           if (json) return console.log(JSON.stringify(item, null, 2));
           console.log(`artifact saved → ${item.path} (${item.bytes} B)`);
           return;

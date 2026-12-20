@@ -127,11 +127,11 @@ const withEnv = async <T>(env: Record<string, string>, fn: () => Promise<T>): Pr
 };
 
 /** `ah join`, as a person runs it on the machine in `dir`. */
-export function joinCli(dir: string, args: string[]) {
+export function joinCli(dir: string, args: string[], o: { PATH?: string; command?: string } = {}) {
   mkdirSync(join(dir, 'home'), { recursive: true });
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(dir, 'home'), XDG_CONFIG_HOME: join(dir, 'config'), XDG_STATE_HOME: join(dir, 'state') };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(dir, 'home'), XDG_CONFIG_HOME: join(dir, 'config'), XDG_STATE_HOME: join(dir, 'state'), ...(o.PATH ? { PATH: o.PATH } : {}) };
   for (const k of Object.keys(env)) if (/^(AH_|TMUX)/.test(k)) delete env[k];
-  return run(process.execPath, [CLI, 'join', ...args], { env }).then((r) => ({ ok: true, out: r.stdout + r.stderr }), (e) => ({ ok: false, out: `${e.stdout}${e.stderr}` }));
+  return run(process.execPath, [CLI, o.command ?? 'join', ...args], { env }).then((r) => ({ ok: true, out: r.stdout + r.stderr }), (e) => ({ ok: false, out: `${e.stdout}${e.stderr}` }));
 }
 
 /** `ah`, as you run it on that machine: its words, or a line for a shell. */

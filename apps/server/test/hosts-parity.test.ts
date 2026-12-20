@@ -9,7 +9,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
-import { identityOf, startHouse, started, state, terminal, windowOf } from './hosts-bed.ts';
+import { ahAs, identityOf, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
 
@@ -604,6 +604,45 @@ test('sessions cut off there are said, restored and dismissed from the hub', asy
     assert.deepEqual([gone.status, gone.json().dismissed], [200, 1], gone.body);
     const after = await until(async () => { const s = await state(hub); return s.interruptions.count === 0 && s; }, 10_000, 'none left');
     assert.ok(after.history.some((h: any) => h.ref === b.uid && !h.interrupted), 'it’s an ended session now');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a session there adds a file to its Space, and it’s kept by the hub', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farProject, wire } = house;
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Beta' } });
+    const { uid } = await farAgent(house, 'claude', { space: 'Alpha' });
+    const video = randomBytes(3_000_000);
+    // Outside what that machine's ah serves: the agent can read it, and that's whose file it is.
+    const file = join(far.dir, 'before-after.mp4');
+    writeFileSync(file, video);
+    const out = await ahAs(far, uid, ['space', 'artifacts', 'add', file, 'Alpha', '--json']);
+    assert.ok(out.ok, out.err);
+    const item = JSON.parse(out.out);
+    assert.deepEqual([item.name, item.bytes, item.path.startsWith(hub.dir)], ['before-after.mp4', video.length, true], out.out);
+    const viaTool = await tool(far, uid, 'space_artifacts', { action: 'add', filePath: file, space: 'Alpha', name: 'again.mp4' });
+    assert.equal(viaTool.error, false, viaTool.text);
+    assert.deepEqual(JSON.parse((await ahAs(far, uid, ['space', 'artifacts', 'Alpha', '--json'])).out).artifacts.map((a: any) => a.name).sort(), ['again.mp4', 'before-after.mp4']);
+    const uploads = join(far.dir, 'cache', 'ah', 'uploads');
+    assert.deepEqual(existsSync(uploads) ? readdirSync(uploads) : [], [], 'nothing of it is left behind there');
+
+    // Only what it sends: not a file it names, of either machine.
+    const as = await identityOf(far, uid);
+    const take = (ah: Ah, offer: string, headers: Record<string, string>, name = 'x.txt') => raw(ah, 'POST', `/api/spaces/Alpha/artifacts?${new URLSearchParams({ name, offer })}`, { body: Buffer.from('mine'), headers });
+    const added = await take(far, '/etc/passwd', as);
+    assert.equal(readFileSync(JSON.parse(String(added.bytes)).path, 'utf8'), 'mine', 'the body is what’s added, whatever it names');
+    assert.equal((await take(hub, '/etc/passwd', {})).status, 400);
+    for (const name of ['../x', '.hidden', 'a/b', '']) assert.equal((await take(far, '', as, name)).status, 400, name);
+
+    // It plays from the hub with that machine asleep.
+    wire.cut();
+    const played = await raw(hub, 'GET', `/api/fs/media?${new URLSearchParams({ path: item.path })}`, { headers: { range: 'bytes=0-99' } });
+    assert.equal(played.status, 206, String(played.bytes));
+    assert.ok(played.bytes.equals(video.subarray(0, 100)));
   } finally {
     await house.close();
   }

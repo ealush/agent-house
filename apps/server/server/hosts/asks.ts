@@ -20,6 +20,8 @@ const CALLS: ReadonlyArray<[string, RegExp]> = [
   ['PUT', new RegExp(`^/api/spaces/${ID}/memory/${ID}$`)],
   ['DELETE', new RegExp(`^/api/spaces/${ID}/memory/${ID}$`)],
   ['POST', new RegExp(`^/api/spaces/${ID}/knowledge/promote$`)],
+  // The file itself is fetched by the hub, which is told what it's `offer`ed as (main.ts).
+  ['POST', new RegExp(`^/api/spaces/${ID}/artifacts$`)],
   ['GET', new RegExp(`^/api/notes(?:/${ID})?$`)],
   ['PUT', new RegExp(`^/api/notes/${ID}$`)],
   ['GET', new RegExp(`^/api/fleet/(?:tasks|mailbox)(?:/${ID})?$`)],

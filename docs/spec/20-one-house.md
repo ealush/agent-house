@@ -16,7 +16,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-3 Run on | explicit placement; open, answer, stop a session there | built |
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
-| HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
+| HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | artifacts built; conversations while a host is away aren't |
 | HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native, less Settings → Hosts |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
 | HSE-9 Parity | what a session here can do, one on another machine can | built |
@@ -102,7 +102,8 @@ and is described as that.
   error to the agent; it's never done as you, nor by the joined host in the hub's place.
 - What may be asked (`server/hosts/asks.ts`): the state and its events, sessions (read, message,
   answer, stop, rename, start, end), Spaces and their memory, notes, tasks, mail and scheduled
-  work. Not sign-ins, hosts, settings, files, updates or the companion terminal.
+  work. Not sign-ins, hosts, settings, files (but for a Space's artifacts, which it adds), updates or
+  the companion terminal.
 - A shell is a command line: a session can't start one on another machine, or type into one there,
   now or on a schedule, whichever machine it's on, the hub included. Nor can it open a terminal on
   another machine, whatever runs in it. You can do all of it.
@@ -118,7 +119,8 @@ and is described as that.
   task or a session is made once. A hub that isn't back within half a minute, or restarted
   meanwhile, is `host_lost`: it may have been done.
 - A Space's files are on the hub. A session elsewhere reads its preferences and memory through
-  `ah space context`; adding an artifact from there is HSE-6.
+  `ah space context`, and adds artifacts with `ah space artifacts add` and its tool: the file goes to
+  its own ah, the hub fetches it from there, and from then on it's the hub's, with that machine asleep.
 - This is runner protocol 2. With an older ah on one side, sessions there are used as in HSE-3,
   what they ask is refused, and a Chief there isn't started.
 
