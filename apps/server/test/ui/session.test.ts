@@ -332,6 +332,43 @@ test('desktop: output arriving while you read above tints Latest and says so', {
   await ctx.close();
 });
 
+test('desktop: the wheel scrolls the feed with the pointer on Latest, also when output brings it back under it', { skip, timeout: 60_000 }, async () => {
+  const uid = await quiet();
+  const { ctx, page, errors } = await open(desktop, uid);
+  const scroller = page.locator('.gui-scroll');
+  const end = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const latest = page.getByRole('button', { name: /^Jump to the newest message/ });
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -600);
+  await latest.waitFor({ timeout: 5000 });
+  await until(async () => (await end()) > 590, 5000, 'scrolled up');
+  await latest.hover();
+  const was = await end();
+  await page.mouse.wheel(0, -300);
+  await until(async () => Math.abs((await end()) - was - 300) < 4, 5000, 'up by the wheel');
+  await page.mouse.wheel(0, 200);
+  await until(async () => Math.abs((await end()) - was - 100) < 4, 5000, 'and down');
+  // Pressed, and gone near the end; more output than fits under it brings it back under the pointer.
+  await scroller.evaluate((el) => {
+    new MutationObserver((_, seen) => {
+      if (document.querySelector('.gui-latest')) return;
+      seen.disconnect();
+      [...el.querySelectorAll<HTMLElement>('.gui-feed > .msg')].at(-1)!.style.paddingBottom = '4000px';
+    }).observe(el.parentElement!, { childList: true });
+  });
+  await latest.click();
+  await scroller.evaluate((el) => new Promise<void>((done) => {
+    const look = () => (el.scrollHeight > 4000 && document.querySelector('.gui-latest') ? done() : requestAnimationFrame(look));
+    look();
+  }));
+  await page.mouse.wheel(0, -600);
+  await page.waitForTimeout(700);
+  assert.ok((await end()) > 500, `your scroll went through (${Math.round(await end())} px off the end)`);
+  await latest.waitFor({ timeout: 2000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: your scroll up goes through while output keeps arriving', { skip, timeout: 60_000 }, async () => {
   const uid = await quiet();
   const { ctx, page, errors } = await open(desktop, uid);
