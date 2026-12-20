@@ -68,8 +68,13 @@ async function open(options: BrowserContextOptions) {
 test('desktop: over a line of code, its own buttons stay clear of Quote and React', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   const sh = page.locator('.code-snippet', { has: page.locator('code.language-sh') });
-  await sh.hover();
-  await page.locator('.block-acts').waitFor();
+  // A scroll puts the buttons away until the pointer moves again, and the conversation still settles
+  // into place as it opens: moved again, as a hand would.
+  await until(async () => {
+    await page.mouse.move(0, 0);
+    await sh.hover();
+    return page.locator('.block-acts').waitFor({ timeout: 1000 }).then(() => true, () => false);
+  }, 20_000, 'the block’s buttons');
   // What a press in the middle of each button lands on.
   const pressed = (button: import('playwright-core').Locator) =>
     button.evaluate((el) => {

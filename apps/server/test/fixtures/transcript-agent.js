@@ -1,9 +1,17 @@
 // A stand-in agent that writes a Claude Code-shaped transcript, so the GUI feed can be
 // tested end to end without an installed AI CLI. Each line typed into it becomes a
 // user turn and a reply with a tool call, its result, and a generative-UI widget.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+
+// With a file named, still starting until it's there, and drawing: one that draws nothing for
+// `idleAfter` seconds is taken to be up.
+const go = process.argv[2];
+while (go && !existsSync(go)) {
+  process.stdout.write('.');
+  await new Promise((r) => setTimeout(r, 50));
+}
 
 const id = randomUUID();
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));

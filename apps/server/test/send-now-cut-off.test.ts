@@ -21,7 +21,8 @@ test('a follow-up whose turn a Send Now stops before its answer goes in again af
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
     assert.equal(created.status, 201, created.body);
     const { id, uid } = created.json();
-    await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.harnessId, 15000, 'transcript adopted');
+    // Idle too: its conversation can be known while it still counts as working, and the first message would wait.
+    await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid); return w?.harnessId && ['idle', 'attention'].includes(w.status); }, 15000, 'transcript adopted, idle');
     const received = () => ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id).match(/RECEIVED:.*/g) ?? [];
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW long' } })).json().outcome, 'delivered');
     await until(() => received().includes('RECEIVED:SLOW long'), 10000, 'the long turn started');
