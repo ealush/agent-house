@@ -19,10 +19,14 @@ const STREAM_MS = 10_000;
 type Link = {
   ws: WebSocket;
   generation: number;
-  calls: Map<string, { done: (r: Result) => void; lost: () => void }>;
+  calls: Map<string, { done: (r: Result) => void; lost: () => void; answered?: boolean }>;
   /** Sockets it was asked for and hasn't opened yet, by id. */
   awaited: Map<string, (ws: WebSocket | null) => void>;
   streams: Set<WebSocket>;
+  /** What it said it runs, not looked at yet: a later word replaces it, so a flood of them is one. */
+  unread: { frame: Record<string, unknown> } | null;
+  /** It has said what it runs, on this connection. */
+  told: boolean;
 };
 
 export type HostView = {
@@ -50,8 +54,8 @@ export class HostLinks {
   /** Told when a host comes, goes or changes. */
   changed: () => void = () => {};
   /** What a host says it runs. Later frames wait for it. */
-  inventory: (hostId: string, said: Inventory) => Promise<void> = async () => {};
-  /** A host is connected: what was left open with it can be settled. */
+  inventory: (hostId: string, said: Inventory, current: () => boolean) => Promise<void> = async () => {};
+  /** A host is connected and has said what it runs: what was left open with it can be settled. */
   connected: (hostId: string) => void = () => {};
 
   constructor(store: HostStore) {
@@ -116,7 +120,7 @@ export class HostLinks {
     if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
     const prior = this.links.get(host.id);
     if (prior && prior.generation > generation) return ws.close(CLOSE.replaced, 'replaced');
-    const link: Link = { ws, generation, calls: new Map(), awaited: new Map(), streams: new Set() };
+    const link: Link = { ws, generation, calls: new Map(), awaited: new Map(), streams: new Set(), unread: null, told: false };
     let turn = Promise.resolve();
     this.links.set(host.id, link);
     this.problems.delete(host.id);
@@ -139,7 +143,25 @@ export class HostLinks {
       if (binary || this.links.get(host.id) !== link) return;
       const f = parseFrame(raw.toString());
       // In order: an answer that says a session started comes after the state that shows it.
-      turn = turn.then(() => this.take(host.id, link, f)).catch((err) => console.error(`host ${host.name}:`, err));
+      const then = (read: () => Promise<void> | void) => (turn = turn.then(read).catch((err) => console.error(`host ${host.name}:`, err)));
+      if (f?.t === 'state') {
+        if (link.unread) return void (link.unread.frame = f);
+        const unread = (link.unread = { frame: f as Record<string, unknown> });
+        then(() => {
+          if (link.unread === unread) link.unread = null;
+          return this.hear(host.id, link, unread.frame);
+        });
+        return;
+      }
+      const result = f?.t === 'result' ? parseResult(f) : null;
+      if (result) {
+        // Once: a repeat would keep its place in line too, and what's said between them.
+        const call = link.calls.get(result.id);
+        if (!call || call.answered) return;
+        call.answered = true;
+        link.unread = null;
+        then(() => this.take(link, result));
+      }
     });
     ws.on('close', () => {
       clearInterval(ping);
@@ -152,18 +174,21 @@ export class HostLinks {
     this.tell(link, { t: 'welcome', protocol, hostId: host.id, generation, pingMs: PING_MS });
     console.log(`host ${host.name}: connected (connection ${generation})`);
     this.changed();
-    this.connected(host.id);
   }
 
-  private async take(hostId: string, link: Link, f: ({ t: string } & Record<string, unknown>) | null): Promise<void> {
-    if (this.links.get(hostId) !== link) return;
-    const said = parseInventory(f);
-    if (said) return await this.inventory(hostId, said);
-    const result = f?.t === 'result' ? parseResult(f) : null;
-    if (!result) return;
-    const call = link.calls.get(result.id);
-    link.calls.delete(result.id);
-    call?.done(result);
+  private async hear(hostId: string, link: Link, f: Record<string, unknown>): Promise<void> {
+    const said = this.links.get(hostId) === link ? parseInventory(f) : null;
+    if (!said) return;
+    await this.inventory(hostId, said, () => this.links.get(hostId) === link);
+    if (link.told || this.links.get(hostId) !== link) return;
+    link.told = true;
+    this.connected(hostId);
+  }
+
+  private take(link: Link, r: Result): void {
+    const call = link.calls.get(r.id);
+    link.calls.delete(r.id);
+    call?.done(r);
   }
 
   private tell(link: Link, frame: ToRunner): void {
@@ -221,8 +246,10 @@ export class HostLinks {
     if (!link) throw new HostError(503, `${this.store.get(id)?.name ?? 'that host'} is unavailable`, 'host_unavailable');
     const stream = randomUUID();
     let timer: NodeJS.Timeout | undefined;
+    // Opened, and nobody's yet: the host may open it and then say it couldn't, or say nothing.
+    let spare: WebSocket | null = null;
     const opened = new Promise<WebSocket | null>((resolve) => {
-      link.awaited.set(stream, resolve);
+      link.awaited.set(stream, (ws) => resolve((spare = ws)));
       timer = setTimeout(() => resolve(null), STREAM_MS);
     });
     try {
@@ -230,15 +257,18 @@ export class HostLinks {
       if (said.status !== 200) return { refused: said };
       const ws = await opened;
       if (!ws) throw new HostError(504, `${this.store.get(id)?.name} didn't open the connection`, 'host_lost');
+      spare = null;
       return { ws };
     } finally {
+      (spare as WebSocket | null)?.terminate();
       clearTimeout(timer);
       link.awaited.delete(stream);
     }
   }
 
   /** A socket a host opened: only one it was just asked for, on its current connection. */
-  acceptStream(ws: WebSocket, host: HostRow, stream: string): void {
+  acceptStream(ws: WebSocket, host: HostRow, stream: string, holds: () => boolean): void {
+    if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
     const link = this.links.get(host.id);
     const awaited = link?.awaited.get(stream);
     if (!link || !awaited) return ws.close(CLOSE.replaced, 'not asked for');

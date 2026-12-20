@@ -15,11 +15,11 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; mend: () => void; close: () => Promise<void> };
 
 /** A fixed address for a hub whose port changes as it restarts. */
 export async function relay(target: number): Promise<Relay> {
-  let state: 'open' | 'cut' | 'frozen' = 'open';
+  let state: 'open' | 'cut' | 'frozen' | 'muted' = 'open';
   const pairs = new Set<[Socket, Socket]>();
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
@@ -32,6 +32,7 @@ export async function relay(target: number): Promise<Relay> {
       from.pipe(to);
     }
     if (state === 'frozen') for (const s of pair) s.pause();
+    if (state === 'muted') a.pause();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
@@ -45,9 +46,13 @@ export async function relay(target: number): Promise<Relay> {
       state = 'frozen';
       for (const pair of pairs) for (const s of pair) s.pause();
     },
+    mute: () => {
+      state = 'muted';
+      for (const [a] of pairs) a.pause();
+    },
     mend: () => {
       // What was held while frozen is dropped with its connection, as a network does.
-      if (state === 'frozen') for (const [a, b] of pairs) (a.destroy(), b.destroy());
+      if (state === 'frozen' || state === 'muted') for (const [a, b] of pairs) (a.destroy(), b.destroy());
       state = 'open';
     },
     close: () =>
@@ -91,12 +96,16 @@ export async function pairCode(hub: Ah): Promise<string> {
 export const executionHosts = async (hub: Ah): Promise<any[]> => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().executionHosts ?? [];
 export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(hub)).find((h) => h.name === name);
 
-/** `pingMs`: only where a test freezes a host or its link. Otherwise the real heartbeat, which a busy machine doesn't miss. */
-export async function startHouse({ agents = [], pingMs }: { agents?: unknown[]; pingMs?: number } = {}): Promise<House> {
+/**
+ * `pingMs`: only where a test freezes a host or its link. Otherwise the real heartbeat, which a busy machine doesn't miss.
+ * `farTmux: false`: the far host has no tmux server until a session starts there, nor after its last one, as a real machine.
+ * `auth`: the hub's clients sign in.
+ */
+export async function startHouse({ agents = [], pingMs, farTmux, auth = false }: { agents?: unknown[]; pingMs?: number; farTmux?: boolean; auth?: boolean } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
-  const common = { auth: { mode: 'off' }, idleAfter: 1 };
-  const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, presets: [...fakePresets(d.bin), ...agents] }, d.dir));
+  const common = { idleAfter: 1 };
+  const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...fakePresets(d.bin), ...agents] }, d.dir, d === b ? { tmux: farTmux } : {}));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
   const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);

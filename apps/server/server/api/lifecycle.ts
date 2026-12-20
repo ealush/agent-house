@@ -77,7 +77,10 @@ function placementOf(body: Record<string, unknown>): string | null {
   if (typeof p !== 'object' || Array.isArray(p)) throw new HttpError(400, 'placement must be an object');
   const { hostId, ...others } = p as Record<string, unknown>;
   if (Object.keys(others).length) throw new HttpError(400, `placement.${Object.keys(others)[0]} isn't supported yet`, 'placement_unsupported');
-  return str(hostId, 'placement.hostId', 64);
+  const id = str(hostId, 'placement.hostId', 64).trim();
+  // Nowhere in particular isn't "here".
+  if (!id) throw new HttpError(400, 'placement.hostId required');
+  return id;
 }
 
 export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {

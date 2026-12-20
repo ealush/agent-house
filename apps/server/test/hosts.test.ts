@@ -311,14 +311,15 @@ test('Run on: an answer lost, both ends restarted, the host asleep — one sessi
   try {
     const { farId, farProject, wire } = house;
     const body = { preset: 'shell', cwd: farProject, label: 'lost', placement: { hostId: farId }, requestId: 'lost-answer-1' };
-    // The connection goes between the start and its answer: the far host has the window, the hub no answer.
+    // The far host gets the question and starts it; its answer never comes.
+    wire.mute();
     const asked = http(house.hub, 'POST', '/api/windows', { body });
     await until(async () => house.far.tmux('list-windows', '-a').trim().split('\n').length > 1, 10_000, 'started there');
-    wire.cut();
     const lost = await asked;
-    // Either it got through just before the cut, or it's uncertain; never a second start.
-    if (lost.status !== 201) assert.deepEqual([lost.status, lost.json().code], [504, 'launch_uncertain']);
-    if (lost.status !== 201) assert.equal((await http(house.hub, 'POST', '/api/windows', { body })).json().code, 'launch_uncertain', 'asked again while it’s away');
+    assert.deepEqual([lost.status, lost.json().code], [504, 'launch_uncertain']);
+    wire.cut();
+    await until(async () => !(await hostNamed(house.hub, 'far')).online, 10_000, 'away');
+    assert.equal((await http(house.hub, 'POST', '/api/windows', { body })).json().code, 'launch_uncertain', 'asked again while it’s away');
     const hub = await house.restartHub();
     assert.equal((await startedOn(hub)).length, 0, 'not started on the hub');
     wire.mend();
@@ -448,5 +449,124 @@ test('Run on: a prompt there is answered from the hub, and the guardrail reads t
   } finally {
     await house.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Run on: a machine’s first session and its last, and what’s kept of it while it’s away', async () => {
+  const house = await startHouse({ farTmux: false });
+  try {
+    const { farId, farProject, wire } = house;
+    const launch = async (label: string) => {
+      const r = await http(house.hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: farProject, label, placement: { hostId: farId } } });
+      assert.equal(r.status, 201, r.body);
+      return r.json() as { id: string; uid: string };
+    };
+    // Its tmux server is started for this one: the number answered with is the one it keeps, and works at once.
+    const first = await launch('first');
+    assert.equal((await windowOf(house.hub, first.uid))?.id, first.id);
+    const t = terminal(house.hub, first.id);
+    await until(() => t.out() || t.closed() !== null, 8000, 'its terminal');
+    assert.equal(t.closed(), null);
+    // The last one ends, and its tmux server with it.
+    assert.equal((await http(house.hub, 'POST', `/api/sessions/${first.uid}/terminate`)).status, 200);
+    await until(async () => (await state(house.hub)).history.some((h: any) => h.ref === first.uid), 8000, 'over, with no tmux there to ask');
+    assert.equal(await windowOf(house.hub, first.uid), undefined);
+
+    // Started just before the machine goes away, and the hub restarts meanwhile: it isn't forgotten.
+    const second = await launch('second');
+    assert.notEqual(second.id, first.id);
+    wire.cut();
+    await until(async () => !(await hostNamed(house.hub, 'far')).online, 10_000, 'away');
+    const hub = await house.restartHub();
+    const kept = await windowOf(hub, second.uid);
+    assert.deepEqual([kept?.id, kept?.host.online], [second.id, false]);
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: what’s decided on the hub can’t be got around, there or here', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject, project } = house;
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+    const launch = async (body: Record<string, unknown>) => http(hub, 'POST', '/api/windows', { body: { cwd: farProject, placement: { hostId: farId }, ...body } });
+    const worker = (await launch({ preset: 'claude', label: 'worker', space: 'Alpha' })).json().uid as string;
+    const other = (await launch({ preset: 'claude', label: 'other', worktree: false })).json().uid as string;
+    const up = await until(async () => { const w = await windowOf(hub, worker); return w?.harnessId && w; }, 15_000, 'the worker up');
+
+    // The far ah doesn't know who supervises whom: a session there can't make it act.
+    const there = (await state(house.far)).windows.find((w: any) => w.uid === worker);
+    const pid = house.far.tmux('display-message', '-p', '-t', there.id, '#{pane_pid}').trim();
+    const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': sessionToken(pid) };
+    for (const [path, body] of [['/api/auth/signout-all', {}], [`/api/sessions/${other}/send`, { text: 'psst' }], ['/api/windows', { preset: 'claude', cwd: '/tmp', trust: true }]] as const) {
+      const r = await http(house.far, 'POST', path, { body, headers: asWorker });
+      assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
+    }
+    assert.equal((await startedOn(house.far)).length, 2);
+    // Nor can one there be made a Chief, at its start or after.
+    const chief = await http(hub, 'PUT', `/api/sessions/${worker}/supervision`, { body: { role: 'chief' } });
+    assert.deepEqual([chief.status, chief.json().code], [501, 'unsupported_on_host']);
+    assert.notEqual((await windowOf(hub, worker)).supervision?.role, 'chief');
+    // Nowhere in particular isn't here.
+    const before = (await startedOn(hub)).length;
+    assert.equal((await launch({ preset: 'shell', cwd: project, placement: { hostId: '' } })).status, 400);
+    assert.equal((await startedOn(hub)).length, before);
+
+    // It's in its Space as any other; its subagents' transcripts are there, not missing here.
+    const brief = (await http(hub, 'GET', '/api/spaces/Alpha/brief')).json();
+    assert.ok(brief.brief.includes(worker), brief.brief);
+    const child = await http(hub, 'GET', `/api/sessions/claude:${up.harnessId}:a0123456789abcdef/feed`);
+    assert.deepEqual([child.status, child.json().code], [501, 'unsupported_on_host']);
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: signed out, let in again, let go — each ends what it should at once, and clients are told', async () => {
+  const house = await startHouse({ auth: true });
+  try {
+    const { hub, farId, farProject } = house;
+    const local = { token: hub.localToken() };
+    const r = await http(hub, 'POST', '/api/windows', { ...local, body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } });
+    assert.equal(r.status, 201, r.body);
+    const { uid } = r.json();
+    await until(async () => (await http(hub, 'GET', '/api/state', local)).json().windows.find((w: any) => w.uid === uid)?.harnessId, 15_000, 'its agent up');
+    const reading = (path: string, headers: Record<string, string>) => {
+      const s = { got: '', status: 0, over: false };
+      const req = request({ host: '127.0.0.1', port: hub.port, path, headers: { host: `localhost:${hub.port}`, ...headers } }, (res) => {
+        s.status = res.statusCode!;
+        res.on('data', (d) => (s.got += d));
+        res.on('error', () => {});
+        res.on('close', () => (s.over = true));
+      });
+      req.on('error', () => (s.over = true));
+      req.end();
+      return s;
+    };
+    const cookie = await signIn(hub, 'lost phone');
+    const feed = reading(`/api/sessions/${uid}/feed/stream`, { cookie });
+    await until(() => feed.got, 8000, 'its conversation, read on the phone');
+    assert.equal(feed.over, false);
+    await http(hub, 'POST', '/api/auth/logout', { cookie });
+    await until(() => feed.over, 5000, 'signed out, it reads no more');
+
+    const events = reading('/api/events', { authorization: `Bearer ${hub.localToken()}` });
+    await until(() => events.got.includes('executionHosts'), 8000, 'the hosts, in the stream');
+    // Joined again while its ah runs: that one holds a credential that's gone, so it isn't shown as working.
+    const again = await joinCli(house.far.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(hub), '--name', 'far', '--root', join(house.far.dir, 'files')]);
+    assert.ok(again.ok, again.out);
+    assert.equal((await hostNamed(hub, 'far')).online, false);
+    await house.restartFar();
+    await until(async () => (await hostNamed(hub, 'far')).online, 10_000, 'back with the new one');
+    // Renamed and drained: so the very next answer says.
+    await http(hub, 'PATCH', `/api/hosts/${farId}`, { ...local, body: { name: 'laptop', draining: true } });
+    assert.equal((await hostNamed(hub, 'laptop'))?.draining, true);
+    // The last of them gone: a client that stays connected hears it.
+    await http(hub, 'DELETE', `/api/hosts/${farId}`, local);
+    await until(() => events.got.includes('"executionHosts":null'), 5000, 'that there are none now');
+    assert.ok(!(await executionHosts(hub)).length);
+  } finally {
+    await house.close();
   }
 });

@@ -386,11 +386,12 @@ const spaces = new SpacesService({
   stateFile: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'spaces.json'),
   fs: nodeSpaceFs,
   current: async () => {
-    const s = await core.current();
+    const s = await core.published();
     return {
       // Each in the Space it's in (Core placed it: its own choice, else its project's Space).
-      live: s.windows.map((w) => ({ space: w.space ?? null, projectPath: w.projectPath, at: w.activity })),
-      history: s.history.map((h) => ({ space: h.space ?? null, projectPath: h.cwd ? projectOf(expandHome(h.cwd)).projectPath : null, at: h.at })),
+      // (One on another host is only where it was put: its folder isn't one of these.)
+      live: s.windows.map((w) => ({ space: w.space ?? null, projectPath: w.host ? null : w.projectPath, at: w.activity })),
+      history: s.history.map((h) => ({ space: h.space ?? null, projectPath: h.cwd && !h.host ? projectOf(expandHome(h.cwd)).projectPath : null, at: h.at })),
     };
   },
   isRepo: (path) => !!repoInfo(path),
@@ -737,10 +738,11 @@ const elsewhere = new Elsewhere({
   audit,
   assertControl: (actor, uid, action) => core.assertControl(actor, uid, action),
   spaceOf: (uid) => core.spaceOf(uid),
+  subagentHere: (ref) => core.hasSubagent(ref),
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
   changed: () => core.republish(),
 });
-hostLinks.inventory = (id, said) => elsewhere.inventory(id, said);
+hostLinks.inventory = (id, said, current) => elsewhere.inventory(id, said, current);
 hostLinks.connected = (id) => void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
@@ -822,7 +824,7 @@ const { auth: authTable, routes } = apiRoutes({
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
-    const s = await core.current();
+    const s = await core.published();
     return s.windows
       .filter((w) => w.space === spaceName)
       .map((w) => ({ uid: w.uid, title: w.title, agent: w.agent, status: w.status }));
@@ -845,13 +847,24 @@ function knownActor(req: IncomingMessage): void {
   if (unreadableActor(req)) throw new HttpError(403, 'unknown session', 'invalid_session_token');
 }
 
+/**
+ * On a joined host, supervision and Spaces are the hub's and unknown here: a session of it can't be
+ * told what it may do to another, so it changes nothing until it can ask the hub (HSE-4).
+ */
+function notFromHere(req: IncomingMessage): void {
+  if (joined && actorUid(req) && req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(501, "a session on a joined host can't use ah from there yet", 'unsupported_on_host');
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
   if (path.startsWith('/api/auth/')) {
     const hit = match(authTable, method, path);
-    if (caller && !hit?.route.public) knownActor(req);
+    if (caller && !hit?.route.public) {
+      knownActor(req);
+      notFromHere(req);
+    }
     if (hit && (hit.route.public || caller)) return await hit.route.run({ req, res, url, m: hit.m, caller });
     if (!caller) throw new HttpError(401, 'sign in required');
     throw new HttpError(404, 'not found');
@@ -863,8 +876,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
   // Verify per-session launch secret whenever a request claims a launched session identity.
   core.verifyActorToken(actorUid(req), actorToken(req));
+  notFromHere(req);
   // A session on another host of this House: asked of that host.
-  if (await elsewhere.handle(req, res, url, path)) return;
+  if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn))) return;
   return await dispatch(req, res, url, path, caller);
 }
 
@@ -1202,6 +1216,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   // Enforce supervision on terminal WebSocket upgrades when a session identity is present.
   if (unreadableActor(req)) return reject('403 Forbidden');
   const wsActor = actorUid(req);
+  if (joined && wsActor) return reject('403 Forbidden');
   if (wsActor && !peer) {
     try {
       core.verifyActorToken(wsActor, actorToken(req));
@@ -1351,7 +1366,8 @@ const runner: Runner | null = joined
         agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
         roots: joined.roots.map(shortPath),
       }),
-      connected: () => void tellHub().catch((err) => console.error('hub:', err)),
+      connected: () => void tellHubNow().catch((err) => console.error('hub:', err)),
+      sayState: tellHubNow,
       ops: operations({
         local: () => ({ origin: `http://127.0.0.1:${ahPort()}`, headers: { authorization: `Bearer ${auth.localToken}`, 'x-ah-hub-call': HUB_CALL } }),
         roots: joined.roots,
@@ -1374,11 +1390,34 @@ async function tmuxEpoch(): Promise<string> {
   return (await t.tmux('display-message', '-p', '#{pid}-#{start_time}')).trim();
 }
 
-/** What runs here, to the hub this machine joined. */
-async function tellHub(state?: State): Promise<void> {
+let telling = Promise.resolve();
+let toTell: State | null = null;
+
+/**
+ * A pass's state, to the hub this machine joined. One at a time, so an older pass is never said
+ * after a newer one; only the latest, when several wait.
+ */
+function tellHub(state: State): void {
   if (!runner?.connected) return;
-  const { windows } = state ?? (await core.tick());
-  runner.tellState({ epoch: await tmuxEpoch(), windows, starting: core.registry.all().filter((r) => r.lifecycle === 'starting').map((r) => r.id) });
+  const waiting = toTell !== null;
+  toTell = state;
+  if (waiting) return;
+  telling = telling.then(async () => {
+    const { windows } = toTell!;
+    toTell = null;
+    const listed = new Set(windows.map((w) => w.uid));
+    // As of that pass: one that came up since is still on its way, not gone.
+    const starting = core.registry.all().filter((r) => r.lifecycle === 'starting' || (r.lifecycle === 'live' && !listed.has(r.id))).map((r) => r.id);
+    // With no tmux server there are no windows, and no numbers to tell apart.
+    const epoch = windows.length ? await tmuxEpoch() : '';
+    runner.tellState({ epoch, windows, starting });
+  }).catch((err) => console.error('hub:', err));
+}
+
+/** What runs here as of now, said before this resolves. (A pass tells the hub itself.) */
+async function tellHubNow(): Promise<void> {
+  await core.tick();
+  await telling;
 }
 if (runner) core.afterTick.add((state) => tellHub(state));
 
@@ -1402,6 +1441,7 @@ async function shutdown(sig: string) {
   // Unpublish preview ports; a crash leaves them for removeStaleMappings at the next start.
   await Promise.race([previews.stopAll(), new Promise((r) => setTimeout(r, 3000))]);
   const drain = (async () => {
+    await elsewhere.settled();
     core.registry.flush();
     await core.registry.settled();
     // A tick that was already in flight may have dirtied the registry after

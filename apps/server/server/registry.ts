@@ -239,6 +239,15 @@ export class Registry {
   }
 
   /**
+   * The session a reference names: a uid on any host, or `harness:harnessId` among this
+   * machine's. One elsewhere is only ever named by its uid: what its host says its conversation
+   * is called must not take over a conversation here.
+   */
+  uidOf(ref: string): string | null {
+    return this.records.has(ref) ? ref : uidOfRef(this.all(), ref);
+  }
+
+  /**
    * The sessions of this machine. What reads a session's folder, window or transcript asks for
    * these: the same path on another host is another folder.
    */
@@ -301,7 +310,7 @@ export class Registry {
    * (Space, supervision, order, pins) is in its meta and stays. False when the uid is taken by
    * a session of some other host: a host can't speak for those.
    */
-  elsewhere(hostId: string, id: string, f: Pick<SessionRecord, 'harness' | 'cwd' | 'title' | 'status' | 'lifecycle' | 'lastActivityAt'> & Partial<Pick<SessionRecord, 'harnessId' | 'model' | 'tmux' | 'createdAt'>> & { host: string; meta?: Record<string, unknown> }): boolean {
+  elsewhere(hostId: string, id: string, f: Pick<SessionRecord, 'harness' | 'cwd' | 'title' | 'status' | 'lifecycle' | 'lastActivityAt'> & Partial<Pick<SessionRecord, 'harnessId' | 'model' | 'tmux' | 'createdAt' | 'endedAt'>> & { host: string; meta?: Record<string, unknown> }): boolean {
     const prev = this.records.get(id);
     if (hostId === this.self || (prev && prev.hostId !== hostId)) return false;
     const next: SessionRecord = {
@@ -319,6 +328,7 @@ export class Registry {
       createdAt: prev?.createdAt ?? f.createdAt ?? now(),
       lastActivityAt: Math.max(f.lastActivityAt, prev?.lastActivityAt ?? 0),
       exitCode: null,
+      ...(f.lifecycle === 'unavailable' ? { endedAt: f.endedAt ?? now() } : {}),
       tmux: f.tmux ?? prev?.tmux,
       meta: { ...prev?.meta, ...f.meta },
     };

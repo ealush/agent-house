@@ -19,7 +19,7 @@ import { SubagentService, type Root as SubagentRoot } from './subagents/service.
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
 import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
-import { Registry, uidOfRef, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
+import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
 import { claudeTranscriptOf, discover } from './discovery.ts';
@@ -489,7 +489,13 @@ export class Core {
 
   /** The state clients get: this machine's, and the sessions on this House's other hosts. */
   async published(): Promise<State> {
-    return this.everywhere(await this.current());
+    return this.everywhere(this.withHosts(await this.current()));
+  }
+
+  /** The hosts as they are now, not as of the last pass. */
+  private withHosts(state: State): State {
+    const executionHosts = this.views.executionHosts?.();
+    return executionHosts === undefined ? state : { ...state, executionHosts };
   }
 
   private everywhere(state: State): State {
@@ -502,8 +508,7 @@ export class Core {
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
   republish(): void {
     if (!this.state) return;
-    const executionHosts = this.views.executionHosts?.();
-    this.stream.publish(this.everywhere({ ...this.state, ...(executionHosts !== undefined ? { executionHosts } : {}) }));
+    this.stream.publish(this.everywhere(this.withHosts(this.state)));
   }
 
   /** A running session on any host, as clients see it. */
@@ -761,6 +766,11 @@ export class Core {
     const p = this.config.presets.find((p) => p.id === id);
     if (!p) throw new CoreError(400, `unknown harness: ${id}`);
     return p;
+  }
+
+  /** Whether `ref` (`harness:conversation:agent`) is a subagent whose transcript is on this machine. */
+  async hasSubagent(ref: string): Promise<boolean> {
+    return !!(await this.subagents.source(ref));
   }
 
   /**
@@ -1358,7 +1368,7 @@ export class Core {
    */
   async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub, which already said who it's from. */ signed?: boolean } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
-    const resolvedTarget = uidOfRef(this.registry.everywhere(), ref) ?? ref;
+    const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
     if (controlMode === 'upward_communicate') {
       if (!enter) {
@@ -1509,9 +1519,10 @@ export class Core {
    * A queued one on a stopped record is left to the send, whose resume delivers it.
    */
   private namedAgain(ref: string, id: string): SendResult | null {
-    const known = uidOfRef(this.registry.everywhere(), ref);
+    const known = this.registry.uidOf(ref);
     const rec = known ? this.registry.get(known) : undefined;
-    if (!rec) return null;
+    // One elsewhere keeps its own account of what went in.
+    if (!rec || !this.registry.isLocal(rec)) return null;
     const records = rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
     const answer = (r: SessionRecord, outcome: SendResult['outcome']): SendResult => {
       const queued = this.queues.items(r.id);
@@ -1774,9 +1785,9 @@ export class Core {
     const sessions = [
       ...[...windows, ...(this.views.elsewhere?.().windows ?? [])].filter((w) => w.agent).map((w) => ({ uid: w.uid, space: w.space ?? null })),
       ...this.registry
-        .all()
+        .everywhere()
         .filter((r) => r.lifecycle === 'ended' && r.harness !== 'shell')
-        .map((r) => ({ uid: r.id, space: placeDir(chosenSpace(r.meta), r.cwd) })),
+        .map((r) => ({ uid: r.id, space: this.registry.isLocal(r) ? placeDir(chosenSpace(r.meta), r.cwd) : chosenSpace(r.meta) || null })),
     ];
     const live = (uid: string) => {
       const lifecycle = this.registry.get(uid)?.lifecycle;
@@ -1811,7 +1822,7 @@ export class Core {
 
   /** Which Space a session is in (docs/spec/17-spaces.md): the one it was put in, else its project's, else none. */
   spaceOf(ref: string): string | null {
-    const uid = uidOfRef(this.registry.everywhere(), ref) ?? ref;
+    const uid = this.registry.uidOf(ref) ?? ref;
     const rec = this.registry.get(uid);
     const chosen = chosenSpace(rec?.meta);
     if (chosen !== undefined) return chosen;
@@ -1846,7 +1857,7 @@ export class Core {
    * when `actorUid` is set. Returns `'upward_communicate'` when a child sends upward.
    */
   assertControl(actorUid: string | null | undefined, targetRef: string, action: ControlAction): 'control' | 'upward_communicate' {
-    const targetUid = uidOfRef(this.registry.everywhere(), targetRef) ?? targetRef;
+    const targetUid = this.registry.uidOf(targetRef) ?? targetRef;
     const hub = decision.getStore();
     if (actorUid && hub?.mode === 'upward_communicate') {
       if (action !== 'send') throw new CoreError(403, `session ${actorUid} may only message ${targetUid}`, 'upward_control_denied');
@@ -1911,6 +1922,7 @@ export class Core {
     if (!check.ok) throw new CoreError(check.status, check.message, check.code);
     const current = supervisionOf(rec.meta as Record<string, unknown>);
     const next = mergeSupervision(current, patch, uid, graph);
+    if (next?.role === 'chief' && !this.registry.isLocal(rec)) throw new CoreError(501, "a Chief of Staff can't run on another host yet", 'unsupported_on_host');
     this.registry.setMeta(uid, 'ah.supervision', next ?? undefined);
     if (next?.role === 'chief' && (current?.role !== 'chief' || current?.space !== next.space)) {
       void Promise.resolve(this.onChiefActive?.({ uid, space: next.space ?? this.spaceOf(uid) })).catch(() => {});

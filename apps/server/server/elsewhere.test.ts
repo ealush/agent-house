@@ -1,0 +1,211 @@
+// The sessions on this House's other hosts, as the hub keeps them (docs/spec/20-one-house.md,
+// HSE-3): what's said of them can come late, twice or from a connection that's gone, and what's
+// asked can be overtaken. A real database and registry; the connection is a stand-in.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { WebSocket } from 'ws';
+import { ensureMigrated, getDb } from './db.ts';
+import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
+import type { HostLinks } from './hosts/hub.ts';
+import { Launches } from './hosts/launches.ts';
+import type { Inventory } from './hosts/protocol.ts';
+import { HostStore } from './hosts/store.ts';
+import { Registry } from './registry.ts';
+
+const gate = <T = void>() => {
+  let open!: (v: T) => void;
+  return { wait: new Promise<T>((r) => (open = r)), open: (v: T) => open(v) };
+};
+const turn = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+const win = (uid: string, id: string, more = {}) => ({ uid, id, title: 't', name: 'n', status: 'idle', cwd: '~', project: 'p', session: 's', command: 'c', createdAt: 1, activity: 1, ...more });
+const says = (...windows: ReturnType<typeof win>[]) => ({ t: 'state', epoch: 'e', windows, starting: [] }) as unknown as Inventory;
+
+async function house(over: Partial<ElsewhereDeps> = {}) {
+  const path = join(tmpdir(), `ah-elsewhere-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
+  await ensureMigrated(path);
+  const db = getDb(path);
+  const hosts = new HostStore(db);
+  await hosts.load();
+  const { host } = await hosts.enroll({ name: 'far', os: 'linux' });
+  const registry = new Registry(path);
+  await registry.ready();
+  const launches = new Launches(db);
+  const link = { online: true, call: async (_op: string, _args: any): Promise<{ status: number; body: unknown }> => ({ status: 200, body: {} }), stream: async (): Promise<unknown> => ({}) };
+  const links = { online: () => link.online, call: (_id: string, op: string, args: unknown) => link.call(op, args), stream: () => link.stream(), view: (h: unknown) => h } as unknown as HostLinks;
+  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, draftOf: () => null, changed: () => {}, ...over, ...d });
+  const start = (e: Elsewhere, requestId: string, meta: () => Record<string, unknown> = () => ({})) => e.start({ log: () => {}, hostId: host.id, requestId, fingerprint: requestId, actor: null, body: { preset: 'shell', cwd: '~' }, meta });
+  const kept = async () => (JSON.parse((await db.host.findUnique({ where: { id: host.id } }))!.inventoryJson ?? '{"windows":[]}') as Inventory).windows.map((w) => w.uid);
+  return { db, host, registry, launches, link, make, start, kept };
+}
+
+test('a connection that was dropped while what it said was looked up changes nothing', async () => {
+  const h = await house();
+  const e = h.make();
+  let current = true;
+  const late = e.inventory(h.host.id, says(win('old1', '@1')), () => current);
+  current = false;
+  await late;
+  assert.equal(h.registry.get('old1'), undefined);
+  await e.inventory(h.host.id, says(win('new1', '@1')), () => true);
+  assert.equal(h.registry.get('new1')?.lifecycle, 'live');
+  await h.registry.settled();
+});
+
+test('what a host runs is kept in the order it was said, again after a failure, and before the hub stops', async () => {
+  const h = await house();
+  const order: string[][] = [];
+  let hold: Promise<unknown> | null = null;
+  let fail = false;
+  const db = { remoteWindow: h.db.remoteWindow, host: { update: async (a: any) => {
+    const held = hold;
+    hold = null;
+    await held;
+    if (fail) throw new Error('busy');
+    order.push(JSON.parse(a.data.inventoryJson).windows.map((w: any) => w.uid));
+    return h.db.host.update(a);
+  } } } as unknown as ElsewhereDeps['db'];
+  const e = h.make({ db });
+  const slow = gate();
+  hold = slow.wait;
+  const first = e.inventory(h.host.id, says(win('a1', '@1')));
+  await turn();
+  const second = e.inventory(h.host.id, says(win('a1', '@1'), win('b1', '@2')));
+  await turn();
+  // Stopping now waits for the one being written and the one behind it.
+  let stopped = false;
+  const stopping = e.settled().then(() => (stopped = true));
+  await turn();
+  assert.equal(stopped, false);
+  slow.open();
+  await Promise.all([first, second, stopping]);
+  assert.deepEqual([order.at(-1), await h.kept()], [['a1', 'b1'], ['a1', 'b1']]);
+  // The database was busy: the next word is written, though which sessions run didn't change.
+  fail = true;
+  await assert.rejects(e.inventory(h.host.id, says(win('c1', '@3'))));
+  fail = false;
+  await e.inventory(h.host.id, says(win('c1', '@3')));
+  assert.deepEqual(await h.kept(), ['c1']);
+  await h.registry.settled();
+});
+
+test('a start that’s refused before it’s asked leaves nothing behind', async () => {
+  const h = await house();
+  const e = h.make();
+  let asked = 0;
+  h.link.call = async () => (asked++, { status: 201, body: {} });
+  await assert.rejects(h.start(e, 'refused-1', () => { throw new Error('no such role'); }), /no such role/);
+  assert.equal(asked, 0);
+  assert.equal((e as unknown as { asking: Set<string> }).asking.size, 0);
+  assert.equal(h.registry.everywhere().length, 0);
+});
+
+test('settling one start never ends another that’s being asked, and a second call to settle isn’t lost', async () => {
+  const h = await house();
+  const e = h.make();
+  const receipts: string[] = [];
+  const answers: Record<string, ReturnType<typeof gate<{ status: number; body: unknown }>>> = { lost1: gate(), lost2: gate() };
+  const starting = gate<{ status: number; body: unknown }>();
+  h.link.call = async (op, args) => {
+    if (op === 'receipt') return (receipts.push(args.requestId), answers[args.requestId].wait);
+    if (args.requestId.startsWith('lost')) throw Object.assign(new (await import('./hosts/store.ts')).HostError(504, 'gone', 'host_lost'));
+    return starting.wait;
+  };
+  h.link.online = true;
+  await e.inventory(h.host.id, says());
+  await assert.rejects(h.start(e, 'lost1'), { code: 'launch_uncertain' });
+  const one = e.settleAll(h.host.id);
+  await turn();
+  assert.deepEqual(receipts, ['lost1']);
+  // While it waits for that answer, another is lost, and settling is asked for again.
+  await assert.rejects(h.start(e, 'lost2'), { code: 'launch_uncertain' });
+  await e.settleAll(h.host.id);
+  // And one more is on its way as the first turns out to have started (and to have ended since).
+  const list = h.launches.open.bind(h.launches);
+  let third: Promise<unknown> | null = null;
+  h.launches.open = async (id) => {
+    const rows = await list(id);
+    if (!third) {
+      third = h.start(e, 'third');
+      await turn(50);
+    }
+    return rows;
+  };
+  answers.lost1.open({ status: 200, body: { state: 'started', result: { id: '@1' } } });
+  await one;
+  const uid = h.registry.everywhere().find((r) => r.lifecycle === 'starting' && r.id !== undefined && r.id === [...(e as unknown as { asking: Set<string> }).asking][0])?.id;
+  assert.ok(uid, 'the one being asked is still starting');
+  answers.lost2.open({ status: 200, body: { state: 'started', result: { id: '@2' } } });
+  const end = Date.now() + 5000;
+  while (!receipts.includes('lost2') && Date.now() < end) await turn();
+  assert.ok(receipts.includes('lost2'), 'the second was settled without the host coming back again');
+  starting.open({ status: 201, body: { id: '@3' } });
+  await third;
+  await h.registry.settled();
+});
+
+class FakeResponse extends EventEmitter {
+  destroyed = false;
+  headersSent = false;
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.emit('close');
+  }
+}
+
+class FakeSocket extends EventEmitter {
+  readyState = 1;
+  resume() {}
+  pause() {}
+  terminate() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.emit('close', 1006);
+  }
+}
+
+/** A request as `handle` takes it, and what came of it. */
+const request = (path: string) => {
+  const res = new FakeResponse() as unknown as ServerResponse;
+  return { req: { method: 'GET', headers: {}, url: path } as IncomingMessage, res, url: new URL(path, 'http://x') };
+};
+
+test('signed out while a conversation is being opened: it isn’t read', async () => {
+  const h = await house();
+  const e = h.make();
+  await e.inventory(h.host.id, says(win('a1', '@1')));
+  const opened = gate<unknown>();
+  h.link.stream = () => opened.wait;
+  const path = '/api/sessions/a1/feed/stream';
+  const { req, res, url } = request(path);
+  const conns = new Set<{ close: () => void }>();
+  const reading = e.handle(req, res, url, path, (c) => (conns.add(c), () => conns.delete(c)));
+  await turn();
+  assert.equal(conns.size, 1, 'known of before it’s open');
+  for (const c of conns) c.close();
+  const far = new FakeSocket();
+  opened.open({ ws: far as unknown as WebSocket });
+  await reading;
+  assert.deepEqual([far.readyState, (res as unknown as { destroyed: boolean }).destroyed, conns.size], [3, true, 0]);
+  await h.registry.settled();
+});
+
+test('a subagent of a conversation here is this machine’s, whatever a host calls its own', async () => {
+  const h = await house();
+  let here = true;
+  const e = h.make({ subagentHere: async () => here });
+  await e.inventory(h.host.id, says(win('a1', '@1', { agent: 'claude', harnessId: 'conv1' })));
+  const path = '/api/sessions/claude:conv1:agent1/feed';
+  const { req, res, url } = request(path);
+  assert.equal(await e.handle(req, res, url, path, () => () => {}), false);
+  here = false;
+  await assert.rejects(e.handle(req, res, url, path, () => () => {}), { code: 'unsupported_on_host' });
+  // Its host let go: what it said it ran names nothing any more.
+  e.letGo(h.host.id);
+  assert.equal(await e.handle(req, res, url, path, () => () => {}), false);
+  await h.registry.settled();
+});

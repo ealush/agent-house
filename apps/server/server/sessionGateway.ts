@@ -15,7 +15,6 @@ import { createWorktree, removeWorktree, type Worktree } from './git.ts';
 import { hasBranch, recreateWorktree as recreateGitWorktree } from './checkouts/git.ts';
 import type { CheckoutsService } from './checkouts/service.ts';
 import { discover, type Transcript } from './discovery.ts';
-import { uidOfRef } from './registry.ts';
 import type { MissingCwdFallback, Resolved } from './portable/service.ts';
 import * as t from './tmux.ts';
 
@@ -133,7 +132,7 @@ export class SessionGateway {
 
   /** The uid for a session uid or `harness:harnessId`, among the sessions ah knows. */
   uidOf(ref: string): string | null {
-    return uidOfRef(this.core.registry.everywhere(), ref);
+    return this.core.registry.uidOf(ref);
   }
 
   queueIds(uid: string): string[] {

@@ -410,3 +410,23 @@ test('a queue held past its wait is told once each time it sticks; never for a q
   push.observe([held('d', 'agent-gone', -99_999)], undefined, 0);
   assert.deepEqual(sent, []);
 });
+
+test('how long a queue on another host has waited is counted here, whatever its clock says', (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const sent: string[] = [];
+  (push as any).send = (_event: string, p: { title: string }) => sent.push(p.title);
+  // That machine's clock is an hour behind.
+  const q = { ...win('r', 'idle'), title: 'R', host: { id: 'far', name: 'far', online: true }, queued: 1, queueHeld: { reason: 'agent-gone', since: 1_700_000_000 - 3600 } };
+  at(0);
+  push.observe([], undefined, 600);
+  at(1);
+  push.observe([q], undefined, 600);
+  at(500);
+  push.observe([q], undefined, 600);
+  assert.deepEqual(sent, [], 'not an hour');
+  at(602);
+  push.observe([q], undefined, 600);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /waited 10 min/);
+});

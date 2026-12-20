@@ -93,6 +93,9 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     return { status: 200, body: { ok: true } };
   };
 
+  /** Starts being set up, before this ah has written them down: not "never heard of". */
+  const arriving = new Set<string>();
+
   return {
     ping: async () => ({ status: 200, body: { ok: true } }),
 
@@ -100,14 +103,23 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const by = decidedBy(a);
       const body = a.body as Record<string, unknown> | null;
       if (!by || typeof a.uid !== 'string' || typeof a.requestId !== 'string' || !body || typeof body !== 'object') throw bad();
-      // Inside the folders given at `ah join --root`, whoever asks.
-      if (typeof body.cwd !== 'string' || !(await within(body.cwd, d.roots))) throw new HostError(403, `sessions on this host start in ${d.roots.join(', ')}`, 'outside_roots');
-      const crossing = Object.fromEntries(START.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
-      return reply(await ask('POST', '/api/windows', JSON.stringify({ ...crossing, space: '', uid: a.uid, requestId: a.requestId }), by));
+      const { uid, requestId } = a;
+      arriving.add(requestId);
+      try {
+        // Inside the folders given at `ah join --root`, whoever asks: the very path that's started in.
+        const cwd = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+        if (!cwd || !(await within(cwd, d.roots))) throw new HostError(403, `sessions on this host start in ${d.roots.join(', ')}`, 'outside_roots');
+        const crossing = Object.fromEntries(START.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+        return await reply(await ask('POST', '/api/windows', JSON.stringify({ ...crossing, cwd, space: '', uid, requestId }), by));
+      } finally {
+        arriving.delete(requestId);
+      }
     },
 
     receipt: async (a) => {
-      const row = typeof a.requestId === 'string' ? await d.launches.get(a.requestId) : null;
+      if (typeof a.requestId !== 'string') throw bad();
+      if (arriving.has(a.requestId)) return { status: 200, body: { state: 'pending' } };
+      const row = await d.launches.get(a.requestId);
       if (!row) return { status: 200, body: { state: 'none' } };
       if (row.state === 'started' || row.state === 'failed') return { status: 200, body: { state: row.state, status: row.status, result: row.result } };
       if (d.launches.inFlight(row.requestId)) return { status: 200, body: { state: 'pending' } };

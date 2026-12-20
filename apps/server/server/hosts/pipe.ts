@@ -18,6 +18,23 @@ export function forward(from: WebSocket, to: WebSocket, data: RawData, binary: b
   if (to.bufferedAmount > HIGH && from.readyState === WebSocket.OPEN) from.pause();
 }
 
+/** What a host may answer with as a stream, whatever it says: never a page, which would run as this hub's own. */
+const TYPES = new Set(['application/json', 'text/event-stream', 'text/plain']);
+
+/** The head of a host's answer, or null when it isn't one. */
+export function answerHead(raw: string): { status: number; type: string } | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const { status, type } = (v ?? {}) as { status?: unknown; type?: unknown };
+  if (!Number.isInteger(status) || (status as number) < 200 || (status as number) > 599) return null;
+  const base = typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : '';
+  return { status: status as number, type: TYPES.has(base) ? `${base}; charset=utf-8` : 'application/octet-stream' };
+}
+
 /** Two sockets as one: what either says the other gets, and they end together. */
 export function joinSockets(client: WebSocket, far: WebSocket): void {
   client.on('message', (d, binary) => forward(client, far, d, binary));
@@ -27,6 +44,11 @@ export function joinSockets(client: WebSocket, far: WebSocket): void {
   });
   client.on('close', () => far.terminate());
   if (client.readyState !== WebSocket.OPEN) return far.terminate();
+  // Gone before anyone listened: its end was already said, and won't be again.
+  if (far.readyState !== WebSocket.OPEN) {
+    client.resume();
+    return client.close(1011);
+  }
   // Both were held until now, so nothing said meanwhile is lost.
   client.resume();
   far.resume();
@@ -40,9 +62,13 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
       if (!binary) {
         if (begun) return;
         begun = true;
-        const head = JSON.parse(d.toString()) as { status: number; type: string | null };
-        const events = head.type?.startsWith('text/event-stream');
-        res.writeHead(head.status, { 'content-type': head.type ?? 'application/octet-stream', 'cache-control': 'no-store', ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
+        const head = answerHead(d.toString());
+        if (!head || res.destroyed || res.headersSent) {
+          res.destroy();
+          return far.terminate();
+        }
+        const events = head.type.startsWith('text/event-stream');
+        res.writeHead(head.status, { 'content-type': head.type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
         res.flushHeaders();
         return;
       }
@@ -59,6 +85,11 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
       resolve();
     });
     res.on('close', () => far.terminate());
+    if (far.readyState !== WebSocket.OPEN) {
+      // Gone before anyone listened: its end was already said, and won't be again.
+      res.destroy();
+      return resolve();
+    }
     if (res.destroyed) far.terminate();
     else far.resume();
   });

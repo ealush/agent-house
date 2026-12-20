@@ -15,6 +15,8 @@ export type RunnerDeps = {
   ops: Record<string, Op>;
   /** The hub listens: say what runs here. */
   connected: () => void;
+  /** What runs here now, said before an answer that names a window of it. */
+  sayState?: () => Promise<void>;
 };
 
 const FIRST_RETRY_MS = 500;
@@ -23,6 +25,12 @@ const LAST_RETRY_MS = 30_000;
 const REFUSED_RETRY_MS = 5 * 60_000;
 /** How long a hub has to answer hello. A link that died before it did would otherwise look open for good. */
 const WELCOME_MS = Number(process.env.AH_HOST_WELCOME_MS) || 15_000;
+
+/** An answer about a window the hub may not have heard of: one just started or resumed, or a receipt of that. */
+const namesWindow = (body: unknown) => {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  return (typeof b.id === 'string' && b.id.startsWith('@')) || b.resumed === true || b.state === 'started';
+};
 
 export class Runner {
   private deps: RunnerDeps;
@@ -33,6 +41,11 @@ export class Runner {
   /** Connected and agreed: what runs here is told from now on. */
   private welcome = false;
   private said = '';
+  private tooMuch = false;
+  /** The latest of what runs here, not said because the connection was behind. */
+  private behind: string | null = null;
+  /** Every stream the hub asked for: they end with the connection, as they do on the hub. */
+  private streams = new Set<WebSocket>();
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
@@ -51,6 +64,7 @@ export class Runner {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.ws?.close(1000);
+    this.endStreams();
   }
 
   /** A socket to the hub with this host's credential. No Origin, no cookie: it isn't a page. */
@@ -62,16 +76,33 @@ export class Runner {
 
   /** A socket of its own for one stream the hub asked for. */
   open(stream: string): WebSocket {
-    return this.socket(`/ws/host/stream/${encodeURIComponent(stream)}`);
+    const ws = this.socket(`/ws/host/stream/${encodeURIComponent(stream)}`);
+    this.streams.add(ws);
+    ws.on('close', () => this.streams.delete(ws));
+    return ws;
+  }
+
+  /** A link that died leaves them looking open here, each with a terminal or a feed behind it. */
+  private endStreams(): void {
+    for (const s of this.streams) s.terminate();
+    this.streams.clear();
   }
 
   /** What runs here now. Said when it changed; skipped while the connection is behind (the next one says it all). */
   tellState(now: Omit<Inventory, 't'>): void {
     const ws = this.ws;
-    if (!this.welcome || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > FRAME_MAX / 4) return;
+    if (!this.welcome || ws?.readyState !== WebSocket.OPEN) return;
     const frame = JSON.stringify({ t: 'state', ...now } satisfies Inventory);
+    this.behind = null;
     if (frame === this.said) return;
-    if (frame.length > FRAME_MAX) return console.warn(`hub: what runs here is too much to say at once (${frame.length} bytes)`);
+    const size = Buffer.byteLength(frame);
+    if (size > FRAME_MAX) {
+      if (!this.tooMuch) console.warn(`hub: what runs here is too much to say at once (${size} bytes)`);
+      this.tooMuch = true;
+      return;
+    }
+    this.tooMuch = false;
+    if (ws.bufferedAmount > FRAME_MAX / 4) return void (this.behind = frame);
     this.said = frame;
     ws.send(frame);
   }
@@ -111,6 +142,7 @@ export class Runner {
         if (!silence) watch(Number((f as unknown as Welcome).pingMs) || 10_000);
         this.wait = FIRST_RETRY_MS;
         this.said = '';
+        this.behind = null;
         this.welcome = true;
         this.deps.connected();
         console.log(`hub: connected to ${this.deps.joined.hub} (connection ${String(f.generation)})`);
@@ -121,6 +153,7 @@ export class Runner {
       if (unanswered) clearTimeout(unanswered);
       if (silence) clearInterval(silence);
       if (ws !== this.ws || this.stopped) return;
+      this.endStreams();
       this.ws = null;
       this.welcome = false;
       refused ||= code === CLOSE.revoked || code === CLOSE.incompatible;
@@ -134,8 +167,16 @@ export class Runner {
 
   private async run(ws: WebSocket, id: string, op: string, args: unknown): Promise<void> {
     const answer = await this.answer(op, args);
+    // The hub knows a window by what was last said of it: that comes first.
+    const names = namesWindow(answer.body);
+    if (names) await this.deps.sayState?.().catch((err) => console.error('hub:', err));
     // On the connection that asked, or not at all: the hub has given up on an older one.
     if (ws.readyState !== WebSocket.OPEN) return;
+    if (names && this.behind && ws === this.ws) {
+      this.said = this.behind;
+      this.behind = null;
+      ws.send(this.said);
+    }
     const frame = JSON.stringify({ t: 'result', id, ...answer } satisfies ToHub);
     // One frame too large ends the whole connection, and everything on it.
     if (Buffer.byteLength(frame) > FRAME_MAX) return this.tell(ws, { t: 'result', id, status: 502, body: { error: 'the answer is too large to send' } });

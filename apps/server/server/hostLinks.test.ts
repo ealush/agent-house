@@ -221,7 +221,7 @@ test('a call or an answer too large for a frame is refused, and the connection g
 });
 
 const runs = (port: number, ops = {}) => {
-  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => hello().info, ops } as unknown as ConstructorParameters<typeof Runner>[0]);
+  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => hello().info, connected: () => {}, ops } as unknown as ConstructorParameters<typeof Runner>[0]);
   runner.start();
   return runner;
 };

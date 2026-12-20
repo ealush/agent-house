@@ -82,6 +82,11 @@ and is described as that.
 - Terminals and feeds each have a connection of their own, open while someone looks, with
   backpressure from the viewer to the runner. They can't hold up the control connection.
 - Keystrokes are never replayed. A message keeps its id, so a retry isn't typed twice.
+- The hub trusts a host with that host's sessions and nothing else. What it says it runs is
+  checked and bounded, its answers are never served as a page of the hub, and what it calls a
+  conversation never stands for one here: a session elsewhere is named by its uid.
+- A session on a joined host can't make that ah act, on itself or on others: who may do what is
+  the hub's to say, and it can't ask the hub yet (HSE-4). It gets `unsupported_on_host`.
 - Not yet, for a session elsewhere: fork, relaunch, snapshots and rollback, the companion
   terminal, side chat, forwarding, recovery, switching branches, pictures attached to a message
   and links to its files (both are paths on one machine), and a Chief of Staff there. Asked for,
