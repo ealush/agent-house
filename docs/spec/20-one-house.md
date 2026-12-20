@@ -217,6 +217,9 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   couldn't be asked. History says what one there was forked from or continued, and its worktree.
 - **Cut off there** (a crash, a restart, tmux gone): said in the same banner and alert, with the
   machine's name; restored and dismissed from here, one or all.
+- **Scheduled work** (`multiHostExecution` 8) starts sessions on any machine (a launch action's `hostId`, `ah job add … --on`),
+  in that machine's folder. A run's id is the request, so a retry never starts it twice. Whether a
+  scheduled message arrived, and what came of it, is read from the conversation where it is.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

@@ -647,3 +647,38 @@ test('a session there adds a file to its Space, and it’s kept by the hub', asy
     await house.close();
   }
 });
+
+test('scheduled work starts on another machine, is heard there, and is told when a session there ends', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, farProject } = house;
+    const add = async (body: Record<string, unknown>) => { const r = await http(hub, 'POST', '/api/jobs', { body }); assert.ok(r.status < 300, r.body); return r.json().job ?? r.json(); };
+    const runs = async (id: string) => (await http(hub, 'GET', `/api/jobs/${id}`)).json();
+    const soon = () => ({ kind: 'at', at: Math.floor(Date.now() / 1000) });
+    const over = (id: string) => until(async () => { const j = await runs(id); const r = j.lastRun ?? j.runs?.[0]; return r && ['succeeded', 'failed', 'uncertain'].includes(r.state) && r; }, 40_000, 'the run over');
+
+    const launch = await add({ name: 'Nightly', action: { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the walruses', hostId: farId, worktree: true }, trigger: soon() });
+    const ran = await over(launch.id);
+    assert.equal(ran.state, 'succeeded', JSON.stringify(ran));
+    const w = await windowOf(hub, ran.sessionUid);
+    assert.deepEqual([w.host.name, w.title.length > 0], ['far', true]);
+    assert.match(JSON.stringify(ran), /Got: count the walruses/, 'what it answered, read there');
+    assert.equal((await started(hub)).length, 0, 'nothing of it ran here');
+    assert.ok(git(farProject, 'worktree', 'list').split('\n').length > 1, 'in a worktree of its own there');
+
+    const ended = await add({ name: 'After any', action: { kind: 'launch', preset: 'codex', cwd: farProject, prompt: 'tidy up', hostId: farId }, trigger: { kind: 'session', uid: '*', on: 'ended' } });
+    const told = await add({ name: 'Tell it', action: { kind: 'send', target: ran.sessionUid, text: 'one more walrus' }, trigger: soon() });
+    assert.equal((await over(told.id)).state, 'succeeded', 'a message to one there is known to have arrived');
+    await http(hub, 'POST', `/api/sessions/${ran.sessionUid}/terminate`);
+    assert.equal((await over(ended.id)).state, 'succeeded', 'one that ended there ended');
+
+    const bad = async (action: Record<string, unknown>) => (await http(hub, 'POST', '/api/jobs', { body: { name: 'x', action: { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'x', hostId: farId, ...action }, trigger: { kind: 'manual' } } })).json();
+    assert.match((await bad({ hostId: 'nobody' })).error, /no such host/);
+    assert.match((await bad({ preset: 'nothing' })).error, /no agent called nothing/);
+    assert.equal((await bad({ preset: 'shell' })).code, 'invalid_launch');
+    assert.equal((await bad({ mode: 'whatever' })).code, 'dangerous_mode', 'a mode nobody here knows is taken for one that asks nothing');
+    assert.ok(far.port);
+  } finally {
+    await house.close();
+  }
+});

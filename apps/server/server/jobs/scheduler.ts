@@ -24,7 +24,7 @@ import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { DomainError } from '../errors.ts';
 import type { Sender } from '../core.ts';
 
-export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean };
+export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
 /**
  * `about` (a session, templated like `text`): the session this message is news of, so the target
  * is told it's the host's event about that one (server/envelope.ts), `event` what happened. Only
@@ -87,12 +87,12 @@ export type OverlapFact = {
 
 export type SchedulerDeps = {
   /** Starts an agent session under `uid` and queues `prompt` with queue id `id`. */
-  launch: (o: { preset: string; cwd: string; name: string; uid: string; prompt: string; id: string; model?: string; effort?: string; mode?: string; worktree?: boolean; meta: Record<string, unknown>; createdBy?: string }) => Promise<void>;
+  launch: (o: { preset: string; cwd: string; name: string; uid: string; prompt: string; id: string; model?: string; effort?: string; mode?: string; worktree?: boolean; hostId?: string; meta: Record<string, unknown>; createdBy?: string }) => Promise<void>;
   /** Types (or queues, or resumes then queues) `text` into `target`; `id` names the queue item. */
   send: (target: string, text: string, id: string, actorUid?: string | null, from?: Sender) => Promise<{ outcome: string; uid: string }>;
   /** A session's uid for a target the person named (uid or harness:harnessId), if it exists. */
   resolveTarget: (ref: string) => Promise<string | null>;
-  checkLaunch: (preset: string, o: { model?: string; effort?: string; mode?: string }) => Promise<{ dangerous: boolean }>;
+  checkLaunch: (preset: string, o: { model?: string; effort?: string; mode?: string }, hostId?: string) => Promise<{ dangerous: boolean }>;
   record: (uid: string) => SessionRecord | undefined;
   freshUid: () => string;
   queueIds: (uid: string) => string[];
@@ -245,9 +245,10 @@ export class Scheduler {
         str(x.cwd, 'cwd', 1024);
         str(x.prompt, 'prompt', 32 * 1024);
         if (!x.cwd.startsWith('/') && !x.cwd.startsWith('~')) bad('invalid_action', 'cwd must be an absolute path');
+        if (x.hostId !== undefined) str(x.hostId, 'hostId', 64);
         let dangerous = false;
         try {
-          dangerous = (await this.deps.checkLaunch(x.preset, { model: x.model, effort: x.effort, mode: x.mode })).dangerous;
+          dangerous = (await this.deps.checkLaunch(x.preset, { model: x.model, effort: x.effort, mode: x.mode }, x.hostId)).dangerous;
         } catch (err) {
           bad('invalid_launch', (err as Error).message);
         }
@@ -551,7 +552,7 @@ export class Scheduler {
       const uid = run.sessionUid ?? this.deps.freshUid();
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now() });
       run = await this.setDelivery(run, { dispatchingAt: now(), mark: 0 });
-      await this.deps.launch({ preset: action.preset, cwd: action.cwd, name: action.name || job.name, uid, prompt, id: run.id, model: action.model, effort: action.effort, mode: action.mode, worktree: action.worktree, createdBy: job.createdBy, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(parse<Policy>(job.policyJson, {}).autoRecover ? { 'ah.recovery.auto': true } : {}) } });
+      await this.deps.launch({ preset: action.preset, cwd: action.cwd, name: action.name || job.name, uid, prompt, id: run.id, model: action.model, effort: action.effort, mode: action.mode, worktree: action.worktree, hostId: action.hostId, createdBy: job.createdBy, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(parse<Policy>(job.policyJson, {}).autoRecover ? { 'ah.recovery.auto': true } : {}) } });
       await this.setDelivery(run, { launchedAt: now(), acceptedAt: now(), queuedAt: now(), outcome: 'queued' });
     } else {
       const target = await this.fill(action.target, run);
