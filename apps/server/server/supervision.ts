@@ -290,6 +290,7 @@ export type ControlAction =
   | 'terminate'
   | 'forget'
   | 'resume'
+  | 'move'
   | 'fork'
   | 'relaunch'
   | 'queue'

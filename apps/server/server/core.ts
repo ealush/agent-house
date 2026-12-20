@@ -985,6 +985,7 @@ export class Core {
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
     const rec = this.registry.get(ref);
     this.here(rec);
+    if (rec && this.moving(rec.id)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
     const key = rec?.harnessId ? `${rec.harness}:${rec.harnessId}` : ref;
     const pending = this.resuming.get(key);
     if (pending) return pending;
@@ -1410,6 +1411,7 @@ export class Core {
     const again = o.id ? this.namedAgain(ref, o.id) : null;
     if (again) return again;
     const there = this.registry.get(resolvedTarget);
+    if (there && this.moving(there.id)) throw new CoreError(409, 'it’s being moved to another machine: send it again in a moment', 'session_moving');
     if (there && !this.registry.isLocal(there)) {
       if (launchChange || !this.sayElsewhere) this.here(there);
       return this.sendElsewhere(there, text, enter, controlMode, o);
@@ -1875,6 +1877,9 @@ export class Core {
       throw new CoreError(403, `invalid session token for ${actor}`, 'invalid_session_token');
     }
   }
+
+  /** Being moved to another host (server/hosts/move.ts): until that's done it's on neither. */
+  moving: (uid: string) => boolean = () => false;
 
   /** Whether a request that says it's from a session here proves it: a session ah started, with its own secret. */
   proves(actor: string, token: string | null): boolean {

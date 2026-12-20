@@ -1000,6 +1000,26 @@ export async function run(cmd, args) {
       const json = flag(args, '--json');
       const found = await find(args[0], { history: true });
       const ref = found.live?.uid ?? found.past.ref;
+      // Another machine of this House: the same session, running or ended, goes on there.
+      const { hosts } = await call('GET', '/api/hosts').catch(() => ({ hosts: [] }));
+      const host = hosts.find((h) => h.id === to) ?? hosts.find((h) => h.name.toLowerCase() === to.toLowerCase());
+      if (host) {
+        const body = { hostId: host.id, ...(cwd ? { cwd } : {}) };
+        const path = `/api/sessions/${encodeURIComponent(ref)}/move`;
+        const plan = await call('POST', path, { ...body, preview: true });
+        if (json && preview) return console.log(JSON.stringify(plan, null, 2));
+        const say = json ? console.error : console.log;
+        say(`${plan.ok ? '✓' : '✗'} ${plan.host}: ${plan.cwd ?? '(no folder)'}`);
+        for (const r of plan.requirements) say(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
+        if (preview) return;
+        if (!plan.ok) process.exit(1);
+        if (plan.requirements.length && !yes) fail('confirm the warnings above with --yes');
+        const done = await call('POST', path, { ...body, acceptWarnings: yes });
+        if (json) return console.log(JSON.stringify(done, null, 2));
+        console.log(`moved: ${done.uid} is on ${plan.host} in ${done.cwd}${done.resumed ? ', running' : ''}`);
+        if (done.problem) fail(done.problem);
+        return;
+      }
       const shown = await call('POST', '/api/migrations/preview', { ref, to, ...(cwd ? { cwd } : {}) });
       const pre = shown.preflight;
       if (json && preview) return console.log(JSON.stringify(shown, null, 2));

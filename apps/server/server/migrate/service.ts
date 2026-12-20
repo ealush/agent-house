@@ -12,10 +12,10 @@
 // Either:    failed (retry resumes) · cancelled (the destination's restore rolled back)
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import type { PrismaClient, Migration as Row } from '../../generated/prisma/client.ts';
-import type { Preset } from '../config.ts';
+import { expandHome, type Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
@@ -173,11 +173,11 @@ export class MigrationService {
   }
 
   /** What moves, and what it needs. Reads only. */
-  private async manifest(ref: string, id: string): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
+  private async manifest(ref: string, id: string, running = false): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
     const r = await this.deps.resolve(ref);
     if (!r) throw new MigrateError(404, 'not_found', 'session not found');
     if (r.harness === 'shell' || !r.harnessId) throw new MigrateError(422, 'no_conversation', 'only an agent session with a conversation can move');
-    if (r.live) throw new MigrateError(409, 'source_running', 'end the session first: a running session stays where it is (only stopped sessions move)');
+    if (r.live && !running) throw new MigrateError(409, 'source_running', 'end the session first: a running session stays where it is (only stopped sessions move)');
     if (!MOVABLE.has(r.harness)) throw new MigrateError(422, 'unsupported_harness', `${r.harness} conversations can't move between hosts yet (Claude Code, Codex and Muse can)`);
     if (!r.file) throw new MigrateError(422, 'no_transcript', 'the conversation has no transcript on this host');
     const paths = new Map<string, string>();
@@ -237,6 +237,49 @@ export class MigrationService {
       env: await this.deps.envNames().catch(() => []),
     };
     return { manifest, paths, r };
+  }
+
+  // ---------- one host's part in a move inside its House (server/hosts/move.ts), which keeps the uid
+
+  /** The files of the manifests made last, by manifest: what `offered` may read, and nothing else. */
+  private offers = new Map<string, Map<string, string>>();
+
+  /** What would move, read now. `running`: only to say what it needs; it's read again once stopped. */
+  async offer(uid: string, id: string, running: boolean): Promise<Manifest> {
+    const { manifest, paths } = await this.manifest(uid, id, running);
+    this.offers.set(id, paths);
+    for (const old of [...this.offers.keys()].slice(0, -20)) this.offers.delete(old);
+    return manifest;
+  }
+
+  offered(id: string, file: string): string {
+    const path = this.offers.get(id)?.get(file);
+    if (!path) throw new MigrateError(404, 'not_found', `${file} wasn't offered`);
+    return path;
+  }
+
+  /** As preflight, after clearing what an earlier move of this session left here and nothing used. */
+  async preflightFor(m: Manifest, cwd: string | null, uid: string): Promise<Preflight> {
+    const left = await this.db.migration.findMany({ where: { role: 'incoming', harnessId: m.session.harnessId, destUid: uid, state: { in: ['committed', 'verified'] } } });
+    for (const r of left) await this.rollback(r.id).catch(() => {});
+    return this.preflight(m, cwd && expandHome(cwd));
+  }
+
+  /** Its transcript out of its agent's own list, kept beside ah's state: the session runs on another host now. */
+  async putAway(harness: string, harnessId: string): Promise<void> {
+    const t = await this.deps.findTranscript(harness, harnessId);
+    if (!t) return;
+    const dir = join(this.deps.stateDir, 'moved');
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const to = join(dir, `${harness}-${harnessId}.jsonl`);
+    await rename(t.file, to).catch(async (err) => {
+      // Another disk: copied whole before the original goes.
+      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+      await copyFile(t.file, to);
+      await rm(t.file);
+    });
+    await chmod(to, 0o600);
+    this.deps.changed();
   }
 
   /** What moving `ref` to `to` would need: the destination's verdict, nothing moved. */
@@ -414,7 +457,7 @@ export class MigrationService {
         if (m.project.branch && here?.branch && here.branch !== m.project.branch && !(m.project.head && here.head === m.project.head)) reqs.push({ code: 'branch_differs', blocking: false, message: `${root} here is on ${here.branch}; the session worked on ${m.project.branch}` });
       }
     }
-    if (m.project.dirty > 0) reqs.push({ code: 'uncommitted_changes', blocking: false, message: `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} stay there: only the conversation moves, files move through git` });
+    if (m.project.dirty > 0) reqs.push({ code: 'uncommitted_changes', blocking: false, message: `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git` });
     if (m.env.length) {
       const here = new Set(await this.deps.envNames().catch(() => []));
       const missing = m.env.filter((n) => !here.has(n));
@@ -449,7 +492,7 @@ export class MigrationService {
       if (prior.role !== 'incoming') throw new MigrateError(409, 'id_in_use', 'that migration id is in use here');
       return view(prior);
     }
-    const pre = await this.preflight(m, cwd);
+    const pre = await this.preflight(m, cwd && expandHome(cwd));
     if (!pre.ok) throw new MigrateError(409, pre.requirements.find((r) => r.blocking)?.code ?? 'refused', pre.requirements.filter((r) => r.blocking).map((r) => r.message).join(' '));
     await mkdir(this.staging(m.id), { recursive: true, mode: 0o700 });
     const row = await this.db.migration.create({
@@ -458,7 +501,7 @@ export class MigrationService {
     return view(row);
   }
 
-  private async incoming(id: string): Promise<{ row: Row; manifest: Manifest }> {
+  async incoming(id: string): Promise<{ row: Row; manifest: Manifest }> {
     if (!/^mg-[0-9a-f]{8}$/.test(id)) throw new MigrateError(400, 'invalid_id', 'invalid migration id');
     const row = await this.db.migration.findUnique({ where: { id } });
     if (!row || row.role !== 'incoming') throw new MigrateError(404, 'not_found', 'no such incoming migration');
@@ -489,8 +532,8 @@ export class MigrationService {
     return got;
   }
 
-  /** Restores the conversation into this host's own stores. Idempotent. */
-  async commit(id: string): Promise<{ uid: string; cwd: string; file: string }> {
+  /** Restores the conversation into this host's own stores. Idempotent. `as`: it stays the session it is, named by whoever moves it (server/hosts). */
+  async commit(id: string, as?: string): Promise<{ uid: string; cwd: string; file: string }> {
     const { row, manifest: m } = await this.incoming(id);
     if (row.state === 'committed' || row.state === 'verified') {
       const done = parse<{ uid?: string; file?: string }>(row.progressJson, {});
@@ -544,8 +587,8 @@ export class MigrationService {
       if (await this.deps.portable.link(l.id)) continue;
       await this.deps.portable.importLink({ ...l, detail: { ...(l.parentDoc && docs.has(l.parentDoc) ? { parentDoc: docs.get(l.parentDoc) } : {}), importedFrom: m.from.host } }).catch(() => {});
     }
-    const uid = this.deps.freshUid();
-    this.deps.restoreRecord({
+    const uid = as ?? this.deps.freshUid();
+    if (!as) this.deps.restoreRecord({
       id: uid,
       host: this.deps.host(),
       harness: m.session.harness,
@@ -568,7 +611,7 @@ export class MigrationService {
       },
     });
     const committedSize = (await stat(file)).size;
-    await this.update(id, { state: 'committed', destUid: uid, progressJson: JSON.stringify({ file, size: committedSize, moved }) });
+    await this.update(id, { state: 'committed', destUid: uid, progressJson: JSON.stringify({ file, size: committedSize, moved, ...(as ? { house: true } : {}) }) });
     this.deps.changed();
     return { uid, cwd, file };
   }
@@ -577,9 +620,9 @@ export class MigrationService {
   async verify(id: string): Promise<{ resumable: boolean; uid: string }> {
     const { row } = await this.incoming(id);
     if (row.state !== 'committed' && row.state !== 'verified') throw new MigrateError(409, 'not_committed', `it is ${row.state}`);
-    const done = parse<{ file?: string }>(row.progressJson, {});
+    const done = parse<{ file?: string; house?: boolean }>(row.progressJson, {});
     const found = await this.deps.findTranscript(row.harness, row.harnessId);
-    const resumable = !!found && found.file === done.file && !!this.deps.record(row.destUid!);
+    const resumable = !!found && found.file === done.file && (!!done.house || !!this.deps.record(row.destUid!));
     if (resumable) {
       await this.update(id, { state: 'verified' });
       await rm(this.staging(id), { recursive: true, force: true });
@@ -591,15 +634,16 @@ export class MigrationService {
   async rollback(id: string): Promise<{ rolledBack: boolean }> {
     const { row } = await this.incoming(id);
     if (row.state === 'cancelled') return { rolledBack: true };
-    const done = parse<{ file?: string; size?: number; moved?: string[] }>(row.progressJson, {});
-    if (row.destUid && this.deps.isLive(row.destUid)) throw new MigrateError(409, 'in_use', `it is running on ${this.deps.host()}; end it there first`);
+    const done = parse<{ file?: string; size?: number; moved?: string[]; house?: boolean }>(row.progressJson, {});
+    // Its record is its House's to keep: here it may be the session itself, running where it is.
+    if (!done.house && row.destUid && this.deps.isLive(row.destUid)) throw new MigrateError(409, 'in_use', `it is running on ${this.deps.host()}; end it there first`);
     if (done.file) {
       const s = await stat(done.file).catch(() => null);
       if (s && s.size !== done.size) throw new MigrateError(409, 'diverged', `it has been resumed on ${this.deps.host()} since; remove it there yourself if you mean to`);
       await rm(done.file, { force: true });
     }
     for (const p of done.moved ?? []) await rm(p, { force: true });
-    if (row.destUid) this.deps.removeRecord(row.destUid);
+    if (row.destUid && !done.house) this.deps.removeRecord(row.destUid);
     await rm(this.staging(id), { recursive: true, force: true });
     await this.update(id, { state: 'cancelled' });
     this.deps.changed();

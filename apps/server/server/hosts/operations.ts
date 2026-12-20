@@ -55,6 +55,8 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
   ['PUT', /^supervision$/],
   // To your devices, from here.
   ['POST', /^forward$/],
+  // Between hosts: the hub drives it (move.ts).
+  ['POST', /^move$/],
   ['GET', /^draft$/],
   ['PUT', /^draft$/],
   ['DELETE', /^$/],

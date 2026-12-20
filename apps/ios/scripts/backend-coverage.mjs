@@ -52,6 +52,7 @@ const PENDING = {
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
+  'POST /api/sessions/([\\w-]{1,40})/move': 'Move a session to another machine of its House (docs/spec/20-one-house.md, HSE-8).',
   'GET /api/migrations': 'Move a session to another host.',
   'GET /api/migrations/(mg-[0-9a-f]{8})': 'Move a session to another host.',
   'POST /api/migrations/preview': 'Move a session to another host.',

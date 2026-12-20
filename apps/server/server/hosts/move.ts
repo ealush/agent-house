@@ -1,0 +1,196 @@
+// Moving a session to another machine of its House (docs/spec/20-one-house.md, HSE-8). The hub
+// drives: the conversation goes from the host it's on to the one it's to run on, through the
+// hub, with the checks server/migrate makes between two independent hosts. It keeps its uid, so
+// its Space, Chief, tasks and mail stay its own. Until the destination has it whole and can
+// resume it, nothing about where it runs changes; a move that fails leaves it where it was.
+import type { Readable } from 'node:stream';
+import type { Manifest, Preflight, Requirement } from '../migrate/manifest.ts';
+import type { SessionRecord } from '../registry.ts';
+import type { WindowView } from '../sessions.ts';
+import { HostError } from './store.ts';
+
+/** One host's part in a move: this machine's own, or a joined host's asked over its connection. */
+export type End = {
+  name: string;
+  /** Refused unless the session is at rest, as its own machine finds it now: just before it's stopped. */
+  atRest: (uid: string) => Promise<void>;
+  manifest: (uid: string, id: string, running: boolean) => Promise<Manifest>;
+  read: (id: string, file: string) => Promise<Readable>;
+  preflight: (m: Manifest, cwd: string | null, uid: string) => Promise<Preflight>;
+  receive: (m: Manifest, cwd: string | null) => Promise<void>;
+  stage: (id: string, file: Manifest['files'][number], body: Readable) => Promise<void>;
+  /** The conversation put in its agent's own store there; its folder. Nothing names the session yet. */
+  commit: (id: string, uid: string) => Promise<{ cwd: string }>;
+  verify: (id: string) => Promise<boolean>;
+  /** The session is that host's from here on, ended and resumable. */
+  arrive: (id: string) => Promise<void>;
+  /** Takes back what a move that failed put there. */
+  undo: (id: string) => Promise<void>;
+  /** It runs elsewhere now: its transcript is put away (kept, out of the agent's own list), so nothing starts it twice. */
+  leave: (uid: string, harness: string, harnessId: string) => Promise<void>;
+};
+
+export type MoveDeps = {
+  self: () => string;
+  /** `to`: it's asked to take a session, which one that's draining doesn't. */
+  end: (hostId: string, to?: boolean) => End;
+  record: (uid: string) => SessionRecord | undefined;
+  window: (uid: string) => Promise<WindowView | undefined>;
+  queued: (uid: string) => number;
+  stop: (uid: string) => Promise<void>;
+  resume: (uid: string) => Promise<{ id?: string }>;
+  /** Writes down that it runs on `hostId` now, in `cwd`. */
+  place: (uid: string, hostId: string, cwd: string, s: Manifest['session']) => Promise<void>;
+  /** Where the project at `cwd` on host `from` was last on another, when that one can't tell by itself. */
+  folder: (cwd: string, from: string, hostId: string) => Promise<string | null>;
+  setMeta: (uid: string, key: string, value: unknown) => void;
+  /** Every session that still has a copy to be put away on a host that was gone then. */
+  leaving: () => SessionRecord[];
+  freshId: () => string;
+};
+
+export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[] };
+export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
+
+type Left = { hostId: string; harness: string; harnessId: string };
+
+/** Refused while it works, asks something or has messages waiting: stopped then, it would lose them. */
+export function mustRest(w: Pick<WindowView, 'status' | 'queued'> | undefined, queued: number): void {
+  if (w && w.status !== 'idle' && w.status !== 'attention') throw new HostError(409, w.status === 'waiting' ? 'it’s waiting for an answer: answer it first, then move it' : 'it’s working: wait until it’s done, or stop it, then move it', 'session_busy');
+  if (w?.queued || queued) throw new HostError(409, 'messages are still queued for it: send or remove them first', 'session_busy');
+}
+
+const STOP_MS = 20_000;
+const blocking = (p: Preflight) => p.requirements.filter((r) => r.blocking);
+
+export class Moves {
+  private d: MoveDeps;
+  private active = new Set<string>();
+
+  constructor(deps: MoveDeps) {
+    this.d = deps;
+  }
+
+  /** It's between machines now: nothing may be sent to it, or start it. */
+  moving(uid: string): boolean {
+    return this.active.has(uid);
+  }
+
+  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
+    const rec = this.d.record(uid);
+    if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
+    const from = this.d.end(rec.hostId ?? this.d.self());
+    const to = this.d.end(hostId, true);
+    const m = await from.manifest(uid, this.d.freshId(), running);
+    let pre = await to.preflight(m, cwd, uid);
+    // No folder it can tell is this project: the one you last used for it there.
+    const known = !cwd && !pre.destCwd ? await this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId) : null;
+    if (known) {
+      const again = await to.preflight(m, known, uid);
+      if (again.destCwd) [pre, cwd] = [again, known];
+    }
+    return { from, to, m, pre, cwd };
+  }
+
+  private already(uid: string, hostId: string): boolean {
+    return (this.d.record(uid)?.hostId ?? this.d.self()) === hostId;
+  }
+
+  async preview(uid: string, hostId: string, cwd: string | null): Promise<MovePlan> {
+    if (this.already(uid, hostId)) throw new HostError(400, 'that session already runs there', 'same_host');
+    const { to, pre } = await this.looked(uid, hostId, cwd, true);
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements };
+  }
+
+  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean }): Promise<Moved> {
+    if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
+    this.active.add(uid);
+    try {
+      const rec = this.d.record(uid);
+      if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
+      // Asked again after an answer that was lost: done, not an error.
+      if (this.already(uid, hostId)) {
+        const w = await this.d.window(uid);
+        return { uid, hostId, cwd: w?.cwd ?? rec.cwd, resumed: !!w, ...(w ? { id: w.id } : {}) };
+      }
+      const w = await this.d.window(uid);
+      mustRest(w, this.d.queued(uid));
+      // A copy it left there the last time goes first: this one is newer.
+      await this.putAway(uid, hostId);
+      // Everything that can be refused is, before it's stopped.
+      const plan = await this.looked(uid, hostId, o.cwd, !!w);
+      const no = blocking(plan.pre);
+      if (no.length || !plan.pre.ok) throw new HostError(409, no.map((r) => r.message).join(' ') || `${plan.to.name} can't take it`, no[0]?.code ?? 'destination_refused');
+      if (plan.pre.requirements.length && !o.acceptWarnings) throw new HostError(409, `Confirm first: ${plan.pre.requirements.map((r) => r.message).join(' ')}`, 'needs_confirmation');
+      if (w) {
+        // What's known of it here can be from before a message it was just sent.
+        await plan.from.atRest(uid);
+        mustRest(undefined, this.d.queued(uid));
+        await this.d.stop(uid);
+        const end = Date.now() + STOP_MS;
+        while ((await this.d.window(uid)) || this.d.record(uid)?.lifecycle === 'live') {
+          if (Date.now() > end) throw new HostError(504, 'it didn’t stop, so it wasn’t moved', 'move_failed');
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
+      let cwd: string;
+      let sent: string | null = null;
+      try {
+        // Read again: it has said its last word where it was.
+        const { from, to, m } = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false);
+        sent = m.id;
+        await to.receive(m, plan.cwd);
+        for (const f of m.files) await to.stage(m.id, f, await from.read(m.id, f.name));
+        ({ cwd } = await to.commit(m.id, uid));
+        if (!(await to.verify(m.id))) throw new HostError(502, `${to.name} has the conversation but can't resume it`, 'move_failed');
+        await to.arrive(m.id);
+        await this.d.place(uid, hostId, cwd, m.session);
+      } catch (err) {
+        if (sent) await plan.to.undo(sent).catch((e) => console.warn(`move ${sent}: what it left on ${plan.to.name}:`, (e as Error).message));
+        const back = w ? await this.backWhereItWas(uid) : '';
+        const why = err instanceof HostError ? err : new HostError(502, (err as Error).message, 'move_failed');
+        throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed');
+      }
+      // Where it was: put away now, or when that host is back.
+      const was = { hostId: rec.hostId ?? this.d.self(), harness: plan.m.session.harness, harnessId: plan.m.session.harnessId };
+      this.d.setMeta(uid, 'ah.leaving', [...this.left(uid).filter((l) => l.hostId !== was.hostId), was]);
+      await this.putAway(uid);
+      this.active.delete(uid);
+      if (!w) return { uid, hostId, cwd, resumed: false };
+      return await this.d.resume(uid).then(
+        (r) => ({ uid, hostId, cwd, resumed: true, ...(r.id ? { id: r.id } : {}) }),
+        (err) => ({ uid, hostId, cwd, resumed: false, problem: `It moved, and didn't start there: ${(err as Error).message}. Resume it from its menu.` }),
+      );
+    } finally {
+      this.active.delete(uid);
+    }
+  }
+
+  private async backWhereItWas(uid: string): Promise<string> {
+    this.active.delete(uid);
+    return this.d.resume(uid).then(() => ' It runs where it was.', (err) => ` It's stopped where it was, and didn't start again: ${(err as Error).message}`);
+  }
+
+  private left(uid: string): Left[] {
+    const at = this.d.record(uid)?.meta['ah.leaving'];
+    return Array.isArray(at) ? (at as Left[]) : [];
+  }
+
+  /** The copies on hosts it left (only on `hostId`, when that's given): each put away, or kept on the list until it can be. */
+  private async putAway(uid: string, hostId?: string): Promise<void> {
+    for (const at of this.left(uid)) {
+      if (hostId ? at.hostId !== hostId : this.already(uid, at.hostId)) continue;
+      const gone = await Promise.resolve()
+        .then(() => this.d.end(at.hostId).leave(uid, at.harness, at.harnessId))
+        .then(() => true, (err) => (console.warn(`${uid} moved, and its copy is still on the host it left:`, (err as Error).message), false));
+      if (!gone) continue;
+      const rest = this.left(uid).filter((l) => l.hostId !== at.hostId);
+      this.d.setMeta(uid, 'ah.leaving', rest.length ? rest : undefined);
+    }
+  }
+
+  /** A host is back: the copies of what moved off it while it couldn't be told. */
+  async settle(hostId: string): Promise<void> {
+    for (const r of this.d.leaving()) if (this.left(r.id).some((l) => l.hostId === hostId) && !this.already(r.id, hostId) && !this.active.has(r.id)) await this.putAway(r.id, hostId);
+  }
+}

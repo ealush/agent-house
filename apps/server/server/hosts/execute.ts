@@ -11,6 +11,8 @@ import type { Registry } from '../registry.ts';
 import { shortPath } from '../sessions.ts';
 import { houseRole } from '../supervision.ts';
 import { decision } from './decision.ts';
+import type { End } from './move.ts';
+import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
 import { fromResponse } from './pipe.ts';
@@ -29,6 +31,8 @@ export type ExecuteDeps = {
   /** Its window now, if it still runs, and the tmux server that's in. */
   windowOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
+  /** This host's end of a move (move.ts). */
+  move: End;
   /** A socket to the hub for one stream it asked for. */
   open: (stream: string) => WebSocket;
 };
@@ -100,7 +104,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
 
   const opened = async (ws: WebSocket) => {
     await new Promise<void>((ok, no) => {
-      ws.once('open', ok);
+      // Held until whoever runs it listens: what comes right behind the opening isn't lost.
+      ws.once('open', () => (ws.pause(), ok()));
       ws.once('error', no);
       ws.once('close', () => no(new Error('closed')));
     });
@@ -112,7 +117,11 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     ws.on('error', () => {});
     ws.on('close', () => gone.abort());
     void opened(ws)
-      .then(() => run(ws, gone.signal))
+      .then(() => {
+        const running = run(ws, gone.signal);
+        ws.resume();
+        return running;
+      })
       .catch((err) => {
         if (!gone.signal.aborted) console.error('a stream for the hub failed:', err);
         if (ws.readyState === WebSocket.OPEN) ws.close(1011);
@@ -188,6 +197,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       return Array.isArray(out.body) ? out : { ...out, body: { ...(out.body as object), ...told } };
     },
 
+    move: moveOp(d.move, (cwd) => within(cwd, d.roots)),
+
     session: async (a) => {
       const args = opArgs(a);
       const route = args && routeOf(String(a.op), args);
@@ -199,6 +210,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
 
     open: async (a) => {
       if (typeof a.stream !== 'string') throw bad();
+      if (a.kind === 'move') return stream(a.stream, (ws) => moveFile(d.move, a, ws));
       if (a.kind === 'terminal') {
         const rec = known(a.uid);
         const now = await d.windowOf(rec.id);

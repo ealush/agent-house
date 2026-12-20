@@ -48,7 +48,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `continue <target> --in AGENT [--fork] [--worktree] [--name] [--preview] [--json]` | carry the conversation into another agent, with lineage (CND-2) | Continue in… |
 | `portable <target> [--out FILE]` | the conversation as a portable document | — |
 | `lineage <target> [--json]` | where the conversation came from and what came from it | the ↪ pill |
-| `move <target> --to HOST [--cwd DIR] [--preview] [--yes] [--json]` | move a stopped session to another host (CND-3) | History → Move |
+| `move <target> --to HOST [--cwd DIR] [--preview] [--yes] [--json]` | continue a session on another machine: one of your House's as itself, running or ended ([HSE-8](20-one-house.md#hse-8-moving-a-session)), or a stopped one on a peer as a new session (CND-3) | Move |
 | `migrations [--json]`, `migrations retry\|cancel <id>` | moves between hosts and how far they got | the Move dialog |
 | `jobs [--json]` | scheduled work: next, running, waiting on you | Jobs |
 | `usage [target] [--days N] [--by …] [--json]`, `usage limits`, `usage export [--json]` | host usage, per-session usage (`usage <target>`), estimates and limit windows (CND-6) | Usage |

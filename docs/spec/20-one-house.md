@@ -17,6 +17,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
+| HSE-8 Moving | a session goes on on another machine, as itself | server and `ah move`; clients with HSE-7 |
 | HSE-7 Clients | Run on, Settings → Hosts, unavailable states, on web and native | not built |
 
 ## The acceptance demo
@@ -129,3 +130,26 @@ and is described as that.
 With no joined host, nothing: same form, same state, same routes. Peers keep `/h/<host>/` and
 `--host`. The hub is the only writer of shared state and there is no failover: with the hub
 down, sessions run on and can't be reached until it's back.
+
+## HSE-8 Moving a session
+
+- `POST /api/sessions/:uid/move` `{ hostId, cwd? }`, `ah move <target> --to <host>`. Claude Code,
+  Codex and Muse sessions, running or ended, between the hub and a joined host or between two
+  joined hosts. The session keeps its uid, so its Space, Chief, mail, tasks and place in the list
+  stay as they are; its agent resumes the same conversation there.
+- `preview: true` says the folder it would work in and what to know first, and changes nothing.
+  The folder is the one you name, else the same project there: by path, by its place under home,
+  by its repository's origin, or the one you last started it in. What isn't blocking has to be
+  accepted (`acceptWarnings`, `--yes`), else `needs_confirmation`.
+- Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
+  and the preview says so. ah never commits or pushes to bring them along.
+- A session that's working, waiting for an answer, or has messages queued isn't moved
+  (`session_busy`). An idle one is stopped, moved and resumed. Meanwhile it takes no messages
+  (`session_moving`).
+- The hub reads the conversation from one host and gives it to the other, over the hosts' own
+  connections; its hash is checked where it arrives, and it's read back before anything else
+  changes. If any of it fails, the session is resumed where it was, and the error says so.
+- The host it left puts its copy away in ah's state folder (`moved/`), out of the agent's own
+  list, so the conversation can't be resumed twice. A host that's away then does it as it's back.
+- Not brought along: a running terminal's screen, the agent's own child processes, files attached
+  before (their text references stay), snapshots and the session's environment variables.

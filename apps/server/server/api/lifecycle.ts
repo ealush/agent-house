@@ -19,6 +19,7 @@ import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
 import { decision } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
+import type { Moves } from '../hosts/move.ts';
 import type { Places } from '../hosts/places.ts';
 import { fingerprint, type Launches, type LaunchRow } from '../hosts/launches.ts';
 import { randomUUID } from 'node:crypto';
@@ -56,6 +57,7 @@ export type LifecycleRouteDeps = {
   core: Core;
   elsewhere: Elsewhere;
   places: Places;
+  moves: Moves;
   launches: Launches;
   /** How a start this ah wrote down and then stopped in the middle of ended. */
   settleHere: (row: LaunchRow) => Promise<Record<string, unknown>>;
@@ -85,7 +87,7 @@ function placementOf(body: Record<string, unknown>): string | null {
   return id;
 }
 
-export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
+export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, moves, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
   /** Starts a session on this machine: what `POST /api/windows` answers. */
   const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log): Promise<Record<string, unknown>> => {
     const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
@@ -346,6 +348,17 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       });
       audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
       return send(res, 201, out);
+    }),
+    // To another host of this House, under its own uid (server/hosts/move.ts).
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/move$/, async ({ req, res, m }) => {
+      core.assertControl(actorUid(req), m[1], 'move');
+      const body = await readJson(req);
+      const hostId = str(body.hostId, 'hostId', 64).trim();
+      const cwd = body.cwd === undefined || body.cwd === null ? null : str(body.cwd, 'cwd', 1024).trim() || null;
+      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd));
+      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true });
+      audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed });
+      return send(res, 200, out);
     }),
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/pin$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'pin');
