@@ -19,6 +19,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
 | HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native, less Settings → Hosts |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
+| HSE-9 Parity | what a session here can do, one on another machine can | in progress |
 
 ## The acceptance demo
 
@@ -77,7 +78,7 @@ and is described as that.
 - The runner starts sessions only inside the folders given at `ah join --root`.
 - Afterwards the uid is enough. Messages, answers, pickers, questions, Stop, model and mode,
   rename, end, resume, the queue, the conversation, the screen, changes and the terminal go to
-  the host the session is on. Anything else says `unsupported_on_host`.
+  the host the session is on, and so does the rest ([HSE-9](#hse-9-parity)).
 - Two hosts can both have tmux window `@3`. Clients see an alias for a window elsewhere, from a
   range tmux never reaches, never reused. An alias ah doesn't know is "not found", never a
   local window. The runner checks the session is still in that window before attaching.
@@ -89,10 +90,6 @@ and is described as that.
 - The hub trusts a host with that host's sessions and nothing else. What it says it runs is
   checked and bounded, its answers are never served as a page of the hub, and what it calls a
   conversation never stands for one here: a session elsewhere is named by its uid.
-- Not yet, for a session elsewhere: fork, relaunch, snapshots and rollback, the companion
-  terminal, side chat, recovery, switching branches, and pictures attached to a message
-  and links to its files (both are paths on one machine). Asked for,
-  they say `unsupported_on_host`, except pictures and file links, which are HSE-6.
 
 ## HSE-4 Coordination
 
@@ -189,6 +186,19 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   connection or the hub leaves a copy nothing uses: it's taken back when that host is there again.
 - Not brought along: a running terminal's screen, the agent's own child processes, files attached
   before (their text references stay), snapshots and the session's environment variables.
+
+## HSE-9 Parity
+
+Whatever you can do with a session here, you can do with one on another machine, from the same
+place. Its own ah does it, by its own rules; the hub decides who may, and keeps what's the House's.
+
+- **The session** (`multiHostExecution` 5): rollback and snapshots, switching branches, its usage,
+  its subagents and their conversations, side chat (kept on the hub; its tools read the repository
+  there), recovery and its controls, restoring one that was cut off, and its companion terminal.
+- A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
+  the hub instead. An older ah on a joined host says what it can't do.
+- The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's
+  dev servers are found and a worktree something still works in isn't removed.
 
 ## What doesn't change
 

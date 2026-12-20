@@ -156,10 +156,10 @@ export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(
  * `farTmux: false`: the far host has no tmux server until a session starts there, nor after its last one, as a real machine.
  * `auth`: the hub's clients sign in.
  */
-export async function startHouse({ agents = [], pingMs, farTmux, auth = false }: { agents?: unknown[]; pingMs?: number; farTmux?: boolean; auth?: boolean } = {}): Promise<House> {
+export async function startHouse({ agents = [], pingMs, farTmux, auth = false, config = {} }: { agents?: unknown[]; /** Added to both hosts' config. */ config?: Record<string, unknown>; pingMs?: number; farTmux?: boolean; auth?: boolean } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
-  const common = { idleAfter: 1 };
+  const common = { idleAfter: 1, ...config };
   const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...fakePresets(d.bin), ...agents] }, d.dir, d === b ? { tmux: farTmux } : {}));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);

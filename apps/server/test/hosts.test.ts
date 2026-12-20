@@ -236,7 +236,7 @@ test('Run on: a session on the other host is opened, typed in, messaged and ende
     await until(async () => (await windowOf(hub, uid))?.pinned, 5000, 'pinned, which the hub keeps');
 
     // What isn't there yet says so, and never runs here instead.
-    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'snapshots'], ['POST', 'terminal'], ['GET', 'chat'], ['GET', 'anything']] as const) {
+    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'anything']] as const) {
       const r = await http(hub, method, `/api/sessions/${uid}/${path}`, { body: method === 'POST' ? {} : undefined });
       assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
     }
@@ -533,7 +533,7 @@ test('Run on: what’s decided on the hub can’t be got around, there or here',
     const brief = (await http(hub, 'GET', '/api/spaces/Alpha/brief')).json();
     assert.ok(brief.brief.includes(worker), brief.brief);
     const child = await http(hub, 'GET', `/api/sessions/claude:${up.harnessId}:a0123456789abcdef/feed`);
-    assert.deepEqual([child.status, child.json().code], [501, 'unsupported_on_host']);
+    assert.deepEqual([child.status, child.json().error], [404, 'no transcript'], 'asked there, where there is no such one');
   } finally {
     await house.close();
   }

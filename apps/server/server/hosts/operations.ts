@@ -15,6 +15,10 @@ export type Operation = {
   audit: string | null;
   /** Answered over a socket of its own: long-lived, or as large as a diff. */
   stream?: boolean;
+  /** About one of its subagents, the only part: its transcript is beside its parent's, there. */
+  child?: boolean;
+  /** Its path after `/api/sessions/:uid/`, from its parts. Without it, its name is. */
+  at?: (parts: string[]) => string;
 };
 
 export const OPERATIONS: readonly Operation[] = [
@@ -27,24 +31,41 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'mode', method: 'POST', path: /^mode$/, action: 'mode', audit: 'session.mode' },
   { name: 'settings', method: 'POST', path: /^settings$/, action: 'settings', audit: 'session.settings' },
   { name: 'resume', method: 'POST', path: /^resume$/, action: 'resume', audit: 'session.resume' },
-  { name: 'rename', method: 'PUT', path: /^name$/, action: 'rename', audit: 'session.rename' },
+  { name: 'rename', method: 'PUT', path: /^name$/, action: 'rename', audit: 'session.rename', at: () => 'name' },
   { name: 'terminate', method: 'POST', path: /^terminate$/, action: 'terminate', audit: 'session.kill' },
   { name: 'queue', method: 'GET', path: /^queue$/, action: null, audit: null },
-  { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove' },
-  { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move' },
-  { name: 'queue.send-now', method: 'POST', path: /^queue\/([\w-]{1,40})\/send-now$/, action: 'queue', audit: 'session.send-now' },
+  { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove', at: ([id]) => (id ? `queue/${id}` : 'queue') },
+  { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move', at: ([id]) => `queue/${id}/move` },
+  { name: 'queue.send-now', method: 'POST', path: /^queue\/([\w-]{1,40})\/send-now$/, action: 'queue', audit: 'session.send-now', at: ([id]) => `queue/${id}/send-now` },
   { name: 'commands', method: 'GET', path: /^commands$/, action: null, audit: null },
   { name: 'files', method: 'GET', path: /^files$/, action: null, audit: null },
   { name: 'capture', method: 'GET', path: /^capture$/, action: null, audit: null, stream: true },
   { name: 'changes', method: 'GET', path: /^changes$/, action: null, audit: null, stream: true },
   { name: 'branches', method: 'GET', path: /^branches$/, action: null, audit: null },
+  { name: 'branches.switch', method: 'POST', path: /^branches$/, action: null, audit: 'session.branch', at: () => 'branches' },
   { name: 'pull', method: 'GET', path: /^pull$/, action: null, audit: null },
-  { name: 'subagents', method: 'GET', path: /^subagents$/, action: null, audit: null, stream: true },
+  { name: 'subagents', method: 'GET', path: /^subagents$/, action: null, audit: null },
+  // The folder as it was before each turn: kept in that machine's repository, put back there.
+  { name: 'snapshots', method: 'GET', path: /^snapshots$/, action: null, audit: null },
+  { name: 'snapshots.restore', method: 'POST', path: /^snapshots\/(\d{1,9})\/restore$/, action: 'snapshot', audit: 'snapshot.restore', at: ([turn]) => `snapshots/${turn}/restore` },
+  { name: 'snapshots.toggle', method: 'POST', path: /^snapshots\/toggle$/, action: 'snapshot', audit: 'snapshot.toggle' },
+  // Its attached shell, beside it on its own machine.
+  { name: 'terminal', method: 'GET', path: /^terminal$/, action: null, audit: null },
+  { name: 'terminal.text', method: 'GET', path: /^terminal\/text$/, action: null, audit: null },
+  { name: 'terminal.open', method: 'POST', path: /^terminal$/, action: 'terminal', audit: 'terminal.open', at: () => 'terminal' },
+  { name: 'terminal.close', method: 'DELETE', path: /^terminal$/, action: 'terminal', audit: 'terminal.close', at: () => 'terminal' },
+  { name: 'recovery', method: 'GET', path: /^recovery$/, action: null, audit: null },
+  { name: 'recovery.control', method: 'POST', path: /^recovery$/, action: 'recovery', audit: 'recovery.control', at: () => 'recovery' },
+  { name: 'restore', method: 'POST', path: /^restore$/, action: 'recovery', audit: 'session.restore' },
+  { name: 'usage', method: 'GET', path: /^usage$/, action: null, audit: null },
   // `ah conversation` and the Chief's session_read: the whole of it, as text.
   { name: 'conversation', method: 'GET', path: /^conversation$/, action: null, audit: null, stream: true },
   { name: 'feed', method: 'GET', path: /^feed$/, action: null, audit: null, stream: true },
   { name: 'feed.prompts', method: 'GET', path: /^feed\/prompts$/, action: null, audit: null, stream: true },
   { name: 'feed.stream', method: 'GET', path: /^feed\/stream$/, action: null, audit: null, stream: true },
+  { name: 'child.feed', method: 'GET', path: /^child\/feed$/, action: null, audit: null, stream: true, child: true },
+  { name: 'child.feed.prompts', method: 'GET', path: /^child\/feed\/prompts$/, action: null, audit: null, stream: true, child: true },
+  { name: 'child.feed.stream', method: 'GET', path: /^child\/feed\/stream$/, action: null, audit: null, stream: true, child: true },
 ];
 
 /** What the hub keeps about every session itself, wherever it runs: its own routes answer. */
@@ -62,6 +83,11 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
   ['DELETE', /^$/],
   // Core.send knows where the session is: who it's from and what you typed are kept here.
   ['POST', /^send$/],
+  // Side chat: its subscriptions and its history are the hub's; the repository is asked about there (about.ts).
+  ['GET', /^chat$/],
+  ['POST', /^chat$/],
+  ['DELETE', /^chat$/],
+  ['PUT', /^chat\/subscription$/],
 ];
 
 export type Asked = { kind: 'hub' } | { kind: 'op'; op: Operation; parts: string[] } | { kind: 'unsupported' };
@@ -106,18 +132,15 @@ export function opArgs(v: Record<string, unknown>): OpArgs | null {
   return decided && { uid: v.uid, parts: v.parts as string[], query: v.query, body: v.body as string | null, ...decided };
 }
 
-/** The runner's own route for an operation on its session. */
-export function routeOf(name: string, a: Pick<OpArgs, 'uid' | 'parts' | 'query'>): { method: string; path: string } | null {
+/** The runner's own route for an operation on its session. `child`: the subagent of it that's asked about. */
+export function routeOf(name: string, a: Pick<OpArgs, 'uid' | 'parts' | 'query'>, child: string | null = null): { method: string; path: string } | null {
   const op = OPERATIONS.find((o) => o.name === name);
   if (!op) return null;
-  const rest =
-    name === 'rename' ? 'name'
-    : name === 'queue.clear' ? (a.parts[0] ? `queue/${a.parts[0]}` : 'queue')
-    : name === 'queue.move' ? `queue/${a.parts[0] ?? ''}/move`
-    : name === 'queue.send-now' ? `queue/${a.parts[0] ?? ''}/send-now`
-    : name.replace('.', '/');
+  const rest = op.at ? op.at(a.parts) : name.replaceAll('.', '/');
   // The same table decides: parts that don't make this operation's path make no request.
-  if (!op.path.test(rest)) return null;
+  const m = rest.match(op.path);
+  if (!m || m.slice(1).some((p, i) => (p ?? '') !== (a.parts[i] ?? ''))) return null;
+  if (op.child) return child ? { method: op.method, path: `/api/sessions/${child}/${rest.slice('child/'.length)}${a.query ? `?${a.query}` : ''}` } : null;
   if (name === 'conversation') return { method: 'GET', path: `/api/portable/conversations/${a.uid}${a.query ? `?${a.query}` : ''}` };
   return { method: op.method, path: `/api/sessions/${a.uid}/${rest}${a.query ? `?${a.query}` : ''}` };
 }

@@ -6,6 +6,7 @@ import { pullRequest } from '../git.ts';
 import { HttpError, readJson, send, str } from '../http.ts';
 import { changeContext } from '../sidechat.ts';
 import type { Core } from '../core.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { SideChatStore } from '../sidechat.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -13,11 +14,13 @@ export type ChatRouteDeps = {
   audit: Audit;
   core: Core;
   sidechat: SideChatStore;
+  /** What a session on another host says of its repository (server/hosts/elsewhere.ts). */
+  elsewhere: Pick<Elsewhere, 'repo'>;
 };
 
-export function chatRoutes({ audit, core, sidechat }: ChatRouteDeps): Route[] {
+export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps): Route[] {
   const chatKeyFor = async (windowId: string) => {
-    const w = (await core.current()).windows.find((w) => w.id === windowId);
+    const w = (await core.published()).windows.find((w) => w.id === windowId);
     if (!w) throw new HttpError(404, 'window not found');
     const key = sidechat.chatKey(w.agent, w.harnessId, w.uid);
     await sidechat.rekey(w.uid, key);
@@ -82,7 +85,7 @@ export function chatRoutes({ audit, core, sidechat }: ChatRouteDeps): Route[] {
       return send(res, 200, { ok: true });
     }),
     route('POST', /^\/api\/windows\/(@\d+)\/chat$/, async ({ req, res, m }) => {
-      const w = (await core.current()).windows.find((w) => w.id === m![1]);
+      const w = (await core.published()).windows.find((w) => w.id === m![1]);
       if (!w) throw new HttpError(404, 'window not found');
       const key = sidechat.chatKey(w.agent, w.harnessId, w.uid);
       await sidechat.rekey(w.uid, key);
@@ -92,11 +95,13 @@ export function chatRoutes({ audit, core, sidechat }: ChatRouteDeps): Route[] {
       const dir = expandHome(w.cwd);
       // The session's diff leaves the host for a provider: said in the log (never what).
       audit(req, 'chat.send', { window: m![1], subscription: body.subscriptionId === undefined ? 'picked' : String(body.subscriptionId).slice(0, 40) });
-      const [chg, pr] = await Promise.all([changeContext(dir).catch(() => null), pullRequest(dir).catch(() => null)]);
+      const about = w.host
+        ? await elsewhere.repo(w.uid)
+        : await Promise.all([changeContext(dir).catch(() => null), pullRequest(dir).catch(() => null)]).then(([chg, pr]) => ({ branch: chg?.branch ?? w.branch ?? null, pr: pr?.number ?? null, diff: chg?.diff ?? '', dir }));
       const msg = await sidechat.chat(
         key,
         text,
-        { title: w.title, session: w.session, branch: chg?.branch ?? w.branch, pr: pr?.number ?? null, diff: chg?.diff ?? '', dir },
+        { title: w.title, session: w.session, ...about },
         body.subscriptionId === undefined ? undefined : str(body.subscriptionId, 'subscriptionId', 40),
       );
       return send(res, 200, msg);

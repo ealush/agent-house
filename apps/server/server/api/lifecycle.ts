@@ -392,6 +392,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     }),
     route('DELETE', /^\/api\/sessions\/([\w:.-]{1,80})$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'forget');
+      const rec = core.registry.get(m[1]);
+      if (rec && !core.registry.isLocal(rec)) void elsewhere.ask(rec.id, 'terminal.close').catch(() => {});
       await core.forget(m[1]);
       await terminals.close(m[1]);
       audit(req, 'session.forget', { ref: m[1] });
