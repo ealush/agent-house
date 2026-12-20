@@ -59,6 +59,13 @@ test('a session starts inside the folders given, links followed', async () => {
     for (const p of [root, join(root, 'in'), join(root, 'in', 'not-yet', 'made'), join(dir, 'alias', 'in')]) assert.ok(await within(p, [root]), p);
     for (const p of [dir, join(dir, 'root-beside'), join(root, '..'), join(root, 'out'), join(root, 'out', 'new'), '/']) assert.ok(!(await within(p, [root])), p);
     assert.ok(!(await within(root, [])));
+    // Up from a link is up from where it goes, for a session started at the path as typed.
+    const far = join(dir, 'far', 'deep');
+    mkdirSync(far, { recursive: true });
+    symlinkSync(far, join(root, 'link'));
+    symlinkSync(join(root, 'in'), join(root, 'near'));
+    for (const p of [`${root}/link/..`, `${root}/link/../new`, `${root}/new/../link/..`, `${dir}/alias/link/..`]) assert.ok(!(await within(p, [root])), p);
+    for (const p of [`${root}/near/..`, `${root}/in/../in`, `${root}/in/`]) assert.ok(await within(p, [root]), p);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -35,7 +35,14 @@ const START = ['preset', 'cwd', 'label', 'session', 'mode', 'model', 'effort', '
 
 /** Whether `path` is one of the folders, or in one, links followed. A folder not made yet counts by its parent. */
 export async function within(path: string, roots: string[]): Promise<boolean> {
-  let at = resolve(expandHome(path));
+  const typed = expandHome(path);
+  // `link/..`, as typed, is up from where the link goes; shortened first, it's the link's own
+  // folder. Who uses the path may do either, so both have to be inside.
+  return (await inside(resolve(typed), roots)) && (await inside(typed.startsWith(sep) ? typed : process.cwd() + sep + typed, roots));
+}
+
+async function inside(path: string, roots: string[]): Promise<boolean> {
+  let at = path;
   const rest: string[] = [];
   let real: string | null = null;
   while (real === null) {
@@ -45,6 +52,8 @@ export async function within(path: string, roots: string[]): Promise<boolean> {
     rest.unshift(at.slice(dirname(at).length).replace(/^[\\/]/, ''));
     at = dirname(at);
   }
+  // Up from a folder that isn't there yet: nobody can say from where.
+  if (rest.includes('..')) return false;
   const full = join(real, ...rest);
   for (const r of roots) {
     const root = await realpath(resolve(expandHome(r))).catch(() => null);
