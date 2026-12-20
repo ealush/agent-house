@@ -186,6 +186,23 @@ export type InterruptionDeps = {
 
 export type Restored = { uid: string; windowId: string; resumed: boolean; noted: boolean; midTurn: boolean };
 
+/** The state's `interruptions` of these sessions. `reviving`: whether ah is bringing its incident's back. */
+export function summed(list: InterruptedSession[], reviving: (s: InterruptedSession) => boolean): InterruptionsState {
+  const incidents = new Map<string, Incident>();
+  for (const s of list) {
+    const x = incidents.get(s.incident) ?? { id: s.incident, cause: s.cause, at: s.at, count: 0, midTurn: 0, reviving: false };
+    x.count++;
+    if (s.midTurn) x.midTurn++;
+    // Being brought back while ah does that for its cause and one of them is still to come.
+    if (!s.failed && reviving(s)) x.reviving = true;
+    incidents.set(s.incident, x);
+  }
+  return { count: list.length, midTurn: list.filter((s) => s.midTurn).length, incidents: [...incidents.values()].sort((a, b) => b.at - a.at) };
+}
+
+/** These too: each host's incidents are its own. */
+export const withInterruptions = (a: InterruptionsState, b: InterruptionsState): InterruptionsState => ({ count: a.count + b.count, midTurn: a.midTurn + b.midTurn, incidents: [...a.incidents, ...b.incidents].sort((x, y) => y.at - x.at) });
+
 export class Interruptions {
   private deps: InterruptionDeps;
   private last: Runtime | null;
@@ -252,15 +269,7 @@ export class Interruptions {
     // Told to the reviver first: whether it brings them back (or has just stopped, tmux dying
     // again and again) is what the alert says.
     for (const [id, list] of by) this.deps.noticed?.({ id, cause: list[0].cause, count: list.length, midTurn: list.filter((i) => i.midTurn).length });
-    for (const [id, list] of by) {
-      const n = list.length;
-      const working = list.filter((i) => i.midTurn).length;
-      const what = n === 1 ? 'A session was interrupted' : `${n} sessions were interrupted`;
-      console.warn(`interruptions: ${n} session(s) interrupted (${list[0].cause}), ${working} mid-turn`);
-      const cause = list[0].cause === 'window' ? (n === 1 ? 'Its window was closed' : 'Their windows were closed') : ALERT[list[0].cause];
-      const next = this.deps.reviving?.(id) ? `ah is bringing ${n === 1 ? 'it' : 'them'} back` : `Restore ${n === 1 ? 'it' : 'them'} in ah`;
-      this.deps.alert({ title: what, body: `${cause}${working ? `; ${working} ${working === 1 ? 'was' : 'were'} working` : ''}. ${next}.`, tag: `interrupted-${id}`, url: '/#interrupted' });
-    }
+    for (const [id, list] of by) this.tell(id, list, !!this.deps.reviving?.(id));
     this.deps.changed();
   }
 
@@ -278,6 +287,18 @@ export class Interruptions {
     this.dismiss({ uids: old.map((s) => s.uid) });
   }
 
+  /** Yours to see: said once for each incident, here or on another host of the House. */
+  tell(id: string, list: Array<Pick<Interrupted, 'cause' | 'midTurn'>>, reviving: boolean, host?: string) {
+    const n = list.length;
+    const working = list.filter((i) => i.midTurn).length;
+    const on = host ? ` on ${host}` : '';
+    const what = n === 1 ? `A session was interrupted${on}` : `${n} sessions were interrupted${on}`;
+    console.warn(`interruptions: ${n} session(s) interrupted${on} (${list[0].cause}), ${working} mid-turn`);
+    const cause = list[0].cause === 'window' ? (n === 1 ? 'Its window was closed' : 'Their windows were closed') : ALERT[list[0].cause];
+    const next = reviving ? `ah is bringing ${n === 1 ? 'it' : 'them'} back` : `Restore ${n === 1 ? 'it' : 'them'} in ah`;
+    this.deps.alert({ title: what, body: `${cause}${working ? `; ${working} ${working === 1 ? 'was' : 'were'} working` : ''}. ${next}.`, tag: `interrupted-${id}`, url: '/#interrupted' });
+  }
+
   list(): InterruptedSession[] {
     const out: InterruptedSession[] = [];
     for (const r of this.deps.records()) {
@@ -289,17 +310,7 @@ export class Interruptions {
   }
 
   state(): InterruptionsState {
-    const list = this.list();
-    const incidents = new Map<string, Incident>();
-    for (const s of list) {
-      const x = incidents.get(s.incident) ?? { id: s.incident, cause: s.cause, at: s.at, count: 0, midTurn: 0, reviving: false };
-      x.count++;
-      if (s.midTurn) x.midTurn++;
-      // Being brought back while ah does that for its cause and one of them is still to come.
-      if (!s.failed && this.deps.reviving?.(s.incident)) x.reviving = true;
-      incidents.set(s.incident, x);
-    }
-    return { count: list.length, midTurn: list.filter((s) => s.midTurn).length, incidents: [...incidents.values()].sort((a, b) => b.at - a.at) };
+    return summed(this.list(), (s) => !!this.deps.reviving?.(s.incident));
   }
 
   pending(uid: string): boolean {

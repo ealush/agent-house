@@ -497,3 +497,114 @@ test('an upload to another machine that’s cut off leaves no half file there', 
     await house.close();
   }
 });
+
+test('what another machine used, has, and made for its sessions is asked of that machine', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject } = house;
+    const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    const w = await until(async () => { const x = await windowOf(hub, uid); return x?.harnessId && x; }, 20_000, 'up there');
+    const at = (path: string) => http(hub, 'GET', `${path}${path.includes('?') ? '&' : '?'}host=${farId}`);
+
+    for (const path of ['/api/usage?by=model', '/api/usage/limits', '/api/harnesses']) {
+      const r = await at(path);
+      assert.equal(r.status, 200, `${path}: ${r.body}`);
+      assert.deepEqual(Object.keys(r.json()).sort(), Object.keys((await http(hub, 'GET', path)).json()).sort(), `${path}: as this machine answers`);
+    }
+    assert.equal((await http(hub, 'POST', `/api/usage/refresh?host=${farId}`, { body: {} })).status, 200);
+
+    // (The window each test's tmux begins with is in this repository, which has its own.)
+    const treesOf = async (r: Promise<{ json: () => any }>) => (await r).json().filter((t: any) => t.repo === farProject);
+    const trees = await treesOf(at('/api/worktrees'));
+    assert.equal(trees.length, 1, JSON.stringify(trees));
+    assert.deepEqual(trees[0].live.map((l: any) => l.id), [w.id], 'by its number here, so it opens');
+    assert.equal((await treesOf(http(hub, 'GET', '/api/worktrees'))).length, 0, 'this machine has none');
+    const inUse = await http(hub, 'DELETE', `/api/worktrees?host=${farId}`, { body: { path: trees[0].path } });
+    assert.ok(inUse.status >= 400, 'one in use stays');
+
+    const checkouts = (await at('/api/checkouts')).json();
+    const ck = JSON.stringify(checkouts).match(/"(ck-[\w-]+)"/)![1];
+    assert.ok(JSON.stringify(checkouts).includes(`"id":"${w.id}"`), JSON.stringify(checkouts).slice(0, 600));
+    const pin = await http(hub, 'POST', `/api/checkouts/${ck}/pin?host=${farId}`, { body: { pinned: true } });
+    assert.equal(pin.status, 200, pin.body);
+    assert.equal((await at(`/api/checkouts/${ck}`)).json().pinned, true);
+    assert.equal((await http(hub, 'GET', `/api/checkouts/${ck}`)).status, 404, 'not one of this machine’s');
+
+    // What hosts aren't asked is refused, never done here.
+    for (const [method, path] of [['POST', '/api/system/restart'], ['GET', '/api/usage/export'], ['POST', '/api/harnesses/custom']] as const) {
+      assert.equal((await http(hub, method, `${path}?host=${farId}`, { body: method === 'GET' ? undefined : {} })).json().code, 'unsupported_on_host', path);
+    }
+  } finally {
+    await house.close();
+  }
+});
+
+test('what was said in a session there is found from the hub, and opens by its uid', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, project, wire } = house;
+    const { uid } = await farAgent(house);
+    const here = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, worktree: false } })).json().uid;
+    await until(async () => (await windowOf(hub, here))?.harnessId, 20_000, 'the one here up');
+    await say(hub, uid, 'a walrus on the far side');
+    await say(hub, here, 'a walrus at home');
+    await feedHas(hub, uid, 'Got: a walrus');
+    await feedHas(hub, here, 'Got: a walrus');
+    // Something there that isn't this House's stays there.
+    const own = (await http(far, 'POST', '/api/windows', { body: { preset: 'codex', cwd: house.farProject, worktree: false } })).json?.();
+    for (const ah of [hub, far]) await http(ah, 'POST', '/api/search/rebuild', { token: ah.localToken(), body: {} });
+    const found = async (path: string) => { const r = await http(hub, 'GET', path); assert.equal(r.status, 200, `${path}: ${r.body}`); return r.json(); };
+    const all = await until(async () => { const r = await found('/api/search?q=walrus'); return r.results.length >= 2 && r; }, 30_000, 'both found');
+    assert.deepEqual(all.results.map((h: any) => h.uid).sort(), [uid, here].sort(), JSON.stringify(all.results));
+    const hit = all.results.find((h: any) => h.uid === uid);
+    assert.deepEqual([hit.host, hit.hostId, 'score' in hit], ['far', farId, false]);
+    assert.deepEqual((await found('/api/search/all?q=walrus')).results.map((h: any) => h.uid).sort(), [uid, here].sort());
+    assert.deepEqual((await found('/api/search/all?q=walrus&h=far')).results.map((h: any) => h.uid), [uid]);
+    const one = [await found('/api/search?q=walrus&limit=1'), await found('/api/search?q=walrus&limit=1&offset=1')];
+    assert.deepEqual(one.flatMap((r) => r.results.map((h: any) => h.uid)).sort(), [uid, here].sort(), 'paged without loss or repeats');
+    assert.deepEqual((await found(`/api/search?q=walrus&lineage=${uid}`)).results.map((h: any) => h.uid), [uid]);
+    assert.equal(own?.uid === uid, false);
+    wire.cut();
+    const away = await until(async () => { const r = await found('/api/search?q=walrus'); return r.notes.length && r; }, 10_000, 'said to be away');
+    assert.deepEqual([away.results.map((h: any) => h.uid), away.notes], [[here], [{ host: 'far', error: 'offline' }]]);
+  } finally {
+    await house.close();
+  }
+});
+
+test('sessions cut off there are said, restored and dismissed from the hub', async () => {
+  const house = await startHouse({ config: { interruptions: { autoRestore: false } } });
+  try {
+    const { hub, far, farId } = house;
+    const a = await farAgent(house);
+    const b = await farAgent(house, 'codex');
+    for (const { uid } of [a, b]) {
+      await say(hub, uid, 'remember the kettle');
+      await feedHas(hub, uid, 'Got: remember');
+    }
+    await until(async () => { const ws = (await state(hub)).windows; return [a, b].every(({ uid }) => ['idle', 'attention'].includes(ws.find((w: any) => w.uid === uid)?.status)); }, 15_000, 'both done');
+    far.tmux('kill-server');
+    const now = await until(async () => { const s = await state(hub); return s.interruptions.count === 2 && s; }, 20_000, 'both said to be cut off');
+    const [incident] = now.interruptions.incidents;
+    assert.ok(incident.id.startsWith(`${farId}-`), 'that machine’s own incident');
+    const row = now.history.find((h: any) => h.ref === a.uid);
+    assert.deepEqual([row.interrupted.incident, row.host.name], [incident.id, 'far']);
+    const list = (await http(hub, 'GET', '/api/interruptions')).json();
+    assert.deepEqual([list.count, list.interruptions.map((s: any) => s.uid).sort()], [2, [a.uid, b.uid].sort()]);
+
+    const back = await http(hub, 'POST', '/api/interruptions/restore', { body: { uids: [a.uid] } });
+    assert.deepEqual([back.status, back.json().restored.map((r: any) => r.uid), back.json().failed], [200, [a.uid], []], back.body);
+    const w = await until(async () => { const x = await windowOf(hub, a.uid); return x?.harnessId && x; }, 20_000, 'back, itself');
+    assert.equal(back.json().restored[0].windowId, w.id);
+    await feedHas(hub, a.uid, 'remember the kettle');
+
+    const gone = await http(hub, 'POST', '/api/interruptions/dismiss', { body: { incident: incident.id } });
+    assert.deepEqual([gone.status, gone.json().dismissed], [200, 1], gone.body);
+    const after = await until(async () => { const s = await state(hub); return s.interruptions.count === 0 && s; }, 10_000, 'none left');
+    assert.ok(after.history.some((h: any) => h.ref === b.uid && !h.interrupted), 'it’s an ended session now');
+  } finally {
+    await house.close();
+  }
+});

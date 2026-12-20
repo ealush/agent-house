@@ -19,7 +19,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
 | HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native, less Settings → Hosts |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
-| HSE-9 Parity | what a session here can do, one on another machine can | in progress |
+| HSE-9 Parity | what a session here can do, one on another machine can | built |
 
 ## The acceptance demo
 
@@ -210,6 +210,11 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   uploads on that machine, inside the folders its own config serves. A session's attachments go to
   the machine it runs on. An upload that's cut off leaves nothing. Only you: a session can't name
   another machine's files. Types are the hub's to decide: never a page on its origin.
+- **The machine** (7): `?host=<id>` on usage, harnesses, worktrees and checkouts. Search finds what
+  was said in the House's sessions there (nothing else that machine has), and says which machine
+  couldn't be asked. History says what one there was forked from or continued, and its worktree.
+- **Cut off there** (a crash, a restart, tmux gone): said in the same banner and alert, with the
+  machine's name; restored and dismissed from here, one or all.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

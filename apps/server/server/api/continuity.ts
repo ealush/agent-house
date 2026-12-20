@@ -3,7 +3,8 @@
 import { actorUid, HttpError, readJson, send } from '../http.ts';
 import type { Config } from '../config.ts';
 import type { Core } from '../core.ts';
-import type { Interruptions } from '../interruptions.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
+import { summed, withInterruptions, type Interruptions, type Restored } from '../interruptions.ts';
 import type { RecoveryEngine } from '../recovery/engine.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -13,13 +14,19 @@ export type ContinuityRouteDeps = {
   core: Core;
   interruptions: Interruptions;
   recovery: RecoveryEngine;
+  elsewhere?: Pick<Elsewhere, 'interruptions' | 'dismiss' | 'ask'>;
 };
 
-export function continuityRoutes({ audit, config, core, interruptions, recovery }: ContinuityRouteDeps): Route[] {
+export function continuityRoutes({ audit, config, core, interruptions, recovery, elsewhere }: ContinuityRouteDeps): Route[] {
   return [
     // Recovery (server/recovery): what went wrong in a session, what ah will do, and your controls.
     // Interrupted sessions (server/interruptions): the list, restore one or all, dismiss.
-    route('GET', /^\/api\/interruptions$/, ({ res }) => send(res, 200, { interruptions: interruptions.list(), ...interruptions.state() })),
+    route('GET', /^\/api\/interruptions$/, ({ res }) => {
+      const there = elsewhere?.interruptions() ?? [];
+      // (Whether ah is bringing one back is said of its incident.)
+      const listed = there.map(({ reviving: _r, ...s }) => s);
+      return send(res, 200, { interruptions: [...interruptions.list(), ...listed].sort((a, b) => Number(b.midTurn) - Number(a.midTurn) || b.at - a.at), ...withInterruptions(interruptions.state(), summed(there, (s) => there.some((x) => x.uid === s.uid && x.reviving))) });
+    }),
     route('POST', /^\/api\/interruptions\/(restore|dismiss)$/, async ({ req, res, m }) => {
       const actor = actorUid(req);
       const body = await readJson(req);
@@ -40,12 +47,20 @@ export function continuityRoutes({ audit, config, core, interruptions, recovery 
           }
         }
       }
+      const there = (elsewhere?.interruptions() ?? []).filter((s) => (!uids || uids.includes(s.uid)) && (!incident || s.incident === incident));
       if (action === 'dismiss') {
-        const dismissed = interruptions.dismiss({ uids, incident });
+        const dismissed = interruptions.dismiss({ uids, incident }) + (there.length ? await elsewhere!.dismiss(there.map((s) => s.uid)) : 0);
         audit(req, 'interruptions.dismiss', { uids: uids?.length ?? null, incident: incident ?? null, dismissed });
         return send(res, 200, { dismissed });
       }
       const out = await interruptions.restoreAll({ uids, incident, note: body.note !== false });
+      for (const s of there) {
+        try {
+          out.restored.push((await elsewhere!.ask(s.uid, 'restore', { note: body.note !== false })) as Restored);
+        } catch (err) {
+          out.failed.push({ uid: s.uid, error: (err as Error).message, code: (err as { code?: string }).code ?? 'restore_failed' });
+        }
+      }
       audit(req, 'interruptions.restore', { restored: out.restored.map((r) => r.uid), failed: out.failed.map((f) => f.uid) });
       return send(res, 200, out);
     }),

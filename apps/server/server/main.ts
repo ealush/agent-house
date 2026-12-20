@@ -78,6 +78,7 @@ import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
 import { Places } from './hosts/places.ts';
+import type { Past } from './hosts/protocol.ts';
 import { Moves, mustRest, type End } from './hosts/move.ts';
 import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
@@ -808,6 +809,7 @@ const elsewhere = new Elsewhere({
   madeFrom: (rec, how) => core.madeFrom(rec, how),
   replaced: (from, to) => core.replaced(from, to),
   chiefUp: (uid, space) => void ensureChiefSubscriptions({ uid, space }).catch((err) => console.warn(`chief subscriptions for ${uid}: ${(err as Error).message}`)),
+  interrupted: (incident, list, reviving, host) => interruptions.tell(incident, list, reviving, host),
   changed: () => core.republish(),
 });
 hostLinks.inventory = (id, said, current) => elsewhere.inventory(id, said, current);
@@ -1577,6 +1579,10 @@ const runner: Runner | null = joined
           return shell ? { id: shell.id, epoch: await tmuxEpoch() } : null;
         },
         listensOn,
+        search: async (params, lineage) => {
+          const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
+          return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
+        },
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;
           const root = await core.rootOfSubagent(ref);
@@ -1607,7 +1613,7 @@ function tellHub(state: State): void {
   toTell = state;
   if (waiting) return;
   telling = telling.then(async () => {
-    const { windows } = toTell!;
+    const { windows, history } = toTell!;
     toTell = null;
     const listed = new Set(windows.map((w) => w.uid));
     // As of that pass: one that came up since is still on its way, not gone.
@@ -1615,7 +1621,15 @@ function tellHub(state: State): void {
     // With no tmux server there are no windows, and no numbers to tell apart. One can hold only shells
     // of sessions that ended (attachedTerminal.ts), which aren't listed.
     const epoch = await tmuxEpoch().catch(() => '');
-    runner.tellState({ epoch, windows, starting });
+    const cut = new Map(interruptions.list().map((s) => [s.uid, s]));
+    const past: Past[] = history
+      .filter((h) => h.kind === 'ended' && !cut.has(h.ref) && (h.worktree || h.fork || h.continued))
+      .map((h) => ({ uid: h.ref, worktree: h.worktree, fork: h.fork, continued: h.continued, interrupted: null }));
+    for (const { uid, title: _t, harness: _h, cwd: _c, queued, ...i } of cut.values()) {
+      const h = history.find((x) => x.ref === uid);
+      past.push({ uid, worktree: h?.worktree ?? null, fork: h?.fork ?? null, continued: h?.continued ?? null, interrupted: { ...i, queued, reviving: !i.failed && revival.reviving(i.incident) } });
+    }
+    runner.tellState({ epoch, windows, starting, ...(past.length ? { past } : {}) });
   }).catch((err) => console.error('hub:', err));
 }
 

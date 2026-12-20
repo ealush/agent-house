@@ -18,6 +18,8 @@ import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
 import { ALIAS_BASE, aliasOf, asked, hostRoute, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
 import { deliver, joinSockets, toResponse } from './pipe.ts';
+import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
+import type { SearchParams, SearchResponse } from '../search.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
@@ -54,9 +56,14 @@ export type ElsewhereDeps = {
   replaced: (oldUid: string, newUid: string) => Promise<void>;
   /** A Chief of Staff runs there now: what wakes it is set up. */
   chiefUp: (uid: string, space: string | null) => void;
+  /** Some there were cut off just now: said here too. */
+  interrupted: (incident: string, list: InterruptedSession[], reviving: boolean, host: string) => void;
   /** Something here changed: the clients are told. */
   changed: () => void;
 };
+
+/** Conversations of one host looked through, the latest first. */
+const SEARCH_MAX = 2000;
 
 /** Its attached shell's number, beside its own among a host's aliases. */
 const shellKey = (uid: string) => `${uid}/terminal`;
@@ -149,6 +156,7 @@ export class Elsewhere {
     const open = new Set((await this.d.launches.open(hostId)).map((l) => l.uid));
     // Let go or joined again while that was looked up: that connection has no say any more.
     if (host.revokedAt || !current()) return;
+    const before = new Set(this.cutOff(hostId).map((s) => s.incident));
     this.known.set(hostId, { ...mine, aliases });
     for (const w of windows as unknown as WindowView[]) {
       const before = this.d.registry.get(w.uid)?.lifecycle;
@@ -173,8 +181,52 @@ export class Elsewhere {
       await this.follow(w.uid);
     }
     this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
+    this.sayCutOff(host, before);
     await this.keep(hostId, mine);
     this.d.changed();
+  }
+
+  /** Sessions there that were cut off and haven't come back, each incident under a name of its own here. */
+  private cutOff(hostId: string): Array<InterruptedSession & { reviving: boolean }> {
+    return (this.known.get(hostId)?.past ?? []).flatMap((p) => {
+      const rec = p.interrupted && this.d.registry.get(p.uid);
+      if (!rec || rec.hostId !== hostId || rec.lifecycle !== 'ended') return [];
+      return [{ ...p.interrupted!, incident: `${hostId}-${p.interrupted!.incident}`, uid: rec.id, title: rec.title, harness: rec.harness, cwd: rec.cwd }];
+    });
+  }
+
+  /** Told once: not what it said before, and not what's old by now (a host back after a week). */
+  private sayCutOff(host: HostRow, before: ReadonlySet<string>): void {
+    const fresh = new Map<string, Array<InterruptedSession & { reviving: boolean }>>();
+    for (const s of this.cutOff(host.id)) if (!before.has(s.incident) && Date.now() / 1000 - s.at < 3600) fresh.set(s.incident, [...(fresh.get(s.incident) ?? []), s]);
+    for (const [incident, list] of fresh) this.d.interrupted(incident, list, list.some((s) => s.reviving && !s.failed), host.name);
+  }
+
+  interruptions(): Array<InterruptedSession & { reviving: boolean }> {
+    return [...this.known.keys()].filter((id) => !this.d.hosts.get(id)?.revokedAt).flatMap((id) => this.cutOff(id));
+  }
+
+  /** Forgets these, on the hosts they're of. How many were; one that's away refuses, when it's all that was asked. */
+  async dismiss(uids: string[]): Promise<number> {
+    const by = new Map<string, string[]>();
+    for (const uid of uids) {
+      const { hostId } = this.d.registry.get(uid)!;
+      by.set(hostId!, [...(by.get(hostId!) ?? []), uid]);
+    }
+    let n = 0;
+    let away: unknown = null;
+    for (const [hostId, list] of by) {
+      try {
+        this.reachable(this.d.registry.get(list[0])!);
+        const reply = await this.d.links.call(hostId, 'host', { method: 'POST', path: '/api/interruptions/dismiss', query: '', body: JSON.stringify({ uids: list }) });
+        if (reply.status >= 400) throw refusal(reply);
+        n += Number((reply.body as { dismissed?: unknown } | null)?.dismissed) || 0;
+      } catch (err) {
+        away = err;
+      }
+    }
+    if (!n && away) throw away;
+    return n;
   }
 
   /**
@@ -233,7 +285,7 @@ export class Elsewhere {
   }
 
   /** As lists show them, beside this machine's own: running ones, and ones that ended. */
-  views(): { windows: WindowView[]; history: HistoryItem[] } {
+  views(): { windows: WindowView[]; history: HistoryItem[]; interruptions: InterruptionsState } {
     const windows: WindowView[] = [];
     for (const [hostId, known] of this.known) {
       const host = this.hostView(hostId);
@@ -264,11 +316,15 @@ export class Elsewhere {
       .everywhere()
       .filter((r) => !this.d.registry.isLocal(r) && (r.lifecycle === 'ended' || r.lifecycle === 'unavailable'))
       .map((r) => this.past(r));
-    return { windows, history };
+    const cut = this.interruptions();
+    const reviving = new Set(cut.filter((s) => s.reviving).map((s) => s.uid));
+    return { windows, history, interruptions: summed(cut, (s) => reviving.has(s.uid)) };
   }
 
   private past(r: SessionRecord): HistoryItem {
     const space = this.d.spaceOf(r.id);
+    const said = this.known.get(r.hostId!)?.past?.find((p) => p.uid === r.id);
+    const { queued: _q, reviving: _r, ...cut } = said?.interrupted ?? {};
     return {
       ref: r.id,
       kind: 'ended',
@@ -281,9 +337,10 @@ export class Elsewhere {
       model: r.model ?? null,
       at: r.endedAt ?? r.lastActivityAt,
       pinned: r.meta['ah.pinned'] === true,
-      worktree: null,
-      fork: null,
-      continued: null,
+      worktree: said?.worktree ?? null,
+      fork: said?.fork ?? null,
+      continued: said?.continued ?? null,
+      ...(said?.interrupted && r.lifecycle === 'ended' ? { interrupted: { ...(cut as Interrupted), incident: `${r.hostId}-${said.interrupted.incident}` } } : {}),
       host: this.hostView(r.hostId),
     };
   }
@@ -660,9 +717,9 @@ export class Elsewhere {
     const note = (status: number) => r.audit && this.d.audit(req, r.audit, { host: id, status, path: (query.get('path') ?? query.get('dir') ?? query.get('name') ?? '').slice(0, 1024) });
     if (!r.stream) {
       const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
-      const reply = await this.d.links.call(id, 'host', { ...args, body }, 60_000);
+      const reply = await this.d.links.call(id, 'host', { ...args, body }, r.ms ?? 60_000);
       note(reply.status);
-      send(res, reply.status, reply.body);
+      send(res, reply.status, /^\/api\/(?:worktrees|checkouts)/.test(path) ? this.numbered(id, reply.body) : reply.body);
       return true;
     }
     let far: WebSocket | null = null;
@@ -687,11 +744,51 @@ export class Elsewhere {
     }
   }
 
+  /** The sessions in those folders, by their windows' numbers here. One that isn't known here has none. */
+  private numbered(hostId: string, body: unknown): unknown {
+    const known = this.known.get(hostId);
+    const walk = (v: unknown, key: string): unknown => {
+      if (Array.isArray(v)) return v.map((x) => walk(x, key));
+      if (!v || typeof v !== 'object') return v;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+      if ((key === 'live' || key === 'liveSessions') && typeof o.id === 'string') {
+        const w = known?.windows.find((x) => x.id === o.id);
+        o.id = (w && known!.aliases.get(w.uid)) ?? '';
+      }
+      return o;
+    };
+    return walk(body, '');
+  }
+
+  /** Its sessions' conversations with those words, on every host that runs any: what each found, or that it can't be asked. */
+  async search(params: SearchParams, lineage: string | null): Promise<Array<{ host: string; body?: SearchResponse; error?: string }>> {
+    const by = new Map<string, SessionRecord[]>();
+    for (const r of this.d.registry.everywhere()) if (!this.d.registry.isLocal(r) && r.harnessId) by.set(r.hostId!, [...(by.get(r.hostId!) ?? []), r]);
+    const asked = [...by].flatMap(([id, recs]) => {
+      const host = this.d.hosts.get(id);
+      return host && !host.revokedAt && (!params.host || host.name.toLowerCase().includes(params.host.toLowerCase())) ? [{ host, recs }] : [];
+    });
+    return Promise.all(
+      asked.map(async ({ host, recs }) => {
+        if (!this.d.links.online(host.id)) return { host: host.name, error: 'offline' };
+        const mine = new Map(recs.sort((a, b) => b.lastActivityAt - a.lastActivityAt).slice(0, SEARCH_MAX).map((r) => [`${r.harness}:${r.harnessId}`, r]));
+        const reply = await this.d.links.call(host.id, 'search', { params: { ...params, host: undefined, refs: [...mine.keys()] }, lineage }, 5000).catch(() => null);
+        const body = reply?.status === 200 ? (reply.body as SearchResponse) : null;
+        if (!body || !Array.isArray(body.results)) return { host: host.name, error: reply ? 'unsupported' : 'unreachable' };
+        const results = body.results.flatMap((h) => {
+          const rec = mine.get(`${h.harness}:${h.harnessId}`);
+          return rec ? [{ ...h, uid: rec.id, hostId: host.id, title: rec.title }] : [];
+        });
+        return { host: host.name, body: { ...body, results, notes: [] } };
+      }),
+    );
+  }
+
   /** One of its operations, asked by the hub itself (moving it). */
-  async ask(uid: string, op: 'terminate' | 'resume' | 'terminal.close'): Promise<Record<string, unknown>> {
+  async ask(uid: string, op: 'terminate' | 'resume' | 'restore' | 'terminal.close', body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
-    const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: '{}', actor: null, mode: 'control', house: this.house(uid) }, START_MS);
+    const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: JSON.stringify(body), actor: null, mode: 'control', house: this.house(uid) }, START_MS);
     if (reply.status >= 400) throw refusal(reply);
     return this.shown(rec.hostId!, uid, (reply.body ?? {}) as Record<string, unknown>);
   }

@@ -43,6 +43,8 @@ export type SearchParams = {
   order?: 'recent';
   /** Only these conversations: session uids or `harness:harnessId` keys (a lineage, server/portable). */
   refs?: string[];
+  /** With each result's score, to set it beside another host's. */
+  scored?: boolean;
 };
 
 export type SearchExcerpt = { seq: number | null; msgId: number | null; role: string; at: number; snippet: string };
@@ -59,6 +61,9 @@ export type SearchHit = {
   at: number;
   matches: number;
   excerpts: SearchExcerpt[];
+  /** The host its session runs on, when that's another one of this House: `uid` opens it. */
+  hostId?: string;
+  score?: number;
 };
 
 export type SearchResponse = {
@@ -157,7 +162,7 @@ export function entryText(entry: Entry): string {
 // ---------- result merging across hosts
 
 /** Merges per-host responses (hub fan-out): failures become notes, never a failed search. */
-export function combineResponses(parts: Array<{ host: string; body?: SearchResponse; error?: string }>, page: { offset?: number; limit?: number } = {}): SearchResponse {
+export function combineResponses(parts: Array<{ host: string; body?: SearchResponse; error?: string }>, page: { offset?: number; limit?: number; order?: 'recent' | 'best' } = {}): SearchResponse {
   const notes: Array<{ host: string; error: string }> = [];
   const results: SearchHit[] = [];
   let enabled = false;
@@ -176,8 +181,8 @@ export function combineResponses(parts: Array<{ host: string; body?: SearchRespo
     results.push(...part.body.results.map((hit) => ({ ...hit, host: part.host })));
     notes.push(...part.body.notes);
   }
-  results.sort((a, b) => b.at - a.at || a.host.localeCompare(b.host) || a.kind.localeCompare(b.kind) || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
-  return { enabled, building, results: results.slice(page.offset ?? 0, page.limit === undefined ? undefined : (page.offset ?? 0) + page.limit), total, tookMs, notes };
+  results.sort((a, b) => (page.order === 'best' ? (b.score ?? 0) - (a.score ?? 0) : 0) || b.at - a.at || a.host.localeCompare(b.host) || a.kind.localeCompare(b.kind) || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
+  return { enabled, building, results: results.slice(page.offset ?? 0, page.limit === undefined ? undefined : (page.offset ?? 0) + page.limit).map(({ score: _score, ...hit }) => hit), total, tookMs, notes };
 }
 
 // ---------- the indexer
@@ -607,7 +612,7 @@ export class SearchIndexer {
     }
 
     const all = [...hits.values()].sort((a, b) => (params.order === 'recent' ? 0 : b.score - a.score) || b.at - a.at || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
-    const page = all.slice(offset, offset + limit).map(({ score: _score, ...hit }) => hit);
+    const page = all.slice(offset, offset + limit).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
     return { enabled: true, building: this.building, results: page, total: all.length, tookMs: Date.now() - t0, notes: [] };
   }
 

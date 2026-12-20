@@ -81,6 +81,20 @@ test('the same request is the same whatever order its fields came in', () => {
 });
 
 test('what can be asked of another machine itself is the list', () => {
-  for (const [m, p] of [['GET', '/api/fs/list'], ['GET', '/api/fs/media'], ['POST', '/api/upload']] as const) assert.ok(hostRoute(m, p), `${m} ${p}`);
+  for (const [m, p] of [['GET', '/api/fs/list'], ['GET', '/api/fs/media'], ['POST', '/api/upload'], ['GET', '/api/usage/limits'], ['DELETE', '/api/worktrees'], ['POST', '/api/checkouts/ck-1/pin'], ['POST', '/api/interruptions/dismiss']] as const) assert.ok(hostRoute(m, p), `${m} ${p}`);
   for (const [m, p] of [['POST', '/api/fs/list'], ['GET', '/api/fs/list/../../env'], ['GET', '/api/env'], ['POST', '/api/windows'], ['POST', '/api/system/restart'], ['GET', '/api/state'], ['POST', '/api/hosts/pair'], ['GET', '/api/checkouts/ck-1/../../env'], ['POST', '/api/interruptions/restore']] as const) assert.equal(hostRoute(m, p), null, `${m} ${p}`);
+});
+
+test('what a host says of sessions that ended there is checked', () => {
+  const cut = { cause: 'tmux_server', at: 5, lastSeenAt: 4.5, incident: 'tmux_server-5', lastStatus: 'busy', midTurn: true, queued: 2, reviving: false };
+  const past = [
+    { uid: 'a1', worktree: '~/w', fork: { parentTitle: 'p' }, continued: { linkId: 'lk-1', fromHarness: 'codex', kind: 'fork' }, interrupted: cut },
+    { uid: 'a2', worktree: 4, fork: 'x', continued: { linkId: 1 }, interrupted: { ...cut, cause: 'bored' } },
+    { uid: 'a3', interrupted: { ...cut, incident: '../x' } },
+    { uid: '../x', interrupted: cut },
+    null,
+  ];
+  const said = parseInventory({ t: 'state', epoch: 'e', windows: [], starting: [], past })!.past!;
+  assert.deepEqual(said[0], { uid: 'a1', worktree: '~/w', fork: { parentTitle: 'p' }, continued: { linkId: 'lk-1', fromUid: null, fromHarness: 'codex', fromTitle: '', kind: 'fork', strategy: '', at: 0 }, interrupted: { ...cut, lastSeenAt: 4 } });
+  assert.deepEqual(said.slice(1), ['a2', 'a3'].map((uid) => ({ uid, worktree: null, fork: null, continued: null, interrupted: null })));
 });

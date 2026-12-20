@@ -629,8 +629,11 @@ export class PortableService {
 
   /** Every session ref in `ref`'s lineage (uids and harness:harnessId keys), for searching across it. */
   async lineageKeys(ref: string): Promise<string[]> {
+    const own = await this.resolveOr404(ref).catch(() => null);
     const tree = await this.lineage(ref).catch(() => null);
-    if (!tree) return [];
-    return tree.nodes.flatMap((n) => [...n.uids, ...(n.harness && n.harnessId ? [`${n.harness}:${n.harnessId}`] : [])]);
+    if (!own || !tree) return [];
+    // Itself too: one nothing was forked from or continued has no record yet.
+    const keys = tree.nodes.flatMap((n) => [...n.uids, ...(n.harness && n.harnessId ? [`${n.harness}:${n.harnessId}`] : [])]);
+    return [...new Set([...keys, ...(own.harnessId ? [`${own.harness}:${own.harnessId}`] : [])])];
   }
 }
