@@ -139,7 +139,8 @@ down, sessions run on and can't be reached until it's back.
   stay as they are; its agent resumes the same conversation there.
 - `preview: true` says the folder it would work in and what to know first, and changes nothing.
   The folder is the one you name, else the same project there: by path, by its place under home,
-  by its repository's origin, or the one you last started it in. What isn't blocking has to be
+  by its repository's origin, the folder this session was in there before, or the one you last
+  started the same repository in. What isn't blocking has to be
   accepted (`acceptWarnings`, `--yes`), else `needs_confirmation`.
 - Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
   and the preview says so. ah never commits or pushes to bring them along.
@@ -149,6 +150,9 @@ down, sessions run on and can't be reached until it's back.
 - The hub reads the conversation from one host and gives it to the other, over the hosts' own
   connections; its hash is checked where it arrives, and it's read back before anything else
   changes. If any of it fails, the session is resumed where it was, and the error says so.
+- It's the other machine's from one write in the hub's database, which also says which copy is
+  still to be put away. A write that fails is a move that failed. Nothing is put away before it,
+  and a hub that stops right after it finishes the job when it's back.
 - The host it left puts its copy away in ah's state folder (`moved/`), out of the agent's own
   list, so the conversation can't be resumed twice. A host that's away then does it as it's back.
 - Not brought along: a running terminal's screen, the agent's own child processes, files attached

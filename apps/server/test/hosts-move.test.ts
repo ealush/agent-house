@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'node:http';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { http, until } from './helpers.ts';
 import { say, transcriptFile } from './fake-agents.ts';
 import { identityOf, startHouse, state, windowOf, type House } from './hosts-bed.ts';
@@ -163,6 +164,63 @@ test('a machine that’s away, or lost on the way, or without the agent: it runs
     const away = await move(house, s.uid, to);
     assert.deepEqual([away.status, away.json().code], [503, 'host_unavailable'], away.body);
     await here();
+  } finally {
+    await house.close();
+  }
+});
+
+/** The hub can't write down that a session is on the far host, from here on; a way to let it again. */
+function unkept(house: House): () => void {
+  const db = new DatabaseSync(join(house.hub.dir, 'state', 'ah', 'ah.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(`CREATE TRIGGER unkept BEFORE UPDATE ON Session WHEN NEW.hostId = '${house.farId}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  return () => (db.exec('DROP TRIGGER unkept'), db.close());
+}
+
+test('a move that can’t be written down isn’t one: it runs on where it was, the only one', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Still the only one');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const again = unkept(house);
+    const out = await move(house, s.uid, to);
+    again();
+    assert.ok(out.status >= 400, out.body);
+    assert.match(out.json().error, /wasn't moved.*runs where it was/, out.body);
+    const w = await until(async () => { const x = await windowOf(hub, s.uid); return x?.harnessId === s.harnessId && !x.host && x; }, 20_000, 'here');
+    assert.equal(w.harnessId, s.harnessId);
+    assert.ok(existsSync(transcriptFile(hub, s.harnessId)!), 'its conversation is where it runs');
+    assert.equal(transcriptFile(far, s.harnessId), null, 'and nowhere else');
+    // What's known after a restart is the same, and it still can be moved.
+    await house.restartHub();
+    await until(async () => (await state(house.hub)).executionHosts.find((h: any) => h.id === farId).online, 20_000, 'back');
+    await until(async () => { const x = await windowOf(house.hub, s.uid); return x && !x.host && x.harnessId; }, 20_000, 'still here');
+    const moved = await until(async () => { const r = await move(house, s.uid, to); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    assert.equal(moved.status, 200, moved.body);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a hub stopped right after a move puts its own copy away when it’s back', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'On the far one now');
+    const copy = transcriptFile(hub, s.harnessId)!;
+    // As one stopped before it got to it: the copy can't be put away yet.
+    const kept = join(hub.dir, 'state', 'ah', 'moved');
+    writeFileSync(kept, '');
+    const out = await move(house, s.uid, { hostId: farId, cwd: house.farProject, acceptWarnings: true });
+    assert.equal(out.status, 200, out.body);
+    assert.ok(existsSync(copy));
+    unlinkSync(kept);
+    await house.restartHub();
+    await until(() => !existsSync(copy) && readdirSync(kept).some((f) => f.includes(s.harnessId)), 20_000, 'put away');
+    assert.equal((await record(house, s.uid)).host.id, farId);
   } finally {
     await house.close();
   }

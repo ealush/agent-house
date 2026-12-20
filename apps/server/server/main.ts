@@ -792,7 +792,8 @@ const moveEnd = localEnd(hostTitle(), migrations, async (id) => {
   const { launch, ...s } = m.session;
   const kept = core.registry.restore({ id: row.destUid!, host: hostName(), harness: s.harness, harnessId: s.harnessId, cwd: row.destCwd!, model: s.model ?? undefined, title: s.title, status: 'ended', lifecycle: 'ended', createdAt: s.createdAt || Math.floor(Date.now() / 1000), lastActivityAt: Math.floor(Date.now() / 1000), endedAt: Math.floor(Date.now() / 1000), exitCode: null, meta: { ...launchMeta(launch), 'ah.space': '', 'ah.movedIn': id } });
   if (!kept) throw new HttpError(409, 'that session already runs there', 'conflict');
-  await core.registry.settled();
+  // The hub takes this answer as kept: it gives the session to this machine on it.
+  await core.registry.written(row.destUid!);
 }, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length));
 /** A joined host lets go of its own record too: it holds only what runs there. */
 const joinedEnd: End = {
@@ -837,11 +838,10 @@ const moves = new Moves({
     if (!core.registry.isLocal(rec)) return (await elsewhere.ask(uid, 'resume')) as { id?: string };
     return { id: (await core.resume(uid, { inPlace: true })).windowId };
   },
-  place: async (uid, hostId, cwd, s) => {
+  place: async (uid, hostId, cwd, s, meta) => {
     const space = core.spaceOf(uid);
     const h = hosts.get(hostId)!;
-    core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...(h.kind === 'local' ? launchMeta(s.launch) : {}) } });
-    await core.registry.settled();
+    await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? launchMeta(s.launch) : {}) } });
     await core.tick();
     core.republish();
     readers.moved(uid);
@@ -1440,6 +1440,8 @@ await portable.recover().then(
 );
 void migrations.recover().then((n) => n && console.log(`migrations: ${n} resumed`)).catch((err) => console.error('migration recovery failed:', err));
 void migrations.sweep().catch(() => {});
+// A move this ah was stopped right after: its copy here is still to be put away.
+void moves.settle(core.registry.hostId!).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();
 checkouts.start();
 review.start();

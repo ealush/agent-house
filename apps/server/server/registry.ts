@@ -503,14 +503,21 @@ export class Registry {
    * A session that moved to another host of its House, this one included, under its own uid:
    * ended there, until it's started again. What the House keeps of it stays; what belonged to
    * the machine it left (its window, worktree, secret, queue) doesn't come along.
+   * It's there once this resolves, and after a crash too; when it can't be written down this
+   * rejects, and the session is where it was.
    */
-  place(id: string, o: { hostId: string; host: string; cwd: string; meta?: Record<string, unknown> }): void {
+  async place(id: string, o: { hostId: string; host: string; cwd: string; meta?: Record<string, unknown> }): Promise<void> {
     const r = this.records.get(id);
-    if (!r) return;
+    if (!r) throw new Error('no such session');
     const kept = Object.fromEntries(['ah.space', 'ah.supervision', 'ah.order', 'ah.pinned', 'ah.continued', 'ah.fork', 'ah.leaving'].flatMap((k) => (r.meta[k] === undefined ? [] : [[k, r.meta[k]]])));
     this.records.set(id, { ...r, host: o.host, hostId: o.hostId, cwd: o.cwd, lifecycle: 'ended', status: 'ended', endedAt: r.endedAt ?? now(), tmux: undefined, pendingResume: false, meta: { ...kept, ...o.meta } });
-    this.dirty = true;
-    this.flush();
+    try {
+      await this.written(id);
+    } catch (err) {
+      this.records.set(id, r);
+      await this.written(id).catch(() => {});
+      throw err;
+    }
   }
 
   /** setMeta for several keys of one record, kept in one write: none lands without the others. */

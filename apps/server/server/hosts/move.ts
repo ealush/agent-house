@@ -39,8 +39,11 @@ export type MoveDeps = {
   queued: (uid: string) => number;
   stop: (uid: string) => Promise<void>;
   resume: (uid: string) => Promise<{ id?: string }>;
-  /** Writes down that it runs on `hostId` now, in `cwd`. */
-  place: (uid: string, hostId: string, cwd: string, s: Manifest['session']) => Promise<void>;
+  /**
+   * Writes down that it runs on `hostId` now, in `cwd`, and `meta` in the same write: which copies
+   * are still to be put away, and the folder it was in on each host. Resolves once it's in the database; rejects with nothing changed.
+   */
+  place: (uid: string, hostId: string, cwd: string, s: Manifest['session'], meta: { 'ah.leaving': Left[]; 'ah.was': Record<string, string> }) => Promise<void>;
   /** Where the project at `cwd` on host `from` was last on another, when that one can't tell by itself. */
   folder: (cwd: string, from: string, hostId: string) => Promise<string | null>;
   setMeta: (uid: string, key: string, value: unknown) => void;
@@ -52,7 +55,8 @@ export type MoveDeps = {
 export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[] };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
 
-type Left = { hostId: string; harness: string; harnessId: string };
+/** A copy a session left behind on a host. */
+export type Left = { hostId: string; harness: string; harnessId: string };
 
 /** Refused while it works, asks something or has messages waiting: stopped then, it would lose them. */
 export function mustRest(w: Pick<WindowView, 'status' | 'queued'> | undefined, queued: number): void {
@@ -83,11 +87,12 @@ export class Moves {
     const to = this.d.end(hostId, true);
     const m = await from.manifest(uid, this.d.freshId(), running);
     let pre = await to.preflight(m, cwd, uid);
-    // No folder it can tell is this project: the one you last used for it there.
-    const known = !cwd && !pre.destCwd ? await this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId) : null;
-    if (known) {
-      const again = await to.preflight(m, known, uid);
-      if (again.destCwd) [pre, cwd] = [again, known];
+    // No folder it can tell is this project: the one it was in there before, or you last used for it there.
+    for (const known of [() => this.was(uid)[hostId], () => this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId)]) {
+      if (cwd || pre.destCwd) break;
+      const at = await known();
+      const again = at && (await to.preflight(m, at, uid));
+      if (again && again.destCwd) [pre, cwd] = [again, at];
     }
     return { from, to, m, pre, cwd };
   }
@@ -144,7 +149,10 @@ export class Moves {
         ({ cwd } = await to.commit(m.id, uid));
         if (!(await to.verify(m.id))) throw new HostError(502, `${to.name} has the conversation but can't resume it`, 'move_failed');
         await to.arrive(m.id);
-        await this.d.place(uid, hostId, cwd, m.session);
+        // From this write on it's the other machine's. Until then what's here is the only one, so
+        // nothing here is put away first; from then on, what's to be put away is written with it.
+        const was = { hostId: rec.hostId ?? this.d.self(), harness: plan.m.session.harness, harnessId: plan.m.session.harnessId };
+        await this.d.place(uid, hostId, cwd, m.session, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId), was], 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
         if (sent) await plan.to.undo(sent).catch((e) => console.warn(`move ${sent}: what it left on ${plan.to.name}:`, (e as Error).message));
         const back = w ? await this.backWhereItWas(uid) : '';
@@ -152,8 +160,6 @@ export class Moves {
         throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed');
       }
       // Where it was: put away now, or when that host is back.
-      const was = { hostId: rec.hostId ?? this.d.self(), harness: plan.m.session.harness, harnessId: plan.m.session.harnessId };
-      this.d.setMeta(uid, 'ah.leaving', [...this.left(uid).filter((l) => l.hostId !== was.hostId), was]);
       await this.putAway(uid);
       this.active.delete(uid);
       if (!w) return { uid, hostId, cwd, resumed: false };
@@ -174,6 +180,11 @@ export class Moves {
   private left(uid: string): Left[] {
     const at = this.d.record(uid)?.meta['ah.leaving'];
     return Array.isArray(at) ? (at as Left[]) : [];
+  }
+
+  /** The folder it was in on each host it has been on. */
+  private was(uid: string): Record<string, string> {
+    return (this.d.record(uid)?.meta['ah.was'] ?? {}) as Record<string, string>;
   }
 
   /** The copies on hosts it left (only on `hostId`, when that's given): each put away, or kept on the list until it can be. */
