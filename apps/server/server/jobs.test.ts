@@ -419,6 +419,53 @@ test('scheduler: countdown ticks on the same parsed permission prompt wake the m
   }
 });
 
+test('scheduler: a turn too quick to be seen at work is told when its background task wakes it; an old reply read late is not', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T08:00:00Z') });
+  try {
+    for (const uid of ['*', 'worker']) {
+      for (const seen of ['settled with it', 'never in between'] as const) {
+        const b = await bed();
+        b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+        b.sessions.set('worker', { uid: 'worker', status: 'idle', queue: [], transcript: [] });
+        let reply: WindowView['reply'] = null;
+        const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, feed: 'claude', reply } : w));
+        const told = () => b.sent.filter((s) => s.uid === 'manager').map((s) => s.text);
+        await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid, on: 'idle', repeat: true }, createdBy: 't' });
+        const pass = async (n = 1) => {
+          for (let i = 0; i < n; i++) {
+            await b.sched.tick(windows());
+            await new Promise((r) => setTimeout(r, 5));
+          }
+        };
+        const wake = async () => {
+          b.sessions.get('worker')!.status = 'busy';
+          await pass();
+          t.mock.timers.setTime(Date.now() + 3000);
+          b.sessions.get('worker')!.status = 'idle';
+          await pass(4);
+        };
+        const at = () => Math.floor(Date.now() / 1000);
+        await pass(2);
+        // What it said before anyone watched, read only now: old news, and a quiet wake adds none.
+        reply = { role: 'assistant', text: 'From yesterday', at: at() - 86_400 };
+        await pass();
+        await wake();
+        assert.deepEqual(told(), [], `${uid}: an old reply`);
+        // A whole turn between two passes; the next thing seen is its background task at work.
+        t.mock.timers.setTime(Date.now() + 5000);
+        reply = { role: 'assistant', text: 'Got it', at: at() };
+        if (seen === 'settled with it') await pass(2);
+        await wake();
+        assert.deepEqual(told(), ['Got it'], `${uid}, ${seen}`);
+        await wake();
+        assert.deepEqual(told(), ['Got it'], `${uid}, ${seen}: once`);
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 test('scheduler: a turn that ends on the reply it started with (a background wake) is no idle event; a new reply is', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T08:00:00Z') });
   try {
