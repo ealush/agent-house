@@ -98,6 +98,7 @@ import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover } from './discovery.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
+import { holdState } from './stateLock.ts';
 
 let config: Config;
 try {
@@ -138,6 +139,12 @@ if (!LOOPBACK_BIND.has(HOST)) {
 // (every session's was refused until the first restarted) and migrated the database under it.
 if (PORT && (await answers(PORT, HOST))) {
   console.error(`Something is listening on ${HOST}:${PORT} already (an ah that's running?). Nothing was started or changed.`);
+  process.exit(1);
+}
+// Nor one that listens somewhere else, or was started at the same moment (server/stateLock.ts).
+const taken = await holdState(STATE_DIR);
+if (taken) {
+  console.error(taken);
   process.exit(1);
 }
 

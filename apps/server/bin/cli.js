@@ -23,6 +23,7 @@ import {
   resolvePickerChoice,
   shellLine,
 } from '../server/cliHelpers.ts';
+import { asksHelp } from './serves.js';
 
 const STATE = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 /** Written 0600 by the running server; proves we're on the host as its user. */
@@ -562,7 +563,7 @@ export function usageOf(cmd) {
 
 export async function run(cmd, args) {
   // Asked how it's used, nothing is done: `ah mail broadcast --help` is a question, not a message.
-  if (args.includes('--help') && !args.includes('--')) return console.log(usageOf(cmd));
+  if (asksHelp([cmd, ...args])) return console.log(usageOf(cmd));
   if (cmd !== 'search') {
     const h = opt(args, '--host', undefined);
     if (h) targetHost = h;

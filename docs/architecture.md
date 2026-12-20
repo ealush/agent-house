@@ -165,10 +165,10 @@ delivered-id ledger, the dispatch row).
 3. **`review/service.ts` (1,900 lines)** still holds sync, merge and dispatch decisions
    next to their gh/git effects (`layerNeeds`, merge runs, the dispatch watcher). Its
    merge state (`merging`, `settle`) lives in memory and is lost on restart.
-4. **Locks are per process.** Two ah processes on one database (a misconfigured
-   second instance, the CLI writing) aren't serialized; invariants that must hold
-   across processes (one open review per PR, one position per layer) have no database
-   constraint.
+4. **Locks are per process.** A second server on one state folder is refused
+   (`stateLock.ts`), but anything else writing the database isn't serialized; invariants
+   that must hold across processes (one open review per PR, one position per layer)
+   have no database constraint.
 5. **A review dispatch has no outbox.** Its row is written before the message goes
    out (so a sent message is never unrecorded), but a crash between the two leaves a
    row whose message never went: it settles as "no push". Re-sending pending rows
