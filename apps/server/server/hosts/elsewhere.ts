@@ -13,7 +13,7 @@ import type { ControlAction } from '../supervision.ts';
 import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts';
 import { aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
 import { joinSockets, toResponse } from './pipe.ts';
-import { parseInventory, type Inventory } from './protocol.ts';
+import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
 
@@ -131,6 +131,8 @@ export class Elsewhere {
         tmux: { session: w.session, windowId: aliases.get(w.uid)! },
         lastActivityAt: w.activity,
         createdAt: w.createdAt,
+        // Not one this ah asked for: shown, and given nothing it could ask for here (asks.ts).
+        ...(this.d.registry.get(w.uid) ? {} : { meta: { 'ah.stranger': true } }),
       });
     }
     this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
@@ -306,6 +308,15 @@ export class Elsewhere {
     return { ...(await this.named(hostId, uid, b)), uid, hostId };
   }
 
+  /** `named`, for what was done already: without its window numbers when they can't be kept, never a failure. */
+  private async shown(hostId: string, uid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.named(hostId, uid, body).catch((err) => {
+      console.error(`${uid}: its window's number here couldn't be kept:`, (err as Error).message);
+      const { id: _id, windowId: _window, terminal: _terminal, ...rest } = body;
+      return rest;
+    });
+  }
+
   /** Window numbers in an answer, as this hub's. Only a session's own: any other is dropped. */
   private async named(hostId: string, uid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const out = { ...body };
@@ -335,8 +346,8 @@ export class Elsewhere {
       return result;
     }
     if (said?.state === 'failed' || said?.state === 'none') {
-      const why = said.state === 'none' ? { error: `it never reached ${host.name}`, code: 'host_unavailable' } : (said.result ?? {});
-      const status = said.state === 'none' ? 503 : (said.status ?? 500);
+      const why = said.state === 'none' ? { error: `it never reached ${host.name}`, code: 'never_started' } : (said.result ?? {});
+      const status = said.state === 'none' ? 503 : statusOf(said.status, 500);
       await this.d.launches.mark(row.requestId, 'failed', status, why);
       this.d.registry.remove(row.uid);
       this.d.changed();
@@ -461,7 +472,7 @@ export class Elsewhere {
     const reply = await this.d.links.call(rec.hostId!, 'session', args, 60_000);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
-    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.named(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
+    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
   }
 
@@ -486,7 +497,7 @@ export class Elsewhere {
     this.reachable(rec);
     const reply = await this.d.links.call(rec.hostId!, 'say', { uid, text: m.text, enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
-    return this.named(rec.hostId!, uid, reply.body as Record<string, unknown>);
+    return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }
 
   /** A client's terminal onto a window there. The host checks the session still has it. */

@@ -13,7 +13,7 @@ import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
 import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
 import type { Inventory } from './hosts/protocol.ts';
-import { HostStore } from './hosts/store.ts';
+import { HostStore, HostError } from './hosts/store.ts';
 import { Registry } from './registry.ts';
 
 const gate = <T = void>() => {
@@ -156,6 +156,54 @@ test('a start that was made, and only couldn’t be written down, isn’t one th
   }
   console.error = said;
   await h.registry.settled();
+});
+
+test('what was done there is an answer, though its window’s number couldn’t be kept here', async () => {
+  const h = await house();
+  let fail = false;
+  const db = { host: h.db.host, remoteWindow: { upsert: async (a: any) => { if (fail) throw new Error('database is locked'); return h.db.remoteWindow.upsert(a); } } } as unknown as ElsewhereDeps['db'];
+  const e = h.make({ db });
+  h.link.call = async (op, a) => (op === 'start' ? { status: 201, body: { uid: a.uid, id: '@1' } } : { status: 200, body: { outcome: 'delivered', id: '@1', terminal: { id: '@2' } } });
+  const { uid } = await h.start(e, 'told-1');
+  fail = true;
+  const said = console.error;
+  console.error = () => {};
+  // A failure here would have it said again, under another name.
+  assert.deepEqual(await e.say(uid as string, { text: 'hi', enter: true, id: 'm1', actor: null, mode: 'control', from: null } as never), { outcome: 'delivered' });
+  console.error = said;
+  await h.registry.settled();
+});
+
+test('a start the host never heard of is said to have failed, not to be out of reach', async () => {
+  const h = await house();
+  const e = h.make();
+  h.link.call = async (op) => {
+    if (op === 'receipt') return { status: 200, body: { state: 'none' } };
+    throw new HostError(504, 'gone', 'host_lost');
+  };
+  await assert.rejects(h.start(e, 'lost-1'), { code: 'launch_uncertain' });
+  for (let i = 0; i < 2; i++) await assert.rejects(h.start(e, 'lost-1'), { status: 503, code: 'never_started' });
+  assert.equal(h.registry.everywhere().length, 0);
+  await h.registry.settled();
+});
+
+test('a session this ah never asked for is shown, and marked as none of its own', async () => {
+  const h = await house();
+  const e = h.make();
+  h.link.call = async (_op, a) => ({ status: 201, body: { uid: a.uid, id: '@1' } });
+  const { uid } = await h.start(e, 'mine-1');
+  await e.inventory(h.host.id, says(win(uid as string, '@1'), win('invented', '@2')));
+  await e.inventory(h.host.id, says(win(uid as string, '@1'), win('invented', '@2')));
+  assert.deepEqual([uid as string, 'invented'].map((u) => [h.registry.get(u)!.lifecycle, h.registry.get(u)!.meta['ah.stranger']]), [['live', undefined], ['live', true]]);
+  await h.registry.settled();
+});
+
+test('only a start whose end is known is ever forgotten', async () => {
+  const h = await house();
+  const row = (requestId: string, state: string) => ({ requestId, uid: requestId, hostId: h.host.id, state, fingerprint: 'f', createdAt: 1, updatedAt: 1 });
+  await h.db.launch.createMany({ data: ['pending', 'unknown', 'started', 'failed'].map((s) => row(s, s)) });
+  await h.launches.prune();
+  assert.deepEqual((await h.db.launch.findMany()).map((r) => r.state).sort(), ['pending', 'unknown']);
 });
 
 test('settling one start never ends another that’s being asked, and a second call to settle isn’t lost', async () => {

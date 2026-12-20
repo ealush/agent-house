@@ -12,7 +12,8 @@ export type LaunchRow = { requestId: string; uid: string; hostId: string; state:
 /** It wasn't asked of anyone: nothing to remember, and asking again is a first time. */
 export class NotAsked extends DomainError {}
 
-const KEEP_S = 30 * 24 * 3600;
+/** Long after anyone would ask again: forgotten, a name would start a second session, and a host would say it never heard of one it runs. */
+const KEEP_S = 365 * 24 * 3600;
 const now = () => Math.floor(Date.now() / 1000);
 
 /** What was asked for, whatever order its fields came in. */
@@ -37,7 +38,7 @@ export class Launches {
   }
 
   async prune(): Promise<void> {
-    await this.db.launch.deleteMany({ where: { updatedAt: { lt: now() - KEEP_S } } });
+    await this.db.launch.deleteMany({ where: { state: { in: ['started', 'failed'] }, updatedAt: { lt: now() - KEEP_S } } });
   }
 
   inFlight(requestId: string): boolean {

@@ -2,6 +2,7 @@
 // Pure: frames, their validation and the version they agree on. The sockets are hub.ts and
 // runner.ts. This is between two servers of ours; clients never see it, and API_VERSION has
 // nothing to do with it.
+import { parseWindow } from './window.ts';
 
 /** The runner protocol versions this build speaks. */
 export const RUNNER_PROTOCOL = { min: 1, max: 1 } as const;
@@ -86,42 +87,13 @@ export function hostLabel(v: unknown): string {
 const SESSION = /^[\w-]{1,40}$/;
 /** More than this runs on no one machine; a longer list is cut. */
 const WINDOWS_MAX = 500;
-const TEXT_MAX = 64 * 1024;
-const INT32 = 2 ** 31 - 1;
-
-/**
- * What another machine says of a window, bounded: it goes to every client as it is. A link is
- * only ever a web address, as clients open it when it's clicked.
- */
-function bounded(v: unknown, key = '', depth = 0): unknown {
-  if (typeof v === 'string') return /^(?:url|links)$|Url$/.test(key) && !/^https?:\/\//i.test(v) ? undefined : v.slice(0, TEXT_MAX);
-  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
-  if (typeof v !== 'object' || v === null) return v;
-  if (depth > 8) return undefined;
-  if (Array.isArray(v)) return v.slice(0, WINDOWS_MAX).map((x) => bounded(x, key, depth + 1)).filter((x) => x !== undefined);
-  return Object.fromEntries(Object.entries(v).slice(0, 200).map(([k, x]) => [k, bounded(x, k, depth + 1)]).filter(([, x]) => x !== undefined));
-}
-
-const REQUIRED = ['title', 'name', 'status', 'cwd', 'project', 'session', 'command'] as const;
-
-/** One window, or null when it isn't one. What the session's row is made of has the types the database takes. */
-function parseWindow(raw: unknown): Inventory['windows'][number] | null {
-  if (!isObject(raw)) return null;
-  const w = bounded(raw) as Record<string, unknown>;
-  if (typeof w.uid !== 'string' || !SESSION.test(w.uid) || typeof w.id !== 'string' || !/^@\d{1,9}$/.test(w.id)) return null;
-  if (!REQUIRED.every((k) => typeof w[k] === 'string')) return null;
-  for (const k of ['createdAt', 'activity']) {
-    if (typeof w[k] !== 'number' || w[k] < 0 || w[k] > INT32) return null;
-    w[k] = Math.floor(w[k]);
-  }
-  for (const k of ['agent', 'harnessId', 'model']) if (w[k] !== undefined && w[k] !== null && typeof w[k] !== 'string') return null;
-  return w as Inventory['windows'][number];
-}
 
 /** A host's account of what it runs, checked as far as the hub relies on it; null when it isn't one. */
 export function parseInventory(f: Record<string, unknown> | null): Inventory | null {
   if (!f || f.t !== 'state' || !Array.isArray(f.windows) || !Array.isArray(f.starting) || typeof f.epoch !== 'string') return null;
-  const windows = f.windows.slice(0, WINDOWS_MAX).map(parseWindow).filter((w) => w !== null);
+  // One of each: clients know a session by its uid, and can't read a list that has it twice.
+  const seen = new Set<string>();
+  const windows = f.windows.slice(0, WINDOWS_MAX).map(parseWindow).filter((w) => w !== null).filter((w) => !seen.has(w.uid) && seen.add(w.uid));
   return { t: 'state', epoch: f.epoch.slice(0, 80), windows, starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
 }
 

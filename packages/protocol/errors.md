@@ -59,6 +59,7 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `host_draining` | 409 | It takes no new sessions. | Say so; offer another host. |
 | `outside_roots` | 403 | The folder isn't one sessions may start in on that host. | Show the host's `roots`. |
 | `placement_unsupported` | 400 | A constraint on where it runs that this ah can't keep (`requires`, `source`). Nothing was started. | Leave it out, or pick a host. |
+| `never_started` | 503 | The start was lost on the way: the host has no record of it. | Start it again, as a new request. |
 | `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
 | `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
 | `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |

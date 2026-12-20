@@ -101,8 +101,21 @@ test('what a host says it runs has the types the database takes, and a size', ()
   assert.equal(of(...Array.from({ length: 2000 }, (_, i) => ({ ...win, uid: `u${i}` }))).length, 500);
   assert.equal(of({ ...win, title: 'x'.repeat(1e6) })[0].title.length, 64 * 1024);
   // A link is opened when it's clicked, in this hub's own page.
-  const links = of({ ...win, scm: { url: 'javascript:alert(1)', n: 1 }, ask: { kind: 'screen', gate: { links: ['https://a.example', 'javascript:alert(1)'] } }, agent: 'claude', model: null })[0];
-  assert.deepEqual([links.scm, links.ask.gate.links, links.agent], [{ n: 1 }, ['https://a.example'], 'claude']);
+  const links = of({ ...win, scm: { dirty: 2, pull: { number: 1, url: 'javascript:alert(1)', state: 'open' } }, ask: { kind: 'screen', text: 'Sign in', gate: { kind: 'signin', links: ['https://a.example', 'javascript:alert(1)'] } }, agent: 'claude', model: null })[0];
+  assert.deepEqual([links.scm, links.ask.gate.links, links.agent], [{ dirty: 2 }, ['https://a.example'], 'claude']);
+});
+
+// Installed apps read the list strictly: one such field, and they show no session at all, those
+// of every other machine included.
+test('one window can’t make the whole list unreadable: what isn’t what it should be is left out', () => {
+  const of = (...windows: unknown[]) => parseInventory({ t: 'state', epoch: 'e', windows, starting: [] })!.windows as any[];
+  const [w] = of({ ...win, status: 'pondering', statusSource: 7, projectPath: undefined, index: 'three', queued: { evil: 1 }, viewers: 'many', pinned: 'yes', worktree: 1, devices: ['iPad', 3], limit: 5, order: 'x', ask: { kind: 'riddle', text: 'x' }, fork: { parentUid: 'p' }, terminal: { id: '@4', cwd: '~' }, reply: { role: 'host', text: 'x', at: 1 }, launchModel: {}, invented: true, supervision: { role: 'chief' }, space: 'Mine' });
+  assert.deepEqual(w, { ...win, status: 'busy', statusSource: 'activity', projectPath: '~', index: 0, panes: 1, queued: 0, unsent: 0, viewers: 0, pinned: false, worktree: false, answerable: false, devices: ['iPad'] });
+  // What is right comes through whole.
+  const ask = { kind: 'choice', text: 'Which?', questions: [{ question: 'Which?', multiSelect: false, options: [{ label: 'A', preview: 'a' }] }], dialog: { question: 'Which?', multiSelect: false, options: [{ label: 'A', checked: true }], cursor: 1, total: 2, answered: 0 } };
+  const full = { ...win, agent: 'claude', harnessId: 'h', model: null, projectPath: '/p', statusSource: 'hook', index: 2, panes: 1, viewers: 1, devices: [], queued: 1, unsent: 0, worktree: true, answerable: true, pinned: false, branch: 'b', detail: null, limit: null, ask, askId: 'x', delivering: { id: 'm', text: 't', at: 5 }, queueHeld: { reason: 'working', since: 3 }, fork: { parentUid: 'p', parentTitle: 'P', rootUid: 'p', forks: 0 }, reply: { role: 'assistant', text: 'ok', at: 1.5 }, subagents: { total: 1, active: 0, completed: 1, failed: 0, rev: 'r' } };
+  assert.deepEqual(of(full)[0], full);
+  assert.deepEqual(of(win, { ...win, title: 'again' }, { ...win, uid: 'other' }).map((x) => [x.uid, x.title]), [['abcd1234', 't'], ['other', 't']]);
 });
 
 test('a start that has arrived is never "never heard of", and starts in the very folder that was checked', async () => {
