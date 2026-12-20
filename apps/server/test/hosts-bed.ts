@@ -15,12 +15,47 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** How many asks the host has made that mute held back (a busy host makes one later than it's told to). */ held: () => number; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; mend: () => void; close: () => Promise<void> };
+
+/**
+ * The text frames a WebSocket client sends, from the first byte of its connection (the upgrade
+ * request, then frames). A client masks them with a key it sends alongside, so the relay can read them.
+ */
+function hostFrames(): (chunk: Buffer) => string[] {
+  let buf = Buffer.alloc(0);
+  let upgraded = false;
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    if (!upgraded) {
+      const end = buf.indexOf('\r\n\r\n');
+      if (end < 0) return [];
+      upgraded = true;
+      buf = buf.subarray(end + 4);
+    }
+    const texts: string[] = [];
+    for (;;) {
+      if (buf.length < 2) break;
+      let len = buf[1] & 0x7f;
+      let at = 2;
+      if (len === 126) (len = buf.length >= 4 ? buf.readUInt16BE(2) : -1), (at = 4);
+      else if (len === 127) (len = buf.length >= 10 ? Number(buf.readBigUInt64BE(2)) : -1), (at = 10);
+      const masked = (buf[1] & 0x80) !== 0;
+      if (len < 0 || buf.length < at + (masked ? 4 : 0) + len) break;
+      const key = masked ? buf.subarray(at, at + 4) : null;
+      const body = Buffer.from(buf.subarray(at + (masked ? 4 : 0), at + (masked ? 4 : 0) + len));
+      if (key) for (let i = 0; i < body.length; i++) body[i] ^= key[i & 3];
+      if ((buf[0] & 0x0f) === 1) texts.push(body.toString());
+      buf = buf.subarray(at + (masked ? 4 : 0) + len);
+    }
+    return texts;
+  };
+}
 
 /** A fixed address for a hub whose port changes as it restarts. */
 export async function relay(target: number): Promise<Relay> {
   let state: 'open' | 'cut' | 'frozen' | 'muted' | 'deaf' = 'open';
   const pairs = new Set<[Socket, Socket]>();
+  let held = 0;
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
     const b = connect(target, '127.0.0.1');
@@ -29,10 +64,17 @@ export async function relay(target: number): Promise<Relay> {
     for (const [from, to] of [[a, b], [b, a]] as const) {
       from.on('error', () => {});
       from.on('close', () => (pairs.delete(pair), to.destroy()));
-      from.pipe(to);
     }
+    b.pipe(a);
+    // What the host says is read as it says it, so what mute holds back can be told apart.
+    const frames = hostFrames();
+    a.on('data', (chunk: Buffer) => {
+      const asks = frames(chunk).filter((text) => /^\{"t":"ask"/.test(text)).length;
+      if (state === 'muted') return void (held += asks);
+      b.write(chunk);
+    });
+    a.on('end', () => b.end());
     if (state === 'frozen') for (const s of pair) s.pause();
-    if (state === 'muted') a.pause();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
@@ -48,8 +90,9 @@ export async function relay(target: number): Promise<Relay> {
     },
     mute: () => {
       state = 'muted';
-      for (const [a] of pairs) a.pause();
+      held = 0;
     },
+    held: () => held,
     deafen: () => {
       state = 'deaf';
       for (const [, b] of pairs) b.pause();

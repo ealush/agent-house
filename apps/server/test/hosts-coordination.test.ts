@@ -248,7 +248,9 @@ test('what a session there asks of the hub and is cut off from is done once, and
     // One that never reached a hub that was there all along is done when it's back.
     house.wire.mute();
     const unheard = http(far, 'POST', '/api/fleet/tasks', { headers: me, body: { title: 'never heard' } });
-    await new Promise((r) => setTimeout(r, 300));
+    // Once it's asked: a busy machine asks later than it's told to, and one asked with no hub to ask
+    // is told so (hub_unavailable), which isn't this.
+    await until(() => house.wire.held() > 0 || null, 10_000, 'it asked');
     house.wire.mend();
     assert.ok((await unheard).status < 300, (await unheard).body);
     assert.equal((await http(hub, 'GET', '/api/fleet/tasks')).body.split('never heard').length - 1, 1);
