@@ -603,15 +603,7 @@ export function shellDetail(lines: string[], atPrompt: boolean): string | null {
  * screenTail on purpose: status reads only the visible screen, so an old
  * prompt in the scrollback can never make a session look like it needs you.
  */
-const scrollCache = new Map<string, { activity: number; lines: string[] }>();
-async function promptScroll(windowId: string, activity: number): Promise<string[]> {
-  const hit = scrollCache.get(windowId);
-  if (hit?.activity === activity) return hit.lines;
-  const text = await capturePane(windowId, 200).catch(() => '');
-  const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-  scrollCache.set(windowId, { activity, lines });
-  return lines;
-}
+const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
 
 /**
  * An agent's usage-limit notice at the bottom of its screen, as the CLIs word it:
@@ -676,21 +668,34 @@ export function resetTime(when: string, from: number): number | null {
 
 const limitSeen = new Map<string, { text: string; at: number }>();
 
-/** Last non-empty lines of a window's visible screen, re-captured only when it printed something. */
-const screenCache = new Map<string, { activity: number; at: number; lines: string[] }>();
-
-async function screenTail(windowId: string, activity: number): Promise<string[]> {
-  const hit = screenCache.get(windowId);
-  // Activity has one-second resolution: a capture taken in the same second as the
-  // last output may have missed the rest of it, so it is only reused once it is newer.
-  if (hit?.activity === activity && hit.at > activity + 1) return hit.lines;
-  const text = await capturePane(windowId, 0).catch(() => '');
-  const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-  // More than screenAsks reads: a permission prompt's options sit under its preview.
-  // A question dialog with descriptions runs to ~30 lines.
-  screenCache.set(windowId, { activity, at: Date.now() / 1000, lines: lines.slice(-40) });
-  return lines.slice(-40);
+/**
+ * A window's non-empty lines, captured again only when it printed something since. Its activity
+ * has one-second resolution: a capture asked for in the same second as the last output may have
+ * missed the rest of it, so it is only kept once it was asked for later. Asked for, not answered:
+ * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
+ * printed after it to have the screen read again.
+ */
+export function stillScreen(capture: (windowId: string) => Promise<string>, last = Infinity) {
+  const kept = new Map<string, { activity: number; at: number; lines: string[] }>();
+  const read = async (windowId: string, activity: number): Promise<string[]> => {
+    const hit = kept.get(windowId);
+    if (hit?.activity === activity && hit.at > activity + 1) return hit.lines;
+    const at = Date.now() / 1000;
+    const text = await capture(windowId).catch(() => null);
+    // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
+    if (text === null) return [];
+    const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-last);
+    kept.set(windowId, { activity, at, lines });
+    return lines;
+  };
+  return Object.assign(read, { kept });
 }
+
+/**
+ * The bottom of its visible screen. More than screenAsks reads: a permission prompt's options
+ * sit under its preview, and a question dialog with descriptions runs to ~30 lines.
+ */
+const screenTail = stillScreen((windowId) => capturePane(windowId, 0), 40);
 
 function parseJson<T>(s: string): T | null {
   try {
@@ -977,8 +982,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
-  for (const id of screenCache.keys()) if (!liveIds.has(id)) screenCache.delete(id);
-  for (const id of scrollCache.keys()) if (!liveIds.has(id)) scrollCache.delete(id);
+  for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
+  for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
   const visible = views.filter((v): v is WindowView => v !== null);
   for (const v of visible) {
     const terminal = raw.find((w) => w.session === TERMINAL_PREFIX + v.uid);
