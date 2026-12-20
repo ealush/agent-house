@@ -6,7 +6,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -329,6 +329,66 @@ test('a session moves to another machine: where it would work, what to know, the
   await dialog.getByLabel('Move it anyway').check();
   await dialog.getByRole('button', { name: 'Move to desk' }).click();
   await page.locator('.toast', { hasText: 'Moved to desk' }).waitFor();
+  await page.context().close();
+});
+
+test('moved and not started there: that’s said, and none of this ah’s files are shown for it', { skip, timeout: 90_000 }, async () => {
+  const { hub } = house;
+  // Where this ah serves files.
+  const project = join(hub.dir, 'files');
+  writeFileSync(join(project, 'plan.md'), '# The desk’s plan');
+  const uid = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, label: 'Reader', worktree: false } })).json().uid as string;
+  await until(async () => (await windowOf(hub, uid))?.harnessId, 15_000, 'up');
+  // With a file attached: its path, in ah's upload folder.
+  await say(hub, uid, `Read @plan.md and [the whole plan](${join(project, 'plan.md')}) against ${join(project, 'ah', 'uploads', '2026-12-20T10-00-00-000Z-notes.txt')}`);
+  const far = await hostNamed(hub, 'far');
+  let moved = false;
+  const page = await device(project);
+  await page.addInitScript(() => localStorage.setItem('ah.panel', 'files'));
+  await withState(page, (s) => {
+    s.features.multiHostExecution = 4;
+    if (moved) s.windows.find((x: any) => x.uid === uid).host = { id: far.id, name: 'far', online: true, lastSeenAt: null };
+  });
+  await page.route(`**/api/sessions/${uid}/move`, async (r) => {
+    const { preview, hostId } = r.request().postDataJSON();
+    if (preview) return r.fulfill({ json: { ok: true, hostId, host: 'far', cwd: project, requirements: [] } });
+    moved = true;
+    return r.fulfill({ json: { uid, hostId, cwd: project, resumed: false, problem: "It moved, and didn't start there: claude isn't signed in. Resume it from its menu." } });
+  });
+  await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
+  // Here, all of it is this ah's.
+  const tab = page.getByRole('tab', { name: 'Files' });
+  await tab.waitFor();
+  await page.locator('.fs-row', { hasText: 'plan.md' }).waitFor();
+  const said = page.locator('.msg.user', { hasText: 'the whole plan' }).first();
+  await said.locator('a.file-chip', { hasText: 'plan.md' }).waitFor();
+  await said.getByRole('link', { name: 'the whole plan' }).waitFor();
+  await said.locator('a.file-chip', { hasText: 'notes.txt' }).waitFor();
+  await page.locator('.composer input[type=file]').setInputFiles({ name: 'shot.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') });
+  await page.locator('.composer-file:not(.uploading)', { hasText: 'shot.txt' }).waitFor();
+
+  await page.getByRole('button', { name: /^(Session menu|More|Session actions|Menu)/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Move to Another Machine…' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Move to far' }).click();
+  await page.locator('.toast', { hasText: 'Moved to far' }).filter({ hasText: "didn't start there: claude isn't signed in" }).waitFor();
+
+  await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor();
+  await page.locator('.toast', { hasText: "Attached files were left out: far can't read them yet" }).waitFor();
+  assert.equal(await page.locator('.composer-file').count(), 0);
+  assert.equal((await page.getByRole('textbox', { name: /Message/ }).last().inputValue()).trim(), '');
+  assert.equal(await tab.count(), 0, 'no Files for a machine whose files this page can’t reach');
+  const asked: string[] = [];
+  page.on('request', (r) => /\/api\/(fs|upload)/.test(r.url()) && asked.push(r.url()));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await said.waitFor();
+  await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor();
+  await said.locator('.file-chip', { hasText: 'notes.txt' }).waitFor();
+  assert.equal(await said.locator('a[href]').count(), 0, 'a path there opens nothing here');
+  await page.getByRole('button', { name: 'Add to message' }).first().click();
+  await page.getByRole('menuitem', { name: 'Attach files' }).click({ force: true });
+  await page.locator('.toast', { hasText: "Files can't be attached to a session on far yet" }).waitFor();
+  assert.deepEqual(asked, []);
+  await shot(page, 'session-desktop-no-files');
   await page.context().close();
 });
 

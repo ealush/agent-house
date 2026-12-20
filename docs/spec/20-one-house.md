@@ -148,6 +148,9 @@ yet.
   of ones already attached. The Space and the Chief stay, as they're this ah's.
 - **Rows and the header** say the machine of a session that runs on a joined host. Away, its status
   reads *unavailable*, since what it was doing when last seen isn't what it's doing.
+- **Its files** aren't reached from here yet, and this ah's at the same path are others: no Files
+  panel for it, a path it names opens nothing, files can't be attached, and ones waiting in its box
+  when it moves are let go, which is said.
 - **Move to Another Machine…** (`multiHostExecution` 4: Claude Code, Codex and Muse), in a
   session's menu, its row's and History's: pick the machine, see the folder it would work in (and
   change it) and what to know first, agree to that, and it's moved. It's the same session, with

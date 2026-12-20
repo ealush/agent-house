@@ -1875,9 +1875,10 @@ export function App({ onLock }: { onLock: () => void }) {
           hosts={moving.copies ? state.hosts.filter((x) => x.online && x.name !== moving.host).map((x) => x.name) : []}
           machines={machinesOf(hostState(moving.host), MOVE_MACHINE)}
           onClose={() => setMoving(null)}
-          onArrived={(name) => {
+          onArrived={(name, problem) => {
             setMoving(null);
-            flash(`Moved to ${name}`);
+            if (problem) void showError(new Error(problem), `Moved to ${name}`);
+            else flash(`Moved to ${name}`);
             void refresh(moving.host);
           }}
           onMoved={(host, uid) => {

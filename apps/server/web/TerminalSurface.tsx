@@ -10,6 +10,8 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { AskPanel, AskSummary, type AskHandle } from './AskPanel.tsx';
 import { KIND_LABEL } from './askView.ts';
 import { useFileDrop } from './useFileDrop.ts';
+import { noFilesFor } from './machines.ts';
+import { toast } from './toast.tsx';
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -44,10 +46,12 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     [ctrl, alt, shift],
   );
 
+  const noFiles = noFilesFor(w);
   // Pasted or dropped files are uploaded to the host and their paths typed in.
   async function sendFiles(files: FileList | File[]) {
     const list = Array.isArray(files) ? files : [...files];
     if (!list.length) return;
+    if (noFiles) return void toast(noFiles);
     try {
       const paths = await Promise.all(list.map((f) => client.upload(f)));
       term.current?.send(paths.map(shellQuote).join(' ') + ' ');
@@ -88,7 +92,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       {...drop.handlers}
     >
       <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
-      {drop.over && <div className="drop-hint">Drop to upload to {w.host} and insert the path</div>}
+      {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.host} and insert the path`}</div>}
 
       {w.status === 'waiting' && w.ask && (
         <div className="ask-banner">

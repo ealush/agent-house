@@ -57,8 +57,9 @@ function Output({ result, empty = 'No output' }: { result: ToolResult | undefine
 
 function FileLink({ path }: { path: string }) {
   const gui = useGui();
+  const url = gui.fileUrl(gui.resolvePath(path));
   return (
-    <a className="mono file-link" href={gui.fileUrl(gui.resolvePath(path))} target="_blank" rel="noreferrer noopener" title={path}>
+    <a className="mono file-link" href={url || undefined} target="_blank" rel="noreferrer noopener" title={path}>
       {/* A long path breaks after a slash, not mid-name, on a phone. */}
       {gui.displayPath(path).split('/').map((part, i) => (
         <Fragment key={i}>

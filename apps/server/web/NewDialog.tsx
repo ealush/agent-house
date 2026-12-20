@@ -7,7 +7,7 @@ import { Icon } from './icons.tsx';
 import { ApiError, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
-import { PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
+import { PICK_MACHINE, cantStart, machinesOf, noFilesFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
@@ -498,7 +498,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   }, [cwd]);
 
   // What's attached goes to this ah, and a session on another machine can't read it there yet.
-  const noFiles = on ? `Files can't be attached to a session on ${on.name} yet` : null;
+  const noFiles = noFilesFor({ runsOn: on });
   function attach(picked: FileList | File[] | null) {
     const list = picked ? [...picked] : [];
     if (!list.length || isShell) return;

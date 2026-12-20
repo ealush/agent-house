@@ -7,7 +7,7 @@ import { Markdown } from './Markdown.tsx';
 import { WidgetView } from './widgets.tsx';
 import { ToolGroup } from './tools.tsx';
 import { useGui } from './context.ts';
-import { namePictures, placeUploads } from '../uploads.ts';
+import { namePictures, placeUploads, type Upload } from '../uploads.ts';
 import { Icon } from '../icons.tsx';
 import { useStepsHidden } from './steps.ts';
 import { Pictures, type Picture } from './Gallery.tsx';
@@ -71,9 +71,11 @@ export function UserText({ text, pictures = [] }: { text: string; pictures?: Pic
   const named = namePictures(text, pictures.length);
   const { uploads, text: placed } = placeUploads(named.text, new Set(named.tokens));
   if (!uploads.length && !pictures.length) return <Markdown text={text} />;
-  const uploaded = uploads.filter((u) => u.image).map((u) => ({ src: gui.fileUrl(u.path), name: u.name }));
+  // A picture that can't be shown from here is a file by its name.
+  const pictured = (u: Upload) => u.image && !!gui.fileUrl(u.path);
+  const uploaded = uploads.filter(pictured).map((u) => ({ src: gui.fileUrl(u.path), name: u.name }));
   const images = [...uploaded, ...pictures];
-  const files = uploads.filter((u) => !u.image);
+  const files = uploads.filter((u) => !pictured(u));
   // Each picture's chip: its place among the pictures, after the uploaded ones.
   const shots = new Map(named.tokens.map((t, k) => [t, uploaded.length + k]));
   const tokens = new Set([...uploads.map((u) => `@${u.token}`), ...named.tokens.map((t) => `@${t}`)]);
@@ -84,7 +86,7 @@ export function UserText({ text, pictures = [] }: { text: string; pictures?: Pic
       <div className="user-images">
         <Pictures pictures={images} open={open} onOpen={setOpen} />
         {files.map((u, i) => (
-          <a key={i} className="user-file" href={gui.fileUrl(u.path)} target="_blank" rel="noreferrer noopener" title={u.path}>
+          <a key={i} className="user-file" href={gui.fileUrl(u.path) || undefined} target="_blank" rel="noreferrer noopener" title={u.path}>
             <Icon name="files" size={14} /> {u.name}
           </a>
         ))}

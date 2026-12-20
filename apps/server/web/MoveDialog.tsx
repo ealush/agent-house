@@ -22,8 +22,8 @@ type Props = {
   onClose: () => void;
   /** Done: the session is on `host` as `uid`, ended and resumable there. */
   onMoved: (host: string, uid: string) => void;
-  /** Done: the same session, now on the machine of that name. */
-  onArrived?: (name: string) => void;
+  /** Done: the same session, now on the machine of that name. `problem`: it didn't start there. */
+  onArrived?: (name: string, problem?: string) => void;
 };
 
 /**
@@ -133,8 +133,9 @@ function ToMachine({ client, target, to, from, pick, onMoving, onClose, onArrive
     setMoving(true);
     onMoving(true);
     try {
-      await move({ ...(confirmed ? { acceptWarnings: true } : {}) });
-      if (open.current) onArrived?.(to.name);
+      const { problem } = await move<{ problem?: string }>({ ...(confirmed ? { acceptWarnings: true } : {}) });
+      if (open.current) onArrived?.(to.name, problem);
+      else if (problem) void showError(new Error(problem), `“${target.title}” moved to ${to.name}`);
       else toast(`“${target.title}” moved to ${to.name}`);
     } catch (err) {
       // Closed while it went: said over whatever is open now.

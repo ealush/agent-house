@@ -74,6 +74,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         const path = local && gui.resolvePath(local);
         if (!path || mediaKind(path) !== 'image') return <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
         const url = gui.media ? gui.media.url(path) : gui.fileUrl(path);
+        if (!url) return <span className="md-img">[image: {alt || path}]</span>;
         const open = gui.media?.open ?? m?.open;
         return (
           <a className="md-picture-link" href={url} title={path} onClick={(e) => {
@@ -158,8 +159,10 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
             </a>
           );
         }
-        if (m && href.startsWith(MENTION_HREF)) {
+        if (href.startsWith(MENTION_HREF)) {
           const path = decodeURIComponent(href.slice(MENTION_HREF.length));
+          // On a machine whose files aren't reached from here, it's its name.
+          if (!m) return <a dir="auto" className="mention-chip file-chip" title={path}><Icon name="file" size={13} /><span>{children}</span></a>;
           return (
             // A link still: a new tab with a modifier, the preview with a plain click or tap.
             <a dir="auto" className="mention-chip file-chip" href={gui.fileUrl(path)} title={path} onClick={(e) => {

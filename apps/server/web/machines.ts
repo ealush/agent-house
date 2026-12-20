@@ -16,6 +16,12 @@ export function machinesOf(state: Pick<State, 'features' | 'executionHosts'> | n
   return [...all].sort((a, b) => Number(b.kind === 'local') - Number(a.kind === 'local'));
 }
 
+/**
+ * Why files can't go to a session, for one on a joined host: this page reads and uploads only its ah's own,
+ * and the same path there is another machine's file. Null for one here.
+ */
+export const noFilesFor = (x: { runsOn?: { name: string } | null } | null | undefined): string | null => (x?.runsOn ? `Files can't be attached to a session on ${x.runsOn.name} yet` : null);
+
 /** Why nothing can be started on a machine now, as a label; null when it can. */
 export const cantStart = (m: Pick<ExecutionHost, 'online' | 'draining'>): 'Unavailable' | 'Draining' | null => (!m.online ? 'Unavailable' : m.draining ? 'Draining' : null);
 

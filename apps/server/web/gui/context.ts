@@ -9,7 +9,7 @@ import type { ReviewRef } from '../reviewLinks.ts';
 export type GuiActions = {
   /** Send a message as the user (queued if the agent is busy). */
   reply: (text: string) => void;
-  /** URL for a file on the session's host, via the files API (confined to its roots). */
+  /** URL for a file on the session's host, via the files API (confined to its roots); '' where the host can't reach it. */
   fileUrl: (path: string) => string;
   /** Absolute form of a path the agent wrote relative to its cwd or ~. */
   resolvePath: (path: string) => string;

@@ -230,7 +230,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     [!!w.agent, runsIn, terminalSupported, features?.attachedTerminal],
   );
   // 'main' is the session itself, drawn by whichever surface is chosen.
-  const [tab, setTab] = useState<'main' | Panel>('main');
+  const [tabPicked, setTab] = useState<'main' | Panel>('main');
   const [storedPanel, setPanel] = stored<Panel | ''>('ah.panel', '');
   // Turns, a queue and forks belong to agents: a plain shell has none. The open
   // panel is remembered per device, so on a shell an agent-only one shows Files.
@@ -241,7 +241,11 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   // The stack a session builds is read on the host Review lives on, in a git checkout.
   const reviewHost = useContext(ReviewContext)?.host;
   const stackTab = reviewHost === w.host && !!w.branch;
-  const panel: Panel | '' = (!terminalSupported && storedPanel === 'terminal') || ((!queueShown && storedPanel === 'queue') || (!turns && storedPanel === 'snapshots')) || (!stackTab && storedPanel === 'stack') ? 'files' : storedPanel;
+  const wanted: Panel | '' = (!terminalSupported && storedPanel === 'terminal') || ((!queueShown && storedPanel === 'queue') || (!turns && storedPanel === 'snapshots')) || (!stackTab && storedPanel === 'stack') ? 'files' : storedPanel;
+  // Its files are on the machine it runs on, which this page can't read: never this ah's, at the same path.
+  const filesThere = !w.runsOn;
+  const panel: Panel | '' = wanted !== 'files' || filesThere ? wanted : w.branch ? 'diff' : queueShown ? 'queue' : '';
+  const tab = tabPicked === 'files' && !filesThere ? 'main' : tabPicked;
   // Last non-empty panel, so the single header toggle reopens where you left off.
   const [lastPanel, setLastPanel] = useState<Panel>('files');
   useEffect(() => {
@@ -722,7 +726,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   };
   useCommand('panel-terminal', () => togglePanel('terminal'), active && terminalSupported);
   useCommand('panel-diff', () => togglePanel('diff'), active && !!diffTab);
-  useCommand('panel-files', () => togglePanel('files'), active);
+  useCommand('panel-files', () => togglePanel('files'), active && filesThere);
   useCommand('panel-chat', () => togglePanel('chat'), active);
   useCommand('panel-queue', () => togglePanel('queue'), active && queueShown);
   useCommand('panel-snapshots', () => togglePanel('snapshots'), active && turns);
@@ -890,7 +894,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       ['main', 'sessions', 'Session', true],
       ['terminal', 'terminal', 'Terminal', !!w.terminal || tab === 'terminal'],
       ['diff', 'diff', L('panel-diff'), diffTab],
-      ['files', 'files', L('panel-files'), true],
+      ['files', 'files', L('panel-files'), filesThere],
       // A side chat's own mark: the chat bubble is the header's GUI view, right above.
       ['chat', 'sparkle', L('panel-chat'), true],
       // Nothing queued: the tab steps aside (the menu and palette still open it).
@@ -971,7 +975,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         ]
       : []),
     ...(diffTab && !onStrip('diff') ? [{ id: 'panel-diff', label: L('panel-diff'), onAction: go(() => togglePanel('diff')), end: <ShortcutHint id="panel-diff" /> }] : []),
-    ...(!onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
+    ...(filesThere && !onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
     ...(!onStrip('chat') ? [{ id: 'panel-chat', label: L('panel-chat'), onAction: go(() => togglePanel('chat')), end: <ShortcutHint id="panel-chat" /> }] : []),
     ...(queueShown && !onStrip('queue')
       ? [{ id: 'panel-queue', label: L('panel-queue'), onAction: go(() => togglePanel('queue')), end: <>{w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id="panel-queue" /></> }]
@@ -1406,7 +1410,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                       ['diff', 'diff', diffTab],
                       // Beside Diff: both are about the branch.
                       ['stack', 'stack', stackTab],
-                      ['files', 'files', true],
+                      ['files', 'files', filesThere],
                       ['chat', 'sparkle', true],
                       ['queue', 'queue', turns],
                       ['snapshots', 'history', turns],

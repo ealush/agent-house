@@ -750,7 +750,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // a picture, video or sound, streamed when this host streams media.
   const [preview, setPreview] = useState<string | null>(null);
   const previewFrom = useRef<HTMLElement | null>(null);
-  const streams = (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
+  // Nothing of this ah's own shown for a path on another machine, whose files this page can't reach.
+  const filesThere = !w.runsOn;
+  const streams = filesThere && (useContext(HostFeaturesContext)(w.host)?.media ?? 0) >= 1;
   // Read Aloud, where the host reads (its `voice` 2): the agent's messages, by its reading subscription.
   const readsAloud = (useContext(HostFeaturesContext)(w.host)?.voice ?? 0) >= 2;
   // The context below changes only when what the transcript draws with it changes. It was new on
@@ -800,7 +802,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const actions = useMemo<GuiActions>(
     () => ({
       reply: (text) => void client.send(w.uid, text, true).catch((e) => showError(e, "Couldn't send")),
-      fileUrl: (path) => client.fs.url(path),
+      fileUrl: (path) => (filesThere ? client.fs.url(path) : ''),
       resolvePath: (p) => (p.startsWith('/') || p.startsWith('~') ? p : `${w.cwd.replace(/\/$/, '')}/${p.replace(/^\.\//, '')}`),
       displayPath: (p) => {
         const root = w.projectPath.replace(/\/$/, '');
@@ -808,14 +810,14 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       },
       snippetRun,
       openSubagent: onOpenSubagent,
-      mentions: { fs: client.fs, cwd: w.cwd, open: setPreview },
+      mentions: filesThere ? { fs: client.fs, cwd: w.cwd, open: setPreview } : undefined,
       // A video grows out of what was pressed (SES-12); the preview is a sheet a finger pulls down to put away.
       media: streams ? { url: client.fs.media, open: (path: string, from?: HTMLElement) => ((previewFrom.current = from ?? null), setPreview(path)) } : undefined,
       ...(opensSessions ? { sessions: { lookup: sessionLookup, open: (uid: string) => latest.current.onOpenSession?.(uid) } } : {}),
       pulls,
       reviews,
     }),
-    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, streams, opensSessions, sessionLookup, pulls, reviews],
+    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, filesThere, streams, opensSessions, sessionLookup, pulls, reviews],
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
