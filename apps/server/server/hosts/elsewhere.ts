@@ -21,6 +21,7 @@ import { deliver, drawn, joinSockets, toResponse } from './pipe.ts';
 import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { parseInventory, statusOf, type Inventory, type Said } from './protocol.ts';
+import type { Transcript } from '../review/service.ts';
 import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
@@ -34,6 +35,8 @@ const MAKE_MS = 210_000;
 const MAKE = 'make:';
 /** What ran on a host is kept for while it's away, at most this often. */
 const KEEP_EVERY_MS = 5_000;
+/** How long what a checkout is a clone of holds. */
+const NAMES_MS = 10 * 60_000;
 
 export type ElsewhereDeps = {
   db: PrismaClient;
@@ -844,6 +847,37 @@ export class Elsewhere {
     if (reply.status !== 200) throw refusal(reply);
     const b = reply.body as Said | null;
     return b && typeof b.size === 'number' && Array.isArray(b.user) && Array.isArray(b.replies) ? b : null;
+  }
+
+  /** Its conversation as text, the latest of it. */
+  async transcript(uid: string): Promise<Transcript | null> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const reply = await this.d.links.call(rec.hostId!, 'transcript', { uid }, 30_000);
+    if (reply.status !== 200) throw refusal(reply);
+    const b = reply.body as Transcript | null;
+    return b && Array.isArray(b.prompts) && Array.isArray(b.entries) ? b : null;
+  }
+
+  private names = new Map<string, { at: number; names: Promise<string[]> }>();
+
+  /** The GitHub repositories its checkout there is a clone of. Asked of its host now and then: every session of a list is. */
+  githubNames(uid: string): Promise<string[]> {
+    const rec = this.d.registry.get(uid);
+    if (!rec?.hostId) return Promise.resolve([]);
+    const key = `${rec.hostId}\0${rec.cwd}`;
+    const had = this.names.get(key);
+    if (had && Date.now() - had.at < NAMES_MS) return had.names;
+    if (!this.d.links.online(rec.hostId)) return had?.names ?? Promise.resolve([]);
+    const names = this.d.links.call(rec.hostId, 'repo', { uid, names: true }, 10_000).then(
+      (r) => {
+        const list = (r.body as { names?: unknown } | null)?.names;
+        return r.status === 200 && Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string' && /^[\w.-]+\/[\w.-]+$/.test(n)).slice(0, 20) : [];
+      },
+      () => (this.names.delete(key), had?.names ?? []),
+    );
+    this.names.set(key, { at: Date.now(), names });
+    return names;
   }
 
   /** A connection to one of them, there. */

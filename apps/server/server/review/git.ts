@@ -41,6 +41,13 @@ async function remoteNamed(root: string, repo: string): Promise<string | null> {
   return null;
 }
 
+/** What its remotes name on GitHub (`owner/name`): enough for another machine to know its clone of it by. */
+export async function githubNames(dir: string): Promise<string[]> {
+  const out = await git(dir, ['remote', '-v']).catch(() => '');
+  const names = [...out.matchAll(/github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?\s/gi)].map((m) => m[1].toLowerCase());
+  return [...new Set(names)].slice(0, 20);
+}
+
 /** The remote that points at `owner/name` on GitHub; `origin` when none says so. */
 export async function remoteFor(root: string, repo: string): Promise<string> {
   return (await remoteNamed(root, repo)) ?? 'origin';

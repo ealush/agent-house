@@ -37,3 +37,11 @@ test('what a hub says in the same breath as it opens a stream is heard', async (
     hub.close();
   }
 });
+
+test('the latest of a long conversation is what fits in one answer', async () => {
+  const entry = (i: number) => ({ role: 'assistant', at: i, text: `${i} `.padEnd(100_000, 'x') });
+  const ops = operations({ roots: [], registry: { get: (id: string) => (id === 'a1' ? { id } : undefined), isLocal: () => true }, transcript: async () => ({ prompts: [{ at: 1, text: 'go' }], entries: Array.from({ length: 20 }, (_, i) => entry(i)) }) } as unknown as ExecuteDeps);
+  const { body } = (await ops.transcript({ uid: 'a1' })) as { body: { prompts: unknown[]; entries: { at: number }[] } };
+  assert.equal(body.prompts.length, 1);
+  assert.deepEqual(body.entries.map((e) => e.at), [15, 16, 17, 18, 19]);
+});
