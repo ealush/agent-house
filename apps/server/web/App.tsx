@@ -56,7 +56,7 @@ import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
-import { HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
+import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -1607,6 +1607,8 @@ export function App({ onLock }: { onLock: () => void }) {
     kill: terminate,
     works: (x, version) => worksFor(x, hostState(x.host)?.features, version),
     agentsOn: (x) => (x.runsOn ? (hostState(x.host)?.executionHosts?.find((h) => h.id === x.runsOn!.id)?.agents ?? []) : null),
+    machines: (host) => machinesOf(hostState(host), HOST_FILES).flatMap((m) => (m.kind === 'local' ? [''] : m.online ? [m.id] : [])),
+    find: (host, uid) => hostState(host)?.windows.find((x) => x.uid === uid) ?? hostState(host)?.history.find((x) => x.ref === uid) ?? null,
     movable: (host, agent) => movesMachine(hostState(host), agent),
     move: moveSession,
   };

@@ -133,7 +133,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - It opens on the machine you last started a session on for that project, from any device
   (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. If that
   machine can't start anything now, it stays on this ah and says why. What you've chosen is never
-  changed: not the machine, not the folder, and a start never goes to another machine.
+  changed: not the machine, not the folder, and a start never goes to another machine. If the one
+  you chose leaves the House, the web form says so and starts nothing until you pick another, this ah
+  included. Start Chief of Staff (web) does the same. A job whose machine left says so in its editor
+  (web), where another, or this ah, can be picked.
 - A project on two machines is the same one when its repository is: the same `origin`, and the same
   folder in it, as each machine's ah reads them (`project` in `GET /api/dir`). Where either can't
   say, only the very same path is. A folder's name never says it: two clients' `app` are two projects.
@@ -145,7 +148,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - What's attached goes to the machine the session runs on, whose agent reads it there (web,
   `multiHostExecution` 6, `host=` on the upload). Picking another machine, or moving the session,
   sends what's waiting there again. Below 6 nothing can be attached: it says so, and lets go of what
-  already was. The Space and the Chief stay, as they're this ah's.
+  already was. The Space and the Chief stay, as they're this ah's. A draft names its files by path and
+  not by machine: one that isn't on the session's machine is looked for on the others that are
+  online, and sent there from the one that has it. Files that go with a review's findings go to the
+  machine of the session they're for.
 - **A session elsewhere has the same controls as one here** (web), each from the version that
   carries it there, and hidden below it: from 5 fork, restart and what it changes (model, effort,
   mode), snapshots, the terminal beside it, preview, side chat, recovery, usage, switching branch

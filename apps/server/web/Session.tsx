@@ -1174,7 +1174,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         {narrow ? (
           <>
             {reviewPill}
-            <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+            {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
             {(w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) && (
               <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
                 ⑂{w.fork!.forks > 0 ? ` ${w.fork!.forks}` : ''}
@@ -1235,7 +1235,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↪ {w.continued.kind === 'migration' ? (w.continued.fromHost ?? 'another host') : look(w.continued.fromHarness).name}
                 </button>
               )}
-              <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+              {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
               {w.queued > 0 && (
                 <button className="pill waiting" onClick={() => openPanel('queue')} title="Review queued messages">
                   ⇥ {w.queued} queued
@@ -1377,7 +1377,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               recent={recent}
               onResume={recent.length ? (h) => void resumeRecent(h) : undefined}
               snippetRun={snippetRun}
-              onOpenSubagent={w.subagents ? openSubagent : undefined}
+              onOpenSubagent={there && w.subagents ? openSubagent : undefined}
               hostSessions={hostWindows}
               onOpenSession={onOpenKey ? openHostSession : undefined}
             />
@@ -1529,7 +1529,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           onNewSession={(prompt) => onStartSession?.(prompt)}
         />
       )}
-      {subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}
+      {there && subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}
       {forksOpen && (
         <ForksDialog
           client={client}

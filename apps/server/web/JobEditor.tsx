@@ -9,7 +9,7 @@ import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { MachineSelect } from './MachineSelect.tsx';
-import { JOBS_THERE, machinesOf } from './machines.ts';
+import { HOSTS_PAGE, JOBS_THERE, machinesOf } from './machines.ts';
 import { folderOn, lastPlace, onMachine } from './newPlace.ts';
 import { draftFromJob, draftRequest, emptyDraft, missing, type JobDraft } from './jobDraft.ts';
 
@@ -40,16 +40,26 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   const set = (patch: Partial<JobDraft>) => setDraft((x) => ({ ...x, ...patch }));
   // Where it starts: this ah, or a machine joined to it, with what that one can run.
   const machines = machinesOf(state, JOBS_THERE);
+  // A job may name this ah itself by its id, as one added from a session on another machine does. With
+  // no machine joined any more, only the list of them says which id that is.
+  useEffect(() => {
+    if (!d.machine || machines.some((m) => m.kind === 'runner' && m.id === d.machine)) return;
+    const mine = (hosts: Array<{ id: string; kind: string }>) => hosts.some((h) => h.kind === 'local' && h.id === d.machine) && setDraft((x) => (x.machine === d.machine ? { ...x, machine: '' } : x));
+    if (machines.length) return void mine(machines);
+    if ((state.features?.multiHostExecution ?? 0) >= HOSTS_PAGE) void client.houseHosts().then((r) => mine(r.hosts), () => {});
+  }, [d.machine, machines.length]);
   const machine = machines.find((m) => m.kind === 'runner' && m.id === d.machine);
   const agents = agentsOn(machine);
   async function toMachine(id: string) {
     const to = machines.find((m) => (m.kind === 'local' ? '' : m.id) === id);
-    if (!to) return;
-    const from = { machine: machine?.id ?? machines.find((m) => m.kind === 'local')!.id, cwd: d.cwd };
-    const there = agentsOn(to.kind === 'local' ? undefined : to);
+    // This ah is there to go back to when no other is left.
+    if (!to && id) return;
+    const hub = machines.find((m) => m.kind === 'local')?.id ?? '';
+    const from = { machine: d.machine || hub, cwd: d.cwd };
+    const there = agentsOn(id ? to : undefined);
     set({ machine: id, ...(there.some((p) => p.id === d.preset) ? {} : { preset: there[0]?.id ?? '', model: null, effort: null, mode: null }) });
     const folders = await lastPlace(client, d.cwd).then((p) => p.folders, () => ({}));
-    const cwd = await folderOn(to.id, from, folders, to.kind === 'local' ? client : onMachine(client, to.id), to.roots ?? []);
+    const cwd = await folderOn(id || hub, from, folders, id ? onMachine(client, id) : client, to?.roots ?? []);
     // Unless you've typed another, or picked another machine, meanwhile.
     setDraft((x) => (x.machine === id && x.cwd === from.cwd ? { ...x, cwd } : x));
   }

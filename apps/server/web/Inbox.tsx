@@ -694,6 +694,8 @@ export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, in
         kill: (w) => latest.current.actions?.kill(w),
         works: (x, version) => !!latest.current.actions?.works(x, version),
         agentsOn: (x) => latest.current.actions?.agentsOn(x) ?? null,
+        machines: (host) => latest.current.actions?.machines(host) ?? [],
+        find: (host, uid) => latest.current.actions?.find(host, uid) ?? null,
         movable: (host, agent) => !!latest.current.actions?.movable(host, agent),
         move: (w) => latest.current.actions?.move(w),
       },

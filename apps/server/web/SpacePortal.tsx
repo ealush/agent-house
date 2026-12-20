@@ -38,7 +38,7 @@ import {
 } from './spacePortal.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
-import { PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
+import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
 import { Loading, StatusDot } from './states.tsx';
@@ -1152,7 +1152,7 @@ function StartChiefDialog({
       live = false;
     };
   }, [on?.id, client, here]);
-  const place = on ? (there?.machine === on.id ? there : null) : { cwd: here, create: false };
+  const place = machine ? (on && there?.machine === on.id ? there : null) : { cwd: here, create: false };
   const [label, setLabel] = useState(`Chief of Staff · ${spaceName}`);
   const [adopt, setAdopt] = useState(unmanaged.length > 0);
   const [scoped, setScoped] = useState(true);
@@ -1226,7 +1226,7 @@ function StartChiefDialog({
         </header>
         <p className="hint">
           Launches a Chief of Staff agent inside <strong>{spaceName}</strong>
-          {spacePath && !on ? (
+          {spacePath && !machine ? (
             <>
               {' '}
               (<code>{spacePath}</code>)
@@ -1235,13 +1235,13 @@ function StartChiefDialog({
           with access to all sessions, notes, files, and tasks in this Space. Control is strictly unidirectional (Chief &gt; worker).
         </p>
 
-        {machines.length > 0 && (
+        {(machines.length > 0 || machine) && (
           <label className="field">
             <span>Machine</span>
             <MachineSelect machines={machines} value={machine} onChange={setMachine} starting />
-            {on && (
-              <span className="hint">
-                {cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : !on.online ? `${on.name} is unavailable.` : !place ? `Asking ${on.name}…` : place.create ? `Creates ${place.cwd} there.` : `Runs in ${place.cwd} there.`}
+            {machine && (
+              <span className="hint" role="status">
+                {!on ? MACHINE_GONE : cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : !on.online ? `${on.name} is unavailable.` : !place ? `Asking ${on.name}…` : place.create ? `Creates ${place.cwd} there.` : `Runs in ${place.cwd} there.`}
               </span>
             )}
           </label>

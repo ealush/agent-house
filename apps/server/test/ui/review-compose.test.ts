@@ -118,3 +118,64 @@ test('a clean layer nobody has reviewed offers Mark reviewed first; approving an
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a session on another machine gets the files there, or none where its ah can’t put them', { skip, timeout: 120_000 }, async () => {
+  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 2, title: 'Say why', body: 'c needs a comment.', severity: 'blocking', path: 'c.ts', lineStart: 1 } })).status, 200);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, `review/${host.stackId}/2`);
+  let version = 9;
+  let away = true;
+  const said = async () => {
+    const s = (await http(host.ah, 'GET', '/api/state')).json();
+    s.features.multiHostExecution = version;
+    if (away) s.windows.find((w: any) => w.title === 'Fixer' || w.name === 'Fixer').host = { id: 'far-1', name: 'far', online: true, lastSeenAt: null };
+    return s;
+  };
+  await ctx.route('**/api/state', async (r) => r.fulfill({ json: await said() }));
+  await ctx.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: state\ndata: ${JSON.stringify(await said())}\n\n` }));
+  const ups: Array<string | null> = [];
+  await ctx.route('**/api/upload?*', async (r) => {
+    const at = new URL(r.request().url()).searchParams.get('host');
+    ups.push(at);
+    await r.fulfill({ json: { path: `/${at ?? 'desk'}/ah/uploads/2026-01-01T00-00-00-000Z-repro.log` } });
+  });
+  let sent: any;
+  await ctx.route('**/dispatch', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    sent = r.request().postDataJSON();
+    await r.fulfill({ status: 503, json: { error: 'not now' } });
+  });
+  const compose = async () => {
+    await page.reload();
+    await page.getByRole('button', { name: /^Send \d+ to / }).click({ timeout: 20_000 });
+    const dialog = page.locator('dialog.review-dispatch');
+    const session = dialog.getByRole('combobox', { name: 'Session to send to' });
+    await until(async () => /Fixer/.test((await session.textContent()) ?? ''), 20_000, 'the agent offered');
+    return { dialog, session, fixer: (await session.locator('option', { hasText: 'Fixer' }).first().getAttribute('value'))! };
+  };
+  const file = { name: 'repro.log', mimeType: 'text/plain', buffer: Buffer.from('c() returned 1\n') };
+
+  const { dialog, session, fixer } = await compose();
+  await session.selectOption(fixer);
+  await dialog.locator('input[type=file]').setInputFiles(file);
+  await dialog.locator('.composer-file:not(.uploading)').waitFor();
+  assert.deepEqual(ups, ['far-1']);
+  await dialog.getByRole('textbox', { name: 'Message' }).fill('See the log.');
+  await dialog.getByRole('button', { name: /^Send/ }).click();
+  await until(async () => sent, 10_000, 'sent');
+  assert.deepEqual(sent.attachments, ['/far-1/ah/uploads/2026-01-01T00-00-00-000Z-repro.log']);
+  // It moves to this ah before they're sent: they go with it.
+  away = false;
+  await until(async () => ups.length === 2, 10_000, 'sent again');
+  assert.deepEqual(ups, ['far-1', null]);
+
+  version = 5;
+  away = true;
+  const old = await compose();
+  await old.session.selectOption(fixer);
+  await old.dialog.locator('input[type=file]').setInputFiles(file);
+  await page.locator('.toast', { hasText: "Files can't be attached to a session on far yet" }).waitFor();
+  assert.equal(await old.dialog.locator('.composer-file').count(), 0);
+  assert.equal(ups.length, 2);
+  assert.deepEqual(errors.filter((e) => !/503/.test(e)), []);
+  await ctx.close();
+});

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
@@ -652,6 +652,32 @@ test('New session: from 6, what’s attached follows to the machine picked', { s
   await page.context().close();
 });
 
+test('New session: below 6, a file attached before it settles keeps it here, in a folder of this ah’s, and says why', { skip, timeout: 60_000 }, async () => {
+  const { hub, farId, project, farProject } = house;
+  // One project, cloned on both, last worked on there.
+  const [here, there] = [project, farProject].map((dir) => join(dirname(dir), 'buoy'));
+  for (const dir of [here, there]) {
+    mkdirSync(dir, { recursive: true });
+    for (const a of [['init', '-q'], ['remote', 'add', 'origin', 'https://example.com/me/buoy']]) execFileSync('git', ['-C', dir, ...a]);
+  }
+  for (const [cwd, hostId] of [[here, null], [there, farId]]) assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd, worktree: false, ...(hostId ? { placement: { hostId } } : {}) } })).status, 201);
+  const page = await device(there);
+  await withState(page, version(5));
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await page.route('**/api/hosts/last?*', async (r) => (await held, r.continue()));
+  await page.goto(url('#new'), { waitUntil: 'domcontentloaded' });
+  await form(page).locator('input[type=file]').setInputFiles({ name: 'shot.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') });
+  await form(page).locator('.composer-file:not(.uploading)', { hasText: 'shot.txt' }).waitFor();
+  go();
+  await form(page).getByText("far can't read attached files yet. This starts on desk.").waitFor();
+  await page.waitForFunction(() => !(document.querySelector('.new-session .send-btn') as HTMLButtonElement | null)?.disabled);
+  await showing(page, 'desk');
+  assert.equal(await pathOf(page), here);
+  assert.equal(await form(page).locator('.composer-file', { hasText: 'shot.txt' }).count(), 1);
+  await page.context().close();
+});
+
 test('Usage, and Checkouts: a machine of their own choice, this ah first, one that’s away not to be picked', { skip, timeout: 60_000 }, async () => {
   const { farId, project } = house;
   const page = await device(project);
@@ -784,6 +810,173 @@ test('a Chief of Staff runs on the machine picked for it', { skip, timeout: 60_0
   const chief = await until(async () => (await state(hub)).windows.find((w: any) => w.supervision?.role === 'chief'), 15_000, 'a Chief');
   assert.deepEqual([chief.host?.id, chief.space], [farId, 'Harbour']);
   await page.context().close();
+});
+
+/** The House without its other machine, as its ah says it once the last one is removed. */
+const alone = (s: any) => void (s.executionHosts = null);
+
+test('a machine removed while it’s chosen: nothing starts on this ah instead, until that’s picked', { skip, timeout: 90_000 }, async () => {
+  const { hub, project } = house;
+  assert.ok((await http(hub, 'POST', '/api/spaces', { body: { name: 'Lighthouse' } })).status < 300);
+  const page = await device(project);
+  let gone = false;
+  await withState(page, (s) => gone && alone(s));
+  const asked: any[] = [];
+  await page.route('**/api/windows', async (r) => (asked.push(r.request().postDataJSON()), r.fulfill({ status: 503, json: { error: 'not now' } })));
+  await page.goto(url(), { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Lighthouse', exact: true }).click();
+  await page.getByRole('button', { name: 'Lighthouse Space' }).click();
+  await page.getByRole('menuitem', { name: 'Start Chief of Staff…' }).click();
+  const dialog = page.locator('dialog.space-dialog[open]');
+  const where = dialog.getByRole('combobox', { name: 'Machine' });
+  const start = dialog.getByRole('button', { name: 'Start Chief of Staff' });
+  await where.selectOption('far');
+  await dialog.getByText(/^(Runs in|Creates) \S+/).waitFor();
+  gone = true;
+  await dialog.getByText('That machine isn’t in this House any more. Choose another.').waitFor();
+  assert.equal(await start.isDisabled(), true);
+  await where.selectOption({ label: 'This host' });
+  await start.click();
+  await until(async () => asked.length, 5000, 'asked');
+  assert.equal(asked[0].placement, undefined);
+  await page.context().close();
+
+  const fresh = await device(project);
+  gone = false;
+  await withState(fresh, (s) => gone && alone(s));
+  await openNew(fresh);
+  await pick(fresh, 'far');
+  await form(fresh).getByRole('textbox', { name: 'Message' }).fill('Trim the lamp');
+  gone = true;
+  await form(fresh).getByText('That machine isn’t in this House any more. Choose another.').waitFor();
+  assert.equal(await form(fresh).locator('.send-btn').isDisabled(), true);
+  await pick(fresh, 'desk');
+  await form(fresh).getByText('isn’t in this House any more').waitFor({ state: 'detached' });
+  await fresh.context().close();
+});
+
+test('a job whose machine left is put on this ah; one that names this ah by its id is this ah’s', { skip, timeout: 90_000 }, async () => {
+  const { hub, farId, project } = house;
+  const hosts = (await http(hub, 'GET', '/api/hosts')).json().hosts;
+  const hubId = hosts.find((h: any) => h.kind === 'local').id as string;
+  const trigger = { kind: 'cron', expr: '0 4 * * *', tz: 'UTC' };
+  const add = async (name: string, hostId: string) => {
+    const r = await http(hub, 'POST', '/api/jobs', { body: { name, trigger, action: { kind: 'launch', preset: 'claude', cwd: project, prompt: name, hostId } } });
+    assert.equal(r.status, 201, r.body);
+    return r.json().id as string;
+  };
+  const left = await add('Wind the clock', farId);
+  const own = await add('Wax the floor', hubId);
+  const page = await device(project);
+  await withState(page, alone);
+  const saved: Array<[string, any]> = [];
+  await page.route('**/api/jobs/*', async (r) => {
+    if (r.request().method() !== 'PATCH') return r.continue();
+    saved.push([r.request().url().split('/').pop()!, r.request().postDataJSON()]);
+    await r.continue();
+  });
+  await page.goto(url('#jobs'), { waitUntil: 'domcontentloaded' });
+  const editor = page.locator('dialog.job-editor');
+  const edit = async (name: string) => {
+    const row = page.locator('.job-row', { hasText: name });
+    await row.hover();
+    await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editor.waitFor();
+  };
+  await edit('Wind the clock');
+  const where = editor.getByRole('combobox', { name: 'Machine' });
+  assert.equal(await where.inputValue(), farId);
+  await where.selectOption({ label: 'This host' });
+  await page.waitForFunction(() => !(document.querySelector('.job-editor button[type=submit], .job-editor .btn.primary') as HTMLButtonElement).disabled);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await editor.waitFor({ state: 'detached' });
+  await edit('Wax the floor');
+  await where.waitFor({ state: 'detached' });
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await editor.waitFor({ state: 'detached' });
+  assert.deepEqual(saved.map(([id, b]) => [id, b.action.hostId ?? null, b.action.cwd]), [[left, null, project], [own, null, project]]);
+  await page.context().close();
+});
+
+test('a session elsewhere, below what its ah can do: no subagents, no terminal in its row’s menu, and a draft’s files are let go', { skip, timeout: 90_000 }, async () => {
+  const { hub, farId, farProject, project } = house;
+  const uid = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, label: 'Sweep the stairs', worktree: false, placement: { hostId: farId } } })).json().uid as string;
+  await until(async () => (await windowOf(hub, uid))?.harnessId, 15_000, 'up');
+  await http(hub, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: 'Read /desk/ah/uploads/2026-01-01T00-00-00-000Z-plan.txt first', device: 'x', client: 'y' } });
+  const seen = async (n: number) => {
+    const page = await device(project);
+    await withState(page, (s) => {
+      version(n)(s);
+      const w = s.windows.find((x: any) => x.uid === uid);
+      if (w) w.subagents = { total: 2, active: 1, completed: 1, failed: 0, rev: 1 };
+    });
+    await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
+    await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor();
+    return page;
+  };
+  const rowMenu = async (page: Page) => {
+    await page.locator('.side-row', { hasText: 'Sweep the stairs' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    const items = (await page.getByRole('menuitem').allTextContents()).map((t) => t.trim());
+    await page.keyboard.press('Escape');
+    return items;
+  };
+  const before = await seen(4);
+  await before.locator('.toast', { hasText: "Attached files were left out: far can't read them yet" }).waitFor();
+  assert.equal(await before.locator('.composer-file').count(), 0);
+  assert.equal(await before.locator('.subagents-pill').count(), 0);
+  assert.ok(!(await rowMenu(before)).some((t) => t.startsWith('Terminal')));
+  await before.context().close();
+  const now = await seen(5);
+  await now.locator('.subagents-pill').first().waitFor();
+  assert.ok((await rowMenu(now)).some((t) => t.startsWith('Terminal')));
+  await now.context().close();
+});
+
+test('a session that moved: what was open stays as it was, and its draft’s files follow', { skip, timeout: 90_000 }, async () => {
+  const { hub, farId } = house;
+  const project = join(hub.dir, 'files');
+  writeFileSync(join(project, 'log.md'), 'Written on the desk');
+  const uid = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, label: 'Keeper', worktree: false } })).json().uid as string;
+  await until(async () => (await windowOf(hub, uid))?.harnessId, 15_000, 'up');
+  await say(hub, uid, `Read [the log](${join(project, 'log.md')})`);
+  let moved = false;
+  const at = (s: any) => {
+    version(6)(s);
+    if (moved) s.windows.find((x: any) => x.uid === uid).host = { id: farId, name: 'far', online: true, lastSeenAt: null };
+  };
+  const page = await device(project);
+  await withState(page, at);
+  await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
+  await page.locator('.msg.user', { hasText: 'the log' }).first().getByRole('link', { name: 'the log' }).click();
+  const open = page.locator('.file-preview');
+  await open.getByText('Written on the desk').waitFor();
+  const asked = await standIn(page, farId);
+  moved = true;
+  await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor({ state: 'attached' });
+  await page.waitForTimeout(300);
+  assert.equal(await open.getByText('Written on the desk').count(), 1);
+  assert.deepEqual(asked.filter((a) => a.name === join(project, 'log.md')), [], 'not asked of far, which has its own at that path');
+  await page.context().close();
+
+  // Left in its box before it moved, with a file this ah has.
+  const path = join(project, 'ah', 'uploads', '2026-12-20T11-00-00-000Z-tides.txt');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, 'high at noon');
+  await http(hub, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: `Check ${path}`, device: 'x', client: 'y' } });
+  const back = await device(project);
+  await withState(back, at);
+  const ups: Array<[string | null, string | null]> = [];
+  await back.route('**/api/upload?*', async (r) => {
+    ups.push([new URL(r.request().url()).searchParams.get('host'), r.request().postData()]);
+    await r.fulfill({ json: { path: '/far/ah/uploads/2026-01-01T00-00-00-000Z-tides.txt' } });
+  });
+  await back.route('**/api/fs/**', (r) => (new URL(r.request().url()).searchParams.get('host') === farId ? r.fulfill({ status: 404, json: { error: 'no such file' } }) : r.continue()));
+  await back.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
+  await until(async () => ups.length, 15_000, 'put on far');
+  assert.deepEqual(ups, [[farId, 'high at noon']]);
+  await back.locator('.composer-file:not(.uploading)', { hasText: 'tides.txt' }).waitFor();
+  await back.context().close();
 });
 
 test('a search hit on another machine says which, and opens by its session', { skip, timeout: 60_000 }, async () => {

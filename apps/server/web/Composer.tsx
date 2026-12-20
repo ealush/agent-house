@@ -1,5 +1,6 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
+import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
@@ -20,7 +21,7 @@ import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken } from './uploads.ts';
-import { AttachmentTiles, attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
@@ -171,6 +172,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const works = useWorks(w);
   const machine = w?.runsOn?.id ?? '';
   const noFiles = noFilesFor(w, features(w?.host ?? ''));
+  const machines = useContext(SessionActionsContext)?.machines;
   const [text, setText] = useState(() => drafts.get(target) ?? '');
   const [busy, setBusy] = useState(false);
   // Just sent: Stop waits a moment before taking Send's place, so a second click or
@@ -336,8 +338,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     editSnippets(target, () => chips);
     const kept = (attachments.get(target) ?? []).filter((f) => !f.path);
     const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
-    editFiles(target, () => [...kept, ...uploadedAttachments(uploads, client, machine)]);
+    const back = uploadedAttachments(uploads, client, machine);
+    editFiles(target, () => [...kept, ...back]);
     setText(rest);
+    // Written while the session was on another machine, they're there.
+    const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
+    if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
   }
   /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
   function compose(message: string, before?: string) {
@@ -394,7 +400,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         .map((r) => ({ start: r.start, end: r.end, path: r.url, review: { stack: r.stack, pr: r.pr, label: reviewLabel(review.state, r) } }))
     : [];
   const chips = [...named, ...pullChips, ...reviewChips].sort((a, b) => a.start - b.start);
-  const [preview, setPreview] = useState<string | null>(null);
+  // With the machine it was opened on: a session that moves meanwhile doesn't change the file shown.
+  const [preview, setPreviewAt] = useState<{ fs: HostApi['fs']; path: string } | null>(null);
+  const setPreview = (path: string) => setPreviewAt({ fs: client.fs, path });
   function openChip(m: Chip) {
     if (m.review) {
       review?.open(m.review.stack, m.review.pr);
@@ -440,15 +448,16 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setSnippets(snippetsBy.get(target) ?? []);
     cursor.current = -1;
   }, [target]);
-  // The session moved to another machine with files waiting here: they go there too, or are let go where they can't.
+  // The session moved to another machine with files waiting here: they go there too, or are let go where
+  // they can't, as are ones its draft brings back.
   useEffect(() => {
-    const waiting = w ? (attachments.get(target) ?? []).filter((f) => (f.on ?? '') !== machine) : [];
+    const waiting = w ? (attachments.get(target) ?? []).filter((f) => noFiles || (f.on ?? '') !== machine) : [];
     if (!waiting.length) return;
     if (!noFiles) return moveAttachments(client, waiting, (edit) => editFiles(target, edit));
     editFiles(target, (list) => list.filter((f) => !waiting.includes(f)));
     setText((t) => attachmentChips(waiting, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
     onNotice(`Attached files were left out: ${w!.runsOn!.name} can't read them yet`);
-  }, [target, machine, noFiles]);
+  }, [target, machine, noFiles, noFiles && files]);
   useEffect(() => {
     drafts.set(target, text);
   }, [target, text]);
@@ -984,7 +993,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </div>
       {listening && <DictationFoot mic={mic} />}
     </form>
-    {preview && <FilePreview fs={client.fs} path={preview} onClose={() => setPreview(null)} />}
+    {preview && <FilePreview {...preview} onClose={() => setPreviewAt(null)} />}
     {editorOpen && (
       <Suspense fallback={null}>
         <DraftEditor

@@ -49,6 +49,9 @@ export const noFilesFor = (x: { runsOn?: { name: string } | null } | null | unde
 /** The agents' settings a running session takes, without those that restart it in place. */
 export const liveOnly = (p: Preset): Preset => ({ ...p, models: p.switchModel ? p.models : undefined, modelArgs: p.switchModel ? p.modelArgs : undefined, effort: p.switchEffort ? p.effort : undefined, modes: p.modeCycle ? p.modes : undefined });
 
+/** Said while the machine chosen has left the House: another is yours to pick, never this ah by itself. */
+export const MACHINE_GONE = 'That machine isn’t in this House any more. Choose another.';
+
 /** Why nothing can be started on a machine now, as a label; null when it can. */
 export const cantStart = (m: Pick<ExecutionHost, 'online' | 'draining'>): 'Unavailable' | 'Draining' | null => (!m.online ? 'Unavailable' : m.draining ? 'Draining' : null);
 

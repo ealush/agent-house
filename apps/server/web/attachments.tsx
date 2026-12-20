@@ -117,9 +117,45 @@ async function fetched(from: Pick<HostApi, 'fs'>, path: string, name: string): P
 export function moveAttachments(client: HostApi, files: Attachment[], edit: EditAttachments): void {
   const moved = files.filter((f) => (f.on ?? '') !== client.machine);
   if (!moved.length) return;
-  const ids = new Set(moved.map((f) => f.id));
-  edit((l) => l.map((x) => (ids.has(x.id) ? { ...x, path: undefined, progress: 0, on: client.machine } : x)));
-  for (const f of moved) void put(client, f, () => f.file ?? fetched(onHost(client, f.on), f.path!, f.name), edit);
+  for (const f of moved) {
+    // Still on its way to the last one, it's where it came from.
+    const from = f.path ? { on: f.on ?? '', path: f.path } : f.from;
+    const set = (patch: Partial<Attachment>) => edit((l) => l.map((x) => (x.id === f.id ? { ...x, on: client.machine, from, ...patch } : x)));
+    if (from?.on === client.machine) {
+      running.delete(f.id);
+      progress.delete(f.id);
+      set({ path: from.path, progress: undefined });
+      continue;
+    }
+    set({ path: undefined, progress: 0 });
+    void put(client, f, () => f.file ?? fetched(onHost(client, from!.on), from!.path, f.name), edit);
+  }
+}
+
+/** Whether a file is on the client's machine; null when that can't be told now (it's away). */
+async function holds(client: Pick<HostApi, 'fs'>, path: string): Promise<boolean | null> {
+  const res = await fetch(client.fs.url(path)).catch(() => null);
+  void res?.body?.cancel().catch(() => {});
+  return res?.ok ? true : res && [400, 403, 404].includes(res.status) ? false : null;
+}
+
+/**
+ * A draft keeps its files' paths and not which machine they're on, and its session may have moved since:
+ * one that isn't on the session's machine is looked for on `others`, and put there from the one that has it.
+ */
+export async function findAttachments(client: HostApi, files: Attachment[], others: string[], edit: EditAttachments): Promise<void> {
+  await Promise.all(
+    files.map(async (f) => {
+      if (!f.path || (await holds(client, f.path)) !== false) return;
+      for (const on of others) {
+        if (on === client.machine || !(await holds(onHost(client, on), f.path))) continue;
+        // Taken out, or on its way to yet another machine meanwhile: that stands.
+        let still = false;
+        edit((l) => ((still = l.some((x) => x.id === f.id && x.path === f.path && x.on === client.machine)), l));
+        return still ? moveAttachments(client, [{ ...f, on }], edit) : undefined;
+      }
+    }),
+  );
 }
 
 /** Words for a session on another machine: the uploads they name put there, and named where they are then. */

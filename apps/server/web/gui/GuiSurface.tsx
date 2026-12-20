@@ -5,7 +5,7 @@ import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, 
 import type { FeedPrompt, ToolResult } from '../../server/feed/schema.ts';
 import { AskPanel, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
-import type { HistoryItem, SnapshotInfo } from '../api.ts';
+import type { HistoryItem, HostApi, SnapshotInfo } from '../api.ts';
 import type { SessionChipInfo } from '../mentions.ts';
 import { askConfirm, showError, showNotice } from '../ask.tsx';
 import { age, look } from '../agents.ts';
@@ -752,7 +752,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
   // An @file's chip in a message opens it here (web/FilePreview.tsx), and so does a link to
   // a picture, video or sound, streamed when this host streams media.
-  const [preview, setPreview] = useState<string | null>(null);
+  // With the machine it was opened on: a session that moves meanwhile doesn't change the file shown.
+  const [preview, setPreview] = useState<{ fs: HostApi['fs']; path: string; media: boolean } | null>(null);
   const previewFrom = useRef<HTMLElement | null>(null);
   // Nothing of this ah's own shown for a path on a machine whose files it can't reach.
   const filesThere = works(HOST_FILES);
@@ -814,9 +815,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       },
       snippetRun,
       openSubagent: onOpenSubagent,
-      mentions: filesThere ? { fs: client.fs, cwd: w.cwd, open: setPreview } : undefined,
+      mentions: filesThere ? { fs: client.fs, cwd: w.cwd, open: (path: string) => setPreview({ fs: client.fs, path, media: streams }) } : undefined,
       // A video grows out of what was pressed (SES-12); the preview is a sheet a finger pulls down to put away.
-      media: streams ? { url: client.fs.media, open: (path: string, from?: HTMLElement) => ((previewFrom.current = from ?? null), setPreview(path)) } : undefined,
+      media: streams ? { url: client.fs.media, open: (path: string, from?: HTMLElement) => ((previewFrom.current = from ?? null), setPreview({ fs: client.fs, path, media: true })) } : undefined,
       ...(opensSessions ? { sessions: { lookup: sessionLookup, open: (uid: string) => latest.current.onOpenSession?.(uid) } } : {}),
       pulls,
       reviews,
@@ -1213,7 +1214,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           </AfterABeat>
         )}
       </div>
-      {preview && <FilePreview fs={client.fs} path={preview} media={streams} from={previewFrom.current} onClose={() => ((previewFrom.current = null), setPreview(null))} />}
+      {preview && <FilePreview {...preview} from={previewFrom.current} onClose={() => ((previewFrom.current = null), setPreview(null))} />}
       {menu && (
         <AhMenu
           label={menu.block.kind === 'user' ? 'Your message' : 'The agent’s message'}

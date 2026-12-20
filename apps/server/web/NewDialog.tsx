@@ -7,7 +7,7 @@ import { Icon } from './icons.tsx';
 import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
-import { HOST_FILES, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
+import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
@@ -274,8 +274,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       setWhy(to.why);
       // Files already attached are on this ah; one too old to send them on keeps the session with them.
       const stuck = () => to.machine !== hubId && filesNow.current.length > 0 && (state.features?.multiHostExecution ?? 0) < HOST_FILES;
-      if (stuck()) return;
-      if (to.machine !== hubId || origin.current.machine) await settleOn(to.machine, last, () => current() && !stuck());
+      if (!stuck() && (to.machine !== hubId || origin.current.machine)) await settleOn(to.machine, last, () => current() && !stuck());
+      if (!current() || !stuck()) return;
+      setWhy(`${machines.find((m) => m.id === to.machine)?.name ?? 'That machine'} can't read attached files yet`);
+      if (origin.current.machine) await settleOn(hubId, last, current);
     })().finally(() => live && turn.current === mine && setSettling(false));
     return () => {
       live = false;
@@ -900,14 +902,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             </div>
           )}
         </Popover>
-        {joined && (
+        {(joined || machine) && (
           <Popover
             up={false}
             className="ns-place"
             title="Machine it runs on"
             label={
               <>
-                <span className="dim">on</span> <span className="ns-place-name">{on?.name ?? (host === home ? (hub?.name ?? host) : host)}</span>
+                <span className="dim">on</span> <span className="ns-place-name">{on?.name ?? (machine ? 'a machine that’s gone' : host === home ? (hub?.name ?? host) : host)}</span>
                 <Icon name="chevron-down" size={14} />
               </>
             }
@@ -917,6 +919,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 <div className="picker-title">Machine</div>
                 {[
                   ...machines.map((m) => ({ key: m.id, name: m.name, host: home, id: m.kind === 'local' ? '' : m.id, no: m.kind === 'local' ? null : cantStart(m) })),
+                  ...(joined ? [] : [{ key: home, name: home, host: home, id: '', no: null }]),
                   // Peers: ahs of their own, with their own sessions.
                   ...hosts.filter((h) => h !== home).map((h) => ({ key: `peer:${h}`, name: h, host: h, id: '', no: null })),
                 ].map((m) => {
@@ -944,9 +947,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           </Popover>
         )}
         </div>
-        {(why || (on && cantStart(on))) && (
+        {(why || (machine && !on) || (on && cantStart(on))) && (
           <p className="hint" role="status">
-            {on ? (cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : `${on.name} is unavailable.`) : `${why}. This starts on ${hub?.name ?? host}.`}
+            {machine && !on ? MACHINE_GONE : on ? (cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : `${on.name} is unavailable.`) : `${why}. This starts on ${hub?.name ?? host}.`}
           </p>
         )}
         <datalist id="ah-projects">

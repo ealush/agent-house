@@ -177,6 +177,10 @@ export type SessionActions = {
   works: (x: { host: string; runsOn?: RunsOn | null }, version: number) => boolean;
   /** The agents on the machine it runs on; null when they're its ah's own. */
   agentsOn: (x: { host: string; runsOn?: RunsOn | null }) => string[] | null;
+  /** The machines of an ah's House whose files can be asked for now: '' is the ah itself. None before one joins. */
+  machines: (host: string) => string[];
+  /** A session an ah lists, running or ended: where it is. */
+  find: (host: string, uid: string) => { host: string; runsOn?: RunsOn | null } | null;
   /** Whether a session of this agent, listed by this ah, can go on on another machine. */
   movable: (host: string, agent: string | null) => boolean;
   move: (w: Win) => void;

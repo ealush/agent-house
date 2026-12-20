@@ -402,7 +402,7 @@ export function WorktreesDialog({
 }) {
   const [machine, setMachine] = useState('');
   const client = onHost(hub, machine);
-  const pick = machines.length > 0 && <MachineSelect machines={machines} value={machine} onChange={setMachine} className="space-select" />;
+  const pick = (machines.length > 0 || !!machine) && <MachineSelect machines={machines} value={machine} onChange={setMachine} className="space-select" />;
   const shell = (path: string) => onShell(path, machine);
   if (supportsCheckouts) {
     return <CheckoutsDialog client={client} pick={pick} onClose={onClose} onShell={shell} onOpenSession={onOpenSession} onNewSession={onNewSession && ((cwd) => onNewSession(cwd, machine))} />;
