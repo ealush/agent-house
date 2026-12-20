@@ -316,12 +316,13 @@ test('a subagent of a conversation here is this machine’s, whatever a host cal
 test('revoked while it joins again, or the other way round: the later one holds, after a restart too', async () => {
   const h = await house();
   const slow = { next: null as Promise<void> | null };
-  const db = { host: { findMany: h.db.host.findMany, findUnique: h.db.host.findUnique, create: h.db.host.create, update: async (a: any) => {
+  const late = (write: (a: any) => Promise<unknown>) => async (a: any) => {
     const wait = slow.next;
     slow.next = null;
     await wait;
-    return h.db.host.update(a);
-  } } } as unknown as ElsewhereDeps['db'];
+    return write(a);
+  };
+  const db = { host: { findMany: h.db.host.findMany, findUnique: h.db.host.findUnique, update: late((a) => h.db.host.update(a)) }, $transaction: late((f) => h.db.$transaction(f)) } as unknown as ElsewhereDeps['db'];
   const store = new HostStore(db);
   await store.load();
   let { host, token } = await store.enroll({ name: 'near', os: 'linux' });

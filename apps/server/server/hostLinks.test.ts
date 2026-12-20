@@ -131,7 +131,12 @@ test('hosts that join, or are renamed, at the same moment each have a name of th
   assert.deepEqual(said.map((s) => s.status), ['fulfilled', 'rejected']);
   assert.equal((said[1] as PromiseRejectedResult).reason.code, 'host_name_taken');
   assert.equal((await store.rename(joined[0].host.id, 'Desk')).name, 'Desk', 'its own name isn’t taken');
-  const names = ['Desk', 'Mac-2', 'mac-3'];
+  // One that joins again while another takes the name it had.
+  await store.revoke(joined[2].host.id);
+  const was = { hostId: joined[2].host.id, token: joined[2].token };
+  const again = await Promise.all([store.enroll({ name: 'mac', os: 'darwin', was }), store.enroll({ name: 'mac', os: 'darwin' })]);
+  assert.equal(again[0].host.id, was.hostId);
+  const names = ['Desk', 'Mac-2', 'mac', 'mac-3'];
   assert.deepEqual(store.list().map((h) => h.name).sort(), names);
   assert.deepEqual((await getDb(path).host.findMany()).map((h) => h.name).sort(), names, 'as written down');
 });
