@@ -33,7 +33,7 @@ export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, places, 
   return [
     route('GET', /^\/api\/hosts$/, ({ res }) => send(res, 200, { hosts: hosts.list().map((h) => full(h.id)) })),
     // Where you last started a session on this project, and its folder on each host.
-    route('GET', /^\/api\/hosts\/last$/, async ({ res, url }) => send(res, 200, await places.of((url.searchParams.get('cwd') ?? '').slice(0, 1024), (id) => !!hosts.get(id) && !hosts.get(id)!.revokedAt))),
+    route('GET', /^\/api\/hosts\/last$/, async ({ res, url }) => send(res, 200, await places.of((url.searchParams.get('cwd') ?? '').slice(0, 1024), hosts.list().find((h) => h.kind === 'local')!.id, (id) => !!hosts.get(id) && !hosts.get(id)!.revokedAt))),
     // A joined host's folders, for the new-session form; this one's own are at /api/dir and the rest.
     route('GET', /^\/api\/hosts\/([\w-]{1,40})\/(projects|dir|list|complete)$/, async ({ req, res, url, m }) => {
       yours(req);

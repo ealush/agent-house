@@ -33,7 +33,7 @@ import type { Part } from './feed/schema.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes } from './git.ts';
+import { createWorktree, changes, projectId } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -825,9 +825,15 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // ---------- API (reached only after the gate in handle())
 
+/** Where you last worked on each project, and which project a folder is, asked of the machine it's on. */
+const places = new Places(getDb(), async (hostId, cwd) => {
+  if (hostId === core.registry.hostId) return projectId(expandHome(cwd));
+  const said = (await hostLinks.call(hostId, 'look', { what: 'dir', query: new URLSearchParams({ path: cwd }).toString() }, 3000)).body as { project?: unknown } | null;
+  return typeof said?.project === 'string' ? said.project.slice(0, 2048) : null;
+});
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places: new Places(getDb()), launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {

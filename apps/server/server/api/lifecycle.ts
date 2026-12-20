@@ -5,7 +5,7 @@ import { withCatalog } from '../catalog.ts';
 import { expandHome } from '../config.ts';
 import { defaultName, resolveDir } from '../core.ts';
 import { dirStatus, makeDir } from '../files.ts';
-import { initRepo } from '../git.ts';
+import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
 import { actorUid, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
@@ -285,6 +285,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         root: shortPath(expandHome(config.projectRoots[0] ?? '~')),
         git: repo?.isGit ?? false,
         hasHead: repo?.hasHead ?? false,
+        // Which project it is, as any other machine's ah would say it (hosts/places.ts).
+        project: state === 'dir' ? await projectId(expandHome(path)) : null,
       });
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {

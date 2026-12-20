@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { DomainError } from './errors.ts';
+import { remoteKey } from './migrate/paths.ts';
 
 const exec = promisify(execFile);
 
@@ -129,6 +130,17 @@ export async function remoteUrl(dir: string): Promise<string | null> {
     // scp-like (git@github.com:owner/repo.git): no secret in that form.
     return raw.replace(/^[^@/]+:[^@/]+@/, '');
   }
+}
+
+/**
+ * Which project `dir` is, said the same on every machine: its repository's `origin`, and where in
+ * it. Null without one: a folder's name, or an origin that's a path on this disk, says nothing elsewhere.
+ */
+export async function projectId(dir: string): Promise<string | null> {
+  const url = await remoteUrl(dir);
+  if (!url || /^(file:|[/.~]|[a-z]:[\\/])/i.test(url)) return null;
+  const inside = (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).trim().replace(/\/$/, '');
+  return remoteKey(url) + (inside ? `#${inside}` : '');
 }
 
 /** Whether `dir`'s repository has commit `sha` (it was pushed and fetched, or made here). */

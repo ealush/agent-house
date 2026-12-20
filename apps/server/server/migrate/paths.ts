@@ -22,19 +22,20 @@ export type ResolveDeps = {
 const isDir = async (p: string) => !!(await stat(p).catch(() => null))?.isDirectory();
 const inside = (p: string, roots: string[]) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')));
 
-/** Strips a remote to compare it: scheme, credentials, `.git`, case of the host. */
+/** A remote to compare: without scheme, credentials, `.git` and the case of its letters. */
+export function remoteKey(url: string): string {
+  return url
+    .trim()
+    .replace(/^git@([^:]+):/, 'https://$1/')
+    .replace(/^ssh:\/\/git@/, 'https://')
+    .replace(/^https?:\/\/[^@/]*@/, 'https://')
+    .replace(/\.git$/, '')
+    .replace(/\/$/, '')
+    .toLowerCase();
+}
+
 export function sameRemote(a: string | null, b: string | null): boolean {
-  if (!a || !b) return false;
-  const norm = (u: string) =>
-    u
-      .trim()
-      .replace(/^git@([^:]+):/, 'https://$1/')
-      .replace(/^ssh:\/\/git@/, 'https://')
-      .replace(/^https?:\/\/[^@/]*@/, 'https://')
-      .replace(/\.git$/, '')
-      .replace(/\/$/, '')
-      .toLowerCase();
-  return norm(a) === norm(b);
+  return !!a && !!b && remoteKey(a) === remoteKey(b);
 }
 
 /** Git checkouts up to two levels under each root (where projects usually live). */
