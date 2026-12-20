@@ -547,7 +547,22 @@ function table(rows) {
   for (const r of rows) console.log(r.map((c, i) => String(c).padEnd(widths[i])).join('  ').trimEnd());
 }
 
+/** What HELP says of one command, or all of it when it says nothing of that one. */
+export function usageOf(cmd) {
+  const out = [];
+  let on = false;
+  for (const line of HELP.split('\n')) {
+    const entry = line.match(/^ {2}(\S+)/);
+    const also = line.match(/also: ([\w, ]+)/)?.[1].split(/, */) ?? [];
+    if (entry) on = entry[1].split('|').includes(cmd) || also.includes(cmd);
+    if (on && line.trim()) out.push(line);
+  }
+  return out.length ? `usage: ah <command>\n\n${out.join('\n')}` : HELP;
+}
+
 export async function run(cmd, args) {
+  // Asked how it's used, nothing is done: `ah mail broadcast --help` is a question, not a message.
+  if (args.includes('--help') && !args.includes('--')) return console.log(usageOf(cmd));
   if (cmd !== 'search') {
     const h = opt(args, '--host', undefined);
     if (h) targetHost = h;
@@ -2758,6 +2773,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       if (sub === 'broadcast') {
         const fleet = flag(args, '--fleet');
+        // It would be sent as part of the text.
+        if (args.includes('--wake')) fail('a broadcast waits in their inboxes and wakes nobody: leave out --wake, or ask your Chief to tell them');
         const subject = opt(args, '--subject', '') ?? '';
         const kind = opt(args, '--kind', 'message');
         const threadId = opt(args, '--thread', undefined);
