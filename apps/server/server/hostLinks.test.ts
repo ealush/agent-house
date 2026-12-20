@@ -82,7 +82,7 @@ test('revoking a host ends its connection even when that can’t be written down
   const db = { host: { findMany: real.host.findMany, findUnique: real.host.findUnique, create: real.host.create, update: async (a: Parameters<typeof real.host.update>[0]) => {
     if (busy) throw new Error('database is locked');
     return real.host.update(a);
-  } } } as unknown as typeof real;
+  } }, $transaction: real.$transaction.bind(real) } as unknown as typeof real;
   const store = new HostStore(db);
   await store.load();
   const { host, token } = await store.enroll({ name: 'far', os: 'linux' });
@@ -118,6 +118,22 @@ test('revoking a host ends its connection even when that can’t be written down
     ws.terminate();
     server.close();
   }
+});
+
+test('hosts that join, or are renamed, at the same moment each have a name of their own', async () => {
+  const path = join(tmpdir(), `ah-names-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
+  await ensureMigrated(path);
+  const store = new HostStore(getDb(path));
+  await store.load();
+  const joined = await Promise.all(['mac', 'Mac', 'mac'].map((name) => store.enroll({ name, os: 'darwin' })));
+  assert.deepEqual(joined.map((j) => j.host.name), ['mac', 'Mac-2', 'mac-3']);
+  const said = await Promise.allSettled([0, 1].map((i) => store.rename(joined[i].host.id, 'desk')));
+  assert.deepEqual(said.map((s) => s.status), ['fulfilled', 'rejected']);
+  assert.equal((said[1] as PromiseRejectedResult).reason.code, 'host_name_taken');
+  assert.equal((await store.rename(joined[0].host.id, 'Desk')).name, 'Desk', 'its own name isn’t taken');
+  const names = ['Desk', 'Mac-2', 'mac-3'];
+  assert.deepEqual(store.list().map((h) => h.name).sort(), names);
+  assert.deepEqual((await getDb(path).host.findMany()).map((h) => h.name).sort(), names, 'as written down');
 });
 
 test('a host let go is gone at once, whether or not it hangs up', async () => {

@@ -28,6 +28,14 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 /** A credential says what it is, so one in the wrong place is recognized. */
 const TOKEN = /^ahr_[\w-]{40,60}$/;
 
+/**
+ * The names taken now, by hosts other than `but`. Read in the transaction that writes one: two
+ * machines can join at once, and `--on <name>` must mean one of them.
+ */
+async function names(tx: Pick<PrismaClient, 'host'>, but?: string): Promise<Set<string>> {
+  return new Set((await tx.host.findMany({ where: { revokedAt: null } })).filter((h) => h.id !== but).map((h) => h.name.toLowerCase()));
+}
+
 export class HostStore {
   private db: PrismaClient;
   private rows = new Map<string, HostRow>();
@@ -79,11 +87,13 @@ export class HostStore {
   /** A new host, with the only copy of its credential. */
   async enroll(o: { name: string; os: string }): Promise<{ host: HostRow; token: string }> {
     const wanted = hostLabel(o.name) || 'host';
-    let name = wanted;
-    for (let i = 2; this.find(name); i++) name = `${wanted}-${i}`;
     const token = `ahr_${randomBytes(32).toString('base64url')}`;
-    const row: HostRow = { id: randomUUID(), kind: 'runner', name, os: o.os, createdAt: now(), lastSeenAt: null, revokedAt: null, draining: false, generation: 0, info: null };
-    await this.db.host.create({ data: { id: row.id, kind: row.kind, name, os: row.os, createdAt: row.createdAt, tokenHash: sha256(token) } });
+    const row: HostRow = { id: randomUUID(), kind: 'runner', name: wanted, os: o.os, createdAt: now(), lastSeenAt: null, revokedAt: null, draining: false, generation: 0, info: null };
+    await this.db.$transaction(async (tx) => {
+      const taken = await names(tx);
+      for (let i = 2; taken.has(row.name.toLowerCase()); i++) row.name = `${wanted}-${i}`;
+      await tx.host.create({ data: { id: row.id, kind: row.kind, name: row.name, os: row.os, createdAt: row.createdAt, tokenHash: sha256(token) } });
+    });
     this.rows.set(row.id, row);
     this.hashes.set(row.id, sha256(token));
     return { host: row, token };
@@ -101,9 +111,10 @@ export class HostStore {
     const h = this.runner(id);
     const next = hostLabel(name);
     if (!next) throw new HostError(400, 'name required');
-    const other = this.find(next);
-    if (other && other.id !== id) throw new HostError(409, `another host is called ${next}`, 'host_name_taken');
-    await this.db.host.update({ where: { id }, data: { name: next } });
+    await this.db.$transaction(async (tx) => {
+      if ((await names(tx, id)).has(next.toLowerCase())) throw new HostError(409, `another host is called ${next}`, 'host_name_taken');
+      await tx.host.update({ where: { id }, data: { name: next } });
+    });
     h.name = next;
     return h;
   }
