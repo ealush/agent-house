@@ -103,6 +103,26 @@ test('a start that’s refused before it’s asked leaves nothing behind', async
   assert.equal(h.registry.everywhere().length, 0);
 });
 
+test('a start that couldn’t be written down isn’t asked of the host', async () => {
+  const h = await house();
+  const e = h.make();
+  let asked = 0;
+  h.link.call = async (_op, a) => (asked++, { status: 201, body: { uid: a.uid, id: '@1' } });
+  const self = h.registry as unknown as { persist: (rows: unknown[], removed: string[]) => Promise<void> };
+  const real = self.persist;
+  self.persist = async () => { throw new Error('disk full'); };
+  const said = console.error;
+  console.error = () => {};
+  await assert.rejects(h.start(e, 'unkept-1'), { status: 503, code: 'not_saved' });
+  console.error = said;
+  assert.deepEqual([asked, h.registry.everywhere().length], [0, 0]);
+  self.persist = real;
+  // The same press again: it starts, once.
+  const out = await h.start(e, 'unkept-1');
+  assert.deepEqual([asked, typeof out.uid], [1, 'string']);
+  await h.registry.settled();
+});
+
 test('settling one start never ends another that’s being asked, and a second call to settle isn’t lost', async () => {
   const h = await house();
   const e = h.make();

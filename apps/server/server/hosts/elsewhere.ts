@@ -259,9 +259,10 @@ export class Elsewhere {
         let reply: Reply;
         try {
           this.d.registry.elsewhere(o.hostId, uid, { host: host.name, harness: String(o.body.preset), cwd: String(o.body.cwd), title: label || String(o.body.preset), status: 'busy', lifecycle: 'starting', lastActivityAt: Math.floor(Date.now() / 1000), meta });
-          this.d.registry.flush();
           // Written down before it's asked: a hub that stops now knows what it was about to do.
-          await this.d.registry.settled();
+          await this.d.registry.written(uid).catch(() => {
+            throw new NotAsked(503, 'this ah couldn’t save the session, so nothing was started: try again', 'not_saved');
+          });
           // Again: it may have been drained or let go while that was written.
           this.ready(o.hostId);
           reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body }, START_MS);
