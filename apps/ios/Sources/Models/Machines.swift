@@ -24,6 +24,9 @@ struct Machines: Equatable, Sendable {
         moves = state.supports("multiHostExecution", version: 4)
     }
 
+    /// The host can have machines join it, whether or not one has (Settings → Hosts).
+    static func managed(_ state: HubStateDTO?) -> Bool { state?.supports("multiHostExecution", version: 2) == true }
+
     var all: [ExecutionHostDTO] { [hub] + joined }
 
     /// A machine by id; nil is the hub.

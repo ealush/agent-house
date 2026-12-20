@@ -6,7 +6,7 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-// Settings → Hosts and Security's activity log, as words and times a person reads.
+// Settings → Security's activity log, as words and times a person reads.
 
 @MainActor @Test func activityReadsAsWordsAndTimesNotKeysAndTimestamps() {
     #expect(SecuritySettings.eventName("auth.signin") == "Signed in")
