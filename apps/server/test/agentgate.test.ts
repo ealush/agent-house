@@ -76,7 +76,9 @@ test("a sign-in whose link scrolled above a short window (a phone's keyboard up)
     const { id, uid } = created.json();
     ah.tmux('resize-window', '-t', id, '-x', '49', '-y', '9');
     const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-    const w = await until(async () => ((await window())?.ask?.gate ? await window() : null), 15000, 'the sign-in, read from above the screen');
+    const w = await until(async () => ((await window())?.ask?.gate ? await window() : null), 15000, 'the sign-in, read from above the screen').catch((e) => {
+      throw new Error(`${e.message}; the window: ${ah.tmux('capture-pane', '-p', '-S', '-100', '-t', id).trim() || 'nothing drawn'}`);
+    });
     assert.ok(!ah.tmux('capture-pane', '-p', '-t', id).includes('https://'), 'no link left on the screen itself');
     assert.equal(w.status, 'waiting');
     assert.match(w.ask.gate.links[0], /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?redirect_uri=.*\.apps\.googleusercontent\.com$/);

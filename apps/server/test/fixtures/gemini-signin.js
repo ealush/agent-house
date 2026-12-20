@@ -3,6 +3,10 @@
 // is short (the test makes it 9 rows), so the link is in the scrollback, off the screen.
 import { readFileSync } from 'node:fs';
 
+// Listening before the size is read below: node itself listens only after, and a resize in
+// between would be missed, with nothing ever drawn.
+process.on('SIGWINCH', () => {});
+
 const screen = readFileSync(new URL('../../server/fixtures/gates/gemini-oauth-49.txt', import.meta.url), 'utf8');
 process.stdin.setRawMode(true);
 const draw = () => process.stdout.write(screen.replace(/\n$/, '').replace(/\n/g, '\r\n'));
