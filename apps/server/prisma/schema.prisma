@@ -38,6 +38,33 @@ model Host {
   draining   Boolean @default(false)
   generation Int     @default(0)
   infoJson   String?
+  /// What ran there when it last said, for while it's away.
+  inventoryJson String?
+}
+
+// A session asked for with a `requestId` (docs/spec/20-one-house.md, HSE-3), written before it's
+// started, here and on the host that starts it. Asking again answers from this row.
+model Launch {
+  requestId   String  @id
+  uid         String
+  hostId      String
+  state       String
+  fingerprint String
+  status      Int?
+  resultJson  String?
+  createdAt   Int     @default(0)
+  updatedAt   Int     @default(0)
+
+  @@index([hostId, state])
+}
+
+// The number clients know another host's window by (server/hosts/operations.ts): never reused,
+// so an old one can't come to mean another window. `key`: host, tmux server, window, session.
+model RemoteWindow {
+  n      Int    @id @default(autoincrement())
+  key    String @unique
+  hostId String
+  uid    String
 }
 
 model Session {

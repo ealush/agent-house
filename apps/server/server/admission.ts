@@ -103,10 +103,10 @@ export type UpgradeAdmission =
   /** `host`: a peer to proxy to, or null for this host. */
   | { kind: 'terminal'; host: string | null; windowId: string }
   /** A joined host's own connection (server/hosts). */
-  | { kind: 'runner' };
+  | { kind: 'runner'; stream: string | null };
 
 /** Where a joined host connects. Its credential opens this and nothing else. */
-const RUNNER = '/ws/host';
+const RUNNER = /^\/ws\/host(?:\/stream\/([\w-]{8,40}))?$/;
 
 const TERMINAL = /^(?:\/h\/([\w.-]{1,64}))?\/ws\/(@\d+)$/;
 
@@ -114,9 +114,10 @@ const TERMINAL = /^(?:\/h\/([\w.-]{1,64}))?\/ws\/(@\d+)$/;
 export function admitUpgrade(f: UpgradeFacts): UpgradeAdmission {
   // A joined host isn't a page: an Origin or a cookie means a browser, whatever it carries.
   // Being signed in doesn't help, nor does being a host anywhere else.
-  if (f.path === RUNNER) {
+  const runner = f.path?.match(RUNNER);
+  if (runner) {
     if (f.origin || f.cookie) return { kind: 'reject', status: '403 Forbidden' };
-    return f.runner ? { kind: 'runner' } : { kind: 'reject', status: '401 Unauthorized' };
+    return f.runner ? { kind: 'runner', stream: runner[1] ?? null } : { kind: 'reject', status: '401 Unauthorized' };
   }
   // A WebSocket has no preflight: a browser's needs ah's exact Origin. The native app's
   // carries its bearer sign-in and no Origin or cookie at all.

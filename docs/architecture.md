@@ -79,7 +79,11 @@ one service call → `send()`; any `DomainError` on the way becomes its status a
     session runs. `registry.all()` is this machine's sessions, for anything that reads a
     folder, a window or a transcript; `registry.everywhere()` is for naming and ranking them
     (supervision, order, refs). A host's inventory ends only its own sessions
-    ([spec 20](spec/20-one-house.md)).
+    ([spec 20](spec/20-one-house.md)). `core.current()` is this machine's state too;
+    `core.published()` is what clients get, with the other hosts' sessions added.
+12. **A host is asked by name, never by command line.** `hosts/operations.ts` lists what can be
+    asked of a session elsewhere; the host turns a name back into its own route. A request that
+    isn't listed is refused at both ends.
 
 ## Effects, commit points and what a crash leaves
 
@@ -127,7 +131,7 @@ delivered-id ledger, the dispatch row).
 | Review | Stacked PRs, reviewer chats, merges | `review/` (`view.ts`, `owners.ts`, `stack.ts` pure) | `ReviewService` deps |
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |
 | Hosts | Peers, proxying `/h/<host>/…` | `peers.ts` | `Peers` |
-| Hosts of this House | Machines that joined this ah: pairing, their connection, the operations on it | `hosts/` (`protocol.ts` pure; `hub.ts` here, `runner.ts` there), `api/hosts.ts` | `HostStore` (`Host`), `HostLinks` (memory) |
+| Hosts of this House | Machines that joined this ah: pairing, their connection, the sessions on them | `hosts/`: `protocol.ts`, `operations.ts` pure; `hub.ts`, `elsewhere.ts` on the hub; `runner.ts`, `execute.ts` on the host; `api/hosts.ts` | `HostStore` (`Host`), `Launches` (`Launch`), `Elsewhere` (`RemoteWindow`, the last inventory) |
 | Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
 | Attention | Web Push, APNs, Live Activities | `push.ts`, `apns.ts` | `Push.alert` |

@@ -22,7 +22,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
-import { Core, resolveDir } from './core.ts';
+import { Core, resolveDir, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
@@ -31,6 +31,7 @@ import { setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
+import { randomBytes } from 'node:crypto';
 import * as t from './tmux.ts';
 import { createWorktree, changes } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
@@ -41,7 +42,7 @@ import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
-import { Auth, type Caller } from './auth.ts';
+import { Auth, type Caller, safeEqual } from './auth.ts';
 import { Gate, LOOPBACK_BIND, servedAt } from './gate.ts';
 import { Apns } from './apns.ts';
 import { errorReply } from './errors.ts';
@@ -73,6 +74,11 @@ import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
+import { decision } from './hosts/decision.ts';
+import { Elsewhere } from './hosts/elsewhere.ts';
+import { operations } from './hosts/execute.ts';
+import { Launches, type LaunchRow } from './hosts/launches.ts';
+import { decidedBy, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
 import { FRAME_MAX } from './hosts/protocol.ts';
@@ -140,6 +146,9 @@ try {
 }
 const hosts = new HostStore(getDb());
 const hostLinks = new HostLinks(hosts);
+const launches = new Launches(getDb());
+/** What a request from this host's hub carries (hosts/execute.ts asks this ah's own routes): known to this process alone. */
+const HUB_CALL = randomBytes(24).toString('base64url');
 // What ah types for another session is signed with this host's key (server/envelope.ts).
 setEnvelopeKey(auth.hostKey('ah-message'));
 const core = new Core(config, viewers);
@@ -716,9 +725,38 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
 }
 
 const peers = new Peers(joined ? [] : config.peers, PORT);
-hostLinks.changed = () => sessions.changed();
+hostLinks.changed = () => core.republish();
 // Every context exists now: what sessions report about them, and hand to them.
+// Sessions on this House's other hosts (server/hosts/elsewhere.ts).
+const elsewhere = new Elsewhere({
+  db: getDb(),
+  hosts,
+  links: hostLinks,
+  launches,
+  registry: core.registry,
+  audit,
+  assertControl: (actor, uid, action) => core.assertControl(actor, uid, action),
+  spaceOf: (uid) => core.spaceOf(uid),
+  draftOf: (uid) => core.draftOf?.(uid) ?? null,
+  changed: () => core.republish(),
+});
+hostLinks.inventory = (id, said) => elsewhere.inventory(id, said);
+hostLinks.connected = (id) => void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
+/** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
+async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
+  const w = (await core.tick()).windows.find((x) => x.uid === row.uid);
+  const rec = core.registry.get(row.uid);
+  if (!w && !rec) {
+    await launches.mark(row.requestId, 'failed', 500, { error: 'ah stopped before this started' });
+    throw new HttpError(500, 'ah stopped before this started');
+  }
+  const result = { id: w?.id ?? rec?.tmux?.windowId ?? '', uid: row.uid };
+  await launches.mark(row.requestId, 'started', 201, result);
+  return result;
+}
+
 core.connect({
+  sayElsewhere: async (uid, m) => (await elsewhere.say(uid, m)) as SendResult,
   harnesses,
   peers,
   apns,
@@ -731,6 +769,7 @@ core.connect({
     checkouts: () => checkouts.state(),
     fleet: () => ({ revision: fleetRevision }),
     executionHosts: () => hostLinks.state(),
+    elsewhere: () => elsewhere.views(),
     historyFilter: (live) => spaces.historyFilter(live),
     spaceFor: (chosen, projectPath) => spaces.spaceFor(chosen, projectPath),
     hasSpace: (name) => spaces.has(name),
@@ -779,7 +818,7 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
@@ -807,7 +846,7 @@ function knownActor(req: IncomingMessage): void {
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
-  let method = req.method ?? 'GET';
+  const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
   if (path.startsWith('/api/auth/')) {
@@ -819,8 +858,19 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   }
   if (!caller) throw new HttpError(401, 'sign in required'); // belt and braces; handle() already denied
   knownActor(req);
+  // From this host's hub (hosts/execute.ts): it decided who asks, and may.
+  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'] }) : null;
+  if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
   // Verify per-session launch secret whenever a request claims a launched session identity.
   core.verifyActorToken(actorUid(req), actorToken(req));
+  // A session on another host of this House: asked of that host.
+  if (await elsewhere.handle(req, res, url, path)) return;
+  return await dispatch(req, res, url, path, caller);
+}
+
+/** A caller's request, to whichever context answers it. */
+async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller) {
+  let method = req.method ?? 'GET';
 
   // A session by its uid, which outlives tmux windows (resume, relaunch, a tmux restart): the
   // window routes, resolved to the window the session has now. Naming the session means a
@@ -848,7 +898,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
     spaceNow: (name) => spaces.nameNow(name),
     wake: async (uid, text, actor, from) => {
       // Never type a mail wake-up note directly into a session currently waiting on a prompt/gate.
-      const live = (await core.current()).windows.find((w) => w.uid === uid);
+      const live = await core.windowAnywhere(uid);
       if (live?.status === 'waiting') return;
       await core.send(uid, text, true, undefined, { actorUid: actor, from });
     },
@@ -1142,7 +1192,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   });
   if (admission.kind === 'runner' && runner && holds) return hostWss.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', (err) => console.warn(`host ${runner.name}: socket closed on error: ${err.message}`));
-    hostLinks.accept(ws, runner, holds);
+    if (admission.stream) hostLinks.acceptStream(ws, runner, admission.stream, holds);
+    else hostLinks.accept(ws, runner, holds);
   });
   if (admission.kind !== 'terminal' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
   const { host, windowId } = admission;
@@ -1177,7 +1228,9 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const cols = Number(url.searchParams.get('cols'));
     const rows = Number(url.searchParams.get('rows'));
     const device = (url.searchParams.get('device') ?? '').replace(/[^\w .-]/g, '').slice(0, 24) || 'browser';
-    attach(ws, windowId, cols, rows, device, clientId(url.searchParams.get('client'))).catch((err) => {
+    const client = clientId(url.searchParams.get('client'));
+    // A window on another host: never one of this machine's, whatever becomes of it.
+    (isAlias(windowId) ? elsewhere.terminal(ws, windowId, { cols, rows, device, client }) : attach(ws, windowId, cols, rows, device, client)).catch((err) => {
       console.error(err);
       ws.close(1011, 'attach failed');
     });
@@ -1229,6 +1282,7 @@ try {
 }
 await hosts.load();
 await core.loadPrompts();
+await elsewhere.load();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
 // Continuations a restart interrupted: watched again, or marked failed if nothing launched.
@@ -1286,7 +1340,7 @@ server.listen(PORT, HOST, async () => {
 });
 
 /** This machine's connection to the hub it joined. */
-const runner = joined
+const runner: Runner | null = joined
   ? new Runner({
       joined,
       info: async () => ({
@@ -1297,11 +1351,36 @@ const runner = joined
         agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
         roots: joined.roots.map(shortPath),
       }),
-      ops: {
-        ping: async () => ({ status: 200, body: { ok: true } }),
-      },
+      connected: () => void tellHub().catch((err) => console.error('hub:', err)),
+      ops: operations({
+        local: () => ({ origin: `http://127.0.0.1:${ahPort()}`, headers: { authorization: `Bearer ${auth.localToken}`, 'x-ah-hub-call': HUB_CALL } }),
+        roots: joined.roots,
+        registry: core.registry,
+        launches,
+        settleLaunch: settleHere,
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, signed: true }),
+        windowOf: async (uid) => {
+          const w = (await core.tick()).windows.find((x) => x.uid === uid);
+          return w ? { id: w.id, epoch: await tmuxEpoch() } : null;
+        },
+        attach: (ws, id, o) => attach(ws, id, o.cols, o.rows, o.device.replace(/[^\w .-]/g, '') || 'browser', clientId(o.client)),
+        open: (stream) => runner!.open(stream),
+      }),
     })
   : null;
+
+/** This tmux server: window numbers start over with the next one. */
+async function tmuxEpoch(): Promise<string> {
+  return (await t.tmux('display-message', '-p', '#{pid}-#{start_time}')).trim();
+}
+
+/** What runs here, to the hub this machine joined. */
+async function tellHub(state?: State): Promise<void> {
+  if (!runner?.connected) return;
+  const { windows } = state ?? (await core.tick());
+  runner.tellState({ epoch: await tmuxEpoch(), windows, starting: core.registry.all().filter((r) => r.lifecycle === 'starting').map((r) => r.id) });
+}
+if (runner) core.afterTick.add((state) => tellHub(state));
 
 let stopping = false;
 // Graceful shutdown is part of crash persistence: session records are written

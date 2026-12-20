@@ -56,6 +56,12 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `host_name_taken` | 409 | Another host has that name. | Ask for another. |
 | `host_unavailable` | 503 | It isn't connected, and wasn't asked. What runs there may still be running. | Show it as unavailable; try again once it's back. |
 | `host_lost` | 504 | It was asked and the answer never came: it may have done it. | Refresh once it's back; don't repeat blindly. |
+| `host_draining` | 409 | It takes no new sessions. | Say so; offer another host. |
+| `outside_roots` | 403 | The folder isn't one sessions may start in on that host. | Show the host's `roots`. |
+| `placement_unsupported` | 400 | A constraint on where it runs that this ah can't keep (`requires`, `source`). Nothing was started. | Leave it out, or pick a host. |
+| `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
+| `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
+| `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |
 | `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
 
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,

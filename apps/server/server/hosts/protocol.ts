@@ -40,8 +40,14 @@ export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generati
 export type Call = { t: 'call'; id: string; op: string; args: unknown };
 export type Result = { t: 'result'; id: string; status: number; body: unknown };
 
+/**
+ * Everything that runs there now, whole: a later one replaces it, so one that couldn't be sent
+ * is simply skipped. `epoch` is its tmux server: window numbers mean something only with it.
+ */
+export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[] };
+
 export type ToRunner = Welcome | Call;
-export type ToHub = Hello | Result;
+export type ToHub = Hello | Result | Inventory;
 
 /** The highest version both speak, or null. */
 export function negotiate(a: Range, b: Range): number | null {
@@ -75,6 +81,18 @@ export function parseResult(f: Record<string, unknown>): Result | null {
 /** A host's name as others see and type it (`--on <name>`). */
 export function hostLabel(v: unknown): string {
   return text(v, 64).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+const SESSION = /^[\w-]{1,40}$/;
+
+/** A host's account of what it runs, checked as far as the hub relies on it; null when it isn't one. */
+export function parseInventory(f: Record<string, unknown> | null): Inventory | null {
+  if (!f || f.t !== 'state' || !Array.isArray(f.windows) || !Array.isArray(f.starting) || typeof f.epoch !== 'string') return null;
+  const windows = f.windows.filter(
+    (w): w is Inventory['windows'][number] =>
+      isObject(w) && typeof w.uid === 'string' && SESSION.test(w.uid) && typeof w.id === 'string' && /^@\d{1,9}$/.test(w.id) && ['title', 'name', 'status', 'cwd', 'project', 'session', 'command'].every((k) => typeof w[k] === 'string') && typeof w.createdAt === 'number' && typeof w.activity === 'number',
+  );
+  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, starting: f.starting.filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
 }
 
 /** The hello of a connecting host, every field checked and bounded; null when it isn't one. */

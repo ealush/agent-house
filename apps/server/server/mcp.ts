@@ -1,6 +1,7 @@
 // Built-in Agent House MCP server core (`ah mcp`): role-scoped tool catalog,
 // JSON-RPC 2.0 request handler, and compaction-proof role playbooks.
 // Pure functional core: zero I/O (tested directly with a mock McpApi).
+import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 
 export type McpRole = 'chief' | 'worker' | 'reviewer' | 'default';
@@ -215,7 +216,8 @@ const ALL_TOOLS: readonly McpToolDef[] = [
       properties: {
         preset: { type: 'string', description: 'Harness preset id (e.g. claude, codex, gemini, grok, shell).' },
         name: { type: 'string', description: 'Session label/title.' },
-        cwd: { type: 'string', description: 'Working folder (defaults to Space path).' },
+        cwd: { type: 'string', description: 'Working folder (defaults to Space path). With host, a folder on that host (required).' },
+        host: { type: 'string', description: 'Another host of this House to run it on, by name (`ah hosts`). Never moved: unavailable is an error.' },
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         role: { type: 'string', enum: ['worker', 'reviewer'], description: 'Supervision role (default: worker).' },
         mode: { type: 'string', description: 'Permission mode (e.g. default, edits, auto, plan).' },
@@ -658,6 +660,17 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       const preset = asStr(args.preset);
       if (!preset) return errText('preset is required.');
       let cwd = asStr(args.cwd);
+      const host = asStr(args.host);
+      let hostId: string | null = null;
+      if (host) {
+        const res = await ctx.api.request('GET', '/api/hosts');
+        if (res.status >= 400) return errText(apiError(res));
+        const { hosts } = res.data as { hosts: Array<{ id: string; name: string; kind: string; roots: string[] }> };
+        const h = hosts.find((x) => x.id === host || x.name.toLowerCase() === host.toLowerCase());
+        if (!h) return errText(`no host called ${host} (${hosts.map((x) => x.name).join(', ')})`);
+        if (h.kind !== 'local') hostId = h.id;
+        if (hostId && !cwd) return errText(`cwd is required with host: a folder on ${h.name} (${h.roots.join(', ')})`);
+      }
       if (!cwd && space) {
         const sp = await resolveSpaceInfo(ctx.api, space);
         if (sp && typeof sp.path === 'string') cwd = sp.path;
@@ -671,6 +684,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       const launchRes = await ctx.api.request('POST', '/api/windows', {
         preset,
         cwd: cwd ?? '~',
+        ...(hostId ? { placement: { hostId }, requestId: randomUUID() } : {}),
         ...(asStr(args.name) ? { label: asStr(args.name) } : {}),
         ...(space ? { space } : {}),
         ...(asStr(args.mode) ? { mode: asStr(args.mode) } : {}),

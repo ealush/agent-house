@@ -173,6 +173,8 @@ export class SessionGateway {
     let cwd: string;
     let title: string;
     let model: string | null;
+    // Its transcript and folder are on another host (server/hosts): there's nothing to read here.
+    if (rec && !this.core.registry.isLocal(rec)) return null;
     if (live || rec) {
       harness = live?.agent ?? rec?.harness ?? null;
       harnessId = live?.harnessId ?? rec?.harnessId ?? null;

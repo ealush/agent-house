@@ -1,0 +1,155 @@
+// What a joined host does for its hub (docs/spec/20-one-house.md, HSE-3), by name. Most of it
+// is this ah's own routes, asked over loopback for one of its own sessions: the same code, the
+// same checks and the same guardrails as a request made here. The hub has no other way in.
+import { realpath } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
+import { WebSocket } from 'ws';
+import { expandHome } from '../config.ts';
+import { DomainError } from '../errors.ts';
+import type { Registry } from '../registry.ts';
+import { decision } from './decision.ts';
+import type { Launches, LaunchRow } from './launches.ts';
+import { decidedBy, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
+import { fromResponse } from './pipe.ts';
+import type { Op } from './runner.ts';
+import { HostError } from './store.ts';
+
+export type ExecuteDeps = {
+  /** This ah's own address, and what makes a request count as its hub's (main.ts). */
+  local: () => { origin: string; headers: Record<string, string> };
+  roots: string[];
+  registry: Registry;
+  launches: Launches;
+  /** How a launch this host wrote down ended, when it stopped in between. */
+  settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
+  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null }) => Promise<unknown>;
+  /** Its window now, if it still runs, and the tmux server that's in. */
+  windowOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
+  attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
+  /** A socket to the hub for one stream it asked for. */
+  open: (stream: string) => WebSocket;
+};
+
+/** The fields of a start that cross: what the new-session form has, and nothing this ah would take from its own clients only. */
+const START = ['preset', 'cwd', 'label', 'session', 'mode', 'model', 'effort', 'extraArgs', 'worktree', 'trust', 'create', 'git', 'resume'] as const;
+
+/** Whether `path` is one of the folders, or in one, links followed. A folder not made yet counts by its parent. */
+export async function within(path: string, roots: string[]): Promise<boolean> {
+  let at = resolve(expandHome(path));
+  const rest: string[] = [];
+  let real: string | null = null;
+  while (real === null) {
+    real = await realpath(at).catch(() => null);
+    if (real !== null) break;
+    if (dirname(at) === at) return false;
+    rest.unshift(at.slice(dirname(at).length).replace(/^[\\/]/, ''));
+    at = dirname(at);
+  }
+  const full = join(real, ...rest);
+  for (const r of roots) {
+    const root = await realpath(resolve(expandHome(r))).catch(() => null);
+    if (root && (full === root || full.startsWith(root === sep ? root : root + sep))) return true;
+  }
+  return false;
+}
+
+export function operations(d: ExecuteDeps): Record<string, Op> {
+  const ask = async (method: string, path: string, body: string | null, by: Decided, signal?: AbortSignal) => {
+    const { origin, headers } = d.local();
+    return fetch(origin + path, {
+      method,
+      headers: { ...headers, 'x-ah-hub-mode': by.mode, ...(by.actor ? { 'x-ah-session': by.actor } : {}), 'accept-encoding': 'identity', ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1', origin }) },
+      body: method === 'GET' ? undefined : (body ?? '{}'),
+      signal,
+    });
+  };
+  const reply = async (res: Response) => ({ status: res.status, body: (res.headers.get('content-type') ?? '').includes('json') ? await res.json() : await res.text() });
+  const bad = () => new HostError(400, 'that host got a request it can’t read');
+  const known = (uid: unknown) => {
+    const rec = typeof uid === 'string' ? d.registry.get(uid) : undefined;
+    if (!rec) throw new HostError(404, "that host doesn't know this session", 'session_not_found');
+    return rec;
+  };
+
+  const opened = async (ws: WebSocket) => {
+    await new Promise<void>((ok, no) => {
+      ws.once('open', ok);
+      ws.once('error', no);
+      ws.once('close', () => no(new Error('closed')));
+    });
+  };
+  /** Answered at once, so the hub waits for the socket; what it carries is run when it's open. */
+  const stream = (id: string, run: (ws: WebSocket, gone: AbortSignal) => Promise<void>) => {
+    const ws = d.open(id);
+    const gone = new AbortController();
+    ws.on('error', () => {});
+    ws.on('close', () => gone.abort());
+    void opened(ws)
+      .then(() => run(ws, gone.signal))
+      .catch((err) => {
+        if (!gone.signal.aborted) console.error('a stream for the hub failed:', err);
+        if (ws.readyState === WebSocket.OPEN) ws.close(1011);
+      });
+    return { status: 200, body: { ok: true } };
+  };
+
+  return {
+    ping: async () => ({ status: 200, body: { ok: true } }),
+
+    start: async (a) => {
+      const by = decidedBy(a);
+      const body = a.body as Record<string, unknown> | null;
+      if (!by || typeof a.uid !== 'string' || typeof a.requestId !== 'string' || !body || typeof body !== 'object') throw bad();
+      // Inside the folders given at `ah join --root`, whoever asks.
+      if (typeof body.cwd !== 'string' || !(await within(body.cwd, d.roots))) throw new HostError(403, `sessions on this host start in ${d.roots.join(', ')}`, 'outside_roots');
+      const crossing = Object.fromEntries(START.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+      return reply(await ask('POST', '/api/windows', JSON.stringify({ ...crossing, space: '', uid: a.uid, requestId: a.requestId }), by));
+    },
+
+    receipt: async (a) => {
+      const row = typeof a.requestId === 'string' ? await d.launches.get(a.requestId) : null;
+      if (!row) return { status: 200, body: { state: 'none' } };
+      if (row.state === 'started' || row.state === 'failed') return { status: 200, body: { state: row.state, status: row.status, result: row.result } };
+      if (d.launches.inFlight(row.requestId)) return { status: 200, body: { state: 'pending' } };
+      // This host stopped in between, and is back: its windows say how it ended.
+      return await d.settleLaunch(row).then(
+        (result) => ({ status: 200, body: { state: 'started', result } }),
+        (err) => ({ status: 200, body: { state: 'failed', status: err instanceof DomainError ? err.status : 500, result: { error: err instanceof DomainError ? err.message : "it didn't start" } } }),
+      );
+    },
+
+    say: async (a) => {
+      const by = decidedBy(a);
+      const rec = known(a.uid);
+      if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string')) throw bad();
+      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor }));
+      return { status: 200, body: out };
+    },
+
+    session: async (a) => {
+      const args = opArgs(a);
+      const route = args && routeOf(String(a.op), args);
+      if (!args || !route || OPERATIONS.find((o) => o.name === a.op)?.stream) throw bad();
+      known(args.uid);
+      return reply(await ask(route.method, route.path, args.body, args));
+    },
+
+    open: async (a) => {
+      if (typeof a.stream !== 'string') throw bad();
+      if (a.kind === 'terminal') {
+        const rec = known(a.uid);
+        const now = await d.windowOf(rec.id);
+        // The window the hub means, in the tmux it means, still this session's: or none.
+        if (!now || now.id !== a.window || now.epoch !== a.epoch) throw new HostError(404, 'window not found', 'not_running');
+        const cell = (v: unknown) => (typeof v === 'number' ? v : NaN);
+        return stream(a.stream, (ws) => d.attach(ws, now.id, { cols: cell(a.cols), rows: cell(a.rows), device: String(a.device ?? '').slice(0, 24), client: typeof a.client === 'string' ? a.client : null }));
+      }
+      const args = opArgs(a);
+      const op = OPERATIONS.find((o) => o.name === a.op);
+      const route = args && op?.stream ? routeOf(op.name, args) : null;
+      if (!args || !route) throw bad();
+      known(args.uid);
+      return stream(a.stream, async (ws, gone) => fromResponse(await ask(route.method, route.path, args.body, args, gone), ws));
+    },
+  };
+}

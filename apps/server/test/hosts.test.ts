@@ -1,12 +1,15 @@
 // Two real hosts, one House (docs/spec/20-one-house.md): see hosts-bed.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
-import { executionHosts, hostNamed, joinCli, pairCode, relay, startHouse } from './hosts-bed.ts';
+import { executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -20,6 +23,11 @@ const dial = (ah: Ah, headers: Record<string, string>, hello?: unknown) =>
     ws.on('message', (m) => resolve({ welcome: JSON.parse(m.toString()), ws }));
     ws.on('close', (code) => resolve({ code, ws }));
   });
+/** The secret ah gave a session, as its own processes have it. */
+const sessionToken = (pid: string) => {
+  const env = existsSync('/proc') ? readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0') : execFileSync('ps', ['eww', '-o', 'command=', '-p', pid], { encoding: 'utf8' }).split(' ');
+  return env.find((v) => v.startsWith('AH_SESSION_TOKEN='))!.split('=')[1].trim();
+};
 const hello = (protocol = { min: 1, max: 1 }) => ({ t: 'hello', protocol, info: { name: 'x', os: 'linux', version: null, features: {}, agents: [], roots: [] } });
 
 test('one House: a machine joins with a code, comes and goes, and is revoked', async () => {
@@ -146,5 +154,273 @@ test('joining: one use per code, no device code, never over an ah of its own', a
     await wire.close();
     await cleanup(hub);
     rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('Run on: a session on the other host is opened, typed in, messaged and ended from the hub', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, project, farProject } = house;
+    const launch = (body: Record<string, unknown>) => http(hub, 'POST', '/api/windows', { body });
+    const there = { hostId: farId };
+
+    // The two tmux servers count from the same number: one shell on each, the same @N.
+    const here = (await launch({ preset: 'shell', cwd: project, label: 'here' })).json();
+    const gone = await launch({ preset: 'shell', cwd: farProject, label: 'there', placement: there, requestId: 'shell-there-1' });
+    assert.equal(gone.status, 201, gone.body);
+    const shell = gone.json();
+    const farWindow = (await state(far)).windows.find((w: any) => w.uid === shell.uid);
+    assert.equal(farWindow.id, here.id, 'both hosts have this window number');
+    assert.match(shell.id, /^@1\d{9}$/);
+    assert.notEqual(shell.id, here.id);
+
+    // One Inbox: both are in the hub's state, and only the far one says where it runs.
+    const listed = await windowOf(hub, shell.uid);
+    assert.deepEqual({ id: listed.id, title: listed.title, host: { name: listed.host.name, online: listed.host.online } }, { id: shell.id, title: 'there', host: { name: 'far', online: true } });
+    assert.equal((await windowOf(hub, here.uid)).host, undefined);
+    assert.deepEqual((await startedOn(far)).map((w: any) => w.uid), [shell.uid], 'nothing of the hub’s runs there');
+
+    // Asked again with the same name: the same session, and one window.
+    const again = await launch({ preset: 'shell', cwd: farProject, label: 'there', placement: there, requestId: 'shell-there-1' });
+    assert.deepEqual(again.json(), shell);
+    assert.equal((await launch({ preset: 'shell', cwd: farProject, label: 'another', placement: there, requestId: 'shell-there-1' })).json().code, 'request_reused');
+    assert.equal((await startedOn(far)).length, 1);
+
+    // Two terminals at once, each onto its own machine's window.
+    const a = terminal(hub, here.id);
+    const b = terminal(hub, shell.id);
+    await until(() => a.out() && b.out(), 8000, 'both terminals drawn');
+    a.type('echo mark-$((40+2))-hub\r');
+    b.type('echo mark-$((40+2))-far\r');
+    await until(() => a.out().includes('mark-42-hub') && b.out().includes('mark-42-far'), 8000, 'each ran its own line');
+    assert.ok(!a.out().includes('-far') && !b.out().includes('-hub'));
+    b.resize(123, 31);
+    await until(() => far.tmux('display-message', '-p', '-t', farWindow.id, '#{window_width}').trim() === '123', 8000, 'the resize reached it');
+    assert.notEqual(hub.tmux('display-message', '-p', '-t', here.id, '#{window_width}').trim(), '123', 'and only it');
+    const screen = async (uid: string) => (await http(hub, 'GET', `/api/sessions/${uid}/capture`)).body;
+    assert.ok((await screen(shell.uid)).includes('mark-42-far') && !(await screen(shell.uid)).includes('-hub'));
+    assert.ok((await screen(here.uid)).includes('mark-42-hub'));
+    assert.ok((await http(hub, 'GET', `/api/windows/${encodeURIComponent(shell.id)}/capture`)).body.includes('mark-42-far'), 'by its window too');
+
+    // A number nobody has is nobody's, on every way in.
+    assert.equal((await http(hub, 'GET', '/api/windows/@1999999999/capture')).status, 404);
+    const stale = terminal(hub, '@1999999999');
+    await until(() => stale.closed() !== null, 5000);
+    assert.equal(stale.closed(), 4404);
+
+    // An agent there: messages, its conversation, its stream, rename, order, end, resume.
+    const started = await launch({ preset: 'claude', cwd: farProject, label: 'worker', placement: there });
+    assert.equal(started.status, 201, started.body);
+    const { uid } = started.json();
+    const up = await until(async () => { const w = await windowOf(hub, uid); return w?.harnessId && w; }, 15_000, 'its agent up');
+    assert.equal(up.agent, 'claude');
+    const said = await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'hello from the hub', id: 'msg-1' } });
+    assert.equal(said.status, 200, said.body);
+    assert.match(said.json().windowId, /^@1\d{9}$/);
+    await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'hello from the hub', id: 'msg-1' } });
+    const feed = async () => (await http(hub, 'GET', `/api/sessions/${uid}/feed`)).body;
+    await until(async () => (await feed()).includes('Got: hello from the hub'), 20_000, 'its answer, read through the hub');
+    assert.equal((await feed()).split('Got: hello from the hub').length, 2, 'a message sent twice by name went in once');
+    const whole = await http(hub, 'GET', `/api/portable/conversations/${uid}`);
+    assert.ok(whole.status === 200 && whole.body.includes('Got: hello from the hub'), whole.body.slice(0, 300));
+    assert.equal((await http(hub, 'POST', `/api/portable/conversations/${uid}/continue`, { body: {} })).json().code, 'unsupported_on_host');
+    const events = await new Promise<string>((resolve, reject) => {
+      const ws = request({ host: '127.0.0.1', port: hub.port, path: `/api/sessions/${uid}/feed/stream`, headers: { host: `localhost:${hub.port}` } }, (res) => {
+        let got = '';
+        res.on('data', (d) => ((got += d), got.includes('hello from the hub') && (res.destroy(), resolve(got))));
+        res.on('error', () => {});
+        setTimeout(() => reject(new Error(`no stream: ${got.slice(0, 200)}`)), 8000).unref();
+      });
+      ws.on('error', reject);
+      ws.end();
+    });
+    assert.match(events, /^(event|data|id|:)/m);
+
+    assert.equal((await http(hub, 'PUT', `/api/sessions/${uid}/name`, { body: { name: 'renamed' } })).status, 200);
+    await until(async () => (await windowOf(hub, uid))?.name === 'renamed', 8000, 'its new name');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/pin`, { body: { pinned: true } })).status, 200);
+    await until(async () => (await windowOf(hub, uid))?.pinned, 5000, 'pinned, which the hub keeps');
+
+    // What isn't there yet says so, and never runs here instead.
+    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'snapshots'], ['POST', 'terminal'], ['GET', 'chat'], ['POST', 'forward'], ['GET', 'anything']] as const) {
+      const r = await http(hub, method, `/api/sessions/${uid}/${path}`, { body: method === 'POST' ? {} : undefined });
+      assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
+    }
+
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+    const past = await until(async () => (await state(hub)).history.find((h: any) => h.ref === uid), 10_000, 'in History');
+    assert.equal(past.host.name, 'far');
+    assert.equal((await state(hub)).windows.some((w: any) => w.uid === uid), false);
+    const resumed = await http(hub, 'POST', `/api/sessions/${uid}/resume`);
+    assert.equal(resumed.status, 201, resumed.body);
+    assert.equal(resumed.json().uid, uid);
+    assert.equal((await until(() => windowOf(hub, uid), 10_000, 'running again')).host.name, 'far');
+    assert.equal((await startedOn(hub)).length, 1, 'nothing of it runs on the hub');
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: refused, never moved — unknown, draining, away, outside its folders, not supported', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, farProject, wire } = house;
+    const launch = (body: Record<string, unknown>) => http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: farProject, placement: { hostId: farId }, ...body } });
+    const code = async (body: Record<string, unknown>) => { const r = await launch(body); return [r.status, r.json().code]; };
+    const before = (await startedOn(hub)).length;
+    assert.deepEqual(await code({ placement: { hostId: 'nobody' } }), [404, 'host_not_found']);
+    assert.deepEqual(await code({ placement: { hostId: farId, region: 'x' } }), [400, 'placement_unsupported']);
+    assert.deepEqual(await code({ requires: ['xcode'] }), [400, 'placement_unsupported']);
+    assert.deepEqual(await code({ source: { commit: 'abc' } }), [400, 'placement_unsupported']);
+    for (const cwd of ['/', '/tmp', `${farProject}/../../..`, '~']) assert.deepEqual(await code({ cwd }), [403, 'outside_roots'], cwd);
+    assert.equal((await launch({ preset: 'nothing' })).status, 400);
+    assert.equal((await launch({ space: 'No such Space' })).json().code, 'space_not_found');
+
+    await http(hub, 'PATCH', `/api/hosts/${farId}`, { body: { draining: true } });
+    assert.deepEqual(await code({ requestId: 'while-draining' }), [409, 'host_draining']);
+    await http(hub, 'PATCH', `/api/hosts/${farId}`, { body: { draining: false } });
+
+    wire.cut();
+    await until(async () => !(await hostNamed(hub, 'far')).online, 10_000, 'away');
+    assert.deepEqual(await code({ requestId: 'while-draining' }), [503, 'host_unavailable']);
+    assert.equal((await startedOn(hub)).length, before, 'nothing started on the hub instead');
+    assert.equal((await startedOn(far)).length, 0);
+    wire.mend();
+    await until(async () => (await hostNamed(hub, 'far')).online, 10_000, 'back');
+    // A refusal that asked nobody isn't remembered: the same name works now.
+    assert.equal((await launch({ requestId: 'while-draining' })).status, 201);
+    assert.equal((await startedOn(far)).length, 1);
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: an answer lost, both ends restarted, the host asleep — one session, and no false end', async () => {
+  const house = await startHouse();
+  try {
+    const { farId, farProject, wire } = house;
+    const body = { preset: 'shell', cwd: farProject, label: 'lost', placement: { hostId: farId }, requestId: 'lost-answer-1' };
+    // The connection goes between the start and its answer: the far host has the window, the hub no answer.
+    const asked = http(house.hub, 'POST', '/api/windows', { body });
+    await until(async () => house.far.tmux('list-windows', '-a').trim().split('\n').length > 1, 10_000, 'started there');
+    wire.cut();
+    const lost = await asked;
+    // Either it got through just before the cut, or it's uncertain; never a second start.
+    if (lost.status !== 201) assert.deepEqual([lost.status, lost.json().code], [504, 'launch_uncertain']);
+    if (lost.status !== 201) assert.equal((await http(house.hub, 'POST', '/api/windows', { body })).json().code, 'launch_uncertain', 'asked again while it’s away');
+    const hub = await house.restartHub();
+    assert.equal((await startedOn(hub)).length, 0, 'not started on the hub');
+    wire.mend();
+    await until(async () => (await hostNamed(hub, 'far')).online, 10_000, 'back');
+    const settled = await until(async () => { const r = await http(hub, 'POST', '/api/windows', { body }); return r.status === 201 && r.json(); }, 10_000, 'settled');
+    assert.equal((await startedOn(house.far)).length, 1);
+    assert.equal((await startedOn(house.far))[0].uid, settled.uid);
+
+    // Asleep: still listed, as last seen, and what needs it says why. Nothing is called ended.
+    const t = terminal(hub, settled.id);
+    await until(() => t.out(), 8000, 'its terminal');
+    wire.freeze();
+    const away = await until(async () => { const w = await windowOf(hub, settled.uid); return w && !w.host.online && w; }, 10_000, 'shown unavailable');
+    assert.ok(away.host.lastSeenAt > 0);
+    await until(() => t.closed() !== null, 5000, 'its terminal closed, not frozen');
+    const refused = await http(hub, 'POST', `/api/sessions/${settled.uid}/send`, { body: { text: 'are you there' } });
+    assert.deepEqual([refused.status, refused.json().code], [503, 'host_unavailable']);
+    const busy = terminal(hub, settled.id);
+    await until(() => busy.closed() !== null, 5000);
+    assert.equal(busy.closed(), 1013, 'try again later, not gone');
+    assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: house.project } })).status, 201, 'the hub goes on');
+
+    // The hub restarts while it's asleep: still there, still unavailable.
+    const hub2 = await house.restartHub();
+    const kept = await windowOf(hub2, settled.uid);
+    assert.deepEqual([kept?.id, kept?.host.online, kept?.title], [settled.id, false, 'lost']);
+    wire.mend();
+    await until(async () => (await windowOf(hub2, settled.uid))?.host.online, 10_000, 'awake');
+    const back = terminal(hub2, settled.id);
+    await until(() => back.out(), 8000, 'its terminal again, by the same number');
+
+    // The far ah restarts: its tmux, and so the session, goes on.
+    await house.restartFar();
+    await until(async () => (await windowOf(hub2, settled.uid))?.host.online, 15_000, 'back after its ah restarted');
+    assert.equal((await state(hub2)).history.some((h: any) => h.ref === settled.uid), false);
+
+    // Ended on its own machine: now it's over, because that host says so.
+    house.far.tmux('kill-window', '-t', (await startedOn(house.far))[0].id);
+    await until(async () => (await state(hub2)).history.some((h: any) => h.ref === settled.uid), 10_000, 'in History');
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: supervision is the hub’s, and a session there can’t speak as itself here', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject, project } = house;
+    const launch = async (body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const r = await http(hub, 'POST', '/api/windows', { body, headers });
+      assert.equal(r.status, 201, r.body);
+      return r.json().uid as string;
+    };
+    const chief = await launch({ preset: 'claude', cwd: project, label: 'chief', supervision: { role: 'chief' } });
+    const other = await launch({ preset: 'claude', cwd: project, label: 'other', worktree: false });
+    const as = async (uid: string) => {
+      const secret = hub.tmux('list-panes', '-a', '-F', '#{window_id} #{pane_pid}').split('\n').map((l) => l.split(' ')).find(([id]) => id === windows.get(uid));
+      return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(secret![1]) };
+    };
+    const windows = new Map<string, string>((await state(hub)).windows.map((w: any) => [w.uid, w.id]));
+    const worker = await launch({ preset: 'claude', cwd: farProject, label: 'worker', placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief } }, await as(chief));
+    const w = await until(async () => { const x = await windowOf(hub, worker); return x?.harnessId && x; }, 15_000, 'the worker up');
+    assert.equal(w.supervision.managedBy, chief, 'the Chief supervises it');
+
+    // Its Chief may message it, and it says who it's from; a stranger may not stop it.
+    assert.equal((await http(hub, 'POST', `/api/sessions/${worker}/send`, { body: { text: 'report please' }, headers: await as(chief) })).status, 200);
+    const feed = await until(async () => { const f = (await http(hub, 'GET', `/api/sessions/${worker}/feed`)).body; return f.includes('report please') && f; }, 20_000, 'the message there');
+    assert.ok(feed.includes(chief), 'signed with who it’s from');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${worker}/terminate`, { headers: await as(other) })).json().code, 'not_managed_by_caller');
+    assert.ok(await windowOf(hub, worker));
+
+    // Nobody can act as the session elsewhere, or as one ah doesn't know.
+    for (const uid of [worker, 'ffffffff']) {
+      const r = await http(hub, 'POST', `/api/sessions/${worker}/interrupt`, { headers: { 'x-ah-session': uid } });
+      assert.deepEqual([r.status, r.json().code], [403, 'invalid_session_token'], uid);
+    }
+    assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId }, supervision: { role: 'chief' } } })).json().code, 'unsupported_on_host');
+
+    // Revoked: it can't be reached, and nothing claims it was stopped.
+    await http(hub, 'DELETE', `/api/hosts/${farId}`);
+    await until(async () => !(await windowOf(hub, worker)), 5000, 'no longer running, as far as anyone here knows');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${worker}/send`, { body: { text: 'x' } })).json().code, 'host_not_found');
+    assert.equal((await startedOn(house.far)).length, 1, 'its process runs on there');
+  } finally {
+    await house.close();
+  }
+});
+
+test('Run on: a prompt there is answered from the hub, and the guardrail reads that host’s screen', async () => {
+  const picker = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'ah-keys-'));
+  const house = await startHouse({}, [{ id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} push ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }]);
+  try {
+    const { hub, farId, farProject, project } = house;
+    const typed = () => (existsSync(`${dir}/keys.log`) ? readFileSync(`${dir}/keys.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))).join('') : '');
+    const chief = (await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project, supervision: { role: 'chief' } } })).json();
+    const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'asker', cwd: farProject, placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief.uid } } })).json();
+    const w = await until(async () => { const x = await windowOf(hub, uid); return x?.status === 'waiting' && x.ask?.options?.length && x; }, 15_000, 'it asks');
+    const pid = hub.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim();
+    const secret = sessionToken(pid);
+    const asChief = { 'x-ah-session': chief.uid, 'x-ah-session-token': secret };
+    // A forced push: its Chief may answer for it, but not this.
+    const blocked = await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve' }, headers: asChief });
+    assert.deepEqual([blocked.status, blocked.json().code], [403, 'guardrail_blocked'], blocked.body);
+    assert.equal(typed(), '');
+    // You may, once, and only the prompt you saw.
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: 'another' } })).json().code, 'prompt_changed');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).status, 200);
+    await until(() => typed() === '2', 5000, 'typed there');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).json().code, 'already_answered');
+    assert.ok(w.askId);
+  } finally {
+    await house.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

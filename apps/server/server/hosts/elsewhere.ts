@@ -1,0 +1,405 @@
+// The sessions of this House that run on another host, seen from the hub
+// (docs/spec/20-one-house.md, HSE-3): starting one there, what's known of them, and turning a
+// request about one into an operation its host runs. The hub decides (supervision, Spaces,
+// order); the host does. Nothing here reads a path, a window or a transcript of this machine.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { WebSocket } from 'ws';
+import type { PrismaClient } from '../../generated/prisma/client.ts';
+import { DomainError } from '../errors.ts';
+import { actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
+import { uidOfRef, type Registry, type SessionRecord } from '../registry.ts';
+import type { HistoryItem, WindowView } from '../sessions.ts';
+import type { ControlAction } from '../supervision.ts';
+import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts';
+import { aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
+import { joinSockets, toResponse } from './pipe.ts';
+import { parseInventory, type Inventory } from './protocol.ts';
+import { HostError, type HostRow, type HostStore } from './store.ts';
+import type { HostLinks } from './hub.ts';
+
+/** A start takes as long as a worktree and its setup do. */
+const START_MS = 90_000;
+/** What ran on a host is kept for while it's away, at most this often. */
+const KEEP_EVERY_MS = 5_000;
+
+export type ElsewhereDeps = {
+  db: PrismaClient;
+  hosts: HostStore;
+  links: HostLinks;
+  launches: Launches;
+  registry: Registry;
+  audit: (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
+  assertControl: (actor: string | null, uid: string, action: ControlAction) => Decided['mode'];
+  spaceOf: (uid: string) => string | null;
+  draftOf: (uid: string) => { text: string; at: number } | null;
+  /** Something here changed: the clients are told. */
+  changed: () => void;
+};
+
+type Known = Inventory & { aliases: Map<string, string> };
+type Reply = { status: number; body: unknown };
+
+const refusal = (r: Reply): DomainError => {
+  const b = (r.body ?? {}) as { error?: unknown; code?: unknown };
+  return new HostError(r.status, typeof b.error === 'string' ? b.error : 'that host refused', typeof b.code === 'string' ? b.code : undefined);
+};
+
+export class Elsewhere {
+  private d: ElsewhereDeps;
+  private known = new Map<string, Known>();
+  private keptAt = new Map<string, number>();
+
+  constructor(deps: ElsewhereDeps) {
+    this.d = deps;
+  }
+
+  /** What each host ran when it last said, so its sessions are listed before it's back. */
+  async load(): Promise<void> {
+    await this.d.launches.prune();
+    for (const h of this.d.hosts.list()) {
+      if (h.kind !== 'runner') continue;
+      const row = await this.d.db.host.findUnique({ where: { id: h.id }, select: { inventoryJson: true } });
+      let said: Inventory | null = null;
+      try {
+        said = row?.inventoryJson ? parseInventory(JSON.parse(row.inventoryJson)) : null;
+      } catch {}
+      if (said) this.known.set(h.id, { ...said, aliases: await this.aliases(h.id, said) });
+    }
+  }
+
+  // ---------- what's known
+
+  /** Its windows' numbers here. Made before they're shown, and never given to another. */
+  private async aliases(hostId: string, said: Inventory): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const before = this.known.get(hostId);
+    for (const w of said.windows) {
+      const was = before?.epoch === said.epoch && before.windows.find((x) => x.uid === w.uid)?.id === w.id ? before.aliases.get(w.uid) : undefined;
+      out.set(w.uid, was ?? (await this.alias(hostId, said.epoch, w.id, w.uid)));
+    }
+    return out;
+  }
+
+  private async alias(hostId: string, epoch: string, windowId: string, uid: string): Promise<string> {
+    const key = [hostId, epoch, windowId, uid].join('/');
+    const row = await this.d.db.remoteWindow.upsert({ where: { key }, create: { key, hostId, uid }, update: {} });
+    return aliasOf(row.n);
+  }
+
+  /** A host said what it runs. It's the authority on that, and on nothing else. */
+  async inventory(hostId: string, said: Inventory): Promise<void> {
+    const host = this.d.hosts.get(hostId);
+    if (!host || host.revokedAt) return;
+    const open = new Set((await this.d.launches.open(hostId)).map((l) => l.uid));
+    // A uid that's some other host's session isn't this one's to describe.
+    const windows = said.windows.filter((w) => {
+      const rec = this.d.registry.get(w.uid);
+      if (!rec || rec.hostId === hostId) return true;
+      console.warn(`host ${host.name}: said it runs ${w.uid}, which is another host's session`);
+      return false;
+    });
+    const mine = { ...said, windows };
+    const aliases = await this.aliases(hostId, mine);
+    this.known.set(hostId, { ...mine, aliases });
+    for (const w of windows as unknown as WindowView[]) {
+      this.d.registry.elsewhere(hostId, w.uid, {
+        host: host.name,
+        harness: w.agent ?? this.d.registry.get(w.uid)?.harness ?? 'shell',
+        harnessId: w.harnessId ?? undefined,
+        cwd: w.cwd,
+        model: w.model ?? undefined,
+        title: w.title,
+        status: w.status,
+        lifecycle: 'live',
+        tmux: { session: w.session, windowId: aliases.get(w.uid)! },
+        lastActivityAt: w.activity,
+        createdAt: w.createdAt,
+      });
+    }
+    this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), open);
+    if (Date.now() - (this.keptAt.get(hostId) ?? 0) > KEEP_EVERY_MS) {
+      this.keptAt.set(hostId, Date.now());
+      await this.d.db.host.update({ where: { id: hostId }, data: { inventoryJson: JSON.stringify(mine) } });
+    }
+    this.d.changed();
+  }
+
+  private hostView(hostId: string | undefined) {
+    const h = hostId ? this.d.hosts.get(hostId) : undefined;
+    if (!h) return null;
+    const { id, name, online, lastSeenAt } = this.d.links.view(h);
+    return { id, name, online, lastSeenAt };
+  }
+
+  /** As lists show them, beside this machine's own: running ones, and ones that ended. */
+  views(): { windows: WindowView[]; history: HistoryItem[] } {
+    const windows: WindowView[] = [];
+    for (const [hostId, known] of this.known) {
+      const host = this.hostView(hostId);
+      if (!host) continue;
+      for (const w of known.windows as unknown as WindowView[]) {
+        const rec = this.d.registry.get(w.uid);
+        if (rec?.hostId !== hostId || rec.lifecycle !== 'live') continue;
+        const { space: _space, supervision: _sup, terminal: _term, recovery: _rec, ...own } = w;
+        const space = this.d.spaceOf(w.uid);
+        const supervision = rec.meta['ah.supervision'] as WindowView['supervision'];
+        const order = rec.meta['ah.order'];
+        windows.push({
+          ...own,
+          id: known.aliases.get(w.uid)!,
+          order: typeof order === 'number' ? order : null,
+          pinned: rec.meta['ah.pinned'] === true,
+          ...(space ? { space } : {}),
+          ...(supervision ? { supervision } : {}),
+          draft: this.d.draftOf(w.uid),
+          ...(host.online ? {} : { viewers: 0, devices: [] }),
+          host,
+        });
+      }
+    }
+    const history = this.d.registry
+      .everywhere()
+      .filter((r) => !this.d.registry.isLocal(r) && (r.lifecycle === 'ended' || r.lifecycle === 'unavailable'))
+      .map((r) => this.past(r));
+    return { windows, history };
+  }
+
+  private past(r: SessionRecord): HistoryItem {
+    const space = this.d.spaceOf(r.id);
+    return {
+      ref: r.id,
+      kind: 'ended',
+      harness: r.harness,
+      harnessId: r.harnessId ?? null,
+      title: r.title,
+      cwd: r.cwd,
+      project: r.cwd.split('/').filter(Boolean).pop() ?? r.cwd,
+      ...(space ? { space } : {}),
+      model: r.model ?? null,
+      at: r.endedAt ?? r.lastActivityAt,
+      pinned: r.meta['ah.pinned'] === true,
+      worktree: null,
+      fork: null,
+      continued: null,
+      host: this.hostView(r.hostId),
+    };
+  }
+
+  // ---------- starting one
+
+  /**
+   * Starts a session on the host that was named, once. Not there, draining or unknown is an
+   * error; it's never started anywhere else. When the answer is lost it's `launch_uncertain`,
+   * settled from the host's own record of it once it's back.
+   */
+  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown> }): Promise<Record<string, unknown>> {
+    const uid = this.d.registry.freshId();
+    return this.d.launches.once(
+      { requestId: o.requestId, uid, hostId: o.hostId, fingerprint: o.fingerprint },
+      async () => {
+        const host = this.ready(o.hostId);
+        if (host.draining) throw new NotAsked(409, `${host.name} is draining: it takes no new sessions`, 'host_draining');
+        const label = typeof o.body.label === 'string' && o.body.label.trim();
+        this.d.registry.elsewhere(o.hostId, uid, { host: host.name, harness: String(o.body.preset), cwd: String(o.body.cwd), title: label || String(o.body.preset), status: 'busy', lifecycle: 'starting', lastActivityAt: Math.floor(Date.now() / 1000), meta: o.meta(uid) });
+        this.d.registry.flush();
+        // Written down before it's asked: a hub that stops now knows what it was about to do.
+        await this.d.registry.settled();
+        let reply: Reply;
+        try {
+          reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body }, START_MS);
+        } catch (err) {
+          if (err instanceof HostError && err.code === 'host_lost') {
+            void this.settleSoon(o.hostId);
+            throw new HostError(504, `${host.name} stopped answering while starting this. ah will find out whether it did when it's back, and won't start it again.`, 'launch_uncertain');
+          }
+          this.d.registry.remove(uid);
+          throw err instanceof HostError ? new NotAsked(err.status, err.message, err.code) : err;
+        }
+        if (reply.status !== 201) {
+          this.d.registry.remove(uid);
+          throw refusal(reply);
+        }
+        const result = await this.result(o.hostId, uid, reply.body);
+        o.log('session.create', { uid, host: o.hostId, preset: o.body.preset, cwd: o.body.cwd });
+        return result;
+      },
+      (row) => this.settle(row),
+    );
+  }
+
+  private ready(hostId: string): HostRow {
+    const host = this.d.hosts.get(hostId);
+    if (!host || host.revokedAt) throw new NotAsked(404, 'no such host', 'host_not_found');
+    if (!this.d.links.online(hostId)) throw new NotAsked(503, `${host.name} is unavailable. Nothing was started.`, 'host_unavailable');
+    return host;
+  }
+
+  /** What a host answered to a start, as clients know it: the window by its number here. */
+  private async result(hostId: string, uid: string, body: unknown): Promise<Record<string, unknown>> {
+    const b = (body ?? {}) as Record<string, unknown>;
+    return { ...(await this.named(hostId, uid, b)), uid, hostId };
+  }
+
+  /** Window numbers in an answer, as this hub's. Only a session's own: any other is dropped. */
+  private async named(hostId: string, uid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const out = { ...body };
+    for (const k of ['id', 'windowId']) {
+      const v = out[k];
+      if (typeof v !== 'string' || !/^@\d+$/.test(v)) continue;
+      out[k] = await this.alias(hostId, this.known.get(hostId)?.epoch ?? '', v, uid);
+    }
+    return out;
+  }
+
+  /** A launch whose end isn't known: asked of the host it went to. */
+  private async settle(row: LaunchRow): Promise<Record<string, unknown>> {
+    const host = this.d.hosts.get(row.hostId);
+    const uncertain = () => new HostError(504, `${host?.name ?? 'That host'} hasn't said whether this started. ah asks when it's back, and won't start it again.`, 'launch_uncertain');
+    if (!host || !this.d.links.online(row.hostId)) throw uncertain();
+    const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: row.requestId }).catch(() => null);
+    const said = reply?.status === 200 ? (reply.body as { state?: string; status?: number | null; result?: Record<string, unknown> }) : null;
+    if (said?.state === 'started') {
+      const result = await this.result(row.hostId, row.uid, said.result);
+      await this.d.launches.mark(row.requestId, 'started', 201, result);
+      const known = this.known.get(row.hostId);
+      // It started, and may have ended since: the host's last word on what runs decides.
+      if (known) this.d.registry.endElsewhere(row.hostId, new Set([...known.windows.map((w) => w.uid), ...known.starting]), new Set((await this.d.launches.open(row.hostId)).map((l) => l.uid)));
+      this.d.changed();
+      return result;
+    }
+    if (said?.state === 'failed' || said?.state === 'none') {
+      const why = said.state === 'none' ? { error: `it never reached ${host.name}`, code: 'host_unavailable' } : (said.result ?? {});
+      const status = said.state === 'none' ? 503 : (said.status ?? 500);
+      await this.d.launches.mark(row.requestId, 'failed', status, why);
+      this.d.registry.remove(row.uid);
+      this.d.changed();
+      return answerOf({ ...row, state: 'failed', status, result: why });
+    }
+    throw uncertain();
+  }
+
+  /** A host is back: what was asked of it and never answered is settled. */
+  async settleAll(hostId: string): Promise<void> {
+    let left = false;
+    for (const row of await this.d.launches.open(hostId)) {
+      if (this.d.launches.inFlight(row.requestId)) continue;
+      await this.settle(row).catch((err) => (left ||= (err as HostError).code === 'launch_uncertain'));
+    }
+    if (left) await this.settleSoon(hostId);
+  }
+
+  private async settleSoon(hostId: string): Promise<void> {
+    await new Promise((r) => setTimeout(r, 2000).unref());
+    if (this.d.links.online(hostId)) await this.settleAll(hostId).catch((err) => console.error('settling launches:', err));
+  }
+
+  /** Revoked: nobody here will hear of its sessions again. They go to History as they were. */
+  letGo(hostId: string): void {
+    this.known.delete(hostId);
+    for (const r of this.d.registry.everywhere()) {
+      if (r.hostId === hostId && r.lifecycle !== 'ended') this.d.registry.elsewhere(hostId, r.id, { ...r, lifecycle: 'unavailable', status: 'ended' });
+    }
+    this.d.registry.flush();
+    this.d.changed();
+  }
+
+  // ---------- asking something of one
+
+  /** The session on another host that a path or window names; `null`: it names none of these. */
+  find(path: string): { rec: SessionRecord; rest: string; window: boolean } | 'no-window' | null {
+    const byWindow = path.match(/^\/api\/windows\/(@\d+)(?:\/(.*))?$/);
+    if (byWindow) {
+      if (!isAlias(byWindow[1])) return null;
+      const rec = this.byWindow(byWindow[1]);
+      return rec ? { rec, rest: byWindow[2] ?? '', window: true } : 'no-window';
+    }
+    // Its conversation as text (server/portable): reading it is asked there, anything else isn't there yet.
+    const portable = path.match(/^\/api\/portable\/conversations\/([\w:.-]{1,80})(?:\/(.*))?$/);
+    const m = portable ? [portable[0], portable[1], portable[2] ? `portable/${portable[2]}` : 'conversation'] : path.match(/^\/api\/sessions\/([\w:.-]{1,80})(?:\/(.*))?$/);
+    const uid = m && uidOfRef(this.d.registry.everywhere(), m[1]);
+    const rec = uid ? this.d.registry.get(uid) : undefined;
+    return rec && !this.d.registry.isLocal(rec) ? { rec, rest: m![2] ?? '', window: false } : null;
+  }
+
+  /** Whose window a number is. Only the one a session has now: an old number is nobody's. */
+  byWindow(id: string): SessionRecord | null {
+    return this.d.registry.everywhere().find((r) => !this.d.registry.isLocal(r) && r.lifecycle === 'live' && r.tmux?.windowId === id) ?? null;
+  }
+
+  /**
+   * Answers a request about a session on another host. False when it's none of these, or is
+   * about what the hub keeps itself (its Space, its place in the list): its own routes answer.
+   */
+  async handle(req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
+    const found = this.find(path);
+    if (!found) return false;
+    if (found === 'no-window') throw new HttpError(404, 'no such window');
+    const { rec, window } = found;
+    const as = window ? windowRoute(req.method ?? 'GET', found.rest) : { method: req.method ?? 'GET', rest: found.rest };
+    const what = as ? asked(as.method, as.rest) : { kind: 'unsupported' as const };
+    if (what.kind === 'hub') return false;
+    const host = this.d.hosts.get(rec.hostId!);
+    if (what.kind === 'unsupported') throw new HttpError(501, `that isn't available yet for a session on ${host?.name ?? 'another host'}`, 'unsupported_on_host');
+    const { op, parts } = what;
+    const actor = this.actor(req);
+    const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
+    const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
+    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode };
+    this.reachable(rec);
+    if (op.stream) {
+      const far = await this.d.links.stream(rec.hostId!, { kind: 'op', ...args });
+      if ('refused' in far) send(res, far.refused.status, far.refused.body);
+      else await toResponse(far.ws, res);
+      return true;
+    }
+    const reply = await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
+    const b = reply.body;
+    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.named(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
+    return true;
+  }
+
+  private reachable(rec: SessionRecord): void {
+    const host = this.d.hosts.get(rec.hostId!);
+    if (!host || host.revokedAt) throw new HostError(404, "its host isn't one of this House any more", 'host_not_found');
+    if (!this.d.links.online(host.id)) throw new HostError(503, `${host.name} is unavailable. Nothing was sent.`, 'host_unavailable');
+  }
+
+  /** A session asking has to be one ah knows, on this machine: elsewhere it can't prove it is (HSE-4). */
+  private actor(req: IncomingMessage): string | null {
+    if (req.headers['x-ah-session'] === undefined) return null;
+    const uid = actorUid(req);
+    const rec = uid ? this.d.registry.get(uid) : undefined;
+    if (!rec || !this.d.registry.isLocal(rec)) throw new HttpError(403, 'unknown session', 'invalid_session_token');
+    return uid;
+  }
+
+  /** A message for one (Core.send): already decided, signed and remembered here. */
+  async say(uid: string, m: { text: string; enter: boolean; id?: string } & Decided): Promise<Record<string, unknown>> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, text: m.text, enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
+    if (reply.status !== 200) throw refusal(reply);
+    return this.named(rec.hostId!, uid, reply.body as Record<string, unknown>);
+  }
+
+  /** A client's terminal onto a window there. The host checks the session still has it. */
+  async terminal(client: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }): Promise<void> {
+    const rec = this.byWindow(windowId);
+    if (!rec) return client.close(4404, 'window not found');
+    client.pause();
+    try {
+      this.reachable(rec);
+      const far = await this.d.links.stream(rec.hostId!, { kind: 'terminal', uid: rec.id, window: this.known.get(rec.hostId!)?.windows.find((w) => w.uid === rec.id)?.id ?? '', epoch: this.known.get(rec.hostId!)?.epoch ?? '', cols: Number.isFinite(o.cols) ? o.cols : null, rows: Number.isFinite(o.rows) ? o.rows : null, device: o.device, client: o.client });
+      if ('refused' in far) {
+        client.resume();
+        return client.close(far.refused.status === 404 ? 4404 : 1011, 'window not found');
+      }
+      joinSockets(client, far.ws);
+    } catch (err) {
+      client.resume();
+      // Try again later: 4404 would say it's gone.
+      client.close(1013, err instanceof DomainError ? err.message.slice(0, 120) : 'host unavailable');
+    }
+  }
+}

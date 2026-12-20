@@ -1,0 +1,128 @@
+// What can be asked of a session on another host (docs/spec/20-one-house.md, HSE-3): the whole
+// list, by name. The hub turns a client's request into one of these, decides who may, and sends
+// the name with the session's uid; the runner turns the name back into its own route for its own
+// session. Nothing else crosses: a request that isn't here is refused, on both ends.
+import type { ControlAction } from '../supervision.ts';
+
+export type Operation = {
+  name: string;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** After `/api/sessions/:uid/`; its groups are the operation's `parts`. */
+  path: RegExp;
+  /** What the hub's supervision rules call it; null for reading. */
+  action: ControlAction | null;
+  /** The hub's audit event; null for reading. */
+  audit: string | null;
+  /** Answered over a socket of its own: long-lived, or as large as a diff. */
+  stream?: boolean;
+};
+
+export const OPERATIONS: readonly Operation[] = [
+  { name: 'answer', method: 'POST', path: /^answer$/, action: 'answer', audit: 'session.answer' },
+  { name: 'choose', method: 'POST', path: /^choose$/, action: 'choose', audit: 'session.choose' },
+  { name: 'gate', method: 'POST', path: /^gate$/, action: 'gate', audit: 'session.gate' },
+  { name: 'questions', method: 'POST', path: /^questions$/, action: 'questions', audit: 'session.questions' },
+  { name: 'interrupt', method: 'POST', path: /^interrupt$/, action: 'interrupt', audit: 'session.interrupt' },
+  { name: 'switch', method: 'POST', path: /^switch$/, action: 'switch', audit: 'session.switch' },
+  { name: 'mode', method: 'POST', path: /^mode$/, action: 'mode', audit: 'session.mode' },
+  { name: 'settings', method: 'POST', path: /^settings$/, action: 'settings', audit: 'session.settings' },
+  { name: 'resume', method: 'POST', path: /^resume$/, action: 'resume', audit: 'session.resume' },
+  { name: 'rename', method: 'PUT', path: /^name$/, action: 'rename', audit: 'session.rename' },
+  { name: 'terminate', method: 'POST', path: /^terminate$/, action: 'terminate', audit: 'session.kill' },
+  { name: 'queue', method: 'GET', path: /^queue$/, action: null, audit: null },
+  { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove' },
+  { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move' },
+  { name: 'queue.send-now', method: 'POST', path: /^queue\/([\w-]{1,40})\/send-now$/, action: 'queue', audit: 'session.send-now' },
+  { name: 'commands', method: 'GET', path: /^commands$/, action: null, audit: null },
+  { name: 'files', method: 'GET', path: /^files$/, action: null, audit: null },
+  { name: 'capture', method: 'GET', path: /^capture$/, action: null, audit: null, stream: true },
+  { name: 'changes', method: 'GET', path: /^changes$/, action: null, audit: null, stream: true },
+  { name: 'branches', method: 'GET', path: /^branches$/, action: null, audit: null },
+  { name: 'pull', method: 'GET', path: /^pull$/, action: null, audit: null },
+  { name: 'subagents', method: 'GET', path: /^subagents$/, action: null, audit: null, stream: true },
+  // `ah conversation` and the Chief's session_read: the whole of it, as text.
+  { name: 'conversation', method: 'GET', path: /^conversation$/, action: null, audit: null, stream: true },
+  { name: 'feed', method: 'GET', path: /^feed$/, action: null, audit: null, stream: true },
+  { name: 'feed.prompts', method: 'GET', path: /^feed\/prompts$/, action: null, audit: null, stream: true },
+  { name: 'feed.stream', method: 'GET', path: /^feed\/stream$/, action: null, audit: null, stream: true },
+];
+
+/** What the hub keeps about every session itself, wherever it runs: its own routes answer. */
+const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
+  ['POST', /^pin$/],
+  ['POST', /^order$/],
+  ['PUT', /^space$/],
+  ['PUT', /^supervision$/],
+  ['GET', /^draft$/],
+  ['PUT', /^draft$/],
+  ['DELETE', /^$/],
+  // Core.send knows where the session is: who it's from and what you typed are kept here.
+  ['POST', /^send$/],
+];
+
+export type Asked = { kind: 'hub' } | { kind: 'op'; op: Operation; parts: string[] } | { kind: 'unsupported' };
+
+/** What a request about a session on another host is. `rest`: the path after `/api/sessions/:uid/`. */
+export function asked(method: string, rest: string): Asked {
+  if (HUB_KEEPS.some(([m, re]) => m === method && re.test(rest))) return { kind: 'hub' };
+  for (const op of OPERATIONS) {
+    const m = op.method === method ? rest.match(op.path) : null;
+    if (m) return { kind: 'op', op, parts: m.slice(1).map((p) => p ?? '') };
+  }
+  return { kind: 'unsupported' };
+}
+
+/** The old window routes (`/api/windows/@N…`), as the session's own. Null: it has no such route. */
+export function windowRoute(method: string, rest: string): { method: string; rest: string } | null {
+  if (method === 'PATCH' && !rest) return { method: 'PUT', rest: 'name' };
+  if (method === 'DELETE' && !rest) return { method: 'POST', rest: 'terminate' };
+  return rest ? { method, rest } : null;
+}
+
+const UID = /^[\w-]{1,40}$/;
+
+export type OpArgs = { uid: string; parts: string[]; query: string; body: string | null } & Decided;
+
+/** What the hub decided about who asks (supervision.ts): the runner doesn't know its sessions. */
+export type Decided = { actor: string | null; mode: 'control' | 'upward_communicate' };
+
+/** The decision in a call's arguments, checked; null when it isn't one. */
+export function decidedBy(v: Record<string, unknown>): Decided | null {
+  if (!(v.actor === null || (typeof v.actor === 'string' && UID.test(v.actor)))) return null;
+  if (v.mode !== 'control' && v.mode !== 'upward_communicate') return null;
+  return { actor: v.actor as string | null, mode: v.mode };
+}
+
+/** An operation's arguments as they arrive, checked; null when they aren't that. */
+export function opArgs(v: Record<string, unknown>): OpArgs | null {
+  if (typeof v.uid !== 'string' || !UID.test(v.uid)) return null;
+  if (!Array.isArray(v.parts) || v.parts.some((p) => typeof p !== 'string' || (p && !UID.test(p)))) return null;
+  if (typeof v.query !== 'string' || !(v.body === null || typeof v.body === 'string')) return null;
+  const decided = decidedBy(v);
+  return decided && { uid: v.uid, parts: v.parts as string[], query: v.query, body: v.body as string | null, ...decided };
+}
+
+/** The runner's own route for an operation on its session. */
+export function routeOf(name: string, a: Pick<OpArgs, 'uid' | 'parts' | 'query'>): { method: string; path: string } | null {
+  const op = OPERATIONS.find((o) => o.name === name);
+  if (!op) return null;
+  const rest =
+    name === 'rename' ? 'name'
+    : name === 'queue.clear' ? (a.parts[0] ? `queue/${a.parts[0]}` : 'queue')
+    : name === 'queue.move' ? `queue/${a.parts[0] ?? ''}/move`
+    : name === 'queue.send-now' ? `queue/${a.parts[0] ?? ''}/send-now`
+    : name.replace('.', '/');
+  // The same table decides: parts that don't make this operation's path make no request.
+  if (!op.path.test(rest)) return null;
+  if (name === 'conversation') return { method: 'GET', path: `/api/portable/conversations/${a.uid}${a.query ? `?${a.query}` : ''}` };
+  return { method: op.method, path: `/api/sessions/${a.uid}/${rest}${a.query ? `?${a.query}` : ''}` };
+}
+
+/**
+ * Window numbers the hub hands out for windows elsewhere. tmux counts its own from 0, one per
+ * window made; none ever gets here. So a number from here is never a window of this machine,
+ * and one that isn't known is nobody's.
+ */
+export const ALIAS_BASE = 1_000_000_000;
+export const aliasOf = (n: number) => `@${ALIAS_BASE + n}`;
+export const isAlias = (id: string) => /^@\d{10}$/.test(id) && Number(id.slice(1)) >= ALIAS_BASE;

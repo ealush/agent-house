@@ -14,10 +14,15 @@ import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
 import { resolveSpawnSupervision } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
-import type { Config } from '../config.ts';
+import type { Config, Preset } from '../config.ts';
 import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
+import { decision } from '../hosts/decision.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
+import { fingerprint, type Launches, type LaunchRow } from '../hosts/launches.ts';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { route, type Audit, type Route } from './router.ts';
@@ -48,13 +53,216 @@ export type LifecycleRouteDeps = {
   checkouts: CheckoutsService;
   config: Config;
   core: Core;
+  elsewhere: Elsewhere;
+  launches: Launches;
+  /** How a start this ah wrote down and then stopped in the middle of ended. */
+  settleHere: (row: LaunchRow) => Promise<Record<string, unknown>>;
   spaces: SpacesService;
   terminals: AttachedTerminals;
   /** Auto-subscribes a newly started Chief of Staff to Space worker events (waiting / finished). */
   subscribeChief?: (o: { uid: string; space: string | null }) => Promise<void>;
 };
 
-export function lifecycleRoutes({ audit, checkouts, config, core, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
+/** Writes what a start did to the audit log, for the route that was asked. */
+type Log = (event: string, detail: Record<string, unknown>) => void;
+
+/**
+ * Where a session is asked to run: a host's id, or null for this one. Constraints ah can't
+ * keep yet are refused: ignored, the session would run somewhere it was told not to.
+ */
+function placementOf(body: Record<string, unknown>): string | null {
+  for (const k of ['source', 'requires']) if (body[k] !== undefined) throw new HttpError(400, `${k} isn't supported yet`, 'placement_unsupported');
+  const p = body.placement;
+  if (p === undefined || p === null) return null;
+  if (typeof p !== 'object' || Array.isArray(p)) throw new HttpError(400, 'placement must be an object');
+  const { hostId, ...others } = p as Record<string, unknown>;
+  if (Object.keys(others).length) throw new HttpError(400, `placement.${Object.keys(others)[0]} isn't supported yet`, 'placement_unsupported');
+  return str(hostId, 'placement.hostId', 64);
+}
+
+export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, launches, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
+  /** Starts a session on this machine: what `POST /api/windows` answers. */
+  const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log): Promise<Record<string, unknown>> => {
+    const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
+    const asked = str(body.cwd ?? '~', 'cwd', 1024).trim() || '~';
+    // A new project: one new folder inside an existing one, within the file roots.
+    let created = false;
+    if (body.create && (await dirStatus(asked)) === 'new') {
+      const dir = await makeDir(asked);
+      created = true;
+      if (body.git) await initRepo(dir);
+      log('project.create', { path: dir, git: !!body.git });
+    }
+    const cwd = await resolveDir(asked);
+    const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
+    if (!session) throw new HttpError(400, 'invalid session');
+    const name = str(body.label ?? '', 'label', 80).trim() || defaultName(preset, cwd);
+    // Structured launch options (F42): mode/model ids plus a free-form tail.
+    const mode = body.mode === undefined ? undefined : str(body.mode, 'mode', 40);
+    const model = body.model === undefined ? undefined : str(body.model, 'model', 80);
+    const effort = body.effort === undefined ? undefined : str(body.effort, 'effort', 20);
+    const extraArgs = body.extraArgs === undefined ? undefined : str(body.extraArgs, 'extraArgs', 2048);
+    const actor = actorUid(req);
+    if (actor) refuseForAgent(actor, preset, body);
+    const resumingInPlace = !!(body.resume && preset.resume);
+    // Automatic isolation & atomic exclusive writer ownership (docs/spec/18-checkouts.md).
+    const explicitSpace =
+      typeof body.space === 'string' && body.space.trim()
+        ? spaces.nameNow(spaceName(body.space.trim()))
+        : undefined;
+    if (explicitSpace && !(await spaces.has(explicitSpace))) throw new HttpError(404, `no Space called ${explicitSpace} on this host`, 'space_not_found');
+    const requestedSup = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision)
+      ? (body.supervision as Record<string, unknown>)
+      : null;
+    // '' puts it in no Space, even when its project is attached to one.
+    const noSpace = body.space === '';
+    const effectiveTargetSpace = noSpace ? null : (explicitSpace ?? core.spaceOfDir(cwd));
+    const supervision = resolveSpawnSupervision({
+      // Asked by the hub: whose it is, the hub keeps.
+      actorUid: decision.getStore() ? null : actor,
+      targetUid: uid,
+      requested: requestedSup,
+      graph: core.supervisionGraph(),
+      targetSpace: effectiveTargetSpace,
+    });
+    const assignedSpace = explicitSpace ?? (supervision?.space && supervision.space !== effectiveTargetSpace ? supervision.space : undefined);
+    const explicitWorktree = typeof body.worktree === 'boolean' ? body.worktree : undefined;
+    const acquired = await checkouts.acquireForLaunch({
+      uid,
+      preset,
+      cwd,
+      name,
+      creatingDir: created,
+      resumingInPlace,
+      explicitWorktree,
+    });
+    // Prepare Space context snapshot, canonical AH_SPACE* env vars, and harness-native CLI flags
+    // (e.g. `--add-dir <contextDir>` / `--append-system-prompt` / `--rules`) before launching.
+    const spaceLookup = assignedSpace ?? effectiveTargetSpace;
+    const preparedSpace = spaceLookup
+      ? await spaces.prepareSessionContext(spaceLookup, acquired.cwd, { explicit: true }).catch(() => null)
+      : null;
+    const spaceContextEnv: Record<string, string> = preparedSpace
+      ? { ...preparedSpace.env }
+      : assignedSpace
+        ? { AH_SPACE: assignedSpace }
+        : {};
+    const launchPointer = core.composeLaunchPointer({
+      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
+      supervision,
+      spaceName: spaceLookup,
+      hasMcp: !!preset.mcp,
+    });
+    const launchMcp = core.mcpLaunchOptions(preset);
+    const plan = buildLaunch(preset, {
+      mode,
+      model,
+      effort,
+      extraArgs,
+      resume: resumingInPlace ? true : undefined,
+      ...(preparedSpace?.shouldAddDir || launchPointer
+        ? {
+            spaceContext: {
+              ...(preparedSpace?.shouldAddDir ? { addDir: preparedSpace.contextDir } : {}),
+              ...(launchPointer ? { pointer: launchPointer } : {}),
+            },
+          }
+        : {}),
+      ...(launchMcp ? { mcp: launchMcp } : {}),
+    });
+    const command = plan.command;
+    const launchMeta = { ...plan.meta };
+    const order = core.nextOrder();
+    let out: { uid: string; windowId: string };
+    try {
+      out = await core.launch({
+        uid,
+        preset,
+        cwd: acquired.cwd,
+        session,
+        name,
+        command,
+        env: { ...acquired.env, ...spaceContextEnv },
+        // "Skip startup confirmations": ah accepts the agent's folder-trust prompt.
+        meta: {
+          ...launchMeta,
+          ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
+          ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
+          ...(body.trust === true && preset.trust ? { 'ah.launch.trust': true } : {}),
+          ...(supervision ? { 'ah.supervision': supervision } : {}),
+          ...(assignedSpace ? { 'ah.space': assignedSpace } : noSpace ? { 'ah.space': '' } : {}),
+          'ah.order': order,
+        },
+      });
+    } catch (err) {
+      await acquired.rollback();
+      throw err;
+    }
+    log('session.create', { window: out.windowId, uid: out.uid, preset: preset.id, cwd: acquired.cwd, branch: acquired.worktree?.branch, checkoutId: acquired.checkoutId, ...(body.trust === true && preset.trust ? { trust: true } : {}) });
+    if (supervision?.role === 'chief' && body.autoSubscribe !== false && subscribeChief) {
+      await subscribeChief({ uid: out.uid, space: supervision.space ?? assignedSpace ?? null }).catch((err) =>
+        console.warn(`chief auto-subscribe (${out.uid}):`, err),
+      );
+    }
+    await core.refreshTmuxPath();
+    return {
+      id: out.windowId,
+      uid: out.uid,
+      ...(acquired.checkoutId ? { checkoutId: acquired.checkoutId } : {}),
+      ...(acquired.worktree ? { worktree: acquired.worktree.path, branch: acquired.worktree.branch } : {}),
+    };
+  };
+
+  /** On another host of this House (server/hosts): what's decided here is, then that host starts it. */
+  const startElsewhere = async (req: IncomingMessage, hostId: string, requestId: string, body: Record<string, unknown>, log: Log) => {
+    const actor = actorUid(req);
+    const presetId = str(body.preset, 'preset', 40);
+    const requested = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision) ? (body.supervision as Record<string, unknown>) : null;
+    // A Chief works through `ah` on the hub, which a session there can't reach yet (HSE-4).
+    if (requested?.role === 'chief') throw new HttpError(501, "a Chief of Staff can't run on another host yet", 'unsupported_on_host');
+    if (actor) refuseForAgent(actor, config.presets.find((p) => p.id === presetId) ?? null, body);
+    const space = typeof body.space === 'string' && body.space.trim() ? spaces.nameNow(spaceName(body.space.trim())) : null;
+    if (space && !(await spaces.has(space))) throw new HttpError(404, `no Space called ${space} on this host`, 'space_not_found');
+    return elsewhere.start({
+      log,
+      hostId,
+      requestId,
+      fingerprint: fingerprint(body),
+      actor,
+      body: { ...body, preset: presetId, cwd: str(body.cwd ?? '~', 'cwd', 1024).trim() || '~' },
+      meta: (uid) => {
+        // In no Space unless it's put in one: its folder says nothing about the projects here.
+        const supervision = resolveSpawnSupervision({ actorUid: actor, targetUid: uid, requested, graph: core.supervisionGraph(), targetSpace: space });
+        const inSpace = space ?? supervision?.space ?? null;
+        const chief = presetId !== 'shell' && !supervision?.managedBy ? core.chiefOwning(inSpace) : null;
+        const owned = chief ? { ...supervision, managedBy: chief } : supervision;
+        return { 'ah.order': core.nextOrder(), 'ah.space': inSpace ?? '', ...(owned ? { 'ah.supervision': owned } : {}) };
+      },
+    });
+  };
+
+  /** What a session may not give one it starts: permissions only you decide. */
+  const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>) => {
+    const mode = typeof body.mode === 'string' ? body.mode : undefined;
+    const extraArgs = typeof body.extraArgs === 'string' ? body.extraArgs : undefined;
+    const resolvedMode = preset && resolvePermissionMode(preset, mode);
+    if (resolvedMode?.dangerous) {
+      throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
+    }
+    if (
+      extraArgs &&
+      /dangerously-skip-permissions|dangerously-bypass-approvals|bypassPermissions|--yolo\b|(?:^|\s)-y(?:\s|$)|--approval-mode(?:=|\s+)yolo|--full-auto\b|--sandbox(?:=|\s+)danger-full-access/i.test(
+        extraArgs,
+      )
+    ) {
+      throw new HttpError(403, 'only the human user may pass permission-bypass flags in extraArgs', 'upward_control_denied');
+    }
+    const actorSup = core.supervisionGraph().get(actor);
+    if (body.trust === true && actorSup?.managedBy && actorSup.role !== 'chief') {
+      throw new HttpError(403, 'supervised worker sessions cannot auto-accept folder trust prompts', 'upward_control_denied');
+    }
+  };
+
   return [
     route('GET', /^\/api\/projects$/, async ({ res }) => {
       const state = await core.current();
@@ -74,151 +282,16 @@ export function lifecycleRoutes({ audit, checkouts, config, core, spaces, termin
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
-      const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
-      const asked = str(body.cwd ?? '~', 'cwd', 1024).trim() || '~';
-      // A new project: one new folder inside an existing one, within the file roots.
-      let created = false;
-      if (body.create && (await dirStatus(asked)) === 'new') {
-        const dir = await makeDir(asked);
-        created = true;
-        if (body.git) await initRepo(dir);
-        audit(req, 'project.create', { path: dir, git: !!body.git });
-      }
-      const cwd = await resolveDir(asked);
-      const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
-      if (!session) throw new HttpError(400, 'invalid session');
-      const name = str(body.label ?? '', 'label', 80).trim() || defaultName(preset, cwd);
-      // Structured launch options (F42): mode/model ids plus a free-form tail.
-      const mode = body.mode === undefined ? undefined : str(body.mode, 'mode', 40);
-      const model = body.model === undefined ? undefined : str(body.model, 'model', 80);
-      const effort = body.effort === undefined ? undefined : str(body.effort, 'effort', 20);
-      const extraArgs = body.extraArgs === undefined ? undefined : str(body.extraArgs, 'extraArgs', 2048);
-      const actor = actorUid(req);
-      if (actor) {
-        const resolvedMode = resolvePermissionMode(preset, mode);
-        if (resolvedMode?.dangerous) {
-          throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
-        }
-        if (
-          extraArgs &&
-          /dangerously-skip-permissions|dangerously-bypass-approvals|bypassPermissions|--yolo\b|(?:^|\s)-y(?:\s|$)|--approval-mode(?:=|\s+)yolo|--full-auto\b|--sandbox(?:=|\s+)danger-full-access/i.test(
-            extraArgs,
-          )
-        ) {
-          throw new HttpError(403, 'only the human user may pass permission-bypass flags in extraArgs', 'upward_control_denied');
-        }
-        const actorSup = core.supervisionGraph().get(actor);
-        if (body.trust === true && actorSup?.managedBy && actorSup.role !== 'chief') {
-          throw new HttpError(403, 'supervised worker sessions cannot auto-accept folder trust prompts', 'upward_control_denied');
-        }
-      }
-      const resumingInPlace = !!(body.resume && preset.resume);
-      // Automatic isolation & atomic exclusive writer ownership (docs/spec/18-checkouts.md).
-      const uid = core.registry.freshId();
-      const explicitSpace =
-        typeof body.space === 'string' && body.space.trim()
-          ? spaces.nameNow(spaceName(body.space.trim()))
-          : undefined;
-      if (explicitSpace && !(await spaces.has(explicitSpace))) throw new HttpError(404, `no Space called ${explicitSpace} on this host`, 'space_not_found');
-      const requestedSup = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision)
-        ? (body.supervision as Record<string, unknown>)
-        : null;
-      // '' puts it in no Space, even when its project is attached to one.
-      const noSpace = body.space === '';
-      const effectiveTargetSpace = noSpace ? null : (explicitSpace ?? core.spaceOfDir(cwd));
-      const supervision = resolveSpawnSupervision({
-        actorUid: actorUid(req),
-        targetUid: uid,
-        requested: requestedSup,
-        graph: core.supervisionGraph(),
-        targetSpace: effectiveTargetSpace,
-      });
-      const assignedSpace = explicitSpace ?? (supervision?.space && supervision.space !== effectiveTargetSpace ? supervision.space : undefined);
-      const explicitWorktree = typeof body.worktree === 'boolean' ? body.worktree : undefined;
-      const acquired = await checkouts.acquireForLaunch({
-        uid,
-        preset,
-        cwd,
-        name,
-        creatingDir: created,
-        resumingInPlace,
-        explicitWorktree,
-      });
-      // Prepare Space context snapshot, canonical AH_SPACE* env vars, and harness-native CLI flags
-      // (e.g. `--add-dir <contextDir>` / `--append-system-prompt` / `--rules`) before launching.
-      const spaceLookup = assignedSpace ?? effectiveTargetSpace;
-      const preparedSpace = spaceLookup
-        ? await spaces.prepareSessionContext(spaceLookup, acquired.cwd, { explicit: true }).catch(() => null)
-        : null;
-      const spaceContextEnv: Record<string, string> = preparedSpace
-        ? { ...preparedSpace.env }
-        : assignedSpace
-          ? { AH_SPACE: assignedSpace }
-          : {};
-      const launchPointer = core.composeLaunchPointer({
-        spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
-        supervision,
-        spaceName: spaceLookup,
-        hasMcp: !!preset.mcp,
-      });
-      const launchMcp = core.mcpLaunchOptions(preset);
-      const plan = buildLaunch(preset, {
-        mode,
-        model,
-        effort,
-        extraArgs,
-        resume: resumingInPlace ? true : undefined,
-        ...(preparedSpace?.shouldAddDir || launchPointer
-          ? {
-              spaceContext: {
-                ...(preparedSpace?.shouldAddDir ? { addDir: preparedSpace.contextDir } : {}),
-                ...(launchPointer ? { pointer: launchPointer } : {}),
-              },
-            }
-          : {}),
-        ...(launchMcp ? { mcp: launchMcp } : {}),
-      });
-      const command = plan.command;
-      const launchMeta = { ...plan.meta };
-      const order = core.nextOrder();
-      let out: { uid: string; windowId: string };
-      try {
-        out = await core.launch({
-          uid,
-          preset,
-          cwd: acquired.cwd,
-          session,
-          name,
-          command,
-          env: { ...acquired.env, ...spaceContextEnv },
-          // "Skip startup confirmations": ah accepts the agent's folder-trust prompt.
-          meta: {
-            ...launchMeta,
-            ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
-            ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
-            ...(body.trust === true && preset.trust ? { 'ah.launch.trust': true } : {}),
-            ...(supervision ? { 'ah.supervision': supervision } : {}),
-            ...(assignedSpace ? { 'ah.space': assignedSpace } : noSpace ? { 'ah.space': '' } : {}),
-            'ah.order': order,
-          },
-        });
-      } catch (err) {
-        await acquired.rollback();
-        throw err;
-      }
-      audit(req, 'session.create', { window: out.windowId, uid: out.uid, preset: preset.id, cwd: acquired.cwd, branch: acquired.worktree?.branch, checkoutId: acquired.checkoutId, ...(body.trust === true && preset.trust ? { trust: true } : {}) });
-      if (supervision?.role === 'chief' && body.autoSubscribe !== false && subscribeChief) {
-        await subscribeChief({ uid: out.uid, space: supervision.space ?? assignedSpace ?? null }).catch((err) =>
-          console.warn(`chief auto-subscribe (${out.uid}):`, err),
-        );
-      }
-      await core.refreshTmuxPath();
-      return send(res, 201, {
-        id: out.windowId,
-        uid: out.uid,
-        ...(acquired.checkoutId ? { checkoutId: acquired.checkoutId } : {}),
-        ...(acquired.worktree ? { worktree: acquired.worktree.path, branch: acquired.worktree.branch } : {}),
-      });
+      const hostId = placementOf(body);
+      const requestId = body.requestId === undefined ? null : str(body.requestId, 'requestId', 64);
+      if (requestId !== null && !/^[\w-]{8,64}$/.test(requestId)) throw new HttpError(400, 'invalid requestId');
+      // From this host's hub: it named the session, and has decided about its Space and supervision.
+      const named = decision.getStore() && typeof body.uid === 'string' && /^[\w-]{1,40}$/.test(body.uid) ? body.uid : null;
+      const log: Log = (event, detail) => audit(req, event, detail);
+      if (hostId && hostId !== core.registry.hostId) return send(res, 201, await startElsewhere(req, hostId, requestId ?? randomUUID(), body, log));
+      const uid = named ?? core.registry.freshId();
+      if (!requestId) return send(res, 201, await start(req, body, uid, log));
+      return send(res, 201, await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log), settleHere));
     }),
     // Sessions are addressed by registry id, or `harness:harnessId` for discovered history.
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m }) => {

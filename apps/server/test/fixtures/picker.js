@@ -8,7 +8,7 @@
 //   question2  the same dialog as Claude Code 2.1.346 draws it: an "Ask" header, lower-case
 //              keys in its footer; → only moves the cursor, Enter on "Next" moves on
 //   multi2     2.1.346's one multi-select question (Toppings): "Submit" sends it, no review
-//   permission / plain   static screens
+//   permission / push / plain   static screens (push: a forced push, which the guardrail leaves to you)
 import { appendFileSync } from 'node:fs';
 
 const [mode, log] = process.argv.slice(2);
@@ -23,6 +23,7 @@ const STATIC = {
     '   3. No, and tell Claude what to do differently (esc)',
   ],
 };
+STATIC.push = STATIC.permission.map((l) => l.replace('rm -rf build', 'git push --force origin main').replace('rm commands', 'git commands'));
 process.stdin.setRawMode(true);
 
 const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}\r\n`);

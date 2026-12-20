@@ -7,6 +7,7 @@ import { connect, createServer, type Socket } from 'node:net';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { WebSocket } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
@@ -60,7 +61,7 @@ export async function relay(target: number): Promise<Relay> {
 export type House = { hub: Ah; far: Ah; wire: Relay; farId: string; project: string; farProject: string; farBin: string; restartHub: () => Promise<Ah>; restartFar: () => Promise<Ah>; close: () => Promise<void> };
 
 /** Fast enough that a test sees a host go, slow enough that a busy machine isn't called away. */
-export const PING_MS = 400;
+export const PING_MS = 500;
 
 const withEnv = async <T>(env: Record<string, string>, fn: () => Promise<T>): Promise<T> => {
   const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
@@ -89,11 +90,11 @@ export async function pairCode(hub: Ah): Promise<string> {
 export const executionHosts = async (hub: Ah): Promise<any[]> => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().executionHosts ?? [];
 export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(hub)).find((h) => h.name === name);
 
-export async function startHouse(config: Record<string, unknown> = {}): Promise<House> {
+export async function startHouse(config: Record<string, unknown> = {}, agents: unknown[] = []): Promise<House> {
   const a = bedDir();
   const b = bedDir();
   const common = { auth: { mode: 'off' }, idleAfter: 1, ...config };
-  const start = (d: { dir: string; bin: string }) => withEnv({ AH_HOST_PING_MS: String(PING_MS) }, () => startAh({ ...common, presets: fakePresets(d.bin) }, d.dir));
+  const start = (d: { dir: string; bin: string }) => withEnv({ AH_HOST_PING_MS: String(PING_MS) }, () => startAh({ ...common, presets: [...fakePresets(d.bin), ...agents] }, d.dir));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
   const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);
@@ -123,4 +124,21 @@ export async function startHouse(config: Record<string, unknown> = {}): Promise<
       await house.wire.close();
     },
   });
+}
+
+export const state = async (ah: Ah) => (await http(ah, 'GET', '/api/state')).json();
+/** What ah started there: not the window each test's tmux server begins with. */
+export const started = async (ah: Ah) => (await state(ah)).windows.filter((w: any) => w.session !== '_harness' && !w.host);
+export const windowOf = async (ah: Ah, uid: string) => (await state(ah)).windows.find((w: any) => w.uid === uid);
+
+/** A terminal as a client has one: what it was sent, and what it can do. */
+export function terminal(ah: Ah, id: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+  let out = '';
+  let code: number | null = null;
+  ws.on('error', () => {});
+  ws.on('message', (d, binary) => binary && (out += d.toString()));
+  ws.on('close', (c) => (code = c));
+  const send = (m: unknown) => ws.send(JSON.stringify(m));
+  return { ws, out: () => out, closed: () => code, type: (d: string) => send({ t: 'i', d }), resize: (c: number, r: number) => send({ t: 'r', c, r }) };
 }

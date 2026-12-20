@@ -296,6 +296,48 @@ export class Registry {
     if (r?.lifecycle === 'live' && r.status !== 'busy' && r.status !== 'waiting') r.status = 'busy';
   }
 
+  /**
+   * A session on another host, as that host says it is (server/hosts). What's decided here
+   * (Space, supervision, order, pins) is in its meta and stays. False when the uid is taken by
+   * a session of some other host: a host can't speak for those.
+   */
+  elsewhere(hostId: string, id: string, f: Pick<SessionRecord, 'harness' | 'cwd' | 'title' | 'status' | 'lifecycle' | 'lastActivityAt'> & Partial<Pick<SessionRecord, 'harnessId' | 'model' | 'tmux' | 'createdAt'>> & { host: string; meta?: Record<string, unknown> }): boolean {
+    const prev = this.records.get(id);
+    if (hostId === this.self || (prev && prev.hostId !== hostId)) return false;
+    const next: SessionRecord = {
+      id,
+      host: f.host,
+      hostId,
+      harness: f.harness,
+      harnessId: f.harnessId ?? (prev?.harness === f.harness ? prev.harnessId : undefined),
+      cwd: f.cwd,
+      model: f.model ?? prev?.model,
+      title: f.title,
+      status: f.status,
+      lifecycle: f.lifecycle,
+      pendingResume: false,
+      createdAt: prev?.createdAt ?? f.createdAt ?? now(),
+      lastActivityAt: Math.max(f.lastActivityAt, prev?.lastActivityAt ?? 0),
+      exitCode: null,
+      tmux: f.tmux ?? prev?.tmux,
+      meta: { ...prev?.meta, ...f.meta },
+    };
+    this.records.set(id, next);
+    if (!prev || prev.lifecycle !== next.lifecycle || key(prev) !== key(next) || next.lastActivityAt - prev.lastActivityAt > 60) this.dirty = true;
+    return true;
+  }
+
+  /** Another host's sessions it no longer runs, now that it said what it does. `keep`: asked for, and not settled yet. */
+  endElsewhere(hostId: string, alive: ReadonlySet<string>, keep: ReadonlySet<string>): void {
+    for (const r of this.records.values()) {
+      if (r.hostId !== hostId || hostId === this.self || alive.has(r.id) || keep.has(r.id)) continue;
+      if (r.lifecycle !== 'live' && r.lifecycle !== 'starting') continue;
+      Object.assign(r, { lifecycle: 'ended', status: 'ended', endedAt: now(), tmux: undefined });
+      this.dirty = true;
+    }
+    this.flush();
+  }
+
   /** Returns what it changed, for abandonStart() if the start fails before the agent runs. */
   /** `newConversation`: the agent starts one of its own (it couldn't resume): the old id goes. */
   starting(id: string, f: { harness: string; harnessId?: string; newConversation?: boolean; cwd: string; title: string; tmux: Tmux; pendingResume?: boolean; meta?: Record<string, unknown> }): StartUndo {

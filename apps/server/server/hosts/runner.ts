@@ -3,7 +3,7 @@
 // doesn't know is refused; there is no way to ask it for a command line.
 import { WebSocket } from 'ws';
 import { DomainError, errorReply } from '../errors.ts';
-import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type HostInfo, type ToHub, type Welcome } from './protocol.ts';
+import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type HostInfo, type Inventory, type ToHub, type Welcome } from './protocol.ts';
 import type { Joined } from './joined.ts';
 
 /** Runs one operation: its status and JSON answer. A DomainError becomes the answer it would over HTTP. */
@@ -13,6 +13,8 @@ export type RunnerDeps = {
   joined: Joined;
   info: () => Promise<HostInfo>;
   ops: Record<string, Op>;
+  /** The hub listens: say what runs here. */
+  connected: () => void;
 };
 
 const FIRST_RETRY_MS = 500;
@@ -28,6 +30,9 @@ export class Runner {
   private timer: NodeJS.Timeout | null = null;
   private wait = FIRST_RETRY_MS;
   private stopped = false;
+  /** Connected and agreed: what runs here is told from now on. */
+  private welcome = false;
+  private said = '';
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
@@ -49,10 +54,26 @@ export class Runner {
   }
 
   /** A socket to the hub with this host's credential. No Origin, no cookie: it isn't a page. */
-  protected socket(path: string): WebSocket {
+  private socket(path: string): WebSocket {
     const url = new URL(path, this.deps.joined.hub);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     return new WebSocket(url, { headers: { authorization: `Bearer ${this.deps.joined.token}` }, followRedirects: false, maxPayload: FRAME_MAX, handshakeTimeout: 10_000 });
+  }
+
+  /** A socket of its own for one stream the hub asked for. */
+  open(stream: string): WebSocket {
+    return this.socket(`/ws/host/stream/${encodeURIComponent(stream)}`);
+  }
+
+  /** What runs here now. Said when it changed; skipped while the connection is behind (the next one says it all). */
+  tellState(now: Omit<Inventory, 't'>): void {
+    const ws = this.ws;
+    if (!this.welcome || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > FRAME_MAX / 4) return;
+    const frame = JSON.stringify({ t: 'state', ...now } satisfies Inventory);
+    if (frame === this.said) return;
+    if (frame.length > FRAME_MAX) return console.warn(`hub: what runs here is too much to say at once (${frame.length} bytes)`);
+    this.said = frame;
+    ws.send(frame);
   }
 
   private async dial(): Promise<void> {
@@ -63,11 +84,12 @@ export class Runner {
     this.ws = ws;
     let refused = false;
     let silence: NodeJS.Timeout | null = null;
-    let pingMs = 0;
+    let quiet = 0;
     // The hub asks whether we're here; when it stops asking, the connection is dead however open it looks.
-    const alive = () => {
-      if (silence) clearTimeout(silence);
-      if (pingMs) silence = setTimeout(() => ws.terminate(), pingMs * 3);
+    // (Counted, as hub.ts does: a stall of this process isn't the hub's silence.)
+    const alive = () => (quiet = 0);
+    const watch = (pingMs: number) => {
+      silence = setInterval(() => (++quiet > 3 ? ws.terminate() : undefined), pingMs);
     };
     let unanswered: NodeJS.Timeout | null = null;
     ws.on('open', () => {
@@ -86,18 +108,21 @@ export class Runner {
       const f = parseFrame(raw.toString());
       if (f?.t === 'welcome') {
         if (unanswered) clearTimeout(unanswered);
-        pingMs = Number((f as unknown as Welcome).pingMs) || 0;
-        alive();
+        if (!silence) watch(Number((f as unknown as Welcome).pingMs) || 10_000);
         this.wait = FIRST_RETRY_MS;
+        this.said = '';
+        this.welcome = true;
+        this.deps.connected();
         console.log(`hub: connected to ${this.deps.joined.hub} (connection ${String(f.generation)})`);
       } else if (f?.t === 'call' && typeof f.id === 'string' && typeof f.op === 'string') void this.run(ws, f.id, f.op, f.args);
     });
     ws.on('error', () => {});
     ws.on('close', (code, reason) => {
       if (unanswered) clearTimeout(unanswered);
-      if (silence) clearTimeout(silence);
+      if (silence) clearInterval(silence);
       if (ws !== this.ws || this.stopped) return;
       this.ws = null;
+      this.welcome = false;
       refused ||= code === CLOSE.revoked || code === CLOSE.incompatible;
       if (code >= 4000) console.warn(`hub: ${reason.toString() || `closed (${code})`}`);
       // Spread out, so a hub coming back isn't dialed by everyone at once.

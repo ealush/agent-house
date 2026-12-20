@@ -17,7 +17,7 @@ export type StateRouteDeps = {
 
 export function stateRoutes({ auth, config, core }: StateRouteDeps): Route[] {
   return [
-    route('GET', /^\/api\/state$/, async ({ res }) => send(res, 200, await core.current())),
+    route('GET', /^\/api\/state$/, async ({ res }) => send(res, 200, await core.published())),
     // What this host supports, with each feature's limits (server/features.ts).
     route('GET', /^\/api\/capabilities$/, ({ res }) => {
       return send(res, 200, {

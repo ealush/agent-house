@@ -50,7 +50,7 @@ export const HELP = `usage: ah <command>
   whoami [--json]                             this session's id and state (when run inside an ah session)
   harnesses [--json]                          configured harnesses, permission modes, models & capabilities
   history [--json]                            ended and saved conversations
-  new <harness> [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
+  new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
       [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--json]
   attach <target>                             open a session in this terminal
   send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
@@ -730,9 +730,21 @@ export async function run(cmd, args) {
           ...(tags.length ? { tags } : {}),
         };
       }
+      // Another host of this House (`ah hosts`): its folder, so nothing here is assumed of it.
+      const on = opt(args, '--on', undefined);
+      const cwdAsked = opt(args, '--cwd', undefined);
+      let placed;
+      if (on) {
+        const { hosts } = await call('GET', '/api/hosts');
+        const h = hosts.find((x) => x.id === on) ?? hosts.find((x) => x.name.toLowerCase() === on.toLowerCase()) ?? fail(`no host called ${on} (${hosts.map((x) => x.name).join(', ')})`);
+        if (h.kind !== 'local') placed = h;
+      }
+      if (placed && !cwdAsked) fail(`--on ${placed.name} needs --cwd: a folder on that host (${placed.roots.join(', ')})`);
       const body = {
         preset: harness,
-        cwd: resolve(opt(args, '--cwd', process.cwd())),
+        cwd: placed ? cwdAsked : resolve(cwdAsked ?? process.cwd()),
+        // Named, so asking again after a lost answer can't start a second one.
+        ...(placed ? { placement: { hostId: placed.id }, requestId: randomUUID() } : {}),
         label: opt(args, '--name', ''),
         session: opt(args, '--session', ''),
         resume: flag(args, '--continue'),
@@ -771,6 +783,7 @@ export async function run(cmd, args) {
     }
     case 'attach': {
       const { live } = await find(args[0]);
+      if (live.host) fail(`${live.title} runs on ${live.host.name}: open it in the app, or attach there`);
       return attach(live);
     }
     case 'resume': {

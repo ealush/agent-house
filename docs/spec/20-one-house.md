@@ -13,7 +13,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 |---|---|---|
 | HSE-1 Host identity | every session knows its host by a stable id | built |
 | HSE-2 Joining | pairing, the runner's connection, the host list | built |
-| HSE-3 Run on | explicit placement; open, answer, stop a session there | not built |
+| HSE-3 Run on | explicit placement; open, answer, stop a session there | built |
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | not built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
@@ -80,6 +80,10 @@ and is described as that.
 - Terminals and feeds each have a connection of their own, open while someone looks, with
   backpressure from the viewer to the runner. They can't hold up the control connection.
 - Keystrokes are never replayed. A message keeps its id, so a retry isn't typed twice.
+- Not yet, for a session elsewhere: fork, relaunch, snapshots and rollback, the companion
+  terminal, side chat, forwarding, recovery, switching branches, pictures attached to a message
+  and links to its files (both are paths on one machine), and a Chief of Staff there. Asked for,
+  they say `unsupported_on_host`, except pictures and file links, which are HSE-6.
 
 ## What doesn't change
 
