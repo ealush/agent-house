@@ -170,6 +170,55 @@ test('the last command and its output read back, however it ran', { timeout: 60_
   } finally { viewer?.terminate(); await cleanup(ah); }
 });
 
+test('what’s typed at the prompt and not run yet leaves the last command its name', { timeout: 60_000 }, async () => {
+  const ah = await startAh();
+  let viewer: WebSocket | undefined;
+  try {
+    const cookie = await signIn(ah);
+    const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'shell', cwd: `${ah.dir}/files` } });
+    const route = `/api/sessions/${made.json().uid as string}/terminal`;
+    const terminal = (await http(ah, 'POST', route, { cookie, body: {} })).json().terminal;
+    const capture = () => ah.tmux('capture-pane', '-p', '-S', '-200', '-t', terminal.id).trimEnd();
+    const last = async () => (await http(ah, 'GET', `${route}/text`, { cookie })).json().last;
+    const keys = (...k: string[]) => ah.tmux('send-keys', '-t', terminal.id, ...k);
+    const typed = async (words: string) => {
+      keys('-l', words);
+      await until(() => capture().endsWith(`\n$ ${words}`), 5000, `${words} at the prompt`);
+      const read = await last();
+      keys('C-u');
+      await until(() => capture().endsWith('\n$'), 5000, 'an empty prompt');
+      return [read.command, read.output];
+    };
+    keys("PS1='$ '", 'Enter');
+    await until(() => capture().endsWith('\n$'), 5000, 'a two-character prompt');
+
+    // Typed in a viewer: ah isn't told where the prompt ends.
+    viewer = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(terminal.id)}?cols=80&rows=24`, {
+      headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, cookie },
+    });
+    await once(viewer, 'message');
+    const run = async (words: string, ends: string) => {
+      viewer!.send(JSON.stringify({ t: 'i', d: words }));
+      await until(() => capture().endsWith(`$ ${words}`), 5000, `${words} echoed`);
+      viewer!.send(JSON.stringify({ t: 'i', d: '\r' }));
+      await until(() => capture().endsWith(ends), 5000, `${words} ran`);
+    };
+    await run('echo first', '\nfirst\n$');
+    assert.deepEqual(await typed('ls -l'), ['echo first', 'first'], 'another command waits');
+    await run('echo typed', '\ntyped\n$');
+    // Nothing on the screen says where the prompt ends: named by its whole line, never by nothing.
+    assert.deepEqual(await typed('echo typed'), ['$ echo typed', 'typed'], 'the same one waits');
+
+    // Run by ah, as Send to terminal does: one that printed something, and one that didn't.
+    for (const [command, ends, output] of [['echo sent', '\nsent\n$', 'sent'], ['true', '\n$ true\n$', '']]) {
+      assert.equal((await http(ah, 'POST', route, { cookie, body: { command } })).status, 200);
+      await until(() => capture().endsWith(ends), 5000, `${command} ran`);
+      assert.deepEqual(await typed(command), [command, output], `${command} waits again`);
+      assert.deepEqual(await typed('ls -l'), [command, output], 'another waits');
+    }
+  } finally { viewer?.terminate(); await cleanup(ah); }
+});
+
 test('a command that fills its row to the last column reads back apart from its output', { timeout: 60_000 }, async () => {
   const ah = await startAh();
   try {
