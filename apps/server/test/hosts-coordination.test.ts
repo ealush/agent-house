@@ -2,8 +2,10 @@
 // a Chief on either machine and its workers on both, through each session's own `ah` and tools.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { http, until } from './helpers.ts';
-import { ahAs, identityOf, startHouse, state, tool, windowOf, type House } from './hosts-bed.ts';
+import { ahAs, ahCli, identityOf, startHouse, state, tool, windowOf, type House } from './hosts-bed.ts';
 
 const up = (house: House, uid: string) => until(async () => { const w = await windowOf(house.hub, uid); return w?.harnessId && w; }, 20_000, `${uid} up`);
 const feedOf = async (house: House, uid: string) => (await http(house.hub, 'GET', `/api/sessions/${uid}/feed`)).body;
@@ -191,6 +193,35 @@ test('no session uses a shell on another machine, the hub’s included', async (
     }
     // Yours to do.
     assert.equal((await http(hub, 'POST', `/api/sessions/${there}/send`, { body: { text: 'true' } })).status, 200);
+  } finally {
+    await house.close();
+  }
+});
+
+test('`ah space chief --on` starts an agent that machine has, not one of this one', async () => {
+  const house = await startHouse();
+  try {
+    const { hub } = house;
+    for (const gone of ['claude', 'codex']) rmSync(join(hub.dir, 'bin', gone));
+    rmSync(join(house.farBin, 'claude'));
+    await house.restartFar();
+    await until(async () => (await http(hub, 'GET', '/api/hosts')).json().hosts.some((h: any) => h.online && h.agents.some((a: any) => a.id === 'claude' && !a.available)), 10_000, 'what the far host has');
+    await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+    const chief = (...more: string[]) => ahCli(hub, ['space', 'chief', 'Alpha', '--on', 'far', '--cwd', house.farProject, ...more]);
+
+    const absent = await chief('--agent', 'claude');
+    assert.equal(absent.code, 1, absent.out);
+    assert.match(absent.err, /far has no agent called claude \(it has codex\)/);
+    const r = await chief('--json', '--request-id', 'the-chief-of-alpha');
+    assert.equal(r.code, 0, r.err);
+    const { uid, preset } = JSON.parse(r.out);
+    assert.equal(preset, 'codex');
+    const brief = await until(async () => { const f = await feedOf(house, uid); return f.includes('Chief of Staff') && f; }, 20_000, 'its brief there');
+    // Asked again by its id: the same one, not briefed twice.
+    const again = await chief('--json', '--request-id', 'the-chief-of-alpha');
+    assert.deepEqual([again.code, JSON.parse(again.out).uid], [0, uid], again.err);
+    const turns = (feed: string) => JSON.parse(feed).entries.filter((e: any) => e.role === 'user').length;
+    assert.equal(turns(await feedOf(house, uid)), turns(brief));
   } finally {
     await house.close();
   }

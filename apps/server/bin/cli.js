@@ -2331,7 +2331,9 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return;
       }
       if (sub === 'chief') {
-        const spaceName = args.shift() || fail('usage: ah space chief <space> [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--json]');
+        const requestId = requestIdOf(args);
+        const asked = [...args];
+        const spaceName = args.shift() || fail('usage: ah space chief <space> [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--request-id ID] [--json]');
         const placed = await hostFor(opt(args, '--on', undefined));
         const cwdOn = opt(args, '--cwd', undefined);
         const agent = opt(args, '--agent', undefined);
@@ -2344,27 +2346,31 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const [spacesOut, st] = await Promise.all([call('GET', '/api/spaces'), call('GET', '/api/state')]);
         const sp = (spacesOut.spaces ?? []).find((s) => s.name === spaceName);
         if (!sp) fail(`no Space called "${spaceName}"`);
-        const preset = agent
-          ? (st.presets ?? []).find((p) => p.id === agent)
-          : (st.presets ?? []).find((p) => p.available && p.command && p.id !== 'shell');
-        if (!preset || !preset.command || preset.id === 'shell') {
+        // The agents of the machine it starts on. The ah that answers lists its own with the state.
+        const there = placed && placed.kind !== 'local' ? placed : null;
+        const agents = there ? there.agents.filter((a) => a.available && a.id !== 'shell') : (st.presets ?? []).filter((p) => p.command && p.id !== 'shell');
+        const preset = agent ? agents.find((p) => p.id === agent) : agents.find((p) => p.available);
+        if (there && !preset) fail(`${there.name} has no agent ${agent ? `called ${agent}` : 'a Chief of Staff could run on'} (it has ${agents.map((a) => a.id).join(', ') || 'none'})`);
+        if (!preset) {
           fail('no agent preset available for Chief of Staff (refusing to launch a plain shell; pass --agent <id>)');
         }
         const presetId = preset.id;
         if (placed && !cwdOn) fail(`--on ${placed.name} needs --cwd: a folder on that host${placed.roots.length ? ` (${placed.roots.join(', ')})` : ''}`);
         const cwd = placed ? cwdOn : sp.path ? expandOnHost(sp.path, st.home) : st.home;
         const spaceWins = (st.windows ?? []).filter((w) => w.space === sp.name);
-        const created = await call('POST', '/api/windows', {
+        const again = shellLine(['ah', 'space', 'chief', ...(targetHost ? ['--host', targetHost] : []), ...asked, ...(agent ? [] : ['--agent', presetId]), '--request-id', requestId]);
+        const created = await startSession({
           preset: presetId,
           cwd,
-          ...(placed ? { placement: { hostId: placed.id }, requestId: randomUUID() } : {}),
+          requestId,
+          ...(placed ? { placement: { hostId: placed.id } } : {}),
           label,
           worktree: false,
           space: sp.name,
           ...(mode ? { mode } : {}),
           ...(model ? { model } : {}),
           supervision: { role: 'chief', ...(!globalScope ? { space: sp.name } : {}) },
-        });
+        }, again);
         const adopted = [];
         const adoptFailed = [];
         if (adopt) {
@@ -2393,8 +2399,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
             customInstructions: customPrompt,
           });
         }
-        await call('POST', `/api/sessions/${encodeURIComponent(created.uid)}/send`, { text: brief, enter: true });
-        if (json) return console.log(JSON.stringify({ ...created, space: sp.name, preset: presetId, adopted, adoptFailed }, null, 2));
+        await sayFirst(created.uid, requestId, 'brief', brief, again);
+        if (json) return console.log(JSON.stringify({ ...created, requestId, space: sp.name, preset: presetId, adopted, adoptFailed }, null, 2));
         console.log(`${created.uid} ${created.id}  Chief of Staff for "${sp.name}" (${presetId})${adopted.length ? `  adopted ${adopted.length}` : ''}${adoptFailed.length ? `  (${adoptFailed.length} failed to adopt)` : ''}`);
         return;
       }
