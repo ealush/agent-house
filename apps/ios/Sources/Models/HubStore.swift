@@ -340,6 +340,11 @@ final class HubStore {
         guard let machine else { return .here }
         return MachineReach(machine, on: state(host: host) ?? (host == nil || host == hostname ? shownState : nil))
     }
+    /// For a session by its uid (or history ref) there: `host` nil is this one, else a peer.
+    func reach(session ref: String, host: String?) -> MachineReach {
+        let key = host.map { "\($0)/\(ref)" } ?? ref
+        return reach(row(key).map(\.dto.host) ?? history.first { $0.id == key }?.dto.host, host: host)
+    }
     func reach(_ row: SessionRow) -> MachineReach { reach(row.dto.host, host: row.isLocal ? nil : row.host) }
     func reach(_ item: HistoryRow) -> MachineReach { reach(item.dto.host, host: item.isLocal ? nil : item.host) }
     /// What the Inbox's menu offers (docs/spec/17-spaces.md SPC-6): a `spaces` 3 host's Spaces

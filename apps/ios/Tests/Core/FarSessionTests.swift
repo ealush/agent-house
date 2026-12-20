@@ -37,6 +37,11 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
     var lines: [String] { lock.withLock { asked } }
     /// Uploads that are refused, by the machine they're for.
     var refused: Set<String> = []
+    /// What's on each machine ("-" the host itself); nil: whatever is asked for.
+    var files: [String: Set<String>]?
+    /// Machines that don't answer about their files.
+    var away: Set<String> = []
+    var draft: String?
 
     private func take(_ request: URLRequest) -> (path: String, query: [String: String]) {
         let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -58,15 +63,18 @@ private final class FileHouse: HTTPTransport, @unchecked Sendable {
         case "/api/worktrees": return answer(request, 200, "[]")
         case "/api/prompts": return answer(request, 200, "[]")
         case let p where p.hasSuffix("/send"): return answer(request, 200, #"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#)
-        case let p where p.hasSuffix("/draft"): return answer(request, 200, #"{"draft":null}"#)
+        case let p where p.hasSuffix("/draft"): 
+            guard let draft, request.httpMethod == "GET" else { return answer(request, 200, #"{"draft":null}"#) }
+            return answer(request, 200, #"{"draft":{"text":"\#(draft)","device":"iPhone","client":"other","at":1}}"#)
         default: return answer(request, 404, #"{"error":"not found"}"#)
         }
     }
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) { try await data(for: request) }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
-        _ = take(request)
-        let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        return (ok, AsyncThrowingStream { $0.yield(Data("abc".utf8)); $0.finish() })
+        let (_, query) = take(request), machine = query["host"] ?? "-"
+        let status = away.contains(machine) ? 503 : files.map { $0[machine]?.contains(query["path"] ?? "") == true } ?? true ? 200 : 404
+        let ok = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        return (ok, AsyncThrowingStream { $0.yield(Data((status == 200 ? "abc" : #"{"error":"no"}"#).utf8)); $0.finish() })
     }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
@@ -256,6 +264,80 @@ private func box(_ house: FileHouse) -> ComposerModel {
     // The session's row comes and says the same machine: nothing goes up twice.
     #expect(!session.place(on: "h-mac"))
     #expect(session.attachments.first?.path == "/h-mac/.cache/ah/uploads/a.txt" && house.lines.count == 1)
+}
+
+/// A draft with a picture, as the host keeps it: where the picture is, in the words.
+private let drawn = "/h-mac/.cache/ah/uploads/2026-12-01T10-00-00-000Z-shot.png"
+
+@MainActor
+@Test func aDraftOpenedBeforeItsSessionsRowKeepsItsFiles() async throws {
+    let house = FileHouse(), box = box(house)
+    house.files = ["h-mac": [drawn]]
+    house.draft = "Look at \(drawn) please"
+    box.houseMachines = { [nil, "h-mac", "h-nas"] }
+    await box.open()
+    #expect(box.attachments.first?.path == drawn)
+    await box.attach(name: "b.txt", data: Data("abc".utf8), image: false)
+    house.files?["-"] = ["/box/.cache/ah/uploads/b.txt"]
+    // The row comes: its session is on mac, and so is the draft's picture. What was attached meanwhile isn't.
+    #expect(!box.place(on: "h-mac"))
+    try await settle { box.attachments.count == 2 && box.attachments.allSatisfy { $0.path?.hasPrefix("/h-mac/") == true } && box.attachments.first?.unplaced == false }
+    #expect(box.attachments.map(\.path) == [drawn, "/h-mac/.cache/ah/uploads/b.txt"])
+    #expect(box.takeEvents().isEmpty)
+    #expect(box.draftText.contains("Look at \(drawn)") && !house.lines.contains { $0.contains("GET /api/fs/file - \(drawn)") }, "never taken for the host's")
+}
+
+@MainActor
+@Test func aDraftsFilesOnTheMachineItsSessionLeftAreFoundThere() async throws {
+    let house = FileHouse(), box = box(house)
+    house.files = ["h-mac": [drawn]]
+    house.draft = "Look at \(drawn) please"
+    box.houseMachines = { [nil, "h-mac", "h-nas"] }
+    _ = box.place(on: "h-nas")
+    await box.open()
+    try await settle { box.attachments.first?.path?.hasPrefix("/h-nas/") == true }
+    #expect(box.attachments.first?.path?.hasPrefix("/h-nas/") == true, "moved with nobody's box open to bring them: copied from where they are")
+    // Moved again, with the box open: from there, as ever.
+    let path = try #require(box.attachments.first?.path)
+    house.files?["h-nas"] = [path]
+    _ = box.place(on: nil)
+    try await settle { box.attachments.first?.path?.hasPrefix("/box/") == true }
+    #expect(box.attachments.first?.path?.hasPrefix("/box/") == true && box.takeEvents().isEmpty)
+}
+
+@MainActor
+@Test func aDraftsFileThatCantBeFoundStaysAsWritten() async throws {
+    for away in [[], ["h-nas"]] as [Set<String>] {
+        let house = FileHouse(), box = box(house)
+        house.files = away.isEmpty ? [:] : ["h-mac": [drawn]]
+        house.away = away
+        house.draft = "Look at \(drawn) please"
+        box.houseMachines = { [nil, "h-mac", "h-nas"] }
+        _ = box.place(on: "h-nas")
+        await box.open()
+        let asked = away.isEmpty ? 3 : 1
+        try await settle { house.lines.count { $0.contains("/api/fs/file") } >= asked }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(box.attachments.first?.path == drawn && box.takeEvents().isEmpty)
+        #expect(house.lines.count { $0.contains("/api/fs/file") } == asked, "nothing is guessed while its machine is away")
+        #expect(!house.lines.contains { $0.contains("/api/upload") })
+    }
+    // With only the host there's nowhere else to look, and nothing is asked.
+    let house = FileHouse(), box = box(house)
+    house.draft = "Look at \(drawn) please"
+    _ = box.place(on: nil)
+    await box.open()
+    #expect(box.attachments.first?.path == drawn && !house.lines.contains { $0.contains("/api/fs/file") })
+}
+
+@MainActor
+@Test func whatASessionByUidCanTakeIsByItsMachine() throws {
+    let older = try hub(5), hub = try hub(6)
+    #expect(hub.reach(session: "far", host: nil).machine?.id == "h-mac" && hub.reach(session: "old-far", host: nil).machine?.id == "h-mac")
+    #expect(hub.reach(session: "here", host: nil) == .here && hub.reach(session: "gone", host: nil) == .here)
+    #expect(!older.reach(session: "far", host: nil).files)
+    #expect(session("far", hub).composer.houseMachines() == [nil, "h-mac", "h-nas"])
+    #expect(session("far", older).composer.houseMachines().isEmpty, "a host that carries no files")
 }
 
 @MainActor

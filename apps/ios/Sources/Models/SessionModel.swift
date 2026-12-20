@@ -116,6 +116,10 @@ final class SessionModel: Identifiable {
         // right after it started would have stayed there.
         chosenSurface = surface
         composer.mentionLookup = mentionLookup
+        composer.houseMachines = { [weak hub] in
+            guard let hub, let machines = Machines(stateHost == nil ? hub.shownState : hub.state(host: stateHost)), machines.files else { return [] }
+            return [nil] + machines.joined.map(\.id)
+        }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []

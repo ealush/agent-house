@@ -555,6 +555,20 @@ struct APIClient: Sendable {
             throw APIError.wrap(error)
         }
     }
+    /// Whether there's a file at `path`, without fetching it.
+    func hasFile(_ path: String) async throws -> Bool {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            _ = try await download(path, to: file, atMost: 0)
+            return true
+        } catch let error as APIError {
+            switch error {
+            case .notFound, .forbidden: return false
+            default: throw error
+            }
+        }
+    }
     /// An uploaded file, copied here from where `from` reads it: a message's files go to the
     /// machine its agent reads them on. Through this device, a file at a time, never in memory.
     func copyUpload(_ path: String, name: String, from: APIClient, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> String {

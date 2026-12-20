@@ -495,6 +495,9 @@ final class ComposerModel {
         /// Its name in the text ("@<token>"), a chip where it was put; none for one that goes
         /// in front of the message (one sent back by a host as only its path).
         var token: String? = nil
+        /// It came as a path in words (a draft's, an earlier message's), which don't say whose:
+        /// looked for before it's copied anywhere (`locate`).
+        var unplaced = false
     }
 
     /// A compact pillbox chip held above the composer's text box so quoted messages, reused
@@ -602,6 +605,11 @@ final class ComposerModel {
     private let api: APIClient
     /// The joined machine its session is on, by id: where what's attached goes; nil: the host itself.
     private(set) var machine: String?
+    /// It has been told which (`place`): until then `machine` is only what it starts as.
+    private var placed = false
+    /// The House's machines whose files can be read here, the host itself (nil) first; none
+    /// where there's only the host.
+    @ObservationIgnored var houseMachines: @MainActor () -> [String?] = { [] }
     let outbox: Outbox
     let key: String
     let uid: String
@@ -675,8 +683,9 @@ final class ComposerModel {
         let (placed, rest) = Uploads.place(draft, taken: Set(kept.compactMap(\.token)))
         attachments = kept + placed.map { p in
             nextAttachment += 1
-            return Attachment(id: nextAttachment, name: p.upload.name, image: p.upload.image, path: p.upload.path, token: p.token)
+            return Attachment(id: nextAttachment, name: p.upload.name, image: p.upload.image, path: p.upload.path, token: p.token, unplaced: true)
         }
+        locate()
         let (chips, words) = Self.chips(drafts.pulledParts, in: rest)
         snippets = chips.map { part in
             nextSnippet += 1
@@ -984,10 +993,11 @@ final class ComposerModel {
         text = rest
         for placed in uploads {
             nextAttachment += 1
-            let file = Attachment(id: nextAttachment, name: placed.upload.name, image: placed.upload.image, path: placed.upload.path, token: placed.token)
+            let file = Attachment(id: nextAttachment, name: placed.upload.name, image: placed.upload.image, path: placed.upload.path, token: placed.token, unplaced: !fromHost)
             attachments.append(file)
             if fromHost, machine != nil { copy(file, from: api.on(nil)) }
         }
+        locate()
     }
 
     /// Adds a quoted message, reused prompt, or large pasted block as a compact editable pillbox
@@ -1186,18 +1196,49 @@ final class ComposerModel {
     /// attached is on the machine it was on, where the agent can't read it, so each file goes
     /// again, copied from there; with `takesFiles` false nothing can, and it's all let go.
     /// Says whether it was.
+    ///
+    /// Told for the first time, a box that opened before its session's row came hasn't moved: a
+    /// draft's files are where the draft says, and only what was attached meanwhile went to the host.
     @discardableResult
     func place(on next: String?, takesFiles: Bool = true) -> Bool {
+        let first = !placed, from = api.on(machine)
+        placed = true
+        defer { locate() }
         guard next != machine else { return false }
-        let from = api.on(machine)
         machine = next
-        guard !attachments.isEmpty else { return false }
+        let moving = attachments.filter { !(first && $0.unplaced) }
+        guard !moving.isEmpty else { return false }
         guard takesFiles else {
-            for file in attachments { removeAttachment(file.id) }
+            for file in moving { removeAttachment(file.id) }
             return true
         }
-        for file in attachments { copy(file, from: from) }
+        for file in moving where !file.unplaced { copy(file, from: from) }
         return false
+    }
+
+    /// Finds the files whose machine isn't known: this box's, as a rule. One that's on another
+    /// (its session moved with the draft unopened, or it's an earlier message's) is copied from
+    /// there; one that's nowhere, or can't be asked about now, stays as it's written.
+    private func locate() {
+        guard placed else { return }
+        let others = houseMachines().filter { $0 != machine }
+        guard !others.isEmpty else { return }
+        for file in attachments where file.unplaced {
+            guard let path = file.path else { continue }
+            Task { [weak self, api, machine] in
+                for place in [machine] + others {
+                    let there = api.on(place)
+                    let found = try? await there.hasFile(path)
+                    if found == nil, place == machine { return }
+                    guard found == true else { continue }
+                    // Unless it went, or the box moved, meanwhile.
+                    guard let self, self.machine == machine, let i = self.attachments.firstIndex(where: { $0.id == file.id && $0.unplaced && $0.path == path }) else { return }
+                    self.attachments[i].unplaced = false
+                    if place != machine { self.copy(self.attachments[i], from: there) }
+                    return
+                }
+            }
+        }
     }
 
     private func copy(_ file: Attachment, from: APIClient) {
@@ -1270,10 +1311,11 @@ final class ComposerModel {
     /// where its chip is in the words that come with it. The other box is left empty.
     func adopt(attachmentsOf other: ComposerModel) {
         machine = other.machine
+        placed = true
         for file in other.attachments {
             nextAttachment += 1
             let id = nextAttachment
-            attachments.append(Attachment(id: id, name: file.name, image: file.image, path: file.path, thumbnail: file.thumbnail, upload: file.upload, token: file.token))
+            attachments.append(Attachment(id: id, name: file.name, image: file.image, path: file.path, thumbnail: file.thumbnail, upload: file.upload, token: file.token, unplaced: file.unplaced))
             guard file.path == nil, let running = other.uploads[file.id] else { continue }
             uploads[id] = Task { [weak self] in
                 defer { if let self, self.attachments.first(where: { $0.id == id })?.upload ?? file.upload == file.upload { self.uploads[id] = nil } }
