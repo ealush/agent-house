@@ -201,8 +201,8 @@ export class Scheduler {
   private fleetBusy = new Map<string, number>();
   /**
    * For `idle` triggers, `${jobId}:${uid}` → the last of what it said that's old news: told, or
-   * said before it was watched (`since`). Not what it had said when first seen working: a quick
-   * answer is given before that.
+   * said before it was watched (`since`, in seconds). Not what it had said when first seen
+   * working: a quick answer is given before that.
    */
   private heard = new Map<string, { said: string | null; since: number }>();
   /** Last waiting episode fired per `${jobId}:${uid}`, so one prompt never triggers twice. */
@@ -819,7 +819,7 @@ export class Scheduler {
         if (!h) {
           if (this.heard.size > 5000) this.heard.clear();
           this.heard.set(k, (h = { said: since ? saidOf(w) : null, since }));
-        } else if (h.said === null && w.reply && w.reply.at < h.since) h.said = saidOf(w);
+        } else if (w.reply && w.reply.at < h.since * 1000) h.said = saidOf(w);
         return h;
       };
       const saidNothing = (w: WindowView): boolean => {
@@ -889,9 +889,14 @@ export class Scheduler {
         } else if (trig.on === 'idle') {
           for (const w of windows) {
             if (excluded.has(w.uid)) continue;
-            listen(w);
-            if (!matchesScope(w.uid, w)) continue;
             const bk = `${job.id}:${w.uid}`;
+            if (!matchesScope(w.uid, w)) {
+              // Watched from when it's in scope: what it says before that is old news then.
+              this.heard.delete(bk);
+              this.fleetBusy.delete(bk);
+              continue;
+            }
+            listen(w);
             const busy = this.fleetBusy.get(bk);
             if (w.status === 'busy' || w.status === 'waiting') {
               if (!busy) this.fleetBusy.set(bk, t);

@@ -444,16 +444,17 @@ test('scheduler: a turn too quick to be seen at work is told when its background
           b.sessions.get('worker')!.status = 'idle';
           await pass(4);
         };
-        const at = () => Math.floor(Date.now() / 1000);
         await pass(2);
         // What it said before anyone watched, read only now: old news, and a quiet wake adds none.
-        reply = { role: 'assistant', text: 'From yesterday', at: at() - 86_400 };
+        reply = { role: 'assistant', text: 'From last week', at: Date.now() - 7 * 86_400_000 };
+        await pass();
+        reply = { role: 'assistant', text: 'From yesterday', at: Date.now() - 86_400_000 };
         await pass();
         await wake();
         assert.deepEqual(told(), [], `${uid}: an old reply`);
         // A whole turn between two passes; the next thing seen is its background task at work.
         t.mock.timers.setTime(Date.now() + 5000);
-        reply = { role: 'assistant', text: 'Got it', at: at() };
+        reply = { role: 'assistant', text: 'Got it', at: Date.now() };
         if (seen === 'settled with it') await pass(2);
         await wake();
         assert.deepEqual(told(), ['Got it'], `${uid}, ${seen}`);
@@ -461,6 +462,62 @@ test('scheduler: a turn too quick to be seen at work is told when its background
         assert.deepEqual(told(), ['Got it'], `${uid}, ${seen}: once`);
       }
     }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test("scheduler: what a session said before it was its Chief's is old news; what it says after is told", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T08:00:00Z') });
+  try {
+    const b = await bed();
+    b.sessions.set('manager', { uid: 'manager', status: 'idle', queue: [], transcript: [] });
+    b.sessions.set('worker', { uid: 'worker', status: 'idle', queue: [], transcript: [] });
+    let managedBy: string | null = null;
+    let reply: WindowView['reply'] = null;
+    const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, feed: 'claude', reply, supervision: managedBy ? { managedBy } : undefined } : w) as WindowView);
+    const told = () => b.sent.filter((s) => s.uid === 'manager').map((s) => s.text);
+    await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid: '*', managedBy: 'manager', on: 'idle', repeat: true }, createdBy: 't' });
+    const pass = async (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        await b.sched.tick(windows());
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+    const wake = async () => {
+      b.sessions.get('worker')!.status = 'busy';
+      await pass();
+      t.mock.timers.setTime(Date.now() + 3000);
+      b.sessions.get('worker')!.status = 'idle';
+      await pass(4);
+    };
+    const says = (text: string) => {
+      t.mock.timers.setTime(Date.now() + 5000);
+      reply = { role: 'assistant', text, at: Date.now() };
+    };
+    says('Before the Chief');
+    await pass(2);
+    says('Still nobody to tell');
+    await pass(2);
+    t.mock.timers.setTime(Date.now() + 5000);
+    managedBy = 'manager';
+    await pass(2);
+    await wake();
+    assert.deepEqual(told(), [], 'taken on, then woken with nothing said');
+    says('For the Chief');
+    await wake();
+    assert.deepEqual(told(), ['For the Chief']);
+    // Let go of while it works, and taken back once that's over.
+    b.sessions.get('worker')!.status = 'busy';
+    await pass();
+    managedBy = null;
+    says('To somebody else');
+    b.sessions.get('worker')!.status = 'idle';
+    await pass(2);
+    managedBy = 'manager';
+    await pass(2);
+    await wake();
+    assert.deepEqual(told(), ['For the Chief'], 'what it said meanwhile');
   } finally {
     t.mock.timers.reset();
   }
@@ -493,7 +550,7 @@ test('scheduler: a turn that ends on the reply it started with (a background wak
           await new Promise((r) => setTimeout(r, 5));
         }
       };
-      const at = Math.floor(Date.now() / 1000);
+      const at = Date.now();
       await turn({ role: 'assistant', text: 'Opened #380; watching its checks.', at });
       assert.deepEqual(b.sent.filter((s) => s.uid === 'manager').map((s) => s.text), ['Finished. Latest reply: Opened #380; watching its checks.']);
       // Its background task wakes it twice; it works and settles with nothing new said.
@@ -502,8 +559,8 @@ test('scheduler: a turn that ends on the reply it started with (a background wak
       assert.equal(b.sent.filter((s) => s.uid === 'manager').length, 1, `${uid}: one event for one reply`);
       assert.equal((await b.sched.get(watch.id)).runs.length, 1, `${uid}: no run recorded for a wake`);
       // It says something: news again, even in the same words at a later time.
-      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 20 });
-      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 40 });
+      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 20_000 });
+      await turn({ role: 'assistant', text: 'Checks are green.', at: at + 40_000 });
       assert.deepEqual(b.sent.filter((s) => s.uid === 'manager').map((s) => s.text).slice(1), ['Finished. Latest reply: Checks are green.', 'Finished. Latest reply: Checks are green.']);
       // What it said unknown (no transcript read): every turn end is still reported.
       await turn(null);
