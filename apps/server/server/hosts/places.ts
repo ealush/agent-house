@@ -3,7 +3,9 @@
 // names its host itself. A project is one folder here and maybe another there: its repository
 // says it's the same (git.ts, projectId), else its path as shown ("~/code/app") does. Its folder's
 // name never does: two clients' "app" are two projects.
+import { existsSync } from 'node:fs';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
+import { expandHome } from '../config.ts';
 import { canonicalProjectDir } from '../sessions.ts';
 
 const KEY = 'hosts.places';
@@ -57,11 +59,13 @@ export class Places {
   async of(cwd: string, self: string, known: (hostId: string) => boolean): Promise<{ last: string | null; folders: Record<string, string> }> {
     const at = project(cwd);
     const all = (await this.load()).filter((p) => known(p.hostId));
-    // Which project is asked about: the folder here says so, else the ones it was used as elsewhere.
+    // Which project is asked about: the folder here says so. With none here, it's the one the
+    // machines that have it say, if they say the same; a folder here that can't say is only itself.
     const here = await this.tell(self, at).catch(() => null);
-    const asked = new Set(here ? [here] : all.filter((p) => p.cwd === at && p.project).map((p) => p.project));
+    const said = here || existsSync(expandHome(at)) ? [here] : [...new Set(all.filter((p) => p.cwd === at && p.project).map((p) => p.project))];
+    const asked = said.length === 1 ? said[0] : null;
     // Two that both say which they are, are the same one or not; else only their path can say.
-    const same = all.filter((p) => (p.project && asked.size ? asked.has(p.project) : p.cwd === at));
+    const same = all.filter((p) => (p.project && asked ? p.project === asked : p.cwd === at));
     const folders: Record<string, string> = {};
     for (const p of same) folders[p.hostId] ??= p.cwd;
     return { last: same[0]?.hostId ?? null, folders };
