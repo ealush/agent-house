@@ -252,9 +252,10 @@ const review = new ReviewService(getDb(), sidechat, {
     // Those on other machines: their folders aren't here, so they're known by what their checkouts are clones of.
     const far = new Map((await core.published()).windows.filter((w) => w.host).map((w) => [w.uid, w]));
     for (const r of core.registry.everywhere()) {
-      if (core.registry.isLocal(r)) continue;
+      // A shell there is never sent to: what a review sends, a session can ask for.
+      if (core.registry.isLocal(r) || r.harness === 'shell') continue;
       const w = far.get(r.id);
-      if (!w && (!r.harnessId || r.harness === 'shell')) continue;
+      if (!w && !r.harnessId) continue;
       const harnessId = w?.harnessId ?? r.harnessId;
       out.push({ uid: r.id, key: sidechat.chatKey(w?.agent ?? r.harness, harnessId ?? null, r.id), title: w?.title || r.title || r.harness, agent: w?.agent ?? r.harness, status: w?.status ?? 'ended', cwd: '', remotes: () => elsewhere.githubNames(r.id), branch: w?.branch ?? null, live: !!w, startedAt: r.createdAt });
     }
