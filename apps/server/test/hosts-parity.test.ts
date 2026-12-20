@@ -9,7 +9,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
-import { ahAs, identityOf, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
+import { ahAs, hostNamed, identityOf, QUICK_PING_MS, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
 
@@ -678,6 +678,55 @@ test('scheduled work starts on another machine, is heard there, and is told when
     assert.equal((await bad({ preset: 'shell' })).code, 'invalid_launch');
     assert.equal((await bad({ mode: 'whatever' })).code, 'dangerous_mode', 'a mode nobody here knows is taken for one that asks nothing');
     assert.ok(far.port);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a scheduled start and a scheduled message whose answers are lost happen once, retries or not', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { farId, farProject, wire } = house;
+    const online = (want: boolean) => until(async () => (await hostNamed(house.hub, 'far')).online === want, 20_000, want ? 'back' : 'away');
+    const add = async (name: string, action: Record<string, unknown>) => { const r = await http(house.hub, 'POST', '/api/jobs', { body: { name, action, trigger: { kind: 'manual' }, policy: { retries: 3, backoffSeconds: 0 } } }); assert.ok(r.status < 300, r.body); return (r.json().job ?? r.json()).id as string; };
+    const job = async (id: string) => (await http(house.hub, 'GET', `/api/jobs/${id}`)).json() as { runs: any[] };
+    const unsure = (id: string) => until(async () => { const [r] = (await job(id)).runs; return r?.delivery.unsureAt !== undefined && r; }, 20_000, 'not known');
+    const over = (id: string) => until(async () => { const { runs } = await job(id); return ['succeeded', 'failed', 'uncertain'].includes(runs[0].state) && runs; }, 40_000, 'over');
+    const there = async () => (await started(house.far)).filter((w: any) => w.agent);
+
+    // It starts there, and the hub never hears so.
+    const launch = await add('Lost start', { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the walruses', hostId: farId });
+    wire.mute();
+    assert.equal((await http(house.hub, 'POST', `/api/jobs/${launch}/run`)).status < 300, true);
+    await until(async () => (await there()).length === 1, 20_000, 'started there');
+    const open = await unsure(launch);
+    assert.deepEqual([open.state, /won't start it again/.test(open.error)], ['running', true], JSON.stringify(open));
+    wire.cut();
+    await online(false);
+    // The hub stops too, before it's heard.
+    await house.restartHub();
+    wire.mend();
+    const runs = await over(launch);
+    assert.deepEqual([runs.length, runs[0].state, runs[0].error], [1, 'succeeded', null], JSON.stringify(runs));
+    assert.match(JSON.stringify(runs[0]), /Got: count the walruses/);
+    assert.deepEqual((await there()).map((w: any) => w.uid), [runs[0].sessionUid], 'one session');
+
+    // A message: typed there, and the hub never hears so.
+    const uid = runs[0].sessionUid as string;
+    const said = async () => (await http(house.far, 'GET', `/api/sessions/${uid}/feed`)).body.split('Got: one more walrus').length - 1;
+    await online(true);
+    // To one that's ended: it's started again for it, and the answer is lost meanwhile.
+    await http(house.hub, 'POST', `/api/sessions/${uid}/terminate`);
+    await until(async () => (await there()).length === 0, 20_000, 'ended');
+    const tell = await add('Lost message', { kind: 'send', target: uid, text: 'one more walrus' });
+    await http(house.hub, 'POST', `/api/jobs/${tell}/run`);
+    await until(() => house.far.tmux('list-windows', '-a').trim().split('\n').length > 1, 20_000, 'starting again');
+    wire.mute();
+    await unsure(tell);
+    wire.mend();
+    const told = await over(tell);
+    assert.deepEqual([told.length, told[0].state], [1, 'succeeded'], JSON.stringify(told));
+    assert.equal(await said(), 1, 'said once');
   } finally {
     await house.close();
   }

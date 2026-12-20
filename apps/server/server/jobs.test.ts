@@ -875,3 +875,52 @@ test('scheduler: excludeRoles prevents two-Chief wake loops and skips waking a C
   await settleCustom();
   assert.equal(b.sent.length, 0);
 });
+
+test('scheduler: a start another machine never answered for is asked about as the same run, never started as a new one', async () => {
+  const b = await bed();
+  const asked: string[] = [];
+  let say: 'lost' | 'away' | 'never' | 'started' = 'lost';
+  const error = (code: string) => Object.assign(new Error(`mac: ${code}`), { code });
+  const real = b.deps.launch;
+  b.deps.away = (uid) => b.sessions.has(uid);
+  b.deps.launch = async (o) => {
+    asked.push(o.id);
+    if (say === 'lost') throw error('launch_uncertain');
+    if (say === 'away') throw error('host_unavailable');
+    if (say === 'never') { b.sessions.delete(o.uid); throw error('host_unavailable'); }
+    return real(o);
+  };
+  const go = async (name: string) => (await b.sched.runNow((await b.sched.create({ name, action: { ...launchAction, hostId: 'mac' }, trigger: { kind: 'manual' }, policy: { retries: 1, backoffSeconds: 0 }, createdBy: 't' })).id)).id;
+  const later = async (id: string) => {
+    const d = JSON.parse((await b.db.jobRun.findUniqueOrThrow({ where: { id } })).deliveryJson);
+    await b.db.jobRun.update({ where: { id }, data: { deliveryJson: JSON.stringify({ ...d, unsureAt: 1 }) } });
+    await b.settle();
+  };
+  const run = await go('lost');
+  await b.settle();
+  assert.equal((await b.sched.run(run)).state, 'running');
+  say = 'away';
+  await later(run);
+  assert.equal((await b.sched.run(run)).error, 'mac: host_unavailable', 'still away: still not known');
+  say = 'started';
+  await later(run);
+  assert.deepEqual([(await b.sched.run(run)).state, (await b.sched.run(run)).error], ['succeeded', null]);
+  assert.deepEqual([new Set(asked).size, b.launched.length], [1, 1], 'one name throughout');
+
+  // Nobody ever says: yours to decide, not a new start.
+  say = 'lost';
+  asked.length = 0;
+  const silent = await go('silent');
+  await b.settle();
+  await b.db.jobRun.update({ where: { id: silent }, data: { startedAt: 1 } });
+  await later(silent);
+  assert.equal((await b.sched.run(silent)).state, 'uncertain');
+  assert.deepEqual([...new Set(asked)], [silent]);
+
+  // It says it never did: that's a failure like any other, and the next try is a new run.
+  asked.length = 0;
+  say = 'never';
+  await go('never');
+  await b.settle();
+  assert.equal(new Set(asked).size, 2);
+});

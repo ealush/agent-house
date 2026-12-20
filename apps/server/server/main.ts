@@ -370,8 +370,9 @@ const scheduler = new Scheduler(getDb(), {
     };
     if (there) {
       const body = { preset: o.preset, cwd, label: o.name, worktree: o.worktree === true, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.mode ? { mode: o.mode } : {}) };
-      // The run is the request: a retry finds out what became of it, and never starts it twice.
-      await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: fingerprint(body), actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
+      // The run is the request: asked again, it says what became of it and never starts it twice
+      // (even if the job was changed meanwhile, which is for its next run).
+      await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: `run:${o.id}`, actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
     } else await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
     await sessions.sendAs(o.uid, o.prompt, o.id);
   },
@@ -381,6 +382,10 @@ const scheduler = new Scheduler(getDb(), {
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
   checkLaunch: (id, sel, hostId) => checkJobLaunch(id, sel, hostId),
+  away: (uid) => {
+    const rec = core.registry.get(uid);
+    return !!rec && !core.registry.isLocal(rec);
+  },
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
