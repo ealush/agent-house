@@ -2,9 +2,16 @@
 // file, and a git world (a bare remote, a working clone to push from, a local clone to
 // review in). The service tests and the page's tests share it.
 import { execFileSync } from 'node:child_process';
+import { renameSync, writeFileSync } from 'node:fs';
 import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+/** The stand-in GitHub's state, written whole: others read it meanwhile, and one half written isn't JSON. */
+export function putState(file: string, state: unknown) {
+  writeFileSync(`${file}.part`, JSON.stringify(state));
+  renameSync(`${file}.part`, file);
+}
 
 // A stand-in `gh`: PR state lives in a JSON file, and merge/edit/ready
 // change it the way GitHub would. Every call is logged.
@@ -14,7 +21,7 @@ const file = process.env.AH_GH_STATE;
 const st = JSON.parse(fs.readFileSync(file, 'utf8'));
 const a = process.argv.slice(2);
 fs.appendFileSync(file + '.log', a.join(' ') + '\\n');
-const save = () => fs.writeFileSync(file, JSON.stringify(st));
+const save = () => { const part = file + '.' + process.pid; fs.writeFileSync(part, JSON.stringify(st)); fs.renameSync(part, file); };
 const out = (v) => process.stdout.write(JSON.stringify(v));
 const pr = (n) => st.prs.find((p) => p.number === Number(n));
 // GitHub's stacks: { number, base?, prs: [bottom…top] } in st.stacks.

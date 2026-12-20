@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, type Ah } from '../helpers.ts';
-import { pr, world } from '../reviewWorld.ts';
+import { pr, putState, world } from '../reviewWorld.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 export const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -112,7 +112,7 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
     gh: (fn) => {
       const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
       fn(st);
-      writeFileSync(w.stateFile, JSON.stringify(st));
+      putState(w.stateFile, st);
     },
     push: async (n, file, text) => {
       const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
@@ -120,7 +120,7 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
       w.g('checkout', '-q', p.headRefName);
       await w.commit(file, text, `change ${file}`);
       p.headRefOid = w.publish(p.headRefName, n);
-      writeFileSync(w.stateFile, JSON.stringify(st));
+      putState(w.stateFile, st);
       const synced = await http(ah, 'POST', `/api/review/stacks/${made.json().id}/sync`);
       if (synced.status !== 200) throw new Error(`sync: ${synced.status} ${synced.body}`);
     },

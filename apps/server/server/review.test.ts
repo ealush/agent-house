@@ -12,7 +12,7 @@ import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { clipWords as clipText, EVIDENCE_MAX, parseVerdict, runReviewTool } from './review/reviewer.ts';
 import { reviewApi } from './review/api.ts';
 import { ghRetry, isRead } from './review/gh.ts';
-import { pr, withGh, world } from '../test/reviewWorld.ts';
+import { pr, putState, withGh, world } from '../test/reviewWorld.ts';
 
 async function withFetch(reply: (body: { messages: { role: string; content: string }[]; tools?: unknown[] }) => unknown, fn: () => Promise<void>) {
   const real = globalThis.fetch;
@@ -79,7 +79,7 @@ async function setup() {
   const setState = async (fn: (s: typeof state) => void) => {
     const cur = JSON.parse(await readFile(w.stateFile, 'utf8'));
     fn(cur);
-    await writeFile(w.stateFile, JSON.stringify(cur));
+    putState(w.stateFile, cur);
   };
   return { w, svc, db: getDb(dbPath), chat, sessions, sent, failSend, alerts, transcripts, launched, setState, heads: { h1, h2, h3, h4 } };
 }
