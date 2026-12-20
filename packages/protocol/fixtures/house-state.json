@@ -1,0 +1,463 @@
+{
+  "api": 28,
+  "hostname": "host",
+  "hosts": [
+    {
+      "name": "host",
+      "self": true,
+      "online": true
+    }
+  ],
+  "home": "/home/me/ah-host/home",
+  "defaultSession": "it",
+  "sessions": [
+    "_harness"
+  ],
+  "windows": [
+    {
+      "id": "@0",
+      "session": "_harness",
+      "index": 0,
+      "name": "bash",
+      "title": "bash",
+      "uid": "a9b2a5d1",
+      "agent": null,
+      "harnessId": null,
+      "model": null,
+      "statusSource": "activity",
+      "command": "bash",
+      "cwd": "/repo/apps/server",
+      "project": "agent-house",
+      "projectPath": "/home/me/code/agent-house",
+      "branch": "ah/one-house-contract",
+      "worktree": true,
+      "status": "idle",
+      "detail": null,
+      "limit": null,
+      "limitResetsAt": null,
+      "ask": null,
+      "answerable": false,
+      "askId": null,
+      "viewers": 0,
+      "devices": [],
+      "activity": 1797797045,
+      "createdAt": 1797797046,
+      "panes": 1,
+      "pinned": false,
+      "queued": 0,
+      "unsent": 0,
+      "delivering": null,
+      "queueHeld": null,
+      "order": null,
+      "launch": null,
+      "launchModel": null,
+      "launchEffort": null,
+      "launchMode": null,
+      "feed": null,
+      "fork": null,
+      "continued": null,
+      "contentAt": 1797797045,
+      "terminal": null,
+      "reply": null,
+      "draft": null,
+      "scm": {
+        "dirty": 23,
+        "pull": null
+      }
+    },
+    {
+      "index": 0,
+      "panes": 1,
+      "viewers": 0,
+      "devices": [],
+      "queued": 0,
+      "unsent": 0,
+      "worktree": true,
+      "answerable": false,
+      "pinned": false,
+      "statusSource": "activity",
+      "projectPath": "/home/me/code/agent-house",
+      "id": "@1000000001",
+      "uid": "a08de06d",
+      "title": "bash",
+      "name": "bash",
+      "cwd": "/repo/apps/server",
+      "project": "agent-house",
+      "session": "_harness",
+      "command": "bash",
+      "createdAt": 1797797047,
+      "activity": 1797797046,
+      "status": "idle",
+      "agent": null,
+      "harnessId": null,
+      "model": null,
+      "branch": "ah/one-house-contract",
+      "detail": null,
+      "limit": null,
+      "limitResetsAt": null,
+      "ask": null,
+      "askId": null,
+      "delivering": null,
+      "queueHeld": null,
+      "launch": null,
+      "launchModel": null,
+      "launchEffort": null,
+      "launchMode": null,
+      "feed": null,
+      "fork": null,
+      "continued": null,
+      "reply": null,
+      "scm": {
+        "dirty": 23,
+        "pull": null
+      },
+      "contentAt": 1797797046,
+      "order": null,
+      "terminal": null,
+      "draft": null,
+      "host": {
+        "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+        "name": "far",
+        "online": true,
+        "lastSeenAt": null
+      }
+    },
+    {
+      "index": 0,
+      "panes": 1,
+      "viewers": 0,
+      "devices": [],
+      "queued": 0,
+      "unsent": 0,
+      "worktree": false,
+      "answerable": false,
+      "pinned": false,
+      "statusSource": "hook",
+      "projectPath": "/home/me/far-host/files/proj",
+      "id": "@1000000002",
+      "uid": "5872af9c",
+      "title": "stays",
+      "name": "stays",
+      "cwd": "/home/me/far-host/files/proj",
+      "project": "proj",
+      "session": "it",
+      "command": "node",
+      "createdAt": 1797797047,
+      "activity": 1797797048,
+      "status": "attention",
+      "agent": "claude",
+      "harnessId": "8701a24b-1a30-4086-8338-7ef19efe62d6",
+      "model": null,
+      "branch": "main",
+      "detail": null,
+      "limit": null,
+      "limitResetsAt": null,
+      "ask": null,
+      "askId": null,
+      "delivering": null,
+      "queueHeld": null,
+      "launch": null,
+      "launchModel": null,
+      "launchEffort": null,
+      "launchMode": null,
+      "feed": "claude",
+      "fork": null,
+      "continued": null,
+      "recovery": null,
+      "reply": {
+        "role": "assistant",
+        "text": "Got: The number is forty one",
+        "at": 1797797048647
+      },
+      "subagents": {
+        "total": 0,
+        "active": 0,
+        "completed": 0,
+        "failed": 0,
+        "rev": "ztntfp"
+      },
+      "scm": {
+        "dirty": 1,
+        "pull": null
+      },
+      "turnSince": null,
+      "contentAt": 1797797049,
+      "order": 100,
+      "terminal": null,
+      "draft": null,
+      "host": {
+        "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+        "name": "far",
+        "online": true,
+        "lastSeenAt": null
+      }
+    },
+    {
+      "index": 2,
+      "panes": 1,
+      "viewers": 0,
+      "devices": [],
+      "queued": 0,
+      "unsent": 0,
+      "worktree": false,
+      "answerable": false,
+      "pinned": false,
+      "statusSource": "hook",
+      "projectPath": "/home/me/far-host/files/proj",
+      "id": "@1000000004",
+      "uid": "0fa55071",
+      "title": "goes",
+      "name": "goes",
+      "cwd": "/home/me/far-host/files/proj",
+      "project": "proj",
+      "session": "it",
+      "command": "node",
+      "createdAt": 1797797047,
+      "activity": 1797797048,
+      "status": "attention",
+      "agent": "claude",
+      "harnessId": "500fd610-6165-4023-8931-f54f4dc4e362",
+      "model": null,
+      "branch": "main",
+      "detail": null,
+      "limit": null,
+      "limitResetsAt": null,
+      "ask": null,
+      "askId": null,
+      "delivering": null,
+      "queueHeld": null,
+      "launch": null,
+      "launchModel": null,
+      "launchEffort": null,
+      "launchMode": null,
+      "feed": "claude",
+      "fork": null,
+      "continued": null,
+      "recovery": null,
+      "reply": {
+        "role": "assistant",
+        "text": "Got: The number is forty one",
+        "at": 1797797048737
+      },
+      "subagents": {
+        "total": 0,
+        "active": 0,
+        "completed": 0,
+        "failed": 0,
+        "rev": "ztntfp"
+      },
+      "scm": {
+        "dirty": 1,
+        "pull": null
+      },
+      "turnSince": null,
+      "contentAt": 1797797049,
+      "order": 300,
+      "terminal": null,
+      "draft": null,
+      "host": {
+        "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+        "name": "far",
+        "online": true,
+        "lastSeenAt": null
+      }
+    }
+  ],
+  "history": [
+    {
+      "ref": "cba75ca3",
+      "kind": "ended",
+      "harness": "claude",
+      "harnessId": "c919c0a8-aa2d-492c-8b89-9750000b5085",
+      "title": "ended",
+      "cwd": "/home/me/far-host/files/proj",
+      "project": "proj",
+      "model": null,
+      "at": 1797797050,
+      "pinned": false,
+      "worktree": null,
+      "fork": null,
+      "continued": null,
+      "host": {
+        "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+        "name": "far",
+        "online": true,
+        "lastSeenAt": null
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "shell",
+      "name": "Shell",
+      "command": "",
+      "available": true
+    },
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "command": "/home/me/ah-host/bin/claude",
+      "resume": "/home/me/ah-host/bin/claude --continue",
+      "resumeId": "/home/me/ah-host/bin/claude --resume {id}",
+      "match": "^claude$",
+      "feed": "claude",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "available": true
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "command": "/home/me/ah-host/bin/codex",
+      "resume": "/home/me/ah-host/bin/codex resume --last",
+      "resumeId": "/home/me/ah-host/bin/codex resume {id}",
+      "fork": "/home/me/ah-host/bin/codex fork {id} -c 'tui.resume_cwd=\"current\"'",
+      "match": "^codex$",
+      "feed": "codex",
+      "interruptKeys": [
+        "Escape"
+      ],
+      "models": [
+        {
+          "id": "gpt-x",
+          "name": "GPT X",
+          "args": [
+            "--model",
+            "gpt-x"
+          ]
+        }
+      ],
+      "effort": {
+        "args": [
+          "-c",
+          "model_reasoning_effort={level}"
+        ],
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "available": true
+    }
+  ],
+  "omarchy": null,
+  "focus": null,
+  "review": {
+    "alerts": [],
+    "fixing": [],
+    "branches": [],
+    "sessions": []
+  },
+  "features": {
+    "attachedTerminal": 2,
+    "capabilities": 1,
+    "uploads": 2,
+    "concurrentCreate": 1,
+    "portable": 1,
+    "migration": 1,
+    "jobs": 2,
+    "recovery": 1,
+    "reviewPulls": 1,
+    "reviewLinks": 1,
+    "reviewKnownPulls": 1,
+    "reviewReady": 1,
+    "reviewPost": 1,
+    "reviewChecks": 1,
+    "reviewContext": 1,
+    "reviewVerdict": 1,
+    "usage": 1,
+    "activityPush": 1,
+    "interruptions": 2,
+    "resumeInPlace": 1,
+    "multiHostExecution": 9,
+    "relaunchInterrupt": 1,
+    "voice": 3,
+    "notes": 2,
+    "draftParts": 1,
+    "draftPreview": 1,
+    "folderFiles": 1,
+    "answerOnce": 1,
+    "queueHeld": 1,
+    "sendId": 1,
+    "subagents": 1,
+    "spaces": 4,
+    "checkouts": 1,
+    "unsent": 2,
+    "turnClock": 1,
+    "logging": 1,
+    "media": 1,
+    "sessionForward": 1,
+    "supervision": 1,
+    "spaceChief": 1,
+    "fleet": 2,
+    "sourceControl": 1,
+    "serverUpdate": 2,
+    "messageFrom": 1
+  },
+  "jobs": {
+    "next": [
+      {
+        "id": "jb-e4e26e24",
+        "name": "Nightly there",
+        "at": 1797825600
+      }
+    ],
+    "running": [],
+    "waiting": [],
+    "uncertain": []
+  },
+  "interruptions": {
+    "count": 0,
+    "midTurn": 0,
+    "incidents": []
+  },
+  "notes": {
+    "cursor": 0,
+    "count": 0
+  },
+  "spaces": {
+    "revision": 0
+  },
+  "checkouts": {
+    "revision": 0,
+    "active": 1,
+    "overlaps": 96,
+    "reclaimableCount": 0,
+    "reclaimableBytes": 0
+  },
+  "fleet": {
+    "revision": 0
+  },
+  "executionHosts": [
+    {
+      "id": "ddb0bd77-30d6-41a2-ace2-bd6a23c3f92f",
+      "name": "host",
+      "kind": "local",
+      "os": "linux",
+      "online": true,
+      "lastSeenAt": null,
+      "draining": false,
+      "problem": null
+    },
+    {
+      "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+      "name": "far",
+      "kind": "runner",
+      "os": "linux",
+      "online": true,
+      "lastSeenAt": null,
+      "draining": false,
+      "problem": null,
+      "agents": [
+        "shell",
+        "claude",
+        "codex"
+      ],
+      "roots": [
+        "/home/me/far-host/files"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "jb-e4e26e24",
+  "name": "Nightly there",
+  "state": "scheduled",
+  "action": {
+    "kind": "launch",
+    "preset": "claude",
+    "cwd": "/home/me/far-host/files/proj",
+    "prompt": "Go",
+    "hostId": "e8b99291-08ed-47b8-aaad-42d8155ca2fd"
+  },
+  "trigger": {
+    "kind": "cron",
+    "expr": "0 4 * * *",
+    "tz": "UTC"
+  },
+  "policy": {},
+  "nextRunAt": 1797825600,
+  "runCount": 0,
+  "createdBy": "local",
+  "createdAt": 1797797050,
+  "updatedAt": 1797797050,
+  "lastRun": null
+}

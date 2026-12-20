@@ -190,3 +190,25 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     let bad = APIError(status: 400, body: try fixture("fixtures/error.json"))
     #expect(!bad.localizedDescription.isEmpty)
 }
+
+/// Once another machine joined (docs/spec/20-one-house.md). Its fields are read leniently, so one
+/// that was renamed would only go missing here, never fail.
+@Test func aHouseOfTwoMachinesDecodes() throws {
+    let state = try decode(HubStateDTO.self, "house-state.json")
+    let machines = try #require(state.executionHosts)
+    #expect(Set(machines.map(\.kind)) == ["local", "runner"])
+    let far = try #require(machines.first { $0.kind == "runner" })
+    #expect(far.online && far.draining == false && far.agents?.isEmpty == false && far.roots?.isEmpty == false)
+    #expect(state.windows.filter { $0.host?.id == far.id && $0.agent == "claude" }.count == 2)
+    #expect(state.history.contains { $0.host?.id == far.id })
+    struct Hosts: Decodable { let hosts: [HouseHostDTO] }
+    let listed = try decode(Hosts.self, "house-hosts.json").hosts.first { $0.id != machines.first { $0.kind == "local" }?.id }
+    #expect(listed?.agents?.isEmpty == false && listed?.version != nil && listed?.online == true)
+    let last = try decode(ProjectMachinesDTO.self, "house-last.json")
+    #expect(last.last == far.id && last.folders[far.id] != nil)
+    let plan = try decode(MovePlanDTO.self, "house-move-plan.json")
+    #expect(plan.ok && plan.cwd != nil && plan.requirements.map(\.code) == ["uncommitted_changes"])
+    #expect(try decode(MovedSessionDTO.self, "house-moved.json").resumed)
+    guard case .launch(let start) = try decode(JobDTO.self, "house-job.json").action else { Issue.record("not a start"); return }
+    #expect(start.hostId == far.id)
+}

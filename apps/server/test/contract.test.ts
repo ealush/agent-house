@@ -24,6 +24,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANSWER_HOLD_MS } from '../server/answers.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
+import { startHouse, type House } from './hosts-bed.ts';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 const MANIFEST = fileURLToPath(new URL('../../../packages/protocol/wire-shapes.txt', import.meta.url));
@@ -32,7 +33,7 @@ const FIXTURES = fileURLToPath(new URL('../../../packages/protocol/fixtures/', i
 const REPO = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
 
 /** Objects keyed by data, not by field names. */
-const MAPS = [/\.modeCycle\.detect$/];
+const MAPS = [/\.modeCycle\.detect$/, /^House GET \/api\/hosts\/last\.folders$/, /^House GET \/api\/hosts\.hosts\[\]\.features$/];
 
 /** Every field path with the set of JSON types seen there; an array's elements merged into `[]`. */
 function shape(v: unknown, path: string, out: Map<string, Set<string>>) {
@@ -97,15 +98,53 @@ function streamUntil(ah: Ah, path: string, cookie: string, done: (text: string) 
   });
 }
 
+/**
+ * What's only there once another machine joined (docs/spec/20-one-house.md), pinned as "House …":
+ * the same answers from a House of one have none of it.
+ */
+async function ofAHouse(house: House, take: (file: string, path: string, value: unknown) => unknown): Promise<void> {
+  const { hub, farId } = house;
+  const ask = async (method: string, path: string, body?: unknown) => {
+    const r = await http(hub, method, path, { body, timeout: 60_000 } as Parameters<typeof http>[3]);
+    assert.ok(r.status < 300, `${method} ${path}: ${r.status} ${r.body}`);
+    return r.json();
+  };
+  // One project, cloned on both, with something in it there that isn't committed.
+  for (const cwd of [house.project, house.farProject]) execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/me/proj.git'], { cwd });
+  writeFileSync(`${house.farProject}/unsaved.txt`, 'x');
+  const row = async (uid: string) => (await ask('GET', '/api/state')).windows.find((w: { uid: string }) => w.uid === uid);
+  const begin = async (label: string): Promise<string> => {
+    const { uid } = await ask('POST', '/api/windows', { preset: 'claude', cwd: house.farProject, label, worktree: false, placement: { hostId: farId } });
+    await until(async () => (await row(uid))?.harnessId, 20_000, `${label} up there`);
+    await ask('POST', `/api/sessions/${uid}/send`, { text: 'The number is forty one' });
+    await until(async () => (await row(uid))?.reply?.text?.includes('forty one'), 20_000, `${label} answered`);
+    return uid;
+  };
+  const [stays, ended, goes] = await Promise.all(['stays', 'ended', 'goes'].map(begin));
+  await ask('POST', `/api/sessions/${ended}/terminate`, {});
+  const job = await ask('POST', '/api/jobs', { name: 'Nightly there', action: { kind: 'launch', preset: 'claude', cwd: house.farProject, prompt: 'Go', hostId: farId }, trigger: { kind: 'cron', expr: '0 4 * * *', tz: 'UTC' } });
+  take('house-job.json', 'House POST /api/jobs', job);
+  take('house-state.json', 'House GET /api/state', await until(async () => {
+    const s = await ask('GET', '/api/state');
+    const far = s.windows.filter((w: { uid: string; host?: unknown; reply: unknown; status: string }) => w.host && w.reply && w.status !== 'busy').map((w: { uid: string }) => w.uid);
+    return far.includes(stays) && far.includes(goes) && s.history.some((h: { ref: string; host?: unknown }) => h.ref === ended && h.host) ? s : null;
+  }, 20_000, 'two that answered there, and one that ended'));
+  take('house-hosts.json', 'House GET /api/hosts', await ask('GET', '/api/hosts'));
+  take('house-last.json', 'House GET /api/hosts/last', await ask('GET', `/api/hosts/last?cwd=${encodeURIComponent(house.project)}`));
+  const home = (await ask('GET', '/api/state')).executionHosts.find((h: { kind: string }) => h.kind === 'local').id;
+  take('house-move-plan.json', 'House POST /api/sessions/:uid/move (preview)', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, preview: true }));
+  take('house-moved.json', 'House POST /api/sessions/:uid/move', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, acceptWarnings: true }));
+}
+
 /** A captured answer as the fixtures keep it: no paths, names or ports of this machine.
  * Only string values change, never keys (a hostname can be a field's name too). */
-function scrub(value: unknown, ah: Ah): unknown {
+function scrub(value: unknown, ah: Ah, joined?: Ah): unknown {
   const user = userInfo().username;
   const host = hostname();
   const word = (s: string) => new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
   const text = (s: string) => {
     if (s === host) return 'host';
-    const out = s
+    const out = (joined ? s.replaceAll(joined.dir, '/home/me/far-host') : s)
       .replaceAll(ah.dir, '/home/me/ah-host')
       .replaceAll(REPO, '/repo')
       .replaceAll(process.execPath, '/usr/bin/node')
@@ -120,8 +159,8 @@ function scrub(value: unknown, ah: Ah): unknown {
     return out;
   };
   if (typeof value === 'string') return text(value);
-  if (Array.isArray(value)) return value.map((v) => scrub(v, ah));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v, ah)]));
+  if (Array.isArray(value)) return value.map((v) => scrub(v, ah, joined));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v, ah, joined)]));
   return value;
 }
 
@@ -235,11 +274,15 @@ test('the shapes clients read are still all there', async () => {
   take('error-code.json', 'error', again.json());
   take('error.json', 'error', (await http(ah, 'POST', '/api/sessions/nope/send', { cookie, body: { text: 'x', id: 'bad id' } })).json());
 
+  const house = await startHouse();
+  const { hub, far } = house;
+  await ofAHouse(house, take).finally(() => house.close());
+
   const now = [...seen].map(([k, v]) => `${k}: ${[...v].sort().join('|')}`).sort();
   if (process.env.AH_UPDATE_CONTRACT === '1') {
     writeFileSync(MANIFEST, `# Wire shapes clients read (test/contract.test.ts). Every line must keep existing with its\n# type; additions are fine; a type without \`null\` must not turn null. \`null\` alone: present,\n# any type. \`{*}\`: a map's values. Regenerate after an additive change.\n${now.join('\n')}\n`);
     mkdirSync(dirname(`${FIXTURES}x`), { recursive: true });
-    for (const [file, value] of samples) writeFileSync(`${FIXTURES}${file}`, `${JSON.stringify(scrub(value, ah), null, 2)}\n`);
+    for (const [file, value] of samples) writeFileSync(`${FIXTURES}${file}`, `${JSON.stringify(file.startsWith('house-') ? scrub(value, hub, far) : scrub(value, ah), null, 2)}\n`);
     writeFileSync(`${FIXTURES}state-stream.sse`, scrubStream(stream, ah));
   }
   const want = readFileSync(MANIFEST, 'utf8').split('\n').filter((l) => l && !l.startsWith('#'));
@@ -256,5 +299,5 @@ test('the shapes clients read are still all there', async () => {
   }
   assert.deepEqual(broken, []);
   // What this scenario has to cover, or the manifest pins less than it claims.
-  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code']) assert.ok(seen.has(p), `not covered: ${p}`);
+  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId']) assert.ok(seen.has(p), `not covered: ${p}`);
 });

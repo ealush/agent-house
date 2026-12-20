@@ -40,10 +40,16 @@ const PINNED: Record<string, string> = {
   'fleet-mailbox.json': 'GET /api/fleet/mailbox',
   'error-code.json': 'error',
   'error.json': 'error',
+  'house-state.json': 'House GET /api/state',
+  'house-hosts.json': 'House GET /api/hosts',
+  'house-last.json': 'House GET /api/hosts/last',
+  'house-move-plan.json': 'House POST /api/sessions/:uid/move (preview)',
+  'house-moved.json': 'House POST /api/sessions/:uid/move',
+  'house-job.json': 'House POST /api/jobs',
 };
 
 /** As in contract.test.ts: every field path with the JSON types seen there. */
-const MAPS = [/\.modeCycle\.detect$/];
+const MAPS = [/\.modeCycle\.detect$/, /^House GET \/api\/hosts\/last\.folders$/, /^House GET \/api\/hosts\.hosts\[\]\.features$/];
 function shape(v: unknown, path: string, out: Map<string, Set<string>>) {
   const t = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
   if (!out.has(path)) out.set(path, new Set());
