@@ -25,6 +25,8 @@ struct HubStateDTO: Codable, Equatable, Sendable {
     var notes: NotesStateDTO?
     /// Scheduled work (`jobs` 1): what's next, running, waiting for your decision, uncertain.
     var jobs: JobsStateDTO?
+    /// What agents want you to know, until you dismiss it (`notices` 1).
+    var notices: NoticesStateDTO?
     /// Spaces on the host (`spaces` 1): when `revision` moves, its list changed.
     var spaces: SpacesStateDTO?
     /// Checkouts on the host (`checkouts` 1): concurrent workspaces, overlaps, and reclaimable storage.
@@ -69,7 +71,7 @@ struct HubStateDTO: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, checkouts, fleet, interruptions, executionHosts
+        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, notices, spaces, checkouts, fleet, interruptions, executionHosts
     }
 
     init(from decoder: any Decoder) throws {
@@ -89,6 +91,7 @@ struct HubStateDTO: Codable, Equatable, Sendable {
         features = try? c.decodeIfPresent([String: Int].self, forKey: .features)
         notes = try? c.decodeIfPresent(NotesStateDTO.self, forKey: .notes)
         jobs = try? c.decodeIfPresent(JobsStateDTO.self, forKey: .jobs)
+        notices = try? c.decodeIfPresent(NoticesStateDTO.self, forKey: .notices)
         spaces = try? c.decodeIfPresent(SpacesStateDTO.self, forKey: .spaces)
         checkouts = try? c.decodeIfPresent(CheckoutsStateDTO.self, forKey: .checkouts)
         fleet = try? c.decodeIfPresent(FleetStateDTO.self, forKey: .fleet)

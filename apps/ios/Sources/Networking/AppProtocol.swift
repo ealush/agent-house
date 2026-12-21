@@ -25,6 +25,7 @@ enum AppProtocol {
         "media": 1,
         "multiHostExecution": 9,
         "notes": 2,
+        "notices": 1,
         "portable": 1,
         "relaunchInterrupt": 1,
         "replyUserAt": 1,

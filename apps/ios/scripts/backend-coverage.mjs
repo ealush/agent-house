@@ -54,7 +54,6 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
 const PENDING = {
-  'POST /api/notices/dismiss': 'Notices in the app’s Inbox (`features.notices`).',
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',

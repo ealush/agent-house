@@ -350,6 +350,51 @@ struct JobDetailDTO: Decodable, Equatable, Sendable {
     }
 }
 
+/// The session a question or a notice is from: it may have ended since.
+struct RaisedBy: Codable, Equatable, Sendable {
+    var uid: String
+    var title: String
+    var agent: String?
+}
+
+/// Your answer to a decision: go ahead or not, one of its options, or your own words.
+enum DecisionAnswer: Encodable, Equatable, Sendable {
+    case approve(Bool)
+    case choice(String)
+    case text(String)
+
+    private enum CodingKeys: String, CodingKey { case approve, choice, text }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .approve(let approve): try c.encode(approve, forKey: .approve)
+        case .choice(let choice): try c.encode(choice, forKey: .choice)
+        case .text(let text): try c.encode(text, forKey: .text)
+        }
+    }
+}
+
+/// State's `notices` (`notices` 1): what agents want you to know, the newest of `count`.
+struct NoticesStateDTO: Codable, Equatable, Sendable {
+    struct Notice: Codable, Equatable, Sendable, Identifiable {
+        var id: String
+        /// info, or attention.
+        var level: String
+        var text: String
+        var at: Double
+        var from: RaisedBy?
+
+        var needsAttention: Bool { level == "attention" }
+    }
+
+    var count: Int
+    var open: [Notice]
+
+    /// What needs attention first, each newest first.
+    var ordered: [Notice] { open.filter(\.needsAttention) + open.filter { !$0.needsAttention } }
+}
+
 /// State's `jobs`: what's next, running, waiting for your decision, and not sure it arrived.
 struct JobsStateDTO: Codable, Equatable, Sendable {
     struct Next: Codable, Equatable, Sendable { var id: String; var name: String; var at: Double }
@@ -360,6 +405,17 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         var runId: String
         var title: String
         var body: String
+        /// A question (`jobs` 3): the labels to choose from, whether it takes your own words, and
+        /// when it stops waiting (epoch seconds). None of them from an older host.
+        var options: [String]?
+        var freeText: Bool?
+        var expiresAt: Double?
+        var askedAt: Double?
+        /// The session that asked (`askUser` 1).
+        var from: RaisedBy?
+
+        /// Answered with an option or words, not with Go Ahead.
+        var isQuestion: Bool { options?.isEmpty == false || freeText == true }
     }
     struct Uncertain: Codable, Equatable, Sendable { var id: String; var name: String; var runId: String }
 
@@ -418,8 +474,12 @@ extension APIClient {
         }
     }
     func jobRun(_ id: String) async throws -> JobRunDTO { try await call("GET", "/api/jobs/runs/\(Self.enc(id))") }
-    func decideRun(_ id: String, approve: Bool, note: String? = nil) async throws -> JobRunDTO {
-        try await call("POST", "/api/jobs/runs/\(Self.enc(id))/decide", json: DecideBody(approve: approve, note: note))
+    func decideRun(_ id: String, _ answer: DecisionAnswer) async throws -> JobRunDTO {
+        try await call("POST", "/api/jobs/runs/\(Self.enc(id))/decide", json: answer)
+    }
+    /// Off your Inbox on every device; one another device dismissed first is no error.
+    func dismissNotices(_ ids: [String]) async throws {
+        try await perform("POST", "/api/notices/dismiss", json: ["ids": ids])
     }
     /// A run not sure to have arrived: send it again, or leave it.
     func resolveRun(_ id: String, resend: Bool) async throws -> JobRunDTO {
@@ -427,7 +487,3 @@ extension APIClient {
     }
 }
 
-private struct DecideBody: Encodable, Sendable {
-    var approve: Bool
-    var note: String?
-}

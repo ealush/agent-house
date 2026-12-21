@@ -207,13 +207,24 @@ struct JobRow: View {
     }
 }
 
-/// A scheduled workflow waiting on you: what it asks, what led here, and the two answers.
-/// Going ahead runs its follow-up. In Jobs and in the Inbox's "Needs you".
+/// What waits on you: a scheduled workflow's go-ahead (which runs its follow-up), or a question, an
+/// agent's own included: its options, a field for your own words, and Dismiss. In Jobs and in the
+/// Inbox's "Needs you".
 struct JobDecisionCard: View {
     let decision: JobsStateDTO.Waiting
     let model: JobsModel
     @Environment(\.theme) private var theme
     @State private var expanded = false
+    @State private var words = ""
+
+    private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
+    /// Who asks, and until when.
+    private var source: String {
+        let who = decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name
+        guard let until = decision.expiresAt else { return who }
+        return "\(who) · until \(Date(timeIntervalSince1970: until).formatted(date: .abbreviated, time: .shortened))"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -230,28 +241,114 @@ struct JobDecisionCard: View {
                         .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                 }
             }
-            HStack(spacing: 10) {
-                // Each answer on one line; the job's name gives way first.
-                Button("Go Ahead") { Task { _ = await model.decide(run: decision.runId, approve: true) } }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                    #if targetEnvironment(macCatalyst)
-                    // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
-                    .foregroundStyle(.white)
-                    .background(Capsule().fill(theme.accentStrong))
-                    #endif
-                    .lineLimit(1).fixedSize()
-                Button("Stop Here") { Task { _ = await model.decide(run: decision.runId, approve: false) } }
-                    .buttonStyle(.bordered).tint(.primary)
-                    .lineLimit(1).fixedSize()
-                Spacer(minLength: 4)
-                Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)
-            }
-            .disabled(model.busy.contains(decision.runId))
+            if decision.isQuestion { question } else { goAhead }
         }
+        .disabled(model.busy.contains(decision.runId))
         .padding(.vertical, 6)
         // As the Inbox's ask cards: what needs you is the pink-edged thing on the page.
         .listRowBackground(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accentTint).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.accentLine, lineWidth: 1)))
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var question: some View {
+        // One under another: a label may be a sentence, and each is read whole.
+        ForEach(decision.options ?? [], id: \.self) { option in
+            Button { answer(.choice(option)) } label: {
+                Text(option).font(.ah(.callout).weight(.medium)).foregroundStyle(theme.text)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.surface).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.lineStrong, lineWidth: 1)))
+                    .contentShape(Rectangle())
+            }
+            // Drawn here: the Mac's bordered style cuts a label off at one line.
+            .buttonStyle(.plain)
+        }
+        if decision.freeText == true {
+            HStack(spacing: 8) {
+                TextField(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer", text: $words, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Your answer to \(decision.title)")
+                Button("Answer") { answer(.text(said)) }
+                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                    #if targetEnvironment(macCatalyst)
+                    .foregroundStyle(.white)
+                    .background(Capsule().fill(theme.accentStrong.opacity(said.isEmpty ? 0.4 : 1)))
+                    #endif
+                    .lineLimit(1).fixedSize()
+                    .disabled(said.isEmpty)
+            }
+        }
+        HStack(spacing: 10) {
+            Button("Dismiss") { answer(.approve(false)) }
+                .buttonStyle(.borderless).tint(.primary)
+                .accessibilityHint("Closes it without answering")
+            Spacer(minLength: 4)
+            Text(source).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private var goAhead: some View {
+        HStack(spacing: 10) {
+            // Each answer on one line; the job's name gives way first.
+            Button("Go Ahead") { answer(.approve(true)) }
+                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                #if targetEnvironment(macCatalyst)
+                // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
+                .foregroundStyle(.white)
+                .background(Capsule().fill(theme.accentStrong))
+                #endif
+                .lineLimit(1).fixedSize()
+            Button("Stop Here") { answer(.approve(false)) }
+                .buttonStyle(.bordered).tint(.primary)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)
+        }
+    }
+}
+
+/// What agents want you to know, below "Needs you": there until you dismiss it, on every device.
+struct NoticesSection: View {
+    let notices: NoticesStateDTO
+    let model: JobsModel
+    /// Opens the session a notice is from; nil when it isn't running.
+    let open: (String) -> (() -> Void)?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Section {
+            ForEach(notices.ordered) { notice in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
+                        .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(notice.text).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                        Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
+                    }
+                    Spacer(minLength: 4)
+                    Button("Dismiss", systemImage: "xmark") { Task { _ = await model.dismiss(notices: [notice.id]) } }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.primary)
+                        .disabled(model.busy.contains(notice.id))
+                }
+                .contextMenu {
+                    if let uid = notice.from?.uid, let go = open(uid) { Button("Open Session", systemImage: "arrow.up.right", action: go) }
+                    if notices.open.count > 1 {
+                        Button("Dismiss All", systemImage: "xmark.circle") { Task { _ = await model.dismiss(notices: notices.open.map(\.id)) } }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .ahRow()
+            }
+        } header: {
+            AhSectionHeader(title: "Notices", count: notices.count)
+        }
+    }
+
+    private func line(_ notice: NoticesStateDTO.Notice) -> String {
+        let when = Date(timeIntervalSince1970: notice.at).formatted(.relative(presentation: .named))
+        return [notice.needsAttention ? "Needs attention" : nil, notice.from.map { $0.title.isEmpty ? "An agent" : $0.title }, when].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -223,3 +223,20 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(version.hosts?.count == 1 && version.house == nil && version.branch == "main")
     #expect(other.id == far.id && other.online && other.commit?.count == 40 && other.updates == true && other.update == nil)
 }
+
+@Test func theServersQuestionsAndNoticesDecode() throws {
+    let state = try decode(HubStateDTO.self, "state.json")
+    #expect(state.supports("jobs", version: 3))
+    let waiting = try #require(state.jobs?.waiting)
+    let own = try #require(waiting.first { $0.title == "Ship it today?" })
+    #expect(own.options == ["Yes", "Tomorrow"])
+    #expect(own.freeText == true && own.isQuestion && own.expiresAt != nil && own.askedAt != nil)
+    #expect(own.from?.uid.isEmpty == false, "who asked")
+    // A decision a job put to you has no session that asked.
+    #expect(waiting.first { $0.title == "Which database?" }?.from == nil)
+
+    let notices = try decode(NoticesStateDTO.self, "notices.json")
+    #expect(notices.count == 1)
+    #expect(notices.open.first?.text == "The nightly build is red.")
+    #expect(notices.open.first?.needsAttention == false)
+}

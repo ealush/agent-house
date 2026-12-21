@@ -229,3 +229,30 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     #expect(Cron.daily("0 9 1 * *") == nil)
     #expect(Cron.daily("61 9 * * *") == nil)
 }
+
+@Test func aDecisionFromAnOlderHostIsAGoAhead() throws {
+    let old = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"jb-2","name":"Deploy","runId":"jr-2","title":"Deploy?","body":""}"#.utf8))
+    #expect(!old.isQuestion)
+    #expect(old.from == nil)
+}
+
+@Test func anAnswerSaysOnlyWhatYouChose() throws {
+    func json(_ answer: DecisionAnswer) throws -> String { String(decoding: try JSONEncoder().encode(answer), as: UTF8.self) }
+    #expect(try json(.approve(false)) == #"{"approve":false}"#)
+    #expect(try json(.choice("SQLite")) == #"{"choice":"SQLite"}"#)
+    #expect(try json(.text("Neither")) == #"{"text":"Neither"}"#)
+}
+
+@Test func noticesFollowTheStreamAndLeadWithWhatNeedsAttention() throws {
+    var reducer = HubStateReducer()
+    try reducer.apply(ServerSentEvent(name: "state", data: #"""
+    {"api":28,"hostname":"h","windows":[],"features":{"notices":1},"notices":{"count":2,"open":[
+     {"id":"nt-2","level":"info","text":"Drafted","at":20,"from":{"uid":"u-1","title":"Notes","agent":null}},
+     {"id":"nt-1","level":"attention","text":"Red","at":10}]}}
+    """#))
+    #expect(reducer.state?.notices?.ordered.map(\.id) == ["nt-1", "nt-2"])
+    try reducer.apply(ServerSentEvent(name: "patch", data: #"{"home":"/h"}"#))
+    #expect(reducer.state?.notices?.count == 2, "a patch that leaves them out keeps them")
+    try reducer.apply(ServerSentEvent(name: "patch", data: #"{"notices":{"count":0,"open":[]}}"#))
+    #expect(reducer.state?.notices?.open.isEmpty == true)
+}
