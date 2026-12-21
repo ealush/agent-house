@@ -10817,18 +10817,6 @@ select:not([multiple]) {
   background: var(--accent-bg);
 }
 
-/* The session's status pill, redrawn when the status changes: it settles in. */
-.pill-change {
-  animation: pill-in var(--dur-2) var(--ease);
-}
-
-@keyframes pill-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-}
-
 /* Disclosures unfold rather than snap (where the browser can animate to auto). */
 @media (prefers-reduced-motion: no-preference) {
   details {
@@ -14093,7 +14081,7 @@ button.note-went {
    held by a finger, a mouse or a key, and a spring back when let go. */
 .ah-press {
   transition:
-    scale var(--dur-press) var(--spring-press),
+    scale var(--dur-2) var(--spring-press),
     background-color var(--dur-1) var(--ease),
     color var(--dur-1) var(--ease),
     opacity var(--dur-1) var(--ease),
@@ -14111,6 +14099,15 @@ button.note-went {
   scale: 0.94;
   transition-duration: var(--dur-1);
   transition-timing-function: var(--ease);
+}
+
+/* Keyboard presses give immediate feedback without moving the control. */
+.ah-press:focus-visible {
+  transition: none;
+}
+.ah-press:focus-visible[data-pressed]:not(:disabled, [aria-disabled='true']) {
+  scale: none;
+  opacity: 0.7;
 }
 
 /* Reduce Motion: it dims instead of moving. */

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Win } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { statusTones, type StatusLabel } from './statusColors.ts';
 import { statusClass, statusWord } from './status.ts';
 
 // The states every screen has, drawn one way (DS-04, DS-05, A11Y-05), as the app's
@@ -20,10 +21,18 @@ export function StatusDot({ w, pop = false }: { w: Pick<Win, 'status' | 'agent' 
   );
 }
 
-/** The same, as a pill with its word on it (the inbox's rows, a session's header). */
+/** The word conveys the state even when color and motion are unavailable. */
+export function StateLabel({ label, className = '' }: { label: StatusLabel; className?: string }) {
+  return <span className={`pill state-label ${className}`} data-tone={statusTones[label]}>{label}</span>;
+}
+
 export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'> }) {
-  const c = statusClass(w);
-  return <span className={`pill ${c === 'idle' ? '' : c}`}>{statusWord(w)}</span>;
+  return <StateLabel label={statusWord(w)} className={statusClass(w)} />;
+}
+
+/** A pointer to the tray. The message body stays in the conversation. */
+export function QueueCount({ count }: { count: number }) {
+  return count > 0 ? <span className="queue-count"><Icon name="queue" size={14} />{count} queued</span> : null;
 }
 
 /**

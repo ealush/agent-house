@@ -19,7 +19,8 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
-import { statusClass, statusCounts, statusWord, unseen } from './status.ts';
+import { QueueCount, StatusPill } from './states.tsx';
+import { statusCounts, unseen } from './status.ts';
 import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
@@ -722,7 +723,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
   const place = inProject
     ? [machineName(w, multiHost), w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
     : where(w, machineName(w, multiHost));
-  const pill = <span className={`pill ${statusClass(w) === 'idle' ? '' : statusClass(w)}`}>{statusWord(w)}</span>;
+  const pill = <StatusPill w={w} />;
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   const said = narrow ? null : snippet(w);
   return (
@@ -758,7 +759,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
                 </span>
               </span>
               <span className="when">
-                <span className="age">{age(lastActive(w), now)}</span>
+                <span className="age"><QueueCount count={w.queued} />{age(lastActive(w), now)}</span>
                 <span className="marks">
                   <ScmMark scm={w.scm} />
                   {pill}
@@ -774,7 +775,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
                 {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
                 {manager && <span className="worker-pill" title={`Supervised by ${manager.title || manager.name}`}>↳ {manager.title || manager.name}</span>}
                 {pill}
-                {w.queued > 0 && <span className="pill waiting">⇥ {w.queued} queued</span>}
+                <QueueCount count={w.queued} />
                 <ScmMark scm={w.scm} />
                 {place && <span className="where" title={place}>{place}</span>}
               </span>
