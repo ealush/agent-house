@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
@@ -534,4 +534,37 @@ test('grok terminal rules: a command to approve, its own questions and its plan,
   assert.ok(!screenAsks(['   ◆ Reading files… 12s          12s ⇣3.0k [↓][stop]', '  ┃  ›  Read server/core.ts'], r));
   assert.ok(!screenAsks(['     ❯ What does "Tab:next answer" do in Grok?'], r));
   assert.equal(parsePicker(['  ┃  ›  Read server/core.ts', '  Shift+Tab:mode  │  Ctrl+x:shortcuts']), null);
+});
+
+// The question-dialog test, on a busy machine, 2026-12-20: the dialog was on screen and ah never saw it.
+test('a screen is read again unless it was asked for after the second of its last output', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_900 });
+  let screen = 'starting';
+  let takes = 0;
+  let asked = 0;
+  const read = stillScreen(async () => {
+    asked++;
+    const seen = screen;
+    t.mock.timers.tick(takes);
+    return seen;
+  });
+  // Printed at 100.x; asked for at 100.9 and answered at 101.4, with the dialog drawn in between.
+  takes = 500;
+  assert.deepEqual(await read('@1', 100), ['starting']);
+  screen = 'Pick a color';
+  assert.deepEqual(await read('@1', 100), ['Pick a color'], 'what was drawn meanwhile is seen');
+  // That one was asked for later than the second it printed in: it's what is there.
+  assert.deepEqual(await read('@1', 100), ['Pick a color']);
+  assert.equal(asked, 2, 'a still screen is not captured again');
+});
+
+test('a screen tmux did not answer for is asked for again', async () => {
+  let up = false;
+  const read = stillScreen(async () => {
+    if (!up) throw new Error('timed out');
+    return 'Pick a color\n\n';
+  });
+  assert.deepEqual(await read('@1', 100), []);
+  up = true;
+  assert.deepEqual(await read('@1', 100), ['Pick a color']);
 });
