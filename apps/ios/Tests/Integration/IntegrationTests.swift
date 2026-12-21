@@ -145,7 +145,8 @@ struct IntegrationTests {
         let device = try await LiveHost.enrolled()
         let api = device.api
         let agent = try await LiveHost.launch(api, preset: "claude", label: "feed-agent")
-        let ready = try await until("transcript adopted", timeout: 25) { try await api.state().windows.first { $0.uid == agent.uid && $0.harnessId != nil } }
+        // Idle as well: a message to an agent still starting up is queued, not typed in.
+        let ready = try await until("transcript adopted", timeout: 25) { try await api.state().windows.first { $0.uid == agent.uid && $0.harnessId != nil && $0.status != .busy } }
         #expect(ready.feed == "claude")
 
         let feed = FeedStream(api: api, ref: agent.uid)

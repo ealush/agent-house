@@ -642,7 +642,13 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
   // Give recall a real host-side prompt, also when this test runs on its own.
   const earlier = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Earlier prompt' } });
   assert.equal(earlier.status, 200, earlier.body);
-  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  // Recall has what was sent before once the page has it: it asks the host as it opens, and a
+  // Previous pressed before the answer is in has nothing to recall.
+  let history!: Promise<import('playwright-core').Response>;
+  const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', async (p) => {
+    history = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/prompts');
+  });
+  await (await history).finished();
   // The settings wait behind the grabber; the box's + holds Previous message (and ↑ still recalls).
   assert.equal(await composer.locator('.tool-chip:visible').count(), 0);
   await composer.getByRole('button', { name: 'Show session settings', exact: true }).click();
@@ -752,7 +758,10 @@ async function asIOSKeyboard(page: import('playwright-core').Page) {
 test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
   await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
-  await page.locator('.gui-feed > *').first().waitFor();
+  // The whole conversation drawn, not its first part: one arriving later moves its foot, read
+  // below as the keyboard having left it somewhere else (CI, and main, now and then).
+  const lastSeq = (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).json().entries.at(-1).seq as number;
+  await page.locator(`.gui-feed [data-seq="${lastSeq}"]`).first().waitFor();
   await page.evaluate(() => localStorage.removeItem('ah.keyboardRide'));
   const keyboard = (h: number) => page.evaluate((h) => (window as unknown as { keyboard: (h: number) => void }).keyboard(h), h);
   // The slides: animations on .session-main's own parts (the box's, the conversation's).

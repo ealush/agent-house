@@ -1306,7 +1306,7 @@ export class Core {
    */
   async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
-    const resolvedTarget = uidOfRef(this.registry.all(), ref) ?? ref;
+    const resolvedTarget = uidOfRef(this.registry.everywhere(), ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
     if (controlMode === 'upward_communicate') {
       if (!enter) {
@@ -1452,7 +1452,7 @@ export class Core {
    * A queued one on a stopped record is left to the send, whose resume delivers it.
    */
   private namedAgain(ref: string, id: string): SendResult | null {
-    const known = uidOfRef(this.registry.all(), ref);
+    const known = uidOfRef(this.registry.everywhere(), ref);
     const rec = known ? this.registry.get(known) : undefined;
     if (!rec) return null;
     const records = rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
@@ -1689,7 +1689,7 @@ export class Core {
    */
   /** Returns the current supervision hierarchy map across all registered sessions. */
   supervisionGraph(): Map<string, Supervision> {
-    return supervisionGraph(this.registry.all() as Array<{ id: string; meta?: Record<string, unknown> }>);
+    return supervisionGraph(this.registry.everywhere() as Array<{ id: string; meta?: Record<string, unknown> }>);
   }
 
   /**
@@ -1742,7 +1742,7 @@ export class Core {
 
   /** Which Space a session is in (docs/spec/17-spaces.md): the one it was put in, else its project's, else none. */
   spaceOf(ref: string): string | null {
-    const uid = uidOfRef(this.registry.all(), ref) ?? ref;
+    const uid = uidOfRef(this.registry.everywhere(), ref) ?? ref;
     const rec = this.registry.get(uid);
     const chosen = chosenSpace(rec?.meta);
     if (chosen !== undefined) return chosen;
@@ -1773,7 +1773,7 @@ export class Core {
    * when `actorUid` is set. Returns `'upward_communicate'` when a child sends upward.
    */
   assertControl(actorUid: string | null | undefined, targetRef: string, action: ControlAction): 'control' | 'upward_communicate' {
-    const targetUid = uidOfRef(this.registry.all(), targetRef) ?? targetRef;
+    const targetUid = uidOfRef(this.registry.everywhere(), targetRef) ?? targetRef;
     const targetSpace = this.spaceOf(targetUid);
     const verdict = checkSessionControl({
       actorUid,
@@ -1818,7 +1818,7 @@ export class Core {
 
   /** A Space's new name wherever a session keeps it: the one it was put in, a Chief's or a worker's scope. */
   renameSpace(from: string, to: string): void {
-    const all = this.registry.all();
+    const all = this.registry.everywhere();
     this.registry.setMetaMany('ah.space', new Map(all.filter((r) => chosenSpace(r.meta) === from).map((r) => [r.id, to])));
     const scoped = all.map((r) => [r.id, supervisionOf(r.meta)] as const).filter(([, s]) => s?.space === from);
     this.registry.setMetaMany('ah.supervision', new Map(scoped.map(([id, s]) => [id, { ...s, space: to }])));
@@ -2499,7 +2499,7 @@ export class Core {
     await this.snapshots.rekey(uid, out.uid);
     await this.checkoutPort?.transferOwner(uid, out.uid).catch(() => {});
     // Preserve Chief / supervisor continuity across relaunch: rebind all managed workers' managedBy.
-    for (const child of this.registry.all()) {
+    for (const child of this.registry.everywhere()) {
       const sup = supervisionOf(child.meta as Record<string, unknown>);
       if (sup?.managedBy === uid) {
         this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: out.uid });
@@ -2980,7 +2980,7 @@ export class Core {
     // Two sessions created at once both read the same maximum before either is
     // registered: the key handed out last counts too, so each gets its own place.
     let max = this.lastOrder;
-    for (const r of this.registry.all()) {
+    for (const r of this.registry.everywhere()) {
       const o = r.meta['ah.order'];
       if (typeof o === 'number' && Number.isFinite(o) && o > max) max = o;
     }

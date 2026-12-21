@@ -177,19 +177,31 @@ test('phone: a finger drawn across the chart reads each day it passes', { skip, 
   await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
   const svg = page.locator('.usage-chart svg');
   await svg.waitFor();
-  const b = (await svg.boundingBox())!;
+  // Where the chart is once the page has stopped moving it: measured mid-layout, its right edge
+  // falls days short of today.
+  let b = (await svg.boundingBox())!;
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(50);
+    const now = (await svg.boundingBox())!;
+    if (JSON.stringify(now) === JSON.stringify(b)) break;
+    b = now;
+  }
   const cdp = await ctx.newCDPSession(page);
   const y = b.y + b.height / 2;
+  // What the tip reads once it has drawn what the finger did: a touch is drawn a frame or more
+  // later, on a busy machine more. A tip that never gets there still fails, with what it read.
+  const tip = async (shows: RegExp, what: string) => {
+    await page.locator('.usage-tip', { hasText: shows }).waitFor({ timeout: 5000 }).catch(() => {});
+    assert.match(await page.locator('.usage-tip').innerText(), shows, what);
+  };
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 4, y, id: 1 }] });
-  const first = await page.locator('.usage-tip').innerText();
+  await tip(/^\d{4}-\d{2}-\d{2}: /, 'a day under the finger as it lands');
   for (let i = 1; i <= 10; i++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x + 4 + ((b.width - 8) * i) / 10, y, id: 1 }] });
     await page.waitForTimeout(16);
   }
-  const last = await page.locator('.usage-tip').innerText();
+  await tip(new RegExp(`^${new Date().toISOString().slice(0, 10)}: `), 'today at the right edge');
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  assert.match(first, /^\d{4}-\d{2}-\d{2}: /, 'a day under the finger as it lands');
-  assert.match(last, new RegExp(`^${new Date().toISOString().slice(0, 10)}: `), 'today at the right edge');
   await ctx.close();
 });
 

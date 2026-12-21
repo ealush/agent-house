@@ -116,6 +116,24 @@ export async function markCommand(windowId: string, typed?: string): Promise<voi
   }
 }
 
+/**
+ * Whether a shell that just started shows its prompt: something at the cursor, where a shell
+ * is in the foreground, and the same a moment later. Not busy isn't that: a shell still reading
+ * its profile has nothing else running, and what's typed meanwhile is shown before its prompt.
+ */
+export async function promptShown(windowId: string): Promise<boolean> {
+  const look = async () => {
+    const at = await cursor(windowId);
+    const x = Number((await tmux('display-message', '-p', '-t', windowId, '#{cursor_x}')).trim()) || 0;
+    const line = (await linesTo(windowId, at.y, at.y)).pop() ?? '';
+    return at.atPrompt && x > 0 && line.trim() ? `${at.y}:${x}:${line}` : null;
+  };
+  const first = await look();
+  if (!first) return false;
+  await new Promise((r) => setTimeout(r, 100));
+  return (await look()) === first;
+}
+
 /** The window's visible screen, as tmux joins its lines, less the blank rows under the last. */
 export async function screenText(windowId: string): Promise<string> {
   const text = await tmux('capture-pane', '-p', '-J', '-t', windowId);

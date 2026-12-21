@@ -133,7 +133,7 @@ export class SessionGateway {
 
   /** The uid for a session uid or `harness:harnessId`, among the sessions ah knows. */
   uidOf(ref: string): string | null {
-    return uidOfRef(this.core.registry.all(), ref);
+    return uidOfRef(this.core.registry.everywhere(), ref);
   }
 
   queueIds(uid: string): string[] {

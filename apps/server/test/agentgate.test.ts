@@ -47,8 +47,14 @@ test('a sign-in screen holds the message, shows its link, code and box, and lets
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/gate`, { body: { back: true } })).status, 200);
     await until(async () => (await window())?.ask?.options?.length === 3, 8000, 'back at the picker');
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/gate`, { body: { text: 'sk-good' } })).status, 409, 'the picker takes nothing typed');
-    await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: '3' } });
-    await until(async () => (await window())?.ask?.gate?.input, 8000, 'the API key box');
+    const three = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: '3' } });
+    assert.equal(three.json()?.outcome, 'delivered', `3 picks the API key row: ${three.status} ${three.body}`);
+    // Once on CI the box never came, and nothing said why: a box that doesn't come says what was
+    // on screen and every key the agent got (no secret has been typed yet).
+    await until(async () => (await window())?.ask?.gate?.input, 8000, 'the API key box').catch(async (e) => {
+      const keys = logged(log, 'KEY');
+      throw new Error(`${(e as Error).message}; the session: ${JSON.stringify((await window()) ?? null)}; the agent's keys: ${JSON.stringify(keys)}`);
+    });
     assert.ok(!logged(log, 'KEY').some((k) => k.includes('hello')), 'nothing of the message was typed into a sign-in screen');
     const typed = await http(ah, 'POST', `/api/sessions/${uid}/gate`, { body: { text: 'sk-good' } });
     assert.equal(typed.status, 200, typed.body);

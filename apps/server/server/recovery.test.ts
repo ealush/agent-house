@@ -1,6 +1,12 @@
 // What an agent's own error words say, and what they don't.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ensureMigrated, getDb } from './db.ts';
+import { RecoveryEngine } from './recovery/engine.ts';
+import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
 
 test('classify: limits with their reset, provider trouble, network, credentials, and the unknown', () => {
@@ -29,4 +35,31 @@ test('transcript errors and progress, per harness', () => {
   assert.equal(progressed('claude', claude), true);
   const codex = [JSON.stringify({ type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit." } })];
   assert.deepEqual(transcriptErrors('codex', codex), ["You've hit your usage limit."]);
+});
+
+test('a crashed agent’s window that still looks busy isn’t the agent working again: it’s waited out, then restarted', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
+  await ensureMigrated(path);
+  const restarted: string[] = [];
+  const rec = { id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} };
+  const engine = new RecoveryEngine(getDb(path), {
+    config: () => ({ auto: true, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 10 }) as never,
+    record: () => rec as never,
+    transcript: async () => null,
+    readLines: async () => ({ size: 0, lines: [] }),
+    fresh: async () => false,
+    send: async () => ({ outcome: 'sent' }),
+    resume: async () => {},
+    restartInPlace: async (uid) => (restarted.push(uid), true),
+    queueIds: () => [],
+    alert: () => {},
+    changed: () => {},
+  });
+  const w = (agent: string | null, status: string) => [{ uid: 'u1', agent, status, harnessId: 'c1' } as unknown as WindowView];
+  await engine.tick(w('claude', 'busy'));
+  // Its last words and its shell's prompt are still settling.
+  for (let i = 0; i < 3; i++) await engine.tick(w(null, 'busy'));
+  assert.deepEqual([restarted, engine.view('claude:c1')?.state], [[], 'scheduled'], 'neither given up on nor typed into');
+  await engine.tick(w(null, 'idle'));
+  assert.deepEqual([restarted, engine.view('claude:c1')?.state], [['u1'], 'resuming']);
 });

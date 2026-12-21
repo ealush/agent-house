@@ -217,7 +217,11 @@ test('the shapes clients read are still all there', async () => {
   // Refusals: the error body every client reads, with and without a code.
   const askId = (await state()).windows.find((w: { uid: string }) => w.uid === asking).askId;
   assert.equal((await http(ah, 'POST', `/api/sessions/${asking}/answer`, { cookie, body: { answer: 'approve', prompt: askId } })).status, 200);
-  const again = await http(ah, 'POST', `/api/sessions/${asking}/answer`, { cookie, body: { answer: 'approve', prompt: askId } });
+  // An answer holds for a few seconds (answers.ts): on a busy machine the next can come after that, and is the one that holds then.
+  const again = await until(async () => {
+    const r = await http(ah, 'POST', `/api/sessions/${asking}/answer`, { cookie, body: { answer: 'approve', prompt: askId } });
+    return r.status !== 200 && r;
+  }, 30000, 'a second answer refused');
   assert.equal(again.json().code, 'already_answered');
   take('error-code.json', 'error', again.json());
   take('error.json', 'error', (await http(ah, 'POST', '/api/sessions/nope/send', { cookie, body: { text: 'x', id: 'bad id' } })).json());

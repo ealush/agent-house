@@ -295,7 +295,11 @@ export class RecoveryEngine {
   /** One attempt: checked, then one continuation (or a plain resume when work is queued). */
   private async attempt(row: Row, windows: WindowView[], why: 'scheduled' | 'you') {
     const w = windows.find((x) => x.uid === row.uid);
-    if (w && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
+    // A crashed agent's own last words, or its shell's prompt coming back, look like work for a moment:
+    // looked at again once its window is quiet. (One that stays busy is your command, and is left to you.)
+    const crashed = row.reason === 'process_exit' && !!w && !w.agent;
+    if (crashed && w.status === 'busy' && row.nextAttemptAt && now() - row.nextAttemptAt < 30) return;
+    if (w && !crashed && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
@@ -310,7 +314,7 @@ export class RecoveryEngine {
     const size = t ? ((await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0) : 0;
     await this.save(row.key, { uid: row.uid, state: 'resuming', attempts, nextAttemptAt: null, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why }) });
     try {
-      if (row.reason === 'process_exit' && w && !w.agent) {
+      if (crashed) {
         // Its window is alive, its agent isn't: restart the agent where it was, then continue.
         if (!(await this.deps.restartInPlace(row.uid))) {
           await this.save(row.key, { uid: row.uid, state: 'needs_user', nextAttemptAt: null });

@@ -257,3 +257,64 @@ test('a session found running again (its tmux server answered again) is no longe
   assert.equal(r.get('s')?.meta['ah.interrupted'], undefined);
   await r.settled();
 });
+
+// Which host a session runs on (docs/spec/20-one-house.md, HSE-1).
+const seen = (windowId: string) => ({ harness: 'shell', cwd: '/p', title: 't', status: 'idle', tmux: { session: 'agents', windowId }, activity: 1000 });
+
+test('sessions from before hosts had ids get this host’s, which a renamed machine keeps', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const { getDb } = await import('./db.ts');
+  await getDb(path).session.create({ data: { uid: 'old', host: 'former-name', lifecycle: 'live', status: 'idle', title: 'old' } });
+  const r = new Registry(path);
+  await r.load();
+  assert.ok(r.hostId);
+  assert.equal(r.get('old')?.hostId, r.hostId);
+  assert.equal(r.get('old')?.host, 'former-name', 'the name is a label, left as it was');
+  assert.equal((await getDb(path).session.findUnique({ where: { uid: 'old' } }))?.hostId, r.hostId, 'on disk too');
+
+  const before = process.env.AH_HOSTNAME;
+  process.env.AH_HOSTNAME = 'renamed-box';
+  try {
+    const again = new Registry(path);
+    await again.load();
+    assert.equal(again.hostId, r.hostId);
+    assert.equal((await getDb(path).host.findMany()).length, 1);
+    assert.equal((await getDb(path).host.findFirst())?.name, 'renamed-box');
+  } finally {
+    if (before === undefined) delete process.env.AH_HOSTNAME;
+    else process.env.AH_HOSTNAME = before;
+  }
+});
+
+test('two first starts at once agree on which host this is', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const { getDb } = await import('./db.ts');
+  const two = [new Registry(path), new Registry(path)];
+  await Promise.all(two.map((r) => r.load()));
+  assert.equal((await getDb(path).host.findMany()).length, 1);
+  assert.ok(two[0].hostId);
+  assert.equal(two[0].hostId, two[1].hostId);
+});
+
+test('this host’s windows end only this host’s sessions, and only those are listed as its own', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const { getDb } = await import('./db.ts');
+  await getDb(path).session.create({ data: { uid: 'away', host: 'mac', hostId: 'another-host', harness: 'codex', harnessId: 'c1', lifecycle: 'live', status: 'busy', title: 'away', metaJson: JSON.stringify({ 'ah.queue': [q('q1')] }) } });
+  const r = new Registry(path);
+  await r.load();
+  const ended: string[] = [];
+  r.onEnd = (rec) => ended.push(rec.id);
+  r.live('here', seen('@1'));
+  r.reconcile(new Set());
+  assert.deepEqual(ended, ['here']);
+  assert.equal(r.get('away')?.lifecycle, 'live');
+  assert.deepEqual(r.all().map((x) => x.id), ['here']);
+  assert.deepEqual(r.everywhere().map((x) => x.id).sort(), ['away', 'here']);
+  // The same conversation id on two hosts is two copies: neither takes the other's queue.
+  r.starting('resumed', { harness: 'codex', harnessId: 'c1', cwd: '/p', title: 'r', tmux: { session: 'agents', windowId: '@2' } });
+  assert.deepEqual(r.get('away')?.meta['ah.queue'], [q('q1')]);
+  assert.equal(r.get('resumed')?.meta['ah.queue'], undefined);
+});

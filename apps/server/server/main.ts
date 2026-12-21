@@ -1119,7 +1119,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   if (wsActor && !peer) {
     try {
       core.verifyActorToken(wsActor, actorToken(req));
-      const rec = core.registry.all().find((r) => r.tmux?.windowId === windowId);
+      const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
       if (rec) core.assertControl(wsActor, rec.id, 'terminal');
     } catch {
       return reject('403 Forbidden');

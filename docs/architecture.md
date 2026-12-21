@@ -75,6 +75,12 @@ one service call → `send()`; any `DomainError` on the way becomes its status a
     `NOT_AUDITED` in `server/routes.test.ts` with why not; `/api/auth` is audited inside
     `auth.ts`. *(checked)*
 
+11. **A session elsewhere is never read as if it were here.** `Session.hostId` says where a
+    session runs. `registry.all()` is this machine's sessions, for anything that reads a
+    folder, a window or a transcript; `registry.everywhere()` is for naming and ranking them
+    (supervision, order, refs). A host's inventory ends only its own sessions
+    ([spec 20](spec/20-one-house.md)).
+
 ## Effects, commit points and what a crash leaves
 
 The operations that span more than one effect, in the order they take them, and why.

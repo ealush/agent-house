@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import WebSocket from 'ws';
 import { startAh, cleanup, http, signIn, until } from './helpers.ts';
 
@@ -242,4 +244,24 @@ test('a command that fills its row to the last column reads back apart from its 
     assert.equal(read.command, `echo ${printed}`);
     assert.equal(read.output, printed);
   } finally { await cleanup(ah); }
+});
+
+// Seen in CI (and on main): a slow machine's shell, still starting when the first snippet came,
+// showed it before its prompt, so "the last command" was never found.
+test('the first snippet into a shell still starting is typed at its prompt, and is the last command', { timeout: 60_000 }, async () => {
+  const ah = await startAh();
+  try {
+    const cookie = await signIn(ah);
+    // A shell that takes a while to start, all of it in the shell itself (nothing in the foreground).
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done\nPS1='slow $ '\n");
+    const uid = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'shell', cwd: `${ah.dir}/files` } })).json().uid as string;
+    const route = `/api/sessions/${uid}/terminal`;
+    assert.equal((await http(ah, 'POST', route, { cookie, body: { command: 'echo first-ran' } })).status, 200);
+    const terminal = (await http(ah, 'GET', route, { cookie })).json().terminal;
+    await until(() => ah.tmux('capture-pane', '-p', '-t', terminal.id).includes('\nfirst-ran'), 15_000, 'its output');
+    const last = await until(async () => (await http(ah, 'GET', `${route}/text`, { cookie })).json().last, 5000, 'the last command');
+    assert.deepEqual([last.command, last.output, last.line], ['echo first-ran', 'first-ran', 'slow $ echo first-ran']);
+  } finally {
+    await cleanup(ah);
+  }
 });
