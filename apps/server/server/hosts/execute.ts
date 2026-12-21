@@ -3,12 +3,14 @@
 // same checks and the same guardrails as a request made here. The hub has no other way in.
 import { readdir, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import { WebSocket } from 'ws';
+import { pipeline } from 'node:stream/promises';
+import { createWebSocketStream, WebSocket } from 'ws';
 import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
 import type { MessageFrom } from '../envelope.ts';
 import { pullRequest } from '../git.ts';
 import type { Registry, SessionRecord } from '../registry.ts';
+import { dial, type Listener } from '../procs.ts';
 import { shortPath } from '../sessions.ts';
 import { changeContext, repoToolEnv, runRepoTool } from '../sidechat.ts';
 import { houseRole } from '../supervision.ts';
@@ -34,6 +36,8 @@ export type ExecuteDeps = {
   windowOf: (uid: string) => Promise<{ id: string; epoch: string; cwd: string } | null>;
   /** Its attached shell's window (attachedTerminal.ts), and the tmux server that's in. */
   shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
+  /** What its processes listen on there, less this ah's own; null when it isn't running. */
+  listensOn: (uid: string) => Promise<Listener[] | null>;
   /** The ref of that session's subagent with this id; null when it has none. */
   subagentOf: (rec: SessionRecord, id: string) => Promise<string | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
@@ -133,6 +137,16 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         if (ws.readyState === WebSocket.OPEN) ws.close(1011);
       });
     return { status: 200, body: { ok: true } };
+  };
+
+  const tunnel = async (port: number, at: string[], ws: WebSocket): Promise<void> => {
+    const far = createWebSocketStream(ws);
+    far.on('error', () => {});
+    const near = await dial(port, at).catch(() => null);
+    if (!near) return void far.destroy();
+    await pipeline(far, near, far).catch(() => {});
+    near.destroy();
+    far.destroy();
   };
 
   /** Starts being set up, before this ah has written them down: not "never heard of". */
@@ -240,6 +254,11 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       }
     },
 
+    ports: async (a) => {
+      const all = await d.listensOn(known(a.uid).id);
+      return { status: 200, body: { ports: (all ?? []).map((l) => l.port), live: !!all } };
+    },
+
     // Its repository, for the side chat the hub holds: the change, then read-only questions about it.
     repo: async (a) => {
       const now = await d.windowOf(known(a.uid).id);
@@ -275,6 +294,14 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         if (!now || now.epoch !== a.epoch) throw new HostError(404, 'window not found', 'not_running');
         const cell = (v: unknown) => (typeof v === 'number' ? v : NaN);
         return stream(a.stream, (ws) => d.attach(ws, now.id, { cols: cell(a.cols), rows: cell(a.rows), device: String(a.device ?? '').slice(0, 24), client: typeof a.client === 'string' ? a.client : null }));
+      }
+      if (a.kind === 'port') {
+        const { id } = known(a.uid);
+        const { port } = a;
+        // Only a port that session itself listens on, as it is now, and there: not the rest of what this machine does.
+        const own = typeof port === 'number' && (await d.listensOn(id))?.find((l) => l.port === port);
+        if (!own) throw new HostError(404, `nothing of that session listens on port ${String(port).slice(0, 8)}`, 'not_listening');
+        return stream(a.stream, (ws) => tunnel(own.port, own.at, ws));
       }
       const args = opArgs(a);
       const op = OPERATIONS.find((o) => o.name === a.op);

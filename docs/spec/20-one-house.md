@@ -202,6 +202,10 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   one asked for again by its name (`requestId`; going on in another agent, `idempotencyKey`) is the
   same one. Relaunched, it takes the old one's place, with its mail, tasks and workers, also when it
   ended before that was known.
+- **Preview**: the hub's own preview, behind the hub's sign-in, over the host's connection. What's
+  open through it ends with that sign-in, and the preview when the session moves. Each connection
+  goes to the address that session's own server listens on, looked up as it's made. Only a
+  port that session's own processes listen on: nothing else on that machine can be reached.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

@@ -66,6 +66,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Hub never forwards cookies, never follows redirects, never uses plain-http LAN peers | `peers.test.ts` |
 | A joined host is trusted with its own sessions only: what it says it runs is type-checked and bounded, its answers are never served as a page, its conversations never stand for local ones; revoking or re-joining ends its connection at once; its sessions can't make its own ah act | `server/hostStreams.test.ts`, `server/hostLinks.test.ts`, `test/hosts.test.ts` |
 | A session on a joined host asks the hub only for what's listed, only as itself: its own ah checks its secret, the hub checks it runs on that host and applies supervision; no shell on another machine, no sign-ins, hosts, files or settings (`server/hosts/asks.ts`) | `test/hosts-coordination.test.ts` |
+| A preview of a session elsewhere reaches only ports that session's own processes listen on there | `test/hosts-parity.test.ts` |
 | Usage reads only the agents' own transcripts on this host: no provider endpoints, no credentials; exports neutralise spreadsheet formulas | `server/usage.test.ts`, `test/usage.test.ts` |
 | Recovery acts only on recorded evidence and only when switched on; it never changes model, provider or permission mode, never retries a credentials failure, types into a crashed agent's window only at a shell prompt and only that agent's own resume command, and is bounded per session and per host | `test/recovery.test.ts`, `server/recovery.test.ts` |
 | Jobs act only as you could: behind the same sign-in, launching configured agents only (choices checked as New session does), a dangerous permission mode only with `allowDangerous`, every create/decide/resolve audited; transcript text filled into a job's message is data, never a scheduler instruction | `test/jobs.test.ts`, `server/jobs.test.ts`, `authz.test.ts` |
@@ -102,7 +103,8 @@ Previews (a session's dev server, `server/preview.ts`) are proxied on ports of t
 own (47600–47699 by default), each published with `tailscale serve`. A preview requires the
 same Serve identity and sign-in as ah, never forwards ah's session cookie or Tailscale
 identity headers to the dev server, drops any `Set-Cookie` that would overwrite ah's, and
-may be framed only by ah and itself. Being another origin, the previewed page can't read
+may be framed only by ah and itself. What it has open, live reload's socket included, ends
+with the sign-in that opened it. Being another origin, the previewed page can't read
 ah's pages; ah's exact-Origin check keeps it from writing to ah or opening a terminal.
 Mappings a crashed ah left behind are removed at start (only ours: a port proxied to
 itself).

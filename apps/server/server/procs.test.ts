@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathInUse, worksIn } from './checkouts/git.ts';
-import { descendants, listeningPorts, listeningSockets, lsof, lsofPorts } from './procs.ts';
+import { afresh, descendants, dial, listeners, listenersOf, listeningSockets, lsof, lsofSockets } from './procs.ts';
 
 test('exec-replaced pane roots are included for agent detection', () => {
   const root = { pid: 10, ppid: 1, argv: ['python', '/p/hermes'] };
@@ -26,7 +26,7 @@ test('listening sockets: only LISTEN on any or loopback addresses count', () => 
     '   2: 0100007F:1776 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1000        0 333 1',
     '   3: 6440A8C0:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 444 1',
   ].join('\n');
-  assert.deepEqual([...listeningSockets(table)], [['111', 6006], ['222', 8080]]);
+  assert.deepEqual(listeningSockets(table), [{ owner: '111', host: '127.0.0.1', port: 6006 }, { owner: '222', host: '0.0.0.0', port: 8080 }]);
 });
 
 test('a process’s own listening port is found through its fds', async () => {
@@ -34,16 +34,72 @@ test('a process’s own listening port is found through its fds', async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   try {
     const { port } = server.address() as AddressInfo;
-    assert.ok((await listeningPorts([process.pid])).includes(port));
-    assert.deepEqual(await listeningPorts([999_999_999]), []);
+    assert.deepEqual((await listeners([process.pid])).find((l) => l.port === port)?.at, ['127.0.0.1']);
+    assert.deepEqual(await listeners([999_999_999]), []);
   } finally {
     server.close();
   }
 });
 
-test('lsof’s listening sockets: only any or loopback addresses count, each port once', () => {
-  assert.deepEqual(lsofPorts('p721\nf9\nn*:7000\nf10\nn*:7000\np9\nf3\nn127.0.0.1:5173\nf4\nn[::1]:5174\nf5\nn192.168.1.4:22\nf6\nn100.1.2.3:8443\n'), [5173, 5174, 7000]);
-  assert.deepEqual(lsofPorts(''), []);
+test('lsof’s listening sockets: only any or loopback addresses count, each with its process and its family', () => {
+  assert.deepEqual(lsofSockets('p721\nf9\ntIPv4\nn*:7000\nf10\ntIPv6\nn*:7000\np9\nf3\ntIPv4\nn127.0.0.1:5173\nf4\ntIPv6\nn[::1]:5174\nf5\ntIPv4\nn192.168.1.4:22\nf6\ntIPv6\nn[::ffff:127.0.0.1]:8443\n'), [
+    { owner: '721', host: '0.0.0.0', port: 7000 },
+    { owner: '721', host: '::', port: 7000 },
+    { owner: '9', host: '127.0.0.1', port: 5173 },
+    { owner: '9', host: '::1', port: 5174 },
+    { owner: '9', host: '127.0.0.1', port: 8443 },
+  ]);
+  assert.deepEqual(lsofSockets(''), []);
+});
+
+test('a port is reached where its own process listens, never where another’s does', () => {
+  const at = (...all: [owner: string, host: string][]) => listenersOf(all.map(([owner, host]) => ({ owner, host, port: 5173 })), (o) => o === 'mine')[0]?.at ?? null;
+  assert.deepEqual(at(['mine', '::1'], ['other', '127.0.0.1']), ['::1']);
+  assert.deepEqual(at(['mine', '127.0.0.1'], ['other', '::1']), ['127.0.0.1']);
+  assert.deepEqual(at(['mine', '0.0.0.0']), ['127.0.0.1']);
+  assert.deepEqual(at(['mine', '::']), ['::1', '127.0.0.1']);
+  // On every address, but another process took loopback's for itself.
+  assert.deepEqual(at(['mine', '::'], ['other', '127.0.0.1']), ['::1']);
+  assert.deepEqual(at(['mine', '::'], ['other', '0.0.0.0']), ['::1']);
+  assert.deepEqual(at(['mine', '::'], ['other', '::1']), ['127.0.0.1']);
+  assert.equal(at(['mine', '0.0.0.0'], ['other', '127.0.0.1']), null);
+  assert.equal(at(['other', '127.0.0.1']), null);
+});
+
+test('a connection is made at the first address that takes one', async () => {
+  const server = createServer((s) => s.on('error', () => {}).resume());
+  await new Promise<void>((r) => server.listen(0, '::1', () => r()));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const s = await dial(port, ['127.0.0.1', '::1']);
+    assert.equal(s.remoteAddress, '::1');
+    s.destroy();
+    await assert.rejects(dial(port, ['127.0.0.1']), { code: 'ECONNREFUSED' });
+    await assert.rejects(dial(port, []));
+  } finally {
+    server.close();
+  }
+});
+
+test('many who ask at once share a look, and none gets one from before they asked', async () => {
+  let looks = 0;
+  const open: (() => void)[] = [];
+  const ask = afresh(async () => {
+    const n = ++looks;
+    await new Promise<void>((r) => open.push(r));
+    if (n === 1) throw new Error('it failed');
+    return n;
+  });
+  const turn = () => new Promise((r) => setImmediate(r));
+  const first = [ask('a'), ask('a')].map((p) => p.catch(() => 'failed'));
+  await turn();
+  const later = [ask('a'), ask('a'), ask('a')];
+  await turn();
+  assert.equal(looks, 1, 'one at a time');
+  open[0]();
+  await turn();
+  open[1]();
+  assert.deepEqual([await Promise.all(first), await Promise.all(later), looks], [['failed', 'failed'], [2, 2, 2], 2]);
 });
 
 test('a folder is in use while a process works in it, or below it', async () => {

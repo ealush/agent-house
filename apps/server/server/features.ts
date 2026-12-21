@@ -64,8 +64,10 @@ export const FEATURES: Record<string, number> = {
    * answer for a host as /api/projects, /api/dir, /api/fs/list and /api/fs/complete do here;
    * GET /api/hosts/last?cwd= says where you last started a session on that project.
    * 4: POST /api/sessions/:uid/move `{ hostId, cwd?, preview? | acceptWarnings? }` moves a session to another host, under its uid.
+   * 5: everything /api/sessions/:uid does here it does for one there: snapshots, branches, usage, recovery, its terminal,
+   * subagents, side chat, preview, fork, relaunch, and going on in another agent.
    */
-  multiHostExecution: 4,
+  multiHostExecution: 5,
   /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
   relaunchInterrupt: 1,
   /**
