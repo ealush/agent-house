@@ -2,7 +2,7 @@
 // to an agent (sent, or put in its box as a draft), saved as a file in a project, filed
 // under one. Handing a note on never changes it. Loaded with the Notes page's code.
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, type HostApi, type NoteHandoff, type State, type Win } from './api.ts';
+import { ApiError, type HostApi, type NoteHandoff, type RunsOn, type State, type Win } from './api.ts';
 import { look } from './agents.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { errorText } from './errors.ts';
@@ -32,7 +32,7 @@ function sessionLabel(w: Win) {
 }
 
 /** Where a note can go: a running session, or (sending) an ended one, which the host resumes to take it. */
-type Target = { ref: string; title: string; key: string | null; label: string };
+type Target = { ref: string; title: string; key: string | null; label: string; runsOn?: RunsOn | null };
 
 /**
  * A hand-off the host couldn't vouch for, per note, kept on this device until it says for certain:
@@ -72,8 +72,8 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
   // Sending, the latest ended ones too (as the app's sheet): the host resumes one to take the note.
   const ended = mode === 'send' ? state.history.filter((h) => h.kind === 'ended' && h.host === state.hostname && h.harness !== 'shell' && !agents.some((w) => w.uid === h.ref)).sort((a, b) => b.at - a.at).slice(0, 12) : [];
   const targets: Target[] = [
-    ...agents.map((w) => ({ ref: w.uid, title: w.title, key: w.key, label: `${sessionLabel(w)}${w.project ? ` · ${w.project}` : ''}` })),
-    ...ended.map((h) => ({ ref: h.ref, title: h.title, key: null, label: `${h.title} · ${look(h.harness).name} · ended, resumed to take it` })),
+    ...agents.map((w) => ({ ref: w.uid, title: w.title, key: w.key, label: `${sessionLabel(w)}${w.project ? ` · ${w.project}` : ''}${w.runsOn ? ` · ${w.runsOn.name}` : ''}`, runsOn: w.runsOn })),
+    ...ended.map((h) => ({ ref: h.ref, title: h.title, key: null, label: `${h.title} · ${look(h.harness).name} · ended, resumed to take it${h.runsOn ? ` · ${h.runsOn.name}` : ''}`, runsOn: h.runsOn })),
   ];
   const pending = mode === 'send' ? pendingFor(note.id) : null;
   const preferred = agents.find((w) => note.project && w.projectPath === note.project.path) ?? agents[0] ?? null;
@@ -119,7 +119,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
     setError(null);
     try {
       // The same target and text on a retry: the host answers from what happened.
-      if (!sent.current || sent.current.target !== target.ref) sent.current = { target: target.ref, text: await handoffText(note, client) };
+      if (!sent.current || sent.current.target !== target.ref) sent.current = { target: target.ref, text: await handoffText(note, client, target, state.features) };
       // Kept before it goes: an answer that never comes still leaves the same hand-off to ask about.
       setPending(note.id, { id: id.current, ...sent.current });
       if (resend) setUnsure(null);
@@ -147,7 +147,7 @@ export function HandToSession({ note, state, client, mode, onClose, onOpenSessio
     setBusy(true);
     setError(null);
     try {
-      const text = await handoffText(note, client);
+      const text = await handoffText(note, client, target, state.features);
       let draft = existing ?? '';
       if (how === 'ask') {
         draft = (await client.draft(target.ref))?.text ?? '';

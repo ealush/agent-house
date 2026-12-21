@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import type { BranchList, Changes, CheckoutsOverview, CheckoutView, HostApi, PullInfo, WorktreeInfo } from './api.ts';
+import { onHost, type BranchList, type Changes, type CheckoutsOverview, type CheckoutView, type ExecutionHost, type HostApi, type PullInfo, type WorktreeInfo } from './api.ts';
+import { MachineSelect } from './MachineSelect.tsx';
+import { Loading } from './states.tsx';
 import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
@@ -380,7 +382,8 @@ function sizeLabel(wt: WorktreeInfo): { text: string; title: string } {
 }
 
 export function WorktreesDialog({
-  client,
+  client: hub,
+  machines = [],
   onClose,
   onShell,
   onOpenSession,
@@ -388,26 +391,35 @@ export function WorktreesDialog({
   supportsCheckouts = false,
 }: {
   client: HostApi;
+  /** The machines of this ah's House, each with checkouts of its own (HSE-7); none before one joins. */
+  machines?: ExecutionHost[];
   onClose: () => void;
-  onShell: (path: string) => void;
+  /** `machine`: the joined host it's on; '' for the ah itself. */
+  onShell: (path: string, machine: string) => void;
   onOpenSession?: (uid: string) => void;
-  onNewSession?: (cwd: string) => void;
+  onNewSession?: (cwd: string, machine: string) => void;
   supportsCheckouts?: boolean;
 }) {
+  const [machine, setMachine] = useState('');
+  const client = onHost(hub, machine);
+  const pick = (machines.length > 0 || !!machine) && <MachineSelect machines={machines} value={machine} onChange={setMachine} className="space-select" />;
+  const shell = (path: string) => onShell(path, machine);
   if (supportsCheckouts) {
-    return <CheckoutsDialog client={client} onClose={onClose} onShell={onShell} onOpenSession={onOpenSession} onNewSession={onNewSession} />;
+    return <CheckoutsDialog client={client} pick={pick} onClose={onClose} onShell={shell} onOpenSession={onOpenSession} onNewSession={onNewSession && ((cwd) => onNewSession(cwd, machine))} />;
   }
-  return <LegacyWorktreesDialog client={client} onClose={onClose} onShell={onShell} />;
+  return <LegacyWorktreesDialog client={client} pick={pick} onClose={onClose} onShell={shell} />;
 }
 
 function CheckoutsDialog({
   client,
+  pick,
   onClose,
   onShell,
   onOpenSession,
   onNewSession,
 }: {
   client: HostApi;
+  pick: ReactNode;
   onClose: () => void;
   onShell: (path: string) => void;
   onOpenSession?: (uid: string) => void;
@@ -421,9 +433,15 @@ function CheckoutsDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [gcBusy, setGcBusy] = useState(false);
 
-  const load = () => client.checkouts().then((next) => { setData(next); setError(null); }).catch((e) => setError(errorText(e)));
+  // An answer about the machine chosen before is not this one's.
+  const asked = useRef(client);
+  asked.current = client;
+  const load = () => client.checkouts().then((next) => { if (asked.current === client) { setData(next); setError(null); } }).catch((e) => asked.current === client && setError(errorText(e)));
+  useEffect(() => ref.current?.showModal(), []);
   useEffect(() => {
-    ref.current?.showModal();
+    setData(null);
+    setSummary(null);
+    setError(null);
     load();
     return every(3000, load);
   }, [client]);
@@ -519,6 +537,7 @@ function CheckoutsDialog({
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
         <h2>Checkouts &amp; Storage</h2>
+        {pick}
         <button className="btn ghost small desk-close" onClick={onClose}>
           Close
         </button>
@@ -555,6 +574,7 @@ function CheckoutsDialog({
 
       {summary && <p className="panel-msg">{summary}</p>}
       {error && <p className="panel-msg">{error}</p>}
+      {!data && !error && <Loading className="panel-msg" label="Loading checkouts" />}
       {data && data.repositories.length === 0 && (
         <p className="panel-msg">No tracked repository checkouts yet. New coding-agent sessions in Git repositories automatically receive their own isolated checkout.</p>
       )}
@@ -685,7 +705,7 @@ function CheckoutsDialog({
   );
 }
 
-function LegacyWorktreesDialog({ client, onClose, onShell }: { client: HostApi; onClose: () => void; onShell: (path: string) => void }) {
+function LegacyWorktreesDialog({ client, pick, onClose, onShell }: { client: HostApi; pick: ReactNode; onClose: () => void; onShell: (path: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const [list, setList] = useState<WorktreeInfo[] | null>(null);
@@ -695,9 +715,15 @@ function LegacyWorktreesDialog({ client, onClose, onShell }: { client: HostApi; 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
-  const load = () => client.worktrees().then((rows) => { setList(rows); setError(null); }).catch((e) => setError(e.message));
+  const asked = useRef(client);
+  asked.current = client;
+  const load = () => client.worktrees().then((rows) => { if (asked.current === client) { setList(rows); setError(null); } }).catch((e) => asked.current === client && setError(e.message));
+  useEffect(() => ref.current?.showModal(), []);
   useEffect(() => {
-    ref.current?.showModal();
+    setList(null);
+    setSummary(null);
+    setError(null);
+    setSelecting(false);
     load();
     return every(2000, load);
   }, [client]);
@@ -789,6 +815,7 @@ function LegacyWorktreesDialog({ client, onClose, onShell }: { client: HostApi; 
       <SheetBar onClose={dismiss} />
       <div className="capture-head">
         <h2>Worktrees</h2>
+        {pick}
         <button className="btn ghost small desk-close" onClick={onClose}>
           Close
         </button>

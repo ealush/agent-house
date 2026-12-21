@@ -125,7 +125,8 @@ export type CommandId =
   | 'show-shortcuts'
   | 'go-search'
   | 'worktrees'
-  | 'switch-branch';
+  | 'switch-branch'
+  | 'move-machine';
 
 export type CommandGroup = 'Navigate' | 'Session' | 'Workspace';
 
@@ -385,6 +386,13 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
     label: 'Switch branch…',
     scopes: session,
     terms: ['git', 'checkout'],
+  },
+  {
+    id: 'move-machine',
+    group: 'Session',
+    label: 'Move to Another Machine…',
+    scopes: act,
+    terms: ['host', 'computer', 'continue'],
   },
   {
     id: 'rename',

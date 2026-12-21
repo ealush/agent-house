@@ -13,10 +13,10 @@ export type Resumer = {
 
 export const ResumeContext = createContext<Resumer | null>(null);
 
-/** The newest past sessions in this session's project, on its host. */
+/** The newest past sessions in this session's project, on its machine. */
 export function recentFor(history: HistoryItem[], w: Win, count = 4): HistoryItem[] {
   return history
-    .filter((h) => h.host === w.host && h.project === w.project && h.ref !== w.uid && h.harness !== 'shell')
+    .filter((h) => h.host === w.host && h.runsOn?.id === w.runsOn?.id && h.project === w.project && h.ref !== w.uid && h.harness !== 'shell')
     .sort((a, b) => b.at - a.at)
     .slice(0, count);
 }

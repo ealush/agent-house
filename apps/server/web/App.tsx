@@ -56,7 +56,7 @@ import { WorktreesDialog } from './Git.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
-import { MOVE_MACHINE, machineNote, machinesOf, movesMachine } from './machines.ts';
+import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -254,7 +254,7 @@ export function App({ onLock }: { onLock: () => void }) {
   // The Inbox's one project (web/inboxProject.ts), per device; '' is All Projects.
   const [inboxProject, setInboxProject] = stored<string>('ah.inboxProject', '');
   // `noteId`: started from that note, which then says so (SCR-8).
-  const [creating, setCreating] = useState<{ cwd?: string; host?: string; prompt?: string; preset?: string; noteId?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } } | null>(null);
+  const [creating, setCreating] = useState<{ cwd?: string; host?: string; /** The joined host `cwd` is on. */ machine?: string; prompt?: string; preset?: string; noteId?: string; spaceContext?: { name: string; host: string; chiefs: Win[] } } | null>(null);
   /** New Space, and the project it's made from. */
   const [making, setMaking] = useState<{ host?: string; project?: string } | null>(null);
   const [shared, setShared] = useState<string | null>(takeShared);
@@ -1250,8 +1250,10 @@ export function App({ onLock }: { onLock: () => void }) {
    * The jump target travels in sessionStorage because the session view (and
    * its surfaces) mount after navigation.
    */
-  async function openSearchHit(host: string, hit: SearchHit, target?: number) {
+  async function openSearchHit(asked: string, hit: SearchHit, target?: number) {
     setSwitching(false);
+    const hubs = [state?.hostname ?? '', ...(state?.hosts ?? []).map((h) => h.name)];
+    const host = hitHost(hit, [...new Set(hubs)].map((name) => ({ name, machines: hostState(name)?.executionHosts ?? undefined })), asked);
     const seq = hit.kind === 'transcript' ? (target ?? hit.excerpts[0]?.seq ?? undefined) : undefined;
     const msgId = hit.kind === 'chat' ? (target ?? hit.excerpts[0]?.msgId ?? undefined) : undefined;
     const w = state?.windows.find((x) => x.host === host && (hit.uid ? x.uid === hit.uid : !!hit.harnessId && x.harnessId === hit.harnessId));
@@ -1278,12 +1280,14 @@ export function App({ onLock }: { onLock: () => void }) {
       }
       return;
     }
-    if (!hit.ref) {
+    // On a joined host, by its uid: its transcript's name means nothing here.
+    const ref = hit.hostId ? hit.uid : hit.ref;
+    if (!ref) {
       flash('Session not found.');
       return;
     }
     try {
-      const out = await clientFor(host).resume(hit.ref);
+      const out = await clientFor(host).resume(ref);
       await refresh(host);
       if (seq != null) {
         try {
@@ -1309,11 +1313,11 @@ export function App({ onLock }: { onLock: () => void }) {
     refresh(current?.host);
   }
 
-  async function shellIn(path: string) {
+  async function shellIn(path: string, machine = '') {
     setDialog(null);
     const host = current?.host ?? state?.hostname ?? '';
     try {
-      const out = await clientFor(host).create({ preset: 'shell', cwd: path, session: current?.session ?? state?.defaultSession ?? '', label: '', resume: false });
+      const out = await clientFor(host).create({ preset: 'shell', cwd: path, session: machine ? '' : (!current?.runsOn && current?.session) || (hostState(host)?.defaultSession ?? ''), label: '', resume: false, ...(machine ? { placement: { hostId: machine }, requestId: crypto.randomUUID() } : {}) });
       await refresh(host);
       open(keyFor(host, out.uid));
     } catch (e) {
@@ -1601,6 +1605,10 @@ export function App({ onLock }: { onLock: () => void }) {
     pin: (w) => void clientFor(w.host).pin(w.uid, !w.pinned).then(() => refresh(w.host), (e) => showError(e, "Couldn't pin")),
     fork: (w) => setForking({ ref: w.uid, host: w.host, harness: w.agent, title: w.title }),
     kill: terminate,
+    works: (x, version) => worksFor(x, hostState(x.host)?.features, version),
+    agentsOn: (x) => (x.runsOn ? (hostState(x.host)?.executionHosts?.find((h) => h.id === x.runsOn!.id)?.agents ?? []) : null),
+    machines: (host) => machinesOf(hostState(host), HOST_FILES).flatMap((m) => (m.kind === 'local' ? [''] : m.online ? [m.id] : [])),
+    find: (host, uid) => hostState(host)?.windows.find((x) => x.uid === uid) ?? hostState(host)?.history.find((x) => x.ref === uid) ?? null,
     movable: (host, agent) => movesMachine(hostState(host), agent),
     move: moveSession,
   };
@@ -1810,6 +1818,7 @@ export function App({ onLock }: { onLock: () => void }) {
           initialCwd={creating.cwd ?? current?.projectPath ?? lastCwd(creating.host ?? current?.host ?? state.hostname)}
           initialPrompt={creating.prompt}
           initialPreset={creating.preset}
+          initialMachine={creating.machine}
           spaceContext={creating.spaceContext}
           onClose={() => setCreating(null)}
           onSent={sent}
@@ -1996,6 +2005,7 @@ export function App({ onLock }: { onLock: () => void }) {
       {dialog === 'worktrees' && (
         <WorktreesDialog
           client={clientFor(current?.host)}
+          machines={machinesOf(hostState(current?.host ?? state?.hostname ?? ''), HOST_PAGES)}
           supportsCheckouts={(hostState(current?.host ?? state?.hostname ?? '')?.features?.checkouts ?? 0) >= 1}
           onClose={() => setDialog(null)}
           onShell={shellIn}
@@ -2005,7 +2015,7 @@ export function App({ onLock }: { onLock: () => void }) {
             const target = state.windows.find((w) => w.uid === uid && w.host === h) ?? state.windows.find((w) => w.uid === uid);
             if (target) open(target.key);
           }}
-          onNewSession={(cwd) => setCreating({ cwd, host: current?.host })}
+          onNewSession={(cwd, machine) => setCreating({ cwd, host: current?.host, machine })}
         />
       )}
 

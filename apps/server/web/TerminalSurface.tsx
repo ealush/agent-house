@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useState } from 'react';
 import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles, readClipboard } from './clipboard.ts';
 import { shellQuote } from './api.ts';
@@ -10,6 +10,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { AskPanel, AskSummary, type AskHandle } from './AskPanel.tsx';
 import { KIND_LABEL } from './askView.ts';
 import { useFileDrop } from './useFileDrop.ts';
+import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
 import { toast } from './toast.tsx';
 
@@ -46,7 +47,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     [ctrl, alt, shift],
   );
 
-  const noFiles = noFilesFor(w);
+  const noFiles = noFilesFor(w, useContext(HostFeaturesContext)(w.host));
   // Pasted or dropped files are uploaded to the host and their paths typed in.
   async function sendFiles(files: FileList | File[]) {
     const list = Array.isArray(files) ? files : [...files];
@@ -92,7 +93,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       {...drop.handlers}
     >
       <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
-      {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.host} and insert the path`}</div>}
+      {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
 
       {w.status === 'waiting' && w.ask && (
         <div className="ask-banner">

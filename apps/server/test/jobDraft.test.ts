@@ -10,11 +10,11 @@ const job = (o: Partial<Job>): Job => ({ id: 'j1', name: 'A job', state: 'schedu
 
 test('every kind of action and trigger reads into the form and back unchanged', () => {
   const jobs: Job[] = [
-    job({ action: { kind: 'launch', preset: 'claude', cwd: '/p', prompt: 'go', model: 'opus', effort: 'high', mode: 'plan', worktree: true }, trigger: { kind: 'at', at: 1_900_000_000 } }),
+    job({ action: { kind: 'launch', preset: 'claude', cwd: '/p', prompt: 'go', model: 'opus', effort: 'high', mode: 'plan', worktree: true, hostId: 'h-mac' }, trigger: { kind: 'at', at: 1_900_000_000 } }),
     job({ action: { kind: 'send', target: 'u1', text: 'pull and rerun' }, trigger: { kind: 'cron', expr: '30 9 * * 1-5', tz: 'Europe/Berlin' } }),
     job({ action: { kind: 'send', target: 'u1', text: 'x' }, trigger: { kind: 'cron', expr: '0 7 * * *', tz: 'UTC' } }),
     job({ action: { kind: 'send', target: 'u1', text: 'x' }, trigger: { kind: 'cron', expr: '*/5 * * * *', tz: 'UTC' } }),
-    job({ action: { kind: 'decide', title: 'Deploy?', body: 'Staging is green.', then: { kind: 'launch', preset: 'codex', cwd: '~/p', prompt: 'deploy' } }, trigger: { kind: 'after', job: 'j0', on: 'failure' } }),
+    job({ action: { kind: 'decide', title: 'Deploy?', body: 'Staging is green.', then: { kind: 'launch', preset: 'codex', cwd: '~/p', prompt: 'deploy', hostId: 'h-mac' } }, trigger: { kind: 'after', job: 'j0', on: 'failure' } }),
     job({ action: { kind: 'decide', title: 'Merge?', then: { kind: 'send', target: 'u2', text: 'merge it' } }, trigger: { kind: 'session', uid: 'u2', on: 'ended', repeat: true, afterSeconds: 30 } }),
     job({ action: { kind: 'decide', title: 'Just ask' }, trigger: { kind: 'manual' } }),
   ];

@@ -1,6 +1,8 @@
 import { withCaret } from '../withCaret.ts';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { HostPresetsContext } from '../ModelPicker.tsx';
+import { HostFeaturesContext, HostPresetsContext } from '../ModelPicker.tsx';
+import { SessionActionsContext } from '../PressMenu.tsx';
+import { clientOf, noFilesFor } from '../machines.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import type { Layer, OwnerSuggestion, ReviewApi, Stack } from '../reviewApi.ts';
@@ -15,7 +17,7 @@ import type { Method } from './stackMerge.ts';
 import type { HostApi } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { clipboardFiles } from '../clipboard.ts';
-import { AttachmentTiles, uploadAttachments, type Attachment } from '../attachments.tsx';
+import { AttachmentTiles, moveAttachments, uploadAttachments, type Attachment } from '../attachments.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, useComposerMic } from '../composerCore.tsx';
 import { toast } from '../toast.tsx';
 
@@ -84,6 +86,17 @@ export function DispatchDialog({
   const fresh = target.startsWith('new:');
   const [files, setFiles] = useState<Attachment[]>([]);
   const uploading = files.some((f) => !f.path);
+  // They go to the machine the session you send to is on, whose agent can't read this one's.
+  const features = useContext(HostFeaturesContext)(host);
+  const to = useContext(SessionActionsContext)?.find(host, target);
+  const there = client && clientOf(client, to, features);
+  const noFiles = noFilesFor(to, features);
+  useEffect(() => {
+    if (!there || !files.length) return;
+    if (!noFiles) return moveAttachments(there, files, setFiles);
+    setFiles([]);
+    toast(`Attached files were left out: ${to!.runsOn!.name} can't read them yet`);
+  }, [there?.machine, noFiles]);
   const [post, setPost] = useState(postDefault);
   // A merge or a restack isn't a review of the code: nothing for the PR.
   const reviewing = !kind;
@@ -96,8 +109,9 @@ export function DispatchDialog({
   );
   const fileInput = useRef<HTMLInputElement>(null);
   const attach = (list: FileList | File[] | null) => {
-    if (!client || !list?.length) return;
-    void uploadAttachments(client, Array.from(list), setFiles);
+    if (!there || !list?.length) return;
+    if (noFiles) return toast(noFiles);
+    void uploadAttachments(there, Array.from(list), setFiles);
   };
   const remember = (on: boolean) => {
     setPost(on);

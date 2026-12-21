@@ -2,6 +2,8 @@ import { useContext, useMemo, useRef } from 'react';
 import type { HostApi, SendResult, Win } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { effectiveModel, effortsFor, HostFeaturesContext, usePreset } from './ModelPicker.tsx';
+import { SESSION_THERE, liveOnly } from './machines.ts';
+import { useWorks } from './useMachine.ts';
 import { runningModel, shortModel } from './agents.ts';
 import type { PaletteNode } from './palette.ts';
 import { usePaletteProvider } from './shortcuts.tsx';
@@ -26,7 +28,10 @@ type Opts = {
 };
 
 export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched }: Opts) {
-  const preset = usePreset(w?.host ?? '', agent);
+  const agentPreset = usePreset(w?.host ?? '', agent);
+  // An ah too old to restart a session on a joined host: only what the agent takes as it runs.
+  const restarts = useWorks(w)(SESSION_THERE);
+  const preset = useMemo(() => (agentPreset && !restarts ? liveOnly(agentPreset) : agentPreset), [agentPreset, restarts]);
   const models = preset?.models ?? NO_MODELS;
   // What the agent reports it runs beats what it was launched with: a /model in its
   // terminal, or a session ah didn't start, would otherwise show the default.
@@ -144,6 +149,7 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
     } catch (e) {
       return showError(e, "Couldn't change permissions");
     }
+    if (!restarts) return onNotice(`It can't switch to ${target.name} as it runs`);
     return relaunchWith({ mode: id }, undefined, confirmed);
   }
 

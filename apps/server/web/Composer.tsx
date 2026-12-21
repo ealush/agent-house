@@ -1,4 +1,6 @@
-import { noFilesFor } from './machines.ts';
+import { noFilesFor, REVIEW_THERE } from './machines.ts';
+import { useClientOf, useWorks } from './useMachine.ts';
+import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
@@ -19,7 +21,7 @@ import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken } from './uploads.ts';
-import { AttachmentTiles, attachmentChips, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
@@ -157,7 +159,7 @@ const cameBack = new Map<string, { text: string; id: string }>();
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ client, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -165,7 +167,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const fileInput = useRef<HTMLInputElement>(null);
   const tray = useRef<QueueTrayHandle>(null);
   const features = useContext(HostFeaturesContext);
-  const noFiles = noFilesFor(w);
+  // Files go where the session runs, and are read from there.
+  const client = useClientOf(hub, w);
+  const works = useWorks(w);
+  const machine = w?.runsOn?.id ?? '';
+  const noFiles = noFilesFor(w, features(w?.host ?? ''));
+  const machines = useContext(SessionActionsContext)?.machines;
   const [text, setText] = useState(() => drafts.get(target) ?? '');
   const [busy, setBusy] = useState(false);
   // Just sent: Stop waits a moment before taking Send's place, so a second click or
@@ -213,6 +220,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   function openFile(id: number) {
     const file = files.find((f) => f.id === id);
     if (!file) return;
+    if (noFiles) return;
     if (file.path) setPreview(file.path);
     else onNotice(`${file.name} is still uploading`);
   }
@@ -323,15 +331,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const draftSync = useDraftSync(client, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area);
+  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area);
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1]) {
     const { snippets: chips, words } = fromDraft(draft, parts);
     editSnippets(target, () => chips);
     const kept = (attachments.get(target) ?? []).filter((f) => !f.path);
     const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
-    editFiles(target, () => [...kept, ...uploadedAttachments(uploads, client)]);
+    const back = uploadedAttachments(uploads, client, machine);
+    editFiles(target, () => [...kept, ...back]);
     setText(rest);
+    // Written while the session was on another machine, they're there.
+    const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
+    if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
   }
   /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
   function compose(message: string, before?: string) {
@@ -340,7 +352,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if (before) requeueBefore.set(target, before);
     else requeueBefore.delete(target);
     setText(rest);
-    if (uploads.length) editFiles(target, (l) => [...l, ...uploadedAttachments(uploads, client)]);
+    if (uploads.length) editFiles(target, (l) => [...l, ...uploadedAttachments(uploads, client, machine)]);
     requestAnimationFrame(() => area.current?.focus());
   }
 
@@ -388,7 +400,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         .map((r) => ({ start: r.start, end: r.end, path: r.url, review: { stack: r.stack, pr: r.pr, label: reviewLabel(review.state, r) } }))
     : [];
   const chips = [...named, ...pullChips, ...reviewChips].sort((a, b) => a.start - b.start);
-  const [preview, setPreview] = useState<string | null>(null);
+  // With the machine it was opened on: a session that moves meanwhile doesn't change the file shown.
+  const [preview, setPreviewAt] = useState<{ fs: HostApi['fs']; path: string } | null>(null);
+  const setPreview = (path: string) => setPreviewAt({ fs: client.fs, path });
   function openChip(m: Chip) {
     if (m.review) {
       review?.open(m.review.stack, m.review.pr);
@@ -399,6 +413,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       return;
     }
     if (!m.file) return setPreview(resolveMention(w!.cwd, m.path));
+    if (noFiles) return;
     if (m.file.path) setPreview(m.file.path);
     else onNotice(`${m.file.name} is still uploading`);
   }
@@ -433,14 +448,16 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setSnippets(snippetsBy.get(target) ?? []);
     cursor.current = -1;
   }, [target]);
-  // Files attached before it moved, or kept in its draft, are on this ah, where a session elsewhere can't read them.
+  // The session moved to another machine with files waiting here: they go there too, or are let go where
+  // they can't, as are ones its draft brings back.
   useEffect(() => {
-    const here = noFiles && w?.uid === target ? (attachments.get(target) ?? []) : [];
-    if (!here.length) return;
-    editFiles(target, () => []);
-    setText((t) => attachmentChips(here, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
+    const waiting = w ? (attachments.get(target) ?? []).filter((f) => noFiles || (f.on ?? '') !== machine) : [];
+    if (!waiting.length) return;
+    if (!noFiles) return moveAttachments(client, waiting, (edit) => editFiles(target, edit));
+    editFiles(target, (list) => list.filter((f) => !waiting.includes(f)));
+    setText((t) => attachmentChips(waiting, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
     onNotice(`Attached files were left out: ${w!.runsOn!.name} can't read them yet`);
-  }, [target, noFiles, files]);
+  }, [target, machine, noFiles, noFiles && files]);
   useEffect(() => {
     drafts.set(target, text);
   }, [target, text]);
@@ -761,6 +778,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The settings (and Commits) wait folded behind the grabber, the app's ComposerFloat: brought
   // out, they float over the conversation above the box, which doesn't move for them.
   const [commits, setCommits] = useState(0);
+  // Read in this ah's own checkouts (server/review): what a session on a joined host has pushed is there too.
+  const commitsHere = !chief && !isShell && !!w && works(REVIEW_THERE) && !!review;
   const hasTray = settingsShown || commits > 0;
   trayShown.current = { open: trayOpen, has: hasTray };
   const trayRef = useRef<HTMLDivElement>(null);
@@ -877,11 +896,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <span />
         </button>
       )}
-      {(settingsShown || (!chief && !isShell && w && review)) && (
+      {(settingsShown || commitsHere) && (
         // Mounted while folded, so the palette's Model and Effort still open their pickers in it (styles.css shows it then).
         <div ref={trayRef} role="group" aria-label="Session settings" className="composer-tray" data-open={trayOpen || undefined}>
           {settingsShown && <ComposerOptions launch={launch} compact={compact} active={active} />}
-          {!chief && !isShell && w && review && <CommitsChip client={client} uid={w.uid} working={working} onCount={setCommits} />}
+          {commitsHere && <CommitsChip client={client} uid={w!.uid} working={working} onCount={setCommits} />}
         </div>
       )}
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
@@ -974,7 +993,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       </div>
       {listening && <DictationFoot mic={mic} />}
     </form>
-    {preview && <FilePreview fs={client.fs} path={preview} onClose={() => setPreview(null)} />}
+    {preview && <FilePreview {...preview} onClose={() => setPreviewAt(null)} />}
     {editorOpen && (
       <Suspense fallback={null}>
         <DraftEditor

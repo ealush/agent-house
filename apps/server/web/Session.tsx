@@ -9,7 +9,8 @@ import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { statusClass, statusWord } from './status.ts';
-import { MOVE_LABEL, machineName } from './machines.ts';
+import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
+import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { continuePrompt } from './handoff.ts';
@@ -190,19 +191,25 @@ function PanelDivider({ onResize, onReset }: { onResize: (dx: number) => void; o
 const DEFAULT_PANEL_WIDTH = 420;
 
 
-export function Session({ w, client, windows, clientFor, narrow, touch: touchScreen, multiHost, home, replyKey, onBack, onAnswer, onSent, onTerminate, refresh, onSplit, onReplace, onClosePane, onFlipSplit, panePath, onPaneDrag, onOpenKey, onSplitWith, onStartSession, active = true }: Props) {
+export function Session({ w, client: hub, windows, clientFor, narrow, touch: touchScreen, multiHost, home, replyKey, onBack, onAnswer, onSent, onTerminate, refresh, onSplit, onReplace, onClosePane, onFlipSplit, panePath, onPaneDrag, onOpenKey, onSplitWith, onStartSession, active = true }: Props) {
   // A touch screen with a hardware keyboard (an iPad on a Magic Keyboard) is a keyboard device:
   // the session takes the keyboard as it opens, and the terminal needs no on-screen keys.
+  const client = useClientOf(hub, w);
   const hw = useHardwareKeyboard();
   const touch = touchScreen && !hw;
   const surface = useRef<SurfaceHandle>(null);
   const body = useRef<HTMLDivElement>(null);
   const tabRow = useRef<HTMLDivElement>(null);
-  const review = useReviewFor(w.host, w.uid, w.branch, w.project);
+  // On a joined host, what its ah is new enough to do there.
+  const works = useWorks(w);
+  const reviewable = works(REVIEW_THERE);
+  const review = useReviewFor(w.host, w.uid, reviewable ? w.branch : null, w.project);
   const [openingReview, setOpeningReview] = useState(false);
   const features = useContext(HostFeaturesContext)(w.host);
   const actions = useContext(SessionActionsContext);
-  const terminalSupported = (features?.attachedTerminal ?? 0) > 0;
+  const there = works(SESSION_THERE);
+  const filesThere = works(HOST_FILES);
+  const terminalSupported = there && (features?.attachedTerminal ?? 0) > 0;
   // Snippets always target this session's companion shell. Keep the transcript callback
   // stable as polling changes the session's status and the attachment's activity.
   const latest = useRef({ w, client, narrow, refresh });
@@ -240,12 +247,10 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const queueShown = turns || w.queued > 0;
   // The stack a session builds is read on the host Review lives on, in a git checkout.
   const reviewHost = useContext(ReviewContext)?.host;
-  const stackTab = reviewHost === w.host && !!w.branch;
-  const wanted: Panel | '' = (!terminalSupported && storedPanel === 'terminal') || ((!queueShown && storedPanel === 'queue') || (!turns && storedPanel === 'snapshots')) || (!stackTab && storedPanel === 'stack') ? 'files' : storedPanel;
-  // Its files are on the machine it runs on, which this page can't read: never this ah's, at the same path.
-  const filesThere = !w.runsOn;
-  const panel: Panel | '' = wanted !== 'files' || filesThere ? wanted : w.branch ? 'diff' : queueShown ? 'queue' : '';
-  const tab = tabPicked === 'files' && !filesThere ? 'main' : tabPicked;
+  const stackTab = reviewHost === w.host && !!w.branch && reviewable;
+  const has: Record<Panel, boolean> = { terminal: terminalSupported, diff: true, stack: stackTab, files: filesThere, chat: there, queue: queueShown, snapshots: turns && there, preview: there };
+  const panel: Panel | '' = !storedPanel || has[storedPanel] ? storedPanel : has.files ? 'files' : w.branch ? 'diff' : queueShown ? 'queue' : '';
+  const tab = tabPicked === 'main' || has[tabPicked] ? tabPicked : 'main';
   // Last non-empty panel, so the single header toggle reopens where you left off.
   const [lastPanel, setLastPanel] = useState<Panel>('files');
   useEffect(() => {
@@ -292,9 +297,9 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   /** This session's automatic recovery switch (server/recovery), read when its menu opens. */
   const [autoRecover, setAutoRecover] = useState(false);
   useEffect(() => {
-    if (!menu || !w.agent || !(features?.recovery ?? 0)) return;
+    if (!menu || !there || !w.agent || !(features?.recovery ?? 0)) return;
     client.recovery(w.uid).then((r) => setAutoRecover(r.auto), () => {});
-  }, [menu, w.uid, w.agent, client, features?.recovery]);
+  }, [menu, there, w.uid, w.agent, client, features?.recovery]);
   const [branching, setBranching] = useState(false);
   const [movingSpace, setMovingSpace] = useState(false);
   const [sending, setSending] = useState(false);
@@ -325,7 +330,8 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     window.dispatchEvent(new CustomEvent('ah:open-space', { detail: { name: spaceName, host: w.host } }));
   };
 
-  const abs = (p: string) => (p.startsWith('~') ? home + p.slice(1) : p);
+  // The home folder of another machine isn't this one's: it makes out its own ~.
+  const abs = (p: string) => (p.startsWith('~') && !w.runsOn ? home + p.slice(1) : p);
   const views = viewsFor(w);
   const view: View = views.includes(viewPref) ? viewPref : 'terminal';
   // For callbacks that outlive this render (the keyboard claim runs across frames).
@@ -705,8 +711,10 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     active && w.queued > 0,
   );
   useCommand('rename', startRename, active && !renaming);
-  useCommand('switch-branch', () => setBranching(true), active && !!w.branch);
-  useCommand('fork', () => setForking(true), active && turns);
+  useCommand('switch-branch', () => setBranching(true), active && there && !!w.branch);
+  useCommand('fork', () => setForking(true), active && there && turns);
+  const movable = !!actions?.movable(w.host, w.agent);
+  useCommand('move-machine', () => actions?.move(w), active && movable);
   useCommand('send-to', () => setSending(true), active && !!w.feed);
   useCommand('pin', () => void act(() => client.pin(w.uid, !w.pinned)), active);
   // Its close (or collapse) button goes with it: the keyboard goes back to the session, not to the page
@@ -727,10 +735,10 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   useCommand('panel-terminal', () => togglePanel('terminal'), active && terminalSupported);
   useCommand('panel-diff', () => togglePanel('diff'), active && !!diffTab);
   useCommand('panel-files', () => togglePanel('files'), active && filesThere);
-  useCommand('panel-chat', () => togglePanel('chat'), active);
+  useCommand('panel-chat', () => togglePanel('chat'), active && there);
   useCommand('panel-queue', () => togglePanel('queue'), active && queueShown);
-  useCommand('panel-snapshots', () => togglePanel('snapshots'), active && turns);
-  useCommand('panel-preview', () => togglePanel('preview'), active);
+  useCommand('panel-snapshots', () => togglePanel('snapshots'), active && has.snapshots);
+  useCommand('panel-preview', () => togglePanel('preview'), active && there);
   useCommand('panel-stack', () => togglePanel('stack'), active && stackTab);
   // The box's Commits chip opens the panel they're listed in.
   useEffect(() => {
@@ -772,13 +780,15 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     'copy-attach',
     () =>
       void copyText(`ah attach ${w.uid}`).then((ok) => onToast(ok ? `Copied “ah attach ${w.uid}”` : "Couldn't copy")),
-    active,
+    // It attaches to this ah's own tmux.
+    active && !w.runsOn,
   );
   useCommand('toggle-keys', () => setKeysPref(keysEnabled ? 'off' : 'on'), active && (view === 'terminal' || panel === 'terminal' || tab === 'terminal'));
   useCommand('session-menu', () => setMenu(true), active);
 
   // Continue in…: the same conversation, handed to another agent in a new session here.
-  const otherAgents = useContext(HostPresetsContext)(w.host).filter((p) => p.available && !p.hidden && p.command && p.id !== 'shell' && p.id !== w.agent);
+  const agentsThere = actions?.agentsOn(w);
+  const otherAgents = useContext(HostPresetsContext)(w.host).filter((p) => there && (!agentsThere || agentsThere.includes(p.id)) && p.available && !p.hidden && p.command && p.id !== 'shell' && p.id !== w.agent);
   // The host carries it over itself (preview, lineage, a native copy where it can); a host
   // without portable conversations gets the earlier way: a new session primed by this page.
   function continueIn(preset: string) {
@@ -876,6 +886,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       </Suspense>
     ) : (
       <FilesPanel
+        key={client.machine}
         fs={client.fs}
         start={abs(w.cwd)}
         cwd={abs(w.cwd)}
@@ -894,20 +905,20 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       ['main', 'sessions', 'Session', true],
       ['terminal', 'terminal', 'Terminal', !!w.terminal || tab === 'terminal'],
       ['diff', 'diff', L('panel-diff'), diffTab],
-      ['files', 'files', L('panel-files'), filesThere],
+      ['files', 'files', L('panel-files'), has.files],
       // A side chat's own mark: the chat bubble is the header's GUI view, right above.
-      ['chat', 'sparkle', L('panel-chat'), true],
+      ['chat', 'sparkle', L('panel-chat'), has.chat],
       // Nothing queued: the tab steps aside (the menu and palette still open it).
       ['queue', 'queue', L('panel-queue'), queueShown && (w.queued > 0 || tab === 'queue')],
-      ['snapshots', 'history', L('panel-snapshots'), turns],
-      ['preview', 'globe', L('panel-preview'), true],
+      ['snapshots', 'history', L('panel-snapshots'), has.snapshots],
+      ['preview', 'globe', L('panel-preview'), has.preview],
       // Its branch in review, or open: otherwise the menu opens it.
       ['stack', 'stack', L('panel-stack'), stackTab && (!!review?.layer || tab === 'stack')],
     ] as const
   ).filter(([, , , shown]) => shown);
   // Picking a tab moves the others too: the open one shows its name.
   // On a phone the strip is where panels open: the menu leaves out the ones it shows.
-  const onStrip = (_id: Panel) => false;
+  const onStrip = (id: Panel) => !has[id];
   useTabFlow(tabRow, `${mobileTabs.map(([id]) => id).join(' ')} ${tab}`);
   // The ··· menu (AhMenu): what this session can do, each item also a command (the palette, chords).
   const go = (fn: () => void) => () => {
@@ -915,7 +926,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     fn();
   };
   const recovery: MenuEntry[] =
-    w.agent && (features?.recovery ?? 0) > 0
+    there && w.agent && (features?.recovery ?? 0) > 0
       ? [
           { separator: true },
           ...(w.recovery && w.recovery.state !== 'resuming' && w.recovery.state !== 'needs_user' ? [{ id: 'recovery-retry', label: 'Go on now', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'retry' })) }] : []),
@@ -933,8 +944,8 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const menuItems: MenuEntry[] = [
     { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
     // Here on every device, so the menu is the same wherever it opens (the desktop header's pill is a shortcut to it).
-    ...(w.branch ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
-    ...(turns ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
+    ...(w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
+    ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
     // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
     ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
     ...(w.feed ? [{ id: 'send-to', label: L('send-to'), onAction: go(() => setSending(true)), end: <ShortcutHint id="send-to" /> }] : []),
@@ -959,9 +970,9 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       : []),
     { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
     ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
-    ...(actions?.movable(w.host, w.agent) ? [{ id: 'move-machine', label: MOVE_LABEL, onAction: go(() => actions.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
+    ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
     // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
-    ...(w.agent ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
+    ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
     { separator: true },
     ...(terminalSupported
       ? [
@@ -975,13 +986,13 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         ]
       : []),
     ...(diffTab && !onStrip('diff') ? [{ id: 'panel-diff', label: L('panel-diff'), onAction: go(() => togglePanel('diff')), end: <ShortcutHint id="panel-diff" /> }] : []),
-    ...(filesThere && !onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
+    ...(!onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
     ...(!onStrip('chat') ? [{ id: 'panel-chat', label: L('panel-chat'), onAction: go(() => togglePanel('chat')), end: <ShortcutHint id="panel-chat" /> }] : []),
     ...(queueShown && !onStrip('queue')
       ? [{ id: 'panel-queue', label: L('panel-queue'), onAction: go(() => togglePanel('queue')), end: <>{w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id="panel-queue" /></> }]
       : []),
     ...(w.queued > 0 ? [{ id: 'send-now', label: L('send-now'), onAction: go(() => runCommand('send-now')), end: <ShortcutHint id="send-now" /> }] : []),
-    ...(turns && !onStrip('snapshots') ? [{ id: 'panel-snapshots', label: L('panel-snapshots'), onAction: go(() => togglePanel('snapshots')), end: <ShortcutHint id="panel-snapshots" /> }] : []),
+    ...(!onStrip('snapshots') ? [{ id: 'panel-snapshots', label: L('panel-snapshots'), onAction: go(() => togglePanel('snapshots')), end: <ShortcutHint id="panel-snapshots" /> }] : []),
     ...(!onStrip('preview') ? [{ id: 'panel-preview', label: L('panel-preview'), onAction: go(() => togglePanel('preview')), end: <ShortcutHint id="panel-preview" /> }] : []),
     ...(stackTab && !onStrip('stack') ? [{ id: 'panel-stack', label: L('panel-stack'), onAction: go(() => togglePanel('stack')), end: <ShortcutHint id="panel-stack" /> }] : []),
     ...(onSplit || onReplace || onClosePane ? [{ separator: true } as const] : []),
@@ -1002,12 +1013,16 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       ? [{ id: 'toggle-keys', label: `${keysEnabled ? 'Hide' : 'Show'} on-screen keys`, onAction: go(() => setKeysPref(keysEnabled ? 'off' : 'on')), end: <ShortcutHint id="toggle-keys" /> }]
       : []),
     ...(inApp ? [{ id: 'open-in-app', label: 'Open in Agent House', onAction: go(() => inApp(`${w.key}?view=${view}`)) }] : []),
-    {
-      id: 'copy-attach',
-      label: L('copy-attach'),
-      onAction: go(() => void navigator.clipboard?.writeText(`ah attach ${w.uid}`).catch(() => {})),
-      end: <span className="menu-value mono">ah attach {w.uid}</span>,
-    },
+    ...(w.runsOn
+      ? []
+      : [
+          {
+            id: 'copy-attach',
+            label: L('copy-attach'),
+            onAction: go(() => void navigator.clipboard?.writeText(`ah attach ${w.uid}`).catch(() => {})),
+            end: <span className="menu-value mono">ah attach {w.uid}</span>,
+          },
+        ]),
     // Everything else this session can do; on a touch screen, the palette's only way in.
     { id: 'all-commands', label: 'All commands…', onAction: go(() => runCommand('command-palette')), end: <ShortcutHint id="command-palette" /> },
     { separator: true },
@@ -1064,7 +1079,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       <Icon name="stack" size={13} />
       {review.layer.role || `#${review.layer.pr}`}
     </button>
-  ) : w.branch ? (
+  ) : w.branch && reviewable ? (
     <button
       type="button"
       className={`pill review-pill quiet${openingReview ? ' busy' : ''}`}
@@ -1159,7 +1174,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         {narrow ? (
           <>
             {reviewPill}
-            <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+            {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
             {(w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) && (
               <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
                 ⑂{w.fork!.forks > 0 ? ` ${w.fork!.forks}` : ''}
@@ -1220,7 +1235,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                   ↪ {w.continued.kind === 'migration' ? (w.continued.fromHost ?? 'another host') : look(w.continued.fromHarness).name}
                 </button>
               )}
-              <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+              {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
               {w.queued > 0 && (
                 <button className="pill waiting" onClick={() => openPanel('queue')} title="Review queued messages">
                   ⇥ {w.queued} queued
@@ -1239,14 +1254,14 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
               {elsewhere && <span className="devices">On {elsewhere}</span>}
             </div>
             {/* Outside .session-pills: it clips overflow, which would cut off the dropdown. */}
-            {w.branch && <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} />}
+            {w.branch && (there ? <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} /> : <span className="pill mono"><Icon name="branch" size={12} /> {w.branch}</span>)}
             {w.branch && <PrLink client={client} uid={w.uid} branch={w.branch} />}
             {reviewPill}
           </div>
         )}
         {/* The trailing controls share one glass capsule, as iOS and macOS 26 group a bar's buttons. */}
         <div className="nav-group">
-          {w.terminal && <button className={`icon-btn terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Open attached terminal'} title={w.terminal.busy ? `Terminal running ${w.terminal.command}` : 'Open attached terminal'} onClick={() => togglePanel('terminal')}><Icon name="terminal" size={15} />{w.terminal.busy && <span aria-hidden>●</span>}</button>}
+          {w.terminal && terminalSupported && <button className={`icon-btn terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Open attached terminal'} title={w.terminal.busy ? `Terminal running ${w.terminal.command}` : 'Open attached terminal'} onClick={() => togglePanel('terminal')}><Icon name="terminal" size={15} />{w.terminal.busy && <span aria-hidden>●</span>}</button>}
           {views.length > 1 && (
             <div className={narrow ? 'view-toggle' : 'view-toggle labels'} role="group" aria-label="View">
               <Glide match="[aria-pressed='true']" className="thumb" />
@@ -1362,7 +1377,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
               recent={recent}
               onResume={recent.length ? (h) => void resumeRecent(h) : undefined}
               snippetRun={snippetRun}
-              onOpenSubagent={w.subagents ? openSubagent : undefined}
+              onOpenSubagent={there && w.subagents ? openSubagent : undefined}
               hostSessions={hostWindows}
               onOpenSession={onOpenKey ? openHostSession : undefined}
             />
@@ -1410,11 +1425,11 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                       ['diff', 'diff', diffTab],
                       // Beside Diff: both are about the branch.
                       ['stack', 'stack', stackTab],
-                      ['files', 'files', filesThere],
-                      ['chat', 'sparkle', true],
+                      ['files', 'files', has.files],
+                      ['chat', 'sparkle', has.chat],
                       ['queue', 'queue', turns],
-                      ['snapshots', 'history', turns],
-                      ['preview', 'globe', true],
+                      ['snapshots', 'history', has.snapshots],
+                      ['preview', 'globe', has.preview],
                     ] as const
                   ).map(([id, icon, shown]) => {
                     if (!shown) return null;
@@ -1514,7 +1529,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
           onNewSession={(prompt) => onStartSession?.(prompt)}
         />
       )}
-      {subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}
+      {there && subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}
       {forksOpen && (
         <ForksDialog
           client={client}

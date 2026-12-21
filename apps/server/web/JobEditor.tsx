@@ -3,11 +3,14 @@
 // schedule, after another job, when a session settles, only when you run it), and how it runs
 // (retries, a time limit, a cap on runs, notifications, recovery, a dangerous mode allowed).
 import { useEffect, useId, useRef, useState } from 'react';
-import type { HostApi, Job, State } from './api.ts';
+import type { ExecutionHost, HostApi, Job, State } from './api.ts';
 import { effortsFor } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
+import { MachineSelect } from './MachineSelect.tsx';
+import { HOSTS_PAGE, JOBS_THERE, machinesOf } from './machines.ts';
+import { folderOn, lastPlace, onMachine } from './newPlace.ts';
 import { draftFromJob, draftRequest, emptyDraft, missing, type JobDraft } from './jobDraft.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
@@ -30,19 +33,44 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
-  const agents = state.presets.filter((p) => p.available && !p.hidden && p.command && p.id !== 'shell');
   const sessions = state.windows.filter((w) => w.agent && (!w.host || w.host === state.hostname));
   const others = jobs.filter((j) => j.id !== job?.id);
-  const [d, setDraft] = useState<JobDraft>(() => (job && draftFromJob(job)) || emptyDraft(agents[0]?.id ?? '', state.windows.find((w) => w.agent)?.cwd ?? '~'));
+  const agentsOn = (m: ExecutionHost | undefined) => state.presets.filter((p) => (m ? m.agents?.includes(p.id) : p.available) && !p.hidden && p.command && p.id !== 'shell');
+  const [d, setDraft] = useState<JobDraft>(() => (job && draftFromJob(job)) || emptyDraft(agentsOn(undefined)[0]?.id ?? '', state.windows.find((w) => w.agent && !w.runsOn)?.cwd ?? '~'));
   const set = (patch: Partial<JobDraft>) => setDraft((x) => ({ ...x, ...patch }));
+  // Where it starts: this ah, or a machine joined to it, with what that one can run.
+  const machines = machinesOf(state, JOBS_THERE);
+  // A job may name this ah itself by its id, as one added from a session on another machine does. With
+  // no machine joined any more, only the list of them says which id that is.
+  useEffect(() => {
+    if (!d.machine || machines.some((m) => m.kind === 'runner' && m.id === d.machine)) return;
+    const mine = (hosts: Array<{ id: string; kind: string }>) => hosts.some((h) => h.kind === 'local' && h.id === d.machine) && setDraft((x) => (x.machine === d.machine ? { ...x, machine: '' } : x));
+    if (machines.length) return void mine(machines);
+    if ((state.features?.multiHostExecution ?? 0) >= HOSTS_PAGE) void client.houseHosts().then((r) => mine(r.hosts), () => {});
+  }, [d.machine, machines.length]);
+  const machine = machines.find((m) => m.kind === 'runner' && m.id === d.machine);
+  const agents = agentsOn(machine);
+  async function toMachine(id: string) {
+    const to = machines.find((m) => (m.kind === 'local' ? '' : m.id) === id);
+    // This ah is there to go back to when no other is left.
+    if (!to && id) return;
+    const hub = machines.find((m) => m.kind === 'local')?.id ?? '';
+    const from = { machine: d.machine || hub, cwd: d.cwd };
+    const there = agentsOn(id ? to : undefined);
+    set({ machine: id, ...(there.some((p) => p.id === d.preset) ? {} : { preset: there[0]?.id ?? '', model: null, effort: null, mode: null }) });
+    const folders = await lastPlace(client, d.cwd).then((p) => p.folders, () => ({}));
+    const cwd = await folderOn(id || hub, from, folders, id ? onMachine(client, id) : client, to?.roots ?? []);
+    // Unless you've typed another, or picked another machine, meanwhile.
+    setDraft((x) => (x.machine === id && x.cwd === from.cwd ? { ...x, cwd } : x));
+  }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preset = agents.find((p) => p.id === d.preset);
   const efforts = preset ? effortsFor(preset, preset.models?.find((m) => m.id === d.model)) : [];
   const dangerous = !!preset?.modes?.find((m) => m.id === d.mode)?.dangerous;
-  const lack = missing(d);
   const title = job ? 'Edit job' : 'New job';
   const needsLaunch = d.kind === 'launch' || (d.kind === 'decide' && d.followUp === 'launch');
+  const lack = needsLaunch && d.machine && !machine ? 'Choose a machine: the one it started on isn’t in this House any more.' : missing(d);
   const needsSend = d.kind === 'send' || (d.kind === 'decide' && d.followUp === 'send');
 
   async function save(e: React.FormEvent) {
@@ -51,7 +79,7 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     setSaving(true);
     setError(null);
     try {
-      const body = draftRequest({ ...d, cwd: d.cwd.trim().replace(/^~(?=\/|$)/, state.home) });
+      const body = draftRequest({ ...d, cwd: d.machine ? d.cwd : d.cwd.trim().replace(/^~(?=\/|$)/, state.home) });
       const saved = job ? await client.updateJob(job.id, body) : await client.createJob(body);
       if (!job && d.when === 'now') await client.jobVerb(saved.id, 'run');
       toast(job ? `Saved “${saved.name}”` : `Added “${saved.name}”`);
@@ -133,6 +161,12 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
         {needsLaunch && (
           <fieldset className="job-section">
             <legend>{d.kind === 'decide' ? 'Then start' : 'Start'}</legend>
+            {(machines.length > 0 || !!d.machine) && (
+              <div className="field">
+                <label htmlFor={`${ids}Machine`}>Machine</label>
+                <MachineSelect id={`${ids}Machine`} machines={machines} value={d.machine} onChange={(id) => void toMachine(id)} />
+              </div>
+            )}
             {choose('Agent', d.preset, (v) => set({ preset: v, model: null, effort: null, mode: null }), agents.map((p) => [p.id, p.name]))}
             <div className="field">
               <label htmlFor={`${ids}Folder`}>Folder</label>

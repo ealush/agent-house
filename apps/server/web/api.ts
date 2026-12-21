@@ -342,7 +342,10 @@ export type ChatMsg = { role: 'user' | 'assistant'; text: string; at: number; id
 export type SearchExcerpt = { seq: number | null; msgId: number | null; role: string; at: number; snippet: string };
 export type SearchHit = {
   kind: 'transcript' | 'chat';
+  /** The ah it's listed on; with `hostId`, the name of the joined host it runs on. */
   host: string;
+  /** The joined host it runs on (`multiHostExecution` 7); it opens by its uid. */
+  hostId?: string;
   ref: string | null;
   uid: string | null;
   harness: string | null;
@@ -407,7 +410,7 @@ export type NoteHandoff = { id: string; noteId: string; revision: number; target
 
 /** Scheduled work (server/jobs): what a job does and when; one run of it. */
 export type JobAction =
-  | { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean }
+  | { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; hostId?: string }
   | { kind: 'send'; target: string; text: string }
   | { kind: 'decide'; title: string; body?: string; then?: { kind: 'launch' | 'send'; [k: string]: unknown } };
 export type JobTrigger =
@@ -692,11 +695,15 @@ function postFileWithProgress(url: string, file: File, progress: (fraction: numb
 /**
  * API client for one host. The local daemon is base ""; peers are reached through it
  * at "/h/<name>" (it proxies HTTP, events and terminals), so the browser has one origin.
+ * `machine`: a host joined to it, whose files, usage and checkouts these are (`onHost`).
  */
-export function hostApi(base: string) {
+export function hostApi(base: string, machine = '') {
+  /** A path of this ah's, asked about the machine. */
+  const on = (path: string) => (machine ? `${path}${path.includes('?') ? '&' : '?'}host=${enc(machine)}` : path);
   const r = <T>(method: string, path: string, body?: unknown, how?: { outlives?: boolean }) => request<T>(method, base + path, body, how);
   return {
     base,
+    machine,
     state: () => r<State>('GET', '/api/state'),
     projects: () => r<string[]>('GET', '/api/projects'),
     /** Whether a path is a folder, a folder ah would create, or unusable; `root` is where new projects go. */
@@ -738,10 +745,10 @@ export function hostApi(base: string) {
     recovery: (uid: string) => r<{ auto: boolean; recovery: (Recovery & { key: string }) | null; events: Array<{ at: number; state: string; detail: string }> }>('GET', `/api/sessions/${enc(uid)}/recovery`),
     recoveryAction: (uid: string, body: { action: 'retry' | 'pause' | 'resume' | 'cancel' } | { auto: boolean }) => r<{ auto: boolean }>('POST', `/api/sessions/${enc(uid)}/recovery`, body),
     usage: (o: { by: 'day' | 'model' | 'provider' | 'harness' | 'session'; from?: string; to?: string }) =>
-      r<UsageReport>('GET', `/api/usage?by=${o.by}${o.from ? `&from=${o.from}` : ''}${o.to ? `&to=${o.to}` : ''}`),
-    usageLimits: () => r<UsageLimits>('GET', '/api/usage/limits'),
+      r<UsageReport>('GET', on(`/api/usage?by=${o.by}${o.from ? `&from=${o.from}` : ''}${o.to ? `&to=${o.to}` : ''}`)),
+    usageLimits: () => r<UsageLimits>('GET', on('/api/usage/limits')),
     /** The transcripts read again now: how many files, bytes and events. */
-    usageRefresh: () => r<{ files: number; bytes: number; events: number }>('POST', '/api/usage/refresh'),
+    usageRefresh: () => r<{ files: number; bytes: number; events: number }>('POST', on('/api/usage/refresh')),
     sessionUsage: (uid: string) => r<SessionUsage>('GET', `/api/sessions/${enc(uid)}/usage`),
     usageExportUrl: (format: 'csv' | 'json') => `${base}/api/usage/export?format=${format}`,
     restore: (uid: string, note = true) => r<Restored>('POST', `/api/sessions/${enc(uid)}/restore`, note ? {} : { note: false }),
@@ -756,13 +763,13 @@ export function hostApi(base: string) {
     decideRun: (runId: string, approve: boolean, note?: string) => r<JobRun>('POST', `/api/jobs/runs/${enc(runId)}/decide`, { approve, ...(note ? { note } : {}) }),
     // Scratchpads (server/notes, docs/spec/15-scratchpads.md); web/notes.ts keeps them.
     spaces: () => r<SpacesList>('GET', '/api/spaces'),
-    checkouts: (repo?: string) => r<CheckoutsOverview>('GET', repo ? `/api/checkouts?repo=${enc(repo)}` : '/api/checkouts'),
-    checkout: (id: string) => r<CheckoutView>('GET', `/api/checkouts/${enc(id)}`),
-    pinCheckout: (id: string, pinned: boolean) => r<CheckoutView>('POST', `/api/checkouts/${enc(id)}/pin`, { pinned }),
-    checkCheckout: (id: string) => r<CheckoutView>('POST', `/api/checkouts/${enc(id)}/check`, {}),
-    recreateCheckout: (id: string) => r<CheckoutView>('POST', `/api/checkouts/${enc(id)}/recreate`, {}),
-    removeCheckout: (id: string, force = false) => r<{ id: string; path: string; reclaimedBytes: number }>('DELETE', `/api/checkouts/${enc(id)}${force ? '?force=1' : ''}`),
-    runCheckoutsGc: (dryRun = false) => r<GcRunResult>('POST', '/api/checkouts/gc', { dryRun }),
+    checkouts: (repo?: string) => r<CheckoutsOverview>('GET', on(repo ? `/api/checkouts?repo=${enc(repo)}` : '/api/checkouts')),
+    checkout: (id: string) => r<CheckoutView>('GET', on(`/api/checkouts/${enc(id)}`)),
+    pinCheckout: (id: string, pinned: boolean) => r<CheckoutView>('POST', on(`/api/checkouts/${enc(id)}/pin`), { pinned }),
+    checkCheckout: (id: string) => r<CheckoutView>('POST', on(`/api/checkouts/${enc(id)}/check`), {}),
+    recreateCheckout: (id: string) => r<CheckoutView>('POST', on(`/api/checkouts/${enc(id)}/recreate`), {}),
+    removeCheckout: (id: string, force = false) => r<{ id: string; path: string; reclaimedBytes: number }>('DELETE', on(`/api/checkouts/${enc(id)}${force ? '?force=1' : ''}`)),
+    runCheckoutsGc: (dryRun = false) => r<GcRunResult>('POST', on('/api/checkouts/gc'), { dryRun }),
     createSpace: (name: string, preferences?: string, projects?: string[]) =>
       r<{ space: SpaceView }>('POST', '/api/spaces', { name, ...(preferences ? { preferences } : {}), ...(projects?.length ? { projects } : {}) }),
     setSpaceProjects: (name: string, projects: string[]) => r<{ space: SpaceView }>('PUT', `/api/spaces/${enc(name)}/projects`, { projects }),
@@ -933,7 +940,7 @@ export function hostApi(base: string) {
     resetScreenAudit: () => r('DELETE', '/api/system/screen-audit'),
     omarchyTheme: () => r<OmarchyTheme | null>('GET', '/api/omarchy/theme'),
     desktop: () => r<DesktopStatus>('GET', '/api/system/desktop'),
-    harnesses: () => r<Harnesses>('GET', '/api/harnesses'),
+    harnesses: () => r<Harnesses>('GET', on('/api/harnesses')),
     checkHarnesses: () => r<Harnesses>('POST', '/api/harnesses/check', {}),
     setHarnessHidden: (id: string, hidden: boolean) => r<Harnesses>('POST', `/api/harnesses/${enc(id)}`, { hidden }),
     addHarness: (agent: { name: string; command: string; resume?: string }) => r<Harnesses>('POST', '/api/harnesses/custom', agent),
@@ -941,23 +948,23 @@ export function hostApi(base: string) {
     setDesktop: (action: 'install' | 'uninstall') => r<{ messages: string[]; status: DesktopStatus }>('POST', '/api/system/desktop', { action }),
     setHooks: (action: 'install' | 'uninstall') => r<{ messages: string[]; status: HooksStatus }>('POST', '/api/system/hooks', { action }),
     pastChat: (uid: string, msgId?: number) => r<{ messages: ChatMsg[] }>('GET', `/api/chats/${enc(uid)}${msgId ? `?msgId=${msgId}` : ''}`),
-    worktrees: () => r<WorktreeInfo[]>('GET', '/api/worktrees'),
-    removeWorktree: (path: string, force: boolean) => r('DELETE', '/api/worktrees', { path, force }),
-    removeWorktreesBulk: (paths: string[], force: string[]) => r<{ results: BulkRemoveResult[] }>('POST', '/api/worktrees/remove-bulk', { paths, force }),
+    worktrees: () => r<WorktreeInfo[]>('GET', on('/api/worktrees')),
+    removeWorktree: (path: string, force: boolean) => r('DELETE', on('/api/worktrees'), { path, force }),
+    removeWorktreesBulk: (paths: string[], force: string[]) => r<{ results: BulkRemoveResult[] }>('POST', on('/api/worktrees/remove-bulk'), { paths, force }),
     prompts: () => r<Array<{ text: string; at: number }>>('GET', '/api/prompts'),
     clearPrompts: () => r('DELETE', '/api/prompts'),
     /** Pasted/dropped files land in the host's upload folder. */
     /** `progress`: told how far along it is, 0–1. */
-    upload: (file: File, progress?: (fraction: number) => void) => postFile(`${base}/api/upload?name=${enc(file.name || 'paste.png')}`, file, progress),
+    upload: (file: File, progress?: (fraction: number) => void) => postFile(base + on(`/api/upload?name=${enc(file.name || 'paste.png')}`), file, progress),
     fs: {
-      list: (path: string, hidden: boolean) => r<FsListing>('GET', `/api/fs/list?path=${enc(path)}${hidden ? '&hidden=1' : ''}`),
-      url: (path: string, download = false) => `${base}/api/fs/file?path=${enc(path)}${download ? '&download=1' : ''}`,
+      list: (path: string, hidden: boolean) => r<FsListing>('GET', on(`/api/fs/list?path=${enc(path)}${hidden ? '&hidden=1' : ''}`)),
+      url: (path: string, download = false) => base + on(`/api/fs/file?path=${enc(path)}${download ? '&download=1' : ''}`),
       /** A picture, video or sound, streamed in byte ranges (also from files.media; feature `media`). */
-      media: (path: string) => `${base}/api/fs/media?path=${enc(path)}`,
+      media: (path: string) => base + on(`/api/fs/media?path=${enc(path)}`),
       /** The @ completion's files under a folder, relative to it (a note's Space: no session to ask). */
-      complete: (dir: string, q: string) => r<string[]>('GET', `/api/fs/complete?dir=${enc(dir)}&q=${enc(q)}`),
-      mkdir: (path: string) => r<{ path: string }>('POST', '/api/fs/mkdir', { path }),
-      upload: (dir: string, file: File) => postFile(`${base}/api/fs/upload?dir=${enc(dir)}&name=${enc(file.name || 'upload')}`, file),
+      complete: (dir: string, q: string) => r<string[]>('GET', on(`/api/fs/complete?dir=${enc(dir)}&q=${enc(q)}`)),
+      mkdir: (path: string) => r<{ path: string }>('POST', on('/api/fs/mkdir'), { path }),
+      upload: (dir: string, file: File) => postFile(base + on(`/api/fs/upload?dir=${enc(dir)}&name=${enc(file.name || 'upload')}`), file),
     },
     wsUrl: (windowId: string, cols: number, rows: number) =>
       `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}/ws/${enc(windowId)}?cols=${cols}&rows=${rows}&device=${enc(deviceName())}&client=${CLIENT_ID}`,
@@ -1009,6 +1016,19 @@ export type SpaceContext = {
 };
 
 export const api = hostApi('');
+
+/** One client for each machine of each ah: what loads with a client loads again only when the machine changes. */
+const machineClients = new Map<string, HostApi>();
+
+/** The same ah, with the files, usage and checkouts of a host joined to it; its own without one. */
+export function onHost(client: HostApi, machine: string | null | undefined): HostApi {
+  const id = machine ?? '';
+  if (client.machine === id) return client;
+  const key = `${client.base}\n${id}`;
+  let c = machineClients.get(key);
+  if (!c) machineClients.set(key, (c = hostApi(client.base, id)));
+  return c;
+}
 
 /**
  * A freshly created window can miss the next tick: POST /api/windows returns

@@ -14,6 +14,8 @@ export type JobDraft = {
   kind: DraftKind;
   // Start an agent (also a decision's follow-up)
   preset: string;
+  /** The joined host it starts on, by id; '' is this ah. */
+  machine: string;
   cwd: string;
   prompt: string;
   model: string | null;
@@ -73,6 +75,7 @@ export function emptyDraft(preset = '', cwd = '', tz = Intl.DateTimeFormat().res
     name: '',
     kind: 'launch',
     preset,
+    machine: '',
     cwd,
     prompt: '',
     model: null,
@@ -105,8 +108,8 @@ export function emptyDraft(preset = '', cwd = '', tz = Intl.DateTimeFormat().res
 }
 
 function fillLaunch(d: JobDraft, l: Launch) {
-  const { kind: _, preset, cwd, prompt, model, effort, mode, worktree, ...rest } = l;
-  Object.assign(d, { preset, cwd, prompt, model: model ?? null, effort: effort ?? null, mode: mode ?? null, worktree: !!worktree });
+  const { kind: _, preset, cwd, prompt, model, effort, mode, worktree, hostId, ...rest } = l;
+  Object.assign(d, { preset, machine: hostId ?? '', cwd, prompt, model: model ?? null, effort: effort ?? null, mode: mode ?? null, worktree: !!worktree });
   d.kept.launch = rest;
 }
 
@@ -177,6 +180,7 @@ function launch(d: JobDraft): Launch {
     ...(d.effort ? { effort: d.effort } : {}),
     ...(d.mode ? { mode: d.mode } : {}),
     ...(d.worktree ? { worktree: true } : {}),
+    ...(d.machine ? { hostId: d.machine } : {}),
     ...d.kept.launch,
   };
 }

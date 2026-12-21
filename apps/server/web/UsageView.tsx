@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { HostApi, State, UsageLimits, UsageReport, UsageRow } from './api.ts';
+import { onHost, type HostApi, type State, type UsageLimits, type UsageReport, type UsageRow } from './api.ts';
+import { HOST_PAGES, machinesOf } from './machines.ts';
+import { MachineSelect } from './MachineSelect.tsx';
 import { look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { short, usd } from './usageWords.ts';
@@ -23,8 +25,14 @@ const time = (at: number) => new Date(at * 1000).toLocaleString(undefined, { wee
 
 type Props = { state: State; client: HostApi; onOpenSession: (uid: string) => void };
 
-/** What the agents on this host used (server/usage): tokens, limits, estimates; each says where it came from. */
-export function UsageView({ state, client, onOpenSession }: Props) {
+/** What the agents on a machine used (server/usage): tokens, limits, estimates; each says where it came from. */
+export function UsageView({ state, client: hub, onOpenSession }: Props) {
+  // The machines joined to this ah keep their own (HSE-7): '' is the ah itself.
+  const machines = machinesOf(state, HOST_PAGES);
+  const [picked, setMachine] = useState('');
+  const other = machines.find((m) => m.id === picked && m.kind !== 'local');
+  const client = onHost(hub, other?.id);
+  const machine = other?.name ?? machines.find((m) => m.kind === 'local')?.name ?? state.hostname;
   const [days, setDays] = useState<(typeof RANGES)[number]>(30);
   const [byDay, setByDay] = useState<UsageReport | null>(null);
   const [byModel, setByModel] = useState<UsageReport | null>(null);
@@ -39,6 +47,11 @@ export function UsageView({ state, client, onOpenSession }: Props) {
   const [limits, setLimits] = useState<UsageLimits | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asTable, setAsTable] = useState(false);
+  // Nothing of the last machine's under another's name.
+  useEffect(() => {
+    for (const clear of [setByDay, setByModel, setByProvider, setBySession]) clear(null);
+    setLimits(null);
+  }, [client]);
   useEffect(() => {
     let live = true;
     const from = day(days - 1);
@@ -63,6 +76,7 @@ export function UsageView({ state, client, onOpenSession }: Props) {
       setReading(false);
     }
   };
+  const known = (uid: string) => state.history.some((h) => h.ref === uid) || state.windows.some((w) => w.uid === uid);
   const titleOf = (uid: string) => state.history.find((h) => h.ref === uid)?.title ?? state.windows.find((w) => w.uid === uid)?.title ?? uid;
   const grouped = group === 'model' ? byModel : byProvider;
 
@@ -81,7 +95,7 @@ export function UsageView({ state, client, onOpenSession }: Props) {
 
   // Agents running here whose transcripts record no usage: said, not counted as zero.
   const metered = new Set(['claude', 'codex', 'pi', 'copilot']);
-  const unmetered = [...new Set(state.windows.filter((w) => w.agent && !metered.has(w.agent)).map((w) => look(w.agent).name))];
+  const unmetered = [...new Set(state.windows.filter((w) => (w.runsOn?.id ?? '') === client.machine && w.agent && !metered.has(w.agent)).map((w) => look(w.agent).name))];
 
   return (
     <div className="page usage-page" data-title="Usage">
@@ -90,8 +104,9 @@ export function UsageView({ state, client, onOpenSession }: Props) {
           <h1 className="page-title">
             Usage<span className="period">.</span>
           </h1>
-          <p className="tagline">What the agents on {state.hostname} used, read from their own transcripts. Costs are estimates at list price, not your bill.</p>
+          <p className="tagline">What the agents on {machine} used, read from their own transcripts. Costs are estimates at list price, not your bill.</p>
         </div>
+        {machines.length > 0 && <MachineSelect machines={machines} value={other?.id ?? ''} onChange={setMachine} className="space-select" />}
         <div className="seg" role="radiogroup" aria-label="Period">
           {RANGES.map((n) => (
             <button key={n} role="radio" aria-checked={days === n} className={days === n ? 'on' : ''} onClick={() => setDays(n)}>
@@ -199,7 +214,7 @@ export function UsageView({ state, client, onOpenSession }: Props) {
           <ul className="usage-limits">
             {bySession.rows.slice(0, 8).map((r) => (
               <li key={r.key}>
-                {r.uid ? (
+                {r.uid && (!other || known(r.uid)) ? (
                   <button className="link grow" onClick={() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: r.uid, host: state.hostname, title: titleOf(r.uid!) } }))}>
                     {titleOf(r.uid)}
                   </button>
@@ -221,7 +236,8 @@ export function UsageView({ state, client, onOpenSession }: Props) {
         <button className="btn small" disabled={reading} onClick={() => void readAgain()}>
           {reading ? 'Reading…' : 'Read again'}
         </button>
-        <Export client={client} key={reads} />
+        {/* The file is this ah's own usage. */}
+        {!other && <Export client={client} key={reads} />}
       </div>
     </div>
   );

@@ -50,6 +50,7 @@ type Props = { state: State; client: HostApi; onOpenSession: (uid: string) => vo
 
 /** Scheduled and conditional agent work on this host (server/jobs). */
 export function JobsView({ state, client, onOpenSession }: Props) {
+  const machineOf = (id: string) => state.executionHosts?.find((h) => h.id === id)?.name ?? 'another machine';
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The list itself didn't load (not an action that failed): said with Retry. */
@@ -168,7 +169,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
                   <span className="name">{j.name}</span>
                   <span className="sub">
                     {triggerWords(j.trigger, jobs)}
-                    {j.action.kind === 'launch' ? ` · starts ${look(j.action.preset).name}` : j.action.kind === 'send' ? ' · messages a session' : ' · asks you'}
+                    {j.action.kind === 'launch' ? ` · starts ${look(j.action.preset).name}${j.action.hostId ? ` on ${machineOf(j.action.hostId)}` : ''}` : j.action.kind === 'send' ? ' · messages a session' : ' · asks you'}
                     {j.nextRunAt ? ` · next ${when(j.nextRunAt)}` : ''}
                   </span>
                 </button>

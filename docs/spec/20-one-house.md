@@ -133,7 +133,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - It opens on the machine you last started a session on for that project, from any device
   (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. If that
   machine can't start anything now, it stays on this ah and says why. What you've chosen is never
-  changed: not the machine, not the folder, and a start never goes to another machine.
+  changed: not the machine, not the folder, and a start never goes to another machine. If the one
+  you chose leaves the House, the web form says so and starts nothing until you pick another, this ah
+  included. Start Chief of Staff (web) does the same. A job whose machine left says so in its editor
+  (web), where another, or this ah, can be picked.
 - A project on two machines is the same one when its repository is: the same `origin`, and the same
   folder in it, as each machine's ah reads them (`project` in `GET /api/dir`). Where either can't
   say, only the very same path is. A folder's name never says it: two clients' `app` are two projects.
@@ -142,15 +145,32 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   and `@` are that machine's (`/api/hosts/:id/…`), and only the agents it has are offered.
 - A press of Start has one `requestId`, kept when its answer was lost or is `launch_uncertain`:
   pressed again, it says what became of it and starts nothing new.
-- Files can't be attached to a first message for another machine (HSE-6): it says so, and lets go
-  of ones already attached. The Space and the Chief stay, as they're this ah's.
+- What's attached goes to the machine the session runs on, whose agent reads it there (web,
+  `multiHostExecution` 6, `host=` on the upload). Picking another machine, or moving the session,
+  sends what's waiting there again. Below 6 nothing can be attached: it says so, and lets go of what
+  already was. The Space and the Chief stay, as they're this ah's. A draft names its files by path and
+  not by machine: one that isn't on the session's machine is looked for on the others that are
+  online, and sent there from the one that has it. Files that go with a review's findings go to the
+  machine of the session they're for.
+- **A session elsewhere has the same controls as one here** (web), each from the version that
+  carries it there, and hidden below it: from 5 fork, restart and what it changes (model, effort,
+  mode), snapshots, the terminal beside it, preview, side chat, recovery, usage, switching branch
+  and Continue in; from 6 its files: pictures, media, links, `@`, the Files panel, dropping on it.
+  A path is always its own machine's: this ah's file under the same path is never shown for it.
+  From 9 Review, its layer, the Stack panel and the commits it made.
+- Hidden at any version, because only the machine itself can: Copy attach command (`ah attach`
+  opens a local window).
+- **Usage** and **Checkouts** (web, 7) have a machine to pick, this ah first, once another joined.
+  One that's away is listed and can't be picked. Export is this ah's own usage only.
+- **Start Chief of Staff** (web) asks for the machine as New session does, and says the folder it
+  runs in there. **Search** finds what was said on every machine, says which, and opens the session.
 - **Rows and the header** say the machine of a session that runs on a joined host. Away, its status
   reads *unavailable*, since what it was doing when last seen isn't what it's doing.
 - **Its files** aren't reached from here yet, and this ah's at the same path are others: no Files
   panel for it, a path it names opens nothing, files can't be attached, and ones waiting in its box
   when it moves are let go, which is said.
 - **Move to Another Machine…** (`multiHostExecution` 4: Claude Code, Codex and Muse), in a
-  session's menu, its row's and History's: pick the machine, see the folder it would work in (and
+  session's menu, its row's and History's, and the command palette (web): pick the machine, see the folder it would work in (and
   change it) and what to know first, agree to that, and it's moved. It's the same session, with
   its link, its Space and its place in lists. A running one goes on there; an ended one stays
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
@@ -224,8 +244,9 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
 - **Cut off there** (a crash, a restart, tmux gone): said in the same banner and alert, with the
   machine's name; restored and dismissed from here, one or all.
 - **Scheduled work** (`multiHostExecution` 8) starts sessions on any machine (a launch action's `hostId`, `ah job add … --on`),
-  in that machine's folder. Whether a
-  scheduled message arrived, and what came of it, is read from the conversation where it is.
+  in that machine's folder. Whether a scheduled message arrived, and what came of it, is read from
+  the conversation where it is. New and Edit job have the machine, with its own agents and the
+  project's folder there.
   When that machine was asked and its answer was lost, the run hasn't failed: it's asked again under
   the same id, which that machine does at most once, also after either ah restarted. Only a start or
   message known not to have happened is retried as a new run. Past the job's time limit you decide.

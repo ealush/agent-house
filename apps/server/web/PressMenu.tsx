@@ -1,9 +1,9 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Win } from './api.ts';
+import type { RunsOn, Win } from './api.ts';
 import { contextMenu } from './contextMenu.ts';
 import { haptic } from './haptic.ts';
-import { MOVE_LABEL } from './machines.ts';
+import { SESSION_THERE } from './machines.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { commandLabel, runCommandSoon } from './shortcuts.ts';
 import { confirmTerminate } from './Sidebar.tsx';
@@ -168,19 +168,36 @@ function PressMenu({ anchor, items, onClose }: { anchor: HTMLElement; items: Pre
 }
 
 /** What a session row's held-finger menu can do without opening the session first. */
-export type SessionActions = { open: (w: Win) => void; pin: (w: Win) => void; fork: (w: Win) => void; kill: (w: Win) => void; /** Whether a session of this agent, listed by this ah, can go on on another machine. */ movable: (host: string, agent: string | null) => boolean; move: (w: Win) => void };
+export type SessionActions = {
+  open: (w: Win) => void;
+  pin: (w: Win) => void;
+  fork: (w: Win) => void;
+  kill: (w: Win) => void;
+  /** Whether something works for it on the machine it runs on, by the version that brought it (machines.ts). */
+  works: (x: { host: string; runsOn?: RunsOn | null }, version: number) => boolean;
+  /** The agents on the machine it runs on; null when they're its ah's own. */
+  agentsOn: (x: { host: string; runsOn?: RunsOn | null }) => string[] | null;
+  /** The machines of an ah's House whose files can be asked for now: '' is the ah itself. None before one joins. */
+  machines: (host: string) => string[];
+  /** A session an ah lists, running or ended: where it is. */
+  find: (host: string, uid: string) => { host: string; runsOn?: RunsOn | null } | null;
+  /** Whether a session of this agent, listed by this ah, can go on on another machine. */
+  movable: (host: string, agent: string | null) => boolean;
+  move: (w: Win) => void;
+};
 export const SessionActionsContext = createContext<SessionActions | null>(null);
 
 /** A session row's menu: the desktop sidebar row's choices, in its words (Sidebar.tsx). */
 export function sessionItems(w: Win, a: SessionActions): PressItem[] {
   const away = elsewhere();
+  const there = a.works(w, SESSION_THERE);
   const thenRun = (id: Parameters<typeof runCommandSoon>[0]) => () => {
     a.open(w);
     runCommandSoon(id);
   };
   return [
     { label: 'Open', icon: 'terminal', run: () => a.open(w) },
-    { label: 'Terminal', icon: 'terminal', run: thenRun('panel-terminal') },
+    ...(there ? [{ label: 'Terminal', icon: 'terminal' as const, run: thenRun('panel-terminal') }] : []),
     { label: commandLabel('rename'), icon: 'edit', run: thenRun('rename') },
     { label: w.pinned ? 'Unpin' : commandLabel('pin'), icon: 'pin', run: () => a.pin(w) },
     ...(away ? [{ label: away.label, icon: 'external' as const, run: () => away.open(w.key) }] : []),
@@ -191,10 +208,10 @@ export function sessionItems(w: Win, a: SessionActions): PressItem[] {
     ...(w.agent
       ? [
           { label: commandLabel('send-to'), icon: 'send' as const, run: thenRun('send-to') },
-          { label: commandLabel('fork'), icon: 'fork' as const, run: () => a.fork(w) },
+          ...(there ? [{ label: commandLabel('fork'), icon: 'fork' as const, run: () => a.fork(w) }] : []),
         ]
       : []),
-    ...(a.movable(w.host, w.agent) ? [{ label: MOVE_LABEL, icon: 'reload' as const, run: () => a.move(w) }] : []),
+    ...(a.movable(w.host, w.agent) ? [{ label: commandLabel('move-machine'), icon: 'reload' as const, run: () => a.move(w) }] : []),
     {
       label: commandLabel('terminate'),
       icon: 'trash',

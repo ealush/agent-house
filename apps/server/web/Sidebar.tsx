@@ -1,7 +1,7 @@
 import { useNotes } from './useNotes.ts';
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
-import { MOVE_LABEL, machineNote, movesMachine } from './machines.ts';
+import { SESSION_THERE, machineNote, movesMachine } from './machines.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
@@ -144,7 +144,8 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
 
   // The rows are memoized (SideRow): a state patch draws the row it changed, not every row.
   // What they do reaches the latest state and props through here.
-  const onMove = useContext(SessionActionsContext)?.move;
+  const actions = useContext(SessionActionsContext);
+  const onMove = actions?.move;
   const latest = useRef({ drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession });
   latest.current = { drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession };
   const rowApi = useMemo<SideRowApi>(() => {
@@ -186,7 +187,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
     // The dot pops when the status changes, not every time the sidebar draws it.
     if (shown.current.has(w.key) && shown.current.get(w.key) !== w.status) popped.current.set(w.key, w.status);
     const over = overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : '';
-    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} />;
+    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} there={!!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} />;
   }
 
   return (
@@ -465,10 +466,10 @@ function lowerHalf(e: React.DragEvent<HTMLElement>) {
   return e.clientY >= box.top + box.height / 2;
 }
 
-type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; canMove: boolean; api: SideRowApi };
+type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; /** What its ah does for a session here, it does for this one. */ there: boolean; canMove: boolean; api: SideRowApi };
 
 /** A session in the sidebar: drawn again when it, or how it's shown (open, its menu, a drag over it), changed. */
-const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, canMove, api }: SideRowProps) {
+const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
   // On a machine joined to this one: which, and whether it's there.
@@ -488,7 +489,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
   const items: MenuEntry[] = menu
     ? [
         { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
-        ...(['panel-terminal', 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => ({
+        ...([...(there ? (['panel-terminal'] as const) : []), 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => ({
           id,
           label: id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id),
           onAction: go(() => {
@@ -500,8 +501,8 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         // To paste into another session's box.
         { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
-        ...(canFork && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
-        ...(canMove ? [{ id: 'move', label: MOVE_LABEL, onAction: go(() => api.move(w)) }] : []),
+        ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+        ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
         {
           id: 'terminate',
           label: commandLabel('terminate'),
