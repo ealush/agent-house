@@ -365,6 +365,10 @@ function alertsMuted(uid: string, since: number): boolean {
   return shouldMuteAlert({ supervision, event: 'waiting', liveUids, waitingSince: since, now: Date.now() / 1000 });
 }
 
+/** What every session is called in the lists, as of the last pass: its conversation's title, when its window's name says nothing. */
+let titles = new Map<string, string>();
+const titleOf = (uid: string) => titles.get(uid);
+
 /** Ended for good: not cut off (it comes back), not being started again, moved, or going on in another window. */
 function sessionOver(uid: string): boolean {
   const rec = core.registry.get(uid);
@@ -385,9 +389,9 @@ async function tellSupervisor(uid: string, subject: string, body: string): Promi
   }
 }
 
-/** Never typed into a session that waits on a prompt: the mail is in its inbox all the same. */
+/** Never typed into a session that waits on a prompt, nor into a shell, which would run it: the mail is in its inbox all the same. */
 async function wakeWithMail(uid: string, text: string, actor: string | null, from?: Sender): Promise<void> {
-  if ((await core.windowAnywhere(uid))?.status === 'waiting') return;
+  if (core.registry.get(uid)?.harness === 'shell' || (await core.windowAnywhere(uid))?.status === 'waiting') return;
   await core.send(uid, text, true, undefined, { actorUid: actor, from });
 }
 
@@ -456,6 +460,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   alert: (p) => core.push.alert(p),
   muted: alertsMuted,
+  titleOf,
   over: sessionOver,
   asked: (uid, q) => void tellSupervisor(uid, `Asked the user: ${q.title}`.slice(0, 200), [`I asked the user (question ${q.runId}): ${q.title}`, q.options?.length ? `Options: ${q.options.join(' | ')}` : '', q.body.length > 600 ? `${q.body.slice(0, 600)}…` : q.body, 'It is theirs to answer; I carry on with what does not depend on it.'].filter(Boolean).join('\n')),
   changed: () => sessions.changed(),
@@ -729,6 +734,7 @@ core.afterTick.add((state) => {
   }
 });
 // Sessions on this House's other hosts too: a Chief here hears of a worker there.
+core.afterTick.add((state) => void (titles = new Map([...state.windows, ...elsewhere.views().windows].map((w) => [w.uid, w.title]))));
 core.afterTick.add((state) => scheduler.tick([...state.windows, ...elsewhere.views().windows]));
 // What a muted session raised, told once its supervisor has had its time with it (server/heldAlerts.ts).
 const heldAlerts = new HeldAlerts({ sources: [() => scheduler.heldAlerts()], muted: alertsMuted, alert: (a) => core.push.alert(a) });

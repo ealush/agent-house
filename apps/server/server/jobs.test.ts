@@ -305,6 +305,9 @@ test('scheduler: a session’s question is told back to it once, and never into 
   const [shown] = b.sched.state().waiting;
   assert.deepEqual([shown.runId, shown.title, shown.body, shown.options, shown.freeText, shown.from?.uid], [run.id, ask.question, ask.context, ask.options, true, 'w1'], 'yours at once, word for word');
   assert.deepEqual([b.alerts.length, heard], [1, ['w1: Which {{answer}} database?']]);
+  b.deps.titleOf = () => 'Storage layer';
+  await b.settle();
+  assert.equal(b.sched.state().waiting[0].from?.title, 'Storage layer', 'called what the lists call it');
   // Asked again (a retry, a compacted agent): the same one.
   assert.deepEqual(await b.sched.ask(ask).then((r) => [r.run.id, r.existed]), [run.id, true]);
   assert.equal(b.alerts.length, 1);

@@ -68,6 +68,25 @@ test('a worker asks through its own tools; you answer once; it hears it, its Chi
   }
 });
 
+test('what a session raises is never typed into a shell that supervises it, which would run it', async () => {
+  const ah = await startBed();
+  try {
+    const { uid: shell } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: ah.project } })).json();
+    const worker = await launch(ah, 'claude', ah.project, 'worker');
+    assert.equal((await http(ah, 'PUT', `/api/sessions/${worker.uid}/supervision`, { body: { role: 'worker', managedBy: shell } })).status, 200);
+    const ran = join(ah.project, 'ran');
+    assert.equal((await tool(ah, worker.uid, 'ask_user', { question: 'Which?', context: `x\ntouch ${ran}\n` })).error, false);
+    const mail = async () => (await http(ah, 'GET', `/api/fleet/mailbox?to=${shell}`)).json().messages as any[];
+    await until(async () => (await mail()).length === 1, 10_000, 'in its mail');
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(existsSync(ran), false);
+    const pane = (await state(ah)).windows.find((w: any) => w.uid === shell).id;
+    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', pane), /Which\?/);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('an answer never goes into a prompt the session has up', async () => {
   const keys = mkdtempSync(join(tmpdir(), 'ah-keys-'));
   const picker = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));

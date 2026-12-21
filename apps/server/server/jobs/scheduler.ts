@@ -101,6 +101,8 @@ export type SchedulerDeps = {
   alert: (p: Alert) => void;
   /** Whether a session's own alerts wait for its supervisor still, for something it raised at `since` (supervision.ts shouldMuteAlert). */
   muted?: (uid: string, since: number) => boolean;
+  /** What a session is called in the lists; its record's own title may be only its agent's name. */
+  titleOf?: (uid: string) => string | undefined;
   /** Whether a session is over for good: ended, and neither about to be brought back nor going on elsewhere. */
   over?: (uid: string) => boolean;
   /** A session asked you something: its supervisor hears of it. */
@@ -638,7 +640,7 @@ export class Scheduler {
   private askedBy(job: JobRow | null): { uid: string; title: string; agent: string | null } | null {
     const uid = job?.createdBy.startsWith('session:') ? jobSession(job.createdBy) : null;
     const rec = uid ? this.deps.record(uid) : undefined;
-    return uid ? { uid, title: rec?.title ?? '', agent: rec?.harness ?? null } : null;
+    return uid ? { uid, title: this.deps.titleOf?.(uid) || rec?.title || '', agent: rec?.harness ?? null } : null;
   }
 
   /**
