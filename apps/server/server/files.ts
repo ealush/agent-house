@@ -150,7 +150,8 @@ export async function sendFile(res: ServerResponse, input: string, download: boo
   const image = IMAGE[extname(path).toLowerCase()];
   const text = !image && (await looksLikeText(path));
   const inline = !download && (image || text);
-  const name = basename(path).replace(/["\\\r\n]/g, '_');
+  // Plain ASCII: a header can't carry the rest, and `filename*` has the real name.
+  const name = basename(path).replace(/[^\x20-\x7e]|["\\]/g, '_');
   res.writeHead(200, {
     'content-type': inline ? (image ?? 'text/plain; charset=utf-8') : 'application/octet-stream',
     'content-length': s.size,
@@ -179,6 +180,9 @@ const MEDIA: Record<string, string> = {
   '.ogg': 'audio/ogg',
   '.opus': 'audio/ogg',
 };
+
+/** Every type a file is served as inline, besides plain text. None runs as a page. */
+export const MEDIA_TYPES: ReadonlySet<string> = new Set(Object.values(MEDIA));
 
 /** The media type a viewer streams for this path, by its extension; null for anything else. */
 export function mediaType(path: string): string | null {

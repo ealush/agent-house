@@ -2,6 +2,7 @@
 // is this ah's own routes, asked over loopback for one of its own sessions: the same code, the
 // same checks and the same guardrails as a request made here. The hub has no other way in.
 import { readdir, realpath } from 'node:fs/promises';
+import { request } from 'node:http';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createWebSocketStream, WebSocket } from 'ws';
@@ -18,8 +19,8 @@ import { decision } from './decision.ts';
 import type { End } from './move.ts';
 import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
-import { decidedBy, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
-import { fromResponse } from './pipe.ts';
+import { decidedBy, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
+import { drawn, fromResponse } from './pipe.ts';
 import type { Op } from './runner.ts';
 import { HostError } from './store.ts';
 
@@ -89,11 +90,11 @@ function saidBy(v: unknown): MessageFrom | null {
 }
 
 export function operations(d: ExecuteDeps): Record<string, Op> {
-  const ask = async (method: string, path: string, body: string | null, by: Decided, signal?: AbortSignal) => {
+  const ask = async (method: string, path: string, body: string | null, by: Decided, signal?: AbortSignal, more: Record<string, string> = {}) => {
     const { origin, headers } = d.local();
     return fetch(origin + path, {
       method,
-      headers: { ...headers, 'x-ah-hub-mode': by.mode, ...(by.actor ? { 'x-ah-session': by.actor } : {}), 'accept-encoding': 'identity', ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1', origin }) },
+      headers: { ...more, ...headers, 'x-ah-hub-mode': by.mode, ...(by.actor ? { 'x-ah-session': by.actor } : {}), 'accept-encoding': 'identity', ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1', origin }) },
       body: method === 'GET' ? undefined : (body ?? '{}'),
       signal,
     });
@@ -148,6 +149,33 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     near.destroy();
     far.destroy();
   };
+
+  /** A file from the hub, into this ah's own upload routes as it arrives; then what they said. */
+  const take = (path: string, size: number | null, ws: WebSocket): Promise<void> =>
+    new Promise((done) => {
+      const { origin, headers } = d.local();
+      const say = (said: { status: number; body: unknown }) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(said), () => ws.close(1000));
+        done();
+      };
+      const req = request(origin + path, { method: 'POST', headers: { ...headers, 'x-ah-hub-mode': 'control', 'content-type': 'application/octet-stream', 'x-ah': '1', origin, ...(size === null ? {} : { 'content-length': String(size) }) } }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (text += c));
+        res.on('end', () => {
+          let body: unknown = null;
+          try {
+            body = JSON.parse(text);
+          } catch {}
+          say({ status: res.statusCode ?? 502, body });
+        });
+      });
+      req.on('error', () => say({ status: 502, body: { error: 'it couldn’t be written there' } }));
+      // Cut off on the way, so is this: half a file is never one.
+      const from = drawn(ws, true);
+      from.on('error', () => req.destroy());
+      from.pipe(req);
+    });
 
   /** Starts being set up, before this ah has written them down: not "never heard of". */
   const arriving = new Set<string>();
@@ -254,6 +282,13 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       }
     },
 
+    // This machine's own routes, asked by you through the hub (HOST_ROUTES).
+    host: async (a) => {
+      const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
+      if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
+      return reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+    },
+
     ports: async (a) => {
       const all = await d.listensOn(known(a.uid).id);
       return { status: 200, body: { ports: (all ?? []).map((l) => l.port), live: !!all } };
@@ -294,6 +329,14 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         if (!now || now.epoch !== a.epoch) throw new HostError(404, 'window not found', 'not_running');
         const cell = (v: unknown) => (typeof v === 'number' ? v : NaN);
         return stream(a.stream, (ws) => d.attach(ws, now.id, { cols: cell(a.cols), rows: cell(a.rows), device: String(a.device ?? '').slice(0, 24), client: typeof a.client === 'string' ? a.client : null }));
+      }
+      if (a.kind === 'host') {
+        const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
+        if (!r?.stream || typeof a.query !== 'string') throw bad();
+        const path = `${a.path}?${a.query}`;
+        if (r.stream === 'in') return stream(a.stream, (ws) => take(path, typeof a.size === 'number' ? a.size : null, ws));
+        const range = typeof a.range === 'string' ? a.range.slice(0, 100) : null;
+        return stream(a.stream, async (ws, gone) => fromResponse(await ask('GET', path, null, { actor: null, mode: 'control' }, gone, range ? { range } : {}), ws));
       }
       if (a.kind === 'port') {
         const { id } = known(a.uid);

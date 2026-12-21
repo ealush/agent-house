@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
 import { identityOf, startHouse, started, state, terminal, windowOf } from './hosts-bed.ts';
 
@@ -395,5 +396,104 @@ test('a dev server of a session there is shown by the hub, and no other port of 
   } finally {
     await house.close();
     secret.close();
+  }
+});
+
+/** A request with raw bytes either way, as the file routes take them. */
+const raw = (ah: Ah, method: string, path: string, { body, headers = {} }: { body?: Buffer; headers?: Record<string, string> } = {}) =>
+  new Promise<{ status: number; headers: Record<string, string>; bytes: Buffer }>((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: ah.port, method, path, headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, 'x-ah': '1', ...(body ? { 'content-type': 'application/octet-stream', 'content-length': body.length } : {}), ...headers } }, (res) => {
+      const got: Buffer[] = [];
+      res.on('data', (d) => got.push(d));
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers as Record<string, string>, bytes: Buffer.concat(got) }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+test('the files of another machine: listed, read, streamed in ranges and written there, within its own folders', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject, project } = house;
+    const q = (o: Record<string, string>) => new URLSearchParams({ host: farId, ...o });
+    const bytes = randomBytes(5_000_000);
+    writeFileSync(join(farProject, 'clip.mp4'), bytes);
+    writeFileSync(join(farProject, 'page.html'), '<script>alert(1)</script>');
+    writeFileSync(join(farProject, 'café.txt'), 'there');
+
+    const list = await http(hub, 'GET', `/api/fs/list?${q({ path: farProject })}`);
+    assert.equal(list.status, 200, list.body);
+    assert.ok(list.json().entries.some((e: any) => e.name === 'clip.mp4'));
+    assert.equal((await http(hub, 'GET', `/api/fs/list?${new URLSearchParams({ path: farProject })}`)).status, 403, 'without it, this machine answers');
+
+    const whole = await raw(hub, 'GET', `/api/fs/media?${q({ path: join(farProject, 'clip.mp4') })}`);
+    assert.deepEqual([whole.status, whole.headers['content-type'], whole.headers['accept-ranges']], [200, 'video/mp4', 'bytes']);
+    assert.ok(whole.bytes.equals(bytes), 'byte for byte');
+    const part = await raw(hub, 'GET', `/api/fs/media?${q({ path: join(farProject, 'clip.mp4') })}`, { headers: { range: 'bytes=1000-1999' } });
+    assert.deepEqual([part.status, part.headers['content-range']], [206, `bytes 1000-1999/${bytes.length}`]);
+    assert.ok(part.bytes.equals(bytes.subarray(1000, 2000)));
+
+    const page = await raw(hub, 'GET', `/api/fs/file?${q({ path: join(farProject, 'page.html') })}`);
+    assert.match(page.headers['content-type'], /^text\/plain/, 'never a page on this origin');
+    assert.equal(page.headers['x-content-type-options'], 'nosniff');
+    assert.match(page.headers['content-security-policy'] ?? '', /sandbox/);
+    const named = await raw(hub, 'GET', `/api/fs/file?${q({ path: join(farProject, 'café.txt'), download: '1' })}`);
+    assert.match(named.headers['content-disposition'], /caf%C3%A9\.txt/);
+    assert.equal(String(named.bytes), 'there');
+
+    for (const path of ['/etc/passwd', join(farProject, '..', '..', 'config', 'ah', 'config.json'), '/etc/hosts']) {
+      const r = await raw(hub, 'GET', `/api/fs/file?${q({ path })}`);
+      assert.equal(r.status, 403, `${path}: ${r.bytes}`);
+    }
+
+    assert.ok((await http(hub, 'POST', `/api/fs/mkdir?host=${farId}`, { body: { path: join(farProject, 'made') } })).status < 300);
+    assert.ok(statSync(join(farProject, 'made')).isDirectory());
+    const up = await raw(hub, 'POST', `/api/fs/upload?${q({ dir: join(farProject, 'made'), name: 'big.bin' })}`, { body: bytes });
+    assert.ok(up.status < 300, String(up.bytes));
+    assert.ok(readFileSync(join(farProject, 'made', 'big.bin')).equals(bytes), 'written there whole');
+    assert.equal(existsSync(join(project, 'made')), false, 'and nothing here');
+
+    const attached = await raw(hub, 'POST', `/api/upload?${q({ name: 'shot.png' })}`, { body: bytes });
+    const { path } = JSON.parse(String(attached.bytes)) as { path: string };
+    assert.ok(path.startsWith(dirname(dirname(farProject))), `${path} is on that machine`);
+    assert.ok(readFileSync(path).equals(bytes));
+  } finally {
+    await house.close();
+  }
+});
+
+test('another machine’s files: not for a session, not while it’s away, and never this machine’s instead', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject, project, wire } = house;
+    const mine = await http(hub, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project } });
+    const as = await identityOf(hub, mine.json().uid);
+    const list = `/api/fs/list?${new URLSearchParams({ host: farId, path: farProject })}`;
+    assert.equal((await http(hub, 'GET', list, { headers: as })).status, 403);
+    assert.equal((await http(hub, 'GET', `/api/fs/list?${new URLSearchParams({ host: 'nobody', path: project })}`)).json().code, 'host_not_found');
+    assert.equal((await http(hub, 'GET', `/api/state?host=${farId}`)).json().code, 'unsupported_on_host');
+    wire.cut();
+    await until(async () => (await http(hub, 'GET', list)).json().code === 'host_unavailable', 10_000, 'said to be away');
+    const up = await raw(hub, 'POST', `/api/upload?${new URLSearchParams({ host: farId, name: 'x.txt' })}`, { body: Buffer.from('x') });
+    assert.equal(up.status, 503);
+  } finally {
+    await house.close();
+  }
+});
+
+test('an upload to another machine that’s cut off leaves no half file there', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId, farProject } = house;
+    const there = () => readdirSync(farProject).filter((f) => f !== '.git' && f !== 'README.md');
+    const req = request({ host: '127.0.0.1', port: hub.port, method: 'POST', path: `/api/fs/upload?${new URLSearchParams({ host: farId, dir: farProject, name: 'half.bin' })}`, headers: { 'x-ah': '1', host: `localhost:${hub.port}`, origin: `http://localhost:${hub.port}`, 'content-type': 'application/octet-stream', 'content-length': '4000000' } });
+    req.on('error', () => {});
+    req.write(Buffer.alloc(1_000_000));
+    await until(() => there().length > 0, 10_000, 'it’s being written there');
+    req.destroy();
+    await until(() => there().length === 0, 10_000, 'nothing of it left');
+  } finally {
+    await house.close();
   }
 });

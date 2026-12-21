@@ -75,6 +75,16 @@ test('a host’s answer is never a page of this hub, and one that isn’t an ans
   assert.equal((await answered(['{"status":200,"type":"text/plain\\r\\nset-cookie: a=b"}', Buffer.from('x')])).type, 'application/octet-stream');
 });
 
+test('a file is as long as the host said it is, or it’s cut off', async () => {
+  const of = (length: string, ...bytes: string[]) => answered([JSON.stringify({ status: 200, type: 'text/plain', headers: { 'content-length': length } }), ...bytes.map((b) => Buffer.from(b))]);
+  assert.deepEqual([(await of('4', 'ab', 'cd')).body, (await of('0')).cut], ['abcd', false]);
+  for (const [length, ...bytes] of [['4', 'ab', 'cdef'], ['4', 'ab'], ['4']]) assert.equal((await of(length, ...bytes)).cut, true, `${length}: ${bytes}`);
+  // It has all of it already: the rest isn't taken for the next answer.
+  assert.deepEqual(await of('0', 'HTTP/1.1 200 OK').then((r) => [r.body, r.cut]), ['', false]);
+  // Not a length: it's sent without one.
+  for (const no of ['abc', '-1', '1e3', '4, 4', '1'.repeat(16), '']) assert.deepEqual(await of(no, 'abcd').then((r) => [r.body, r.cut]), ['abcd', false], no);
+});
+
 test('a stream that ended before anyone listened ends what was waiting for it', async () => {
   const gone = (ws: WebSocket) => new Promise<void>((r) => (ws.once('close', () => r()), ws.terminate()));
   assert.deepEqual(await answered([], gone), { body: '', cut: true });

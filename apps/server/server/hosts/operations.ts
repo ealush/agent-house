@@ -112,6 +112,22 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
   ['PUT', /^chat\/subscription$/],
 ];
 
+/**
+ * What can be asked of a joined host itself, by you: this ah's own routes, with `?host=<id>`.
+ * Its own ah answers, by its own rules (files.roots and the rest of its config).
+ */
+export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out' };
+
+const HOST_ROUTES: readonly HostRoute[] = [
+  { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null },
+  { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out' },
+  { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir' },
+  { method: 'POST', path: /^\/api\/(?:fs\/)?upload$/, audit: 'file.upload', stream: 'in' },
+];
+
+/** The route of a host's that a request names; null when hosts aren't asked that. */
+export const hostRoute = (method: string, path: string): HostRoute | null => HOST_ROUTES.find((r) => r.method === method && r.path.test(path)) ?? null;
+
 export type Asked = { kind: 'hub' } | { kind: 'op'; op: Operation; parts: string[] } | { kind: 'unsupported' };
 
 /** What a request about a session on another host is. `rest`: the path after `/api/sessions/:uid/`. */

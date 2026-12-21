@@ -2,7 +2,11 @@
 // joined host's own socket there. Whoever reads slowest sets the pace: past a few megabytes
 // unread, the other end isn't read either, so nothing piles up in this process.
 import type { ServerResponse } from 'node:http';
+import { PassThrough, type Readable } from 'node:stream';
 import { WebSocket, type RawData } from 'ws';
+import { MEDIA_TYPES } from '../files.ts';
+import { parseAnswer } from './protocol.ts';
+import { HostError } from './store.ts';
 
 const HIGH = 2 * 1024 * 1024;
 const LOW = 256 * 1024;
@@ -19,20 +23,28 @@ export function forward(from: WebSocket, to: WebSocket, data: RawData, binary: b
 }
 
 /** What a host may answer with as a stream, whatever it says: never a page, which would run as this hub's own. */
-const TYPES = new Set(['application/json', 'text/event-stream', 'text/plain']);
+const TYPES = new Set(['application/json', 'text/event-stream', 'text/plain', ...MEDIA_TYPES]);
+/** What's passed on of a file's head: how long it is, which part, and what it's called. */
+const FILE_HEADERS = ['content-length', 'content-range', 'accept-ranges', 'content-disposition'] as const;
 
 /** The head of a host's answer, or null when it isn't one. */
-export function answerHead(raw: string): { status: number; type: string } | null {
+export function answerHead(raw: string): { status: number; type: string; headers?: Record<string, string> } | null {
   let v: unknown;
   try {
     v = JSON.parse(raw);
   } catch {
     return null;
   }
-  const { status, type } = (v ?? {}) as { status?: unknown; type?: unknown };
+  const { status, type, headers } = (v ?? {}) as { status?: unknown; type?: unknown; headers?: unknown };
   if (!Number.isInteger(status) || (status as number) < 200 || (status as number) > 599) return null;
   const base = typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : '';
-  return { status: status as number, type: TYPES.has(base) ? `${base}; charset=utf-8` : 'application/octet-stream' };
+  const said = (headers && typeof headers === 'object' ? headers : {}) as Record<string, unknown>;
+  const kept = FILE_HEADERS.flatMap((k) => (typeof said[k] === 'string' && (k === 'content-length' ? /^\d{1,15}$/ : /^[\x20-\x7e]{1,2000}$/).test(said[k]) ? [[k, said[k]] as const] : []));
+  return {
+    status: status as number,
+    type: MEDIA_TYPES.has(base) ? base : TYPES.has(base) ? `${base}; charset=utf-8` : 'application/octet-stream',
+    ...(kept.length ? { headers: Object.fromEntries(kept) } : {}),
+  };
 }
 
 /** Two sockets as one: what either says the other gets, and they end together. */
@@ -58,6 +70,8 @@ export function joinSockets(client: WebSocket, far: WebSocket): void {
 export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
   return new Promise((resolve) => {
     let begun = false;
+    /** What it said is still to come; more or less than that isn't this answer. */
+    let left: number | null = null;
     far.on('message', (d, binary) => {
       if (!binary) {
         if (begun) return;
@@ -67,12 +81,16 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
           res.destroy();
           return far.terminate();
         }
+        const said = head.headers?.['content-length'];
+        left = said === undefined || res.req.method === 'HEAD' || head.status === 204 || head.status === 304 ? null : Number(said);
         const events = head.type.startsWith('text/event-stream');
-        res.writeHead(head.status, { 'content-type': head.type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
+        res.writeHead(head.status, { ...head.headers, 'content-type': head.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
         res.flushHeaders();
         return;
       }
       if (!begun || res.destroyed || !size(d)) return;
+      // Node lets a wrong length through, into the next answer on that connection.
+      if (left !== null && (left -= size(d)) < 0) return void res.destroy();
       if (!res.write(d as Buffer)) {
         far.pause();
         res.once('drain', () => far.resume());
@@ -80,7 +98,7 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
     });
     far.on('close', (code) => {
       // Cut off in the middle isn't the end of it: the client sees it fail.
-      if (begun && code === 1000) res.end();
+      if (begun && code === 1000 && !left) res.end();
       else res.destroy();
       resolve();
     });
@@ -97,7 +115,8 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
 
 /** The other way round, on the host: a fetched answer into the socket, as fast as it's taken. */
 export async function fromResponse(answer: Response, ws: WebSocket): Promise<void> {
-  ws.send(JSON.stringify({ status: answer.status, type: answer.headers.get('content-type') }));
+  const headers = Object.fromEntries(FILE_HEADERS.flatMap((k) => (answer.headers.has(k) ? [[k, answer.headers.get(k)]] : [])));
+  ws.send(JSON.stringify({ status: answer.status, type: answer.headers.get('content-type'), headers }));
   if (answer.body) {
     for await (const chunk of answer.body as unknown as AsyncIterable<Uint8Array>) {
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -106,4 +125,53 @@ export async function fromResponse(answer: Response, ws: WebSocket): Promise<voi
     }
   }
   ws.close(1000);
+}
+
+/** Its bytes to a socket, no faster than they're taken. Closes 1000 when that was all. */
+export async function pour(from: Readable, ws: WebSocket): Promise<void> {
+  for await (const chunk of from) {
+    if (ws.readyState !== WebSocket.OPEN) throw new HostError(504, 'the connection was lost', 'host_lost');
+    ws.send(chunk as Buffer);
+    while (ws.bufferedAmount > HIGH && ws.readyState === WebSocket.OPEN) await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+/** What a socket carries, as a stream: whole when it closes with 1000, an error otherwise. `last`: a text frame that ends it. */
+export function drawn(ws: WebSocket, last = false): Readable {
+  const out = new PassThrough();
+  let whole = false;
+  ws.on('message', (d, binary) => {
+    if (!binary) return void (last && ((whole = true), out.end()));
+    if (!out.write(d as Buffer)) {
+      ws.pause();
+      out.once('drain', () => ws.resume());
+    }
+  });
+  ws.on('close', (code) => {
+    if (whole) return;
+    if (code === 1000 && !last) out.end();
+    else out.destroy(new HostError(504, 'the connection was lost', 'host_lost'));
+  });
+  ws.on('error', () => {});
+  out.on('error', () => {});
+  if (ws.readyState === WebSocket.OPEN) ws.resume();
+  else out.destroy(new HostError(504, 'the connection was lost', 'host_lost'));
+  return out;
+}
+
+/** A file to a host that asked for it on this socket, and what it said once it had it, or why it wouldn't. */
+export async function deliver(body: Readable, ws: WebSocket): Promise<{ status: number; body: unknown } | null> {
+  const said = new Promise<string | null>((resolve) => {
+    ws.on('message', (d, binary) => !binary && resolve(d.toString()));
+    ws.on('close', () => resolve(null));
+  });
+  ws.resume();
+  try {
+    // It can answer before it has it all: too large, or no room.
+    await Promise.race([pour(body, ws).then(() => ws.readyState === WebSocket.OPEN && ws.send('end')), said]);
+    const answer = await said;
+    return answer === null ? null : parseAnswer(answer);
+  } finally {
+    ws.terminate();
+  }
 }

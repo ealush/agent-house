@@ -1064,6 +1064,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
+  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn))) return;
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn))) return;
   return await dispatch(req, res, url, path, caller);

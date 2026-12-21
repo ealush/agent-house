@@ -206,6 +206,10 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   open through it ends with that sign-in, and the preview when the session moves. Each connection
   goes to the address that session's own server listens on, looked up as it's made. Only a
   port that session's own processes listen on: nothing else on that machine can be reached.
+- **Files** (6): `?host=<id>` on the file routes lists, reads, streams (byte ranges too), makes and
+  uploads on that machine, inside the folders its own config serves. A session's attachments go to
+  the machine it runs on. An upload that's cut off leaves nothing. Only you: a session can't name
+  another machine's files. Types are the hub's to decide: never a page on its origin.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's
