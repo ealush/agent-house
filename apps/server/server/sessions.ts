@@ -185,9 +185,11 @@ export function askFingerprint(ask: Ask | null): string | null {
 /**
  * Claude's auto-deny notice, its countdown ticking, through the countdown's line, however a
  * narrow pane wraps it ("⚠ Claude Code will automatically deny this" / "request in 1:09, to
- * avoid blocking progress on"). Only from a line's start: a command that quotes it keeps it.
+ * avoid blocking progress on"). Claude Code 2.1.353 says "block" for "deny" ("… automatically
+ * block this request in 1:32, to avoid holding up an unattended session"): both are it. Only
+ * from a line's start: a command that quotes it keeps it.
  */
-const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+deny\s+this\s+request\s+in\s+\d+:\d{2}\b.*(?:\n|$)/gmu;
+const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+(?:deny|block)\s+this\s+request\s+in\s+\d+:\d{2}\b.*(?:\n|$)/gmu;
 
 /** Strip only whole TUI status rows, never times or numbers inside a command/question. */
 function promptText(text: string): string {

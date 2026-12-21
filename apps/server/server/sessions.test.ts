@@ -476,6 +476,30 @@ test('prompt fingerprints ignore the countdown however a narrow pane wraps it (a
   );
 });
 
+test('prompt fingerprints ignore the countdown in Claude Code 2.1.353\'s wording ("block", "holding up"), wrapped or not', async () => {
+  const { askFingerprint } = await import('./sessions.ts');
+  const ask = { kind: 'command' as const, text: 'Bash command\n  sleep 112\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
+  const id = askFingerprint(ask);
+  // As seen on a chief's screen, 2026-12-20 and 12-21: answering was refused ("it is asking something else now") while it ticked.
+  const notices = (at: string) => [
+    ` ⚠ Claude Code will automatically block this request in ${at}, to avoid holding up an unattended session`,
+    ` ⚠ Claude Code will automatically block this\n request in ${at}, to avoid holding up an\n unattended session`,
+    ` ⚠ Claude Code will\n automatically block this request in ${at}, to\n avoid holding up an unattended session`,
+    `Claude Code will automatically block this request\n   in ${at} …`,
+  ];
+  for (const [i, first] of notices('1:32').entries()) {
+    const a = askFingerprint({ ...ask, text: `${ask.text}\n${first}` });
+    for (const at of ['1:31', '0:59', '0:01']) assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n${notices(at)[i]}` }), a, `wrapping ${i} at ${at}`);
+  }
+  assert.equal(askFingerprint({ ...ask, text: `${notices('1:32')[0]}\n${ask.text}` }), id, 'on one line the notice is no part of the question');
+  // Quoted inside a command, its numbers are the command's, in this wording too.
+  assert.notEqual(
+    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically block this\n request in 1:52"' }),
+    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically block this\n request in 1:48"' }),
+  );
+  assert.notEqual(askFingerprint({ ...ask, text: ask.text.replace('112', '108') }), id, 'what it asks still counts');
+});
+
 test('prompt fingerprints ignore a spinner frame at the start of a line, timer or not, and keep its words', async () => {
   const { askFingerprint } = await import('./sessions.ts');
   // Antigravity's sign-in screen: its braille spinner turns, one frame a redraw.
