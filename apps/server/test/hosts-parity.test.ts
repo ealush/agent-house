@@ -281,14 +281,19 @@ test('a session started again whose answer is lost, and which ended since, still
 });
 
 /** A request to a port of this machine, as a browser here sends it. */
+// Every request ends one way or another, and says which one didn't: once on CI a test of these
+// stopped for the rest of its 20 minutes with nothing said, waiting on a preview's answer.
 const browse = (port: number, path: string) =>
   new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const fail = (why: string) => (req.destroy(), reject(new Error(`the preview's answer to ${path}: ${why}`)));
+    const timer = setTimeout(() => fail('none in 20 s'), 20_000);
     const req = request({ host: '127.0.0.1', port, path, headers: { host: `localhost:${port}`, connection: 'keep-alive' } }, (res) => {
       let body = '';
       res.on('data', (d) => (body += d));
-      res.on('end', () => resolve({ status: res.statusCode!, body }));
+      res.on('error', (e) => (clearTimeout(timer), fail(`cut off (${e.message})`)));
+      res.on('end', () => (clearTimeout(timer), resolve({ status: res.statusCode!, body })));
     });
-    req.on('error', reject);
+    req.on('error', (e) => (clearTimeout(timer), reject(e)));
     req.end();
   });
 
@@ -329,7 +334,7 @@ test('a preview ends when its session moves, and what’s open through it', asyn
   }
 });
 
-test('a dev server of a session there is shown by the hub, and no other port of that machine is', async () => {
+test('a dev server of a session there is shown by the hub, and no other port of that machine is', { timeout: 120_000 }, async () => {
   const house = await startHouse();
   const secret = createServer((_q, r) => r.end('not yours'));
   await new Promise<void>((r) => secret.listen(0, '127.0.0.1', r));
