@@ -41,6 +41,7 @@ GET /api/capabilities.features.portable: number
 GET /api/capabilities.features.queueHeld: number
 GET /api/capabilities.features.recovery: number
 GET /api/capabilities.features.relaunchInterrupt: number
+GET /api/capabilities.features.replyUserAt: number
 GET /api/capabilities.features.resumeInPlace: number
 GET /api/capabilities.features.reviewChecks: number
 GET /api/capabilities.features.reviewContext: number
@@ -127,6 +128,7 @@ GET /api/hello.features.portable: number
 GET /api/hello.features.queueHeld: number
 GET /api/hello.features.recovery: number
 GET /api/hello.features.relaunchInterrupt: number
+GET /api/hello.features.replyUserAt: number
 GET /api/hello.features.resumeInPlace: number
 GET /api/hello.features.reviewChecks: number
 GET /api/hello.features.reviewContext: number
@@ -242,6 +244,7 @@ GET /api/state.features.portable: number
 GET /api/state.features.queueHeld: number
 GET /api/state.features.recovery: number
 GET /api/state.features.relaunchInterrupt: number
+GET /api/state.features.replyUserAt: number
 GET /api/state.features.resumeInPlace: number
 GET /api/state.features.reviewChecks: number
 GET /api/state.features.reviewContext: number
@@ -525,6 +528,7 @@ House GET /api/state.features.portable: number
 House GET /api/state.features.queueHeld: number
 House GET /api/state.features.recovery: number
 House GET /api/state.features.relaunchInterrupt: number
+House GET /api/state.features.replyUserAt: number
 House GET /api/state.features.resumeInPlace: number
 House GET /api/state.features.reviewChecks: number
 House GET /api/state.features.reviewContext: number
@@ -861,6 +865,7 @@ SSE /api/events state.features.portable: number
 SSE /api/events state.features.queueHeld: number
 SSE /api/events state.features.recovery: number
 SSE /api/events state.features.relaunchInterrupt: number
+SSE /api/events state.features.replyUserAt: number
 SSE /api/events state.features.resumeInPlace: number
 SSE /api/events state.features.reviewChecks: number
 SSE /api/events state.features.reviewContext: number

@@ -46,7 +46,8 @@
     "sourceControl": 1,
     "serverUpdate": 2,
     "houseUpdate": 1,
-    "messageFrom": 1
+    "messageFrom": 1,
+    "replyUserAt": 1
   },
   "uploads": {
     "maxBytes": 4294967296,

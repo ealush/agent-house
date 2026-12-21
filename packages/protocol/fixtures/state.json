@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "d70559a1",
+      "uid": "8e4eee7e",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/house-update",
+      "branch": "ah/session-user-message-time",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797879946,
-      "createdAt": 1797879947,
+      "activity": 1797887137,
+      "createdAt": 1797887140,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,12 +57,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797879946,
+      "contentAt": 1797887137,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 38,
+        "dirty": 0,
         "pull": null
       }
     },
@@ -72,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "fad9d496",
+      "uid": "67d63e2e",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -92,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797879948,
-      "createdAt": 1797879947,
+      "activity": 1797887142,
+      "createdAt": 1797887140,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1797879947,
-      "contentAt": 1797879948,
+      "busySince": 1797887140,
+      "contentAt": 1797887142,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1797879949026
+        "at": 1797887142176
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "54c95df6",
+      "uid": "ea4d3b68",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -162,11 +162,11 @@
         ]
       },
       "answerable": true,
-      "askId": "dad1950e9787d4ab",
+      "askId": "4d343560846b4f7c",
       "viewers": 0,
       "devices": [],
-      "activity": 1797879947,
-      "createdAt": 1797879947,
+      "activity": 1797887140,
+      "createdAt": 1797887140,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -174,7 +174,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1797879948
+        "since": 1797887141
       },
       "order": 200,
       "launch": null,
@@ -184,12 +184,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797879948,
+      "contentAt": 1797887141,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1797879948,
+      "turnSince": 1797887141,
       "recovery": null
     }
   ],
@@ -1759,7 +1759,8 @@
     "sourceControl": 1,
     "serverUpdate": 2,
     "houseUpdate": 1,
-    "messageFrom": 1
+    "messageFrom": 1,
+    "replyUserAt": 1
   },
   "jobs": {
     "next": [],
