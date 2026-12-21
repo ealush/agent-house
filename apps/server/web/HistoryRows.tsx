@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { usePressMenu } from './PressMenu.tsx';
+import { useContext, useRef, useState } from 'react';
+import { SessionActionsContext, usePressMenu } from './PressMenu.tsx';
+import { MOVE_LABEL } from './machines.ts';
 import { Swipe } from './Swipe.tsx';
 import type { HistoryItem } from './api.ts';
 import { Icon } from './icons.tsx';
@@ -19,6 +20,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // A finger held on a row: Resume, Fork, Hide, as iOS lists open a menu (PressMenu.tsx).
   const press = usePressMenu();
+  const movable = useContext(SessionActionsContext)?.movable;
   return (
     <ul className="rows history-list">
       {press.menu}
@@ -26,7 +28,10 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
         const { color } = look(h.harness);
         const key = `${h.host}:${h.ref}`;
         const canFork = !!onFork && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse');
-        const canMove = !!onMove && canMoveAnywhere && h.kind === 'ended' && !h.moved && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse');
+        // To a machine of this House, which takes the session with it; or to a peer, which gets a copy.
+        const toMachine = h.kind === 'ended' && !h.moved && !!movable?.(h.host, h.harness);
+        const canMove = !!onMove && (toMachine || (canMoveAnywhere && !h.runsOn && h.kind === 'ended' && !h.moved && (h.harness === 'claude' || h.harness === 'codex' || h.harness === 'muse')));
+        const moveLabel = toMachine ? MOVE_LABEL : 'Move to another host…';
         const open = menuFor === key;
         return (
           <li key={key} className={open ? 'open' : undefined}>
@@ -42,7 +47,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
                 {...press.bind(() => [
                   { label: h.interrupted ? 'Restore' : 'Resume', icon: 'reload', run: () => onResume(h) },
                   ...(canFork ? [{ label: 'Fork…', icon: 'fork' as const, run: () => onFork?.(h) }] : []),
-                  ...(canMove ? [{ label: 'Move to another host…', icon: 'reload' as const, run: () => onMove?.(h) }] : []),
+                  ...(canMove ? [{ label: moveLabel, icon: 'reload' as const, run: () => onMove?.(h) }] : []),
                   { label: 'Hide', icon: 'close', danger: true, run: () => onForget(h) },
                 ])}
                 onClick={
@@ -86,7 +91,7 @@ export function HistoryRows({ items, multiHost, canMoveAnywhere, onResume, onFor
                     items={[
                       { id: 'resume', label: h.interrupted ? 'Restore' : 'Resume', onAction: () => onResume(h) },
                       ...(canFork ? [{ id: 'fork', label: 'Fork…', onAction: () => onFork?.(h) }] : []),
-                      ...(canMove ? [{ id: 'move', label: 'Move to another host…', onAction: () => onMove?.(h) }] : []),
+                      ...(canMove ? [{ id: 'move', label: moveLabel, onAction: () => onMove?.(h) }] : []),
                       { id: 'hide', label: 'Hide', danger: true, onAction: () => onForget(h) },
                     ]}
                   />

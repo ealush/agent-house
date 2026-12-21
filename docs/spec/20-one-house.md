@@ -17,8 +17,8 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
-| HSE-8 Moving | a session goes on on another machine, as itself | server and `ah move`; clients with HSE-7 |
-| HSE-7 Clients | Run on, Settings → Hosts, unavailable states, on web and native | not built |
+| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | web: built, less Settings → Hosts; native: not built |
+| HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
 
 ## The acceptance demo
 
@@ -124,6 +124,40 @@ and is described as that.
   `ah space context`; adding an artifact from there is HSE-6.
 - This is runner protocol 2. With an older ah on one side, sessions there are used as in HSE-3,
   what they ask is refused, and a Chief there isn't started.
+
+## HSE-7 Clients
+
+What the web does, from `multiHostExecution` 3 and only once a host has joined. The app doesn't
+yet.
+
+- **New session** asks which machine: "in *folder* on *machine*", a menu with this ah, the joined
+  hosts and, after them, peers. One that's unavailable or draining says so and can't be picked.
+- It opens on the machine you last started a session on for that project, from any device
+  (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. If that
+  machine can't start anything now, it stays on this ah and says why. What you've chosen is never
+  changed: not the machine, not the folder, and a start never goes to another machine.
+- A project on two machines is the same one when its repository is: the same `origin`, and the same
+  folder in it, as each machine's ah reads them (`project` in `GET /api/dir`). Where either can't
+  say, only the very same path is. A folder's name never says it: two clients' `app` are two projects.
+- Another machine's folder is the one sessions on the project used there, else the same path
+  where that host allows it, else the first folder it was given. Suggestions, the check, browsing
+  and `@` are that machine's (`/api/hosts/:id/…`), and only the agents it has are offered.
+- A press of Start has one `requestId`, kept when its answer was lost or is `launch_uncertain`:
+  pressed again, it says what became of it and starts nothing new.
+- Files can't be attached to a first message for another machine (HSE-6): it says so, and lets go
+  of ones already attached. The Space and the Chief stay, as they're this ah's.
+- **Rows and the header** say the machine of a session that runs on a joined host. Away, its status
+  reads *unavailable*, since what it was doing when last seen isn't what it's doing.
+- **Its files** aren't reached from here yet, and this ah's at the same path are others: no Files
+  panel for it, a path it names opens nothing, files can't be attached, and ones waiting in its box
+  when it moves are let go, which is said.
+- **Move to Another Machine…** (`multiHostExecution` 4: Claude Code, Codex and Muse), in a
+  session's menu, its row's and History's: pick the machine, see the folder it would work in (and
+  change it) and what to know first, agree to that, and it's moved. It's the same session, with
+  its link, its Space and its place in lists. A running one goes on there; an ended one stays
+  ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
+- Not yet: Settings → Hosts (`ah hosts` lists, renames, drains and revokes them), and all of it
+  in the app.
 
 ## What doesn't change
 

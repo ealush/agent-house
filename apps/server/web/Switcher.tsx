@@ -107,7 +107,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     const { text, f } = parseQuery(q);
     const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort).map((w, i) => [w.key, i]));
     const live: Row[] = windows
-      .filter((w) => (has(w.agent ?? w.command, f.h) || has(w.host, f.h)) && has(w.status, f.s) && has(w.project, f.p) && has(w.model, f.m))
+      .filter((w) => (has(w.agent ?? w.command, f.h) || has(w.host, f.h) || has(w.runsOn?.name ?? null, f.h)) && has(w.status, f.s) && has(w.project, f.p) && has(w.model, f.m))
       .map((w) => ({ kind: 'win' as const, w, s: score(text, `${w.title} ${w.name} ${w.project} ${w.agent ?? w.command} ${w.session} ${w.branch ?? ''}`) }))
       .filter((r) => r.s > 0)
       .sort((a, b) => b.s - a.s || (rank.get(a.w.key) ?? 0) - (rank.get(b.w.key) ?? 0));
@@ -115,7 +115,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     const past: Row[] =
       text || f.h || f.p || f.m
         ? history
-            .filter((h) => (has(h.harness, f.h) || has(h.host, f.h)) && has(h.project, f.p) && has(h.model, f.m) && (!f.s || 'ended saved'.includes(f.s)))
+            .filter((h) => (has(h.harness, f.h) || has(h.host, f.h) || has(h.runsOn?.name ?? null, f.h)) && has(h.project, f.p) && has(h.model, f.m) && (!f.s || 'ended saved'.includes(f.s)))
             .map((h) => ({ kind: 'hist' as const, h, s: score(text, `${h.title} ${h.project} ${h.harness}`) }))
             .filter((r) => r.s > 0)
             .sort((a, b) => b.s - a.s || b.h.at - a.h.at)

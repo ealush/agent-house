@@ -1,6 +1,8 @@
 import { useNotes } from './useNotes.ts';
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
+import { MOVE_LABEL, machineNote, movesMachine } from './machines.ts';
+import { SessionActionsContext } from './PressMenu.tsx';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
 import { AhMark, Icon } from './icons.tsx';
@@ -142,8 +144,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
 
   // The rows are memoized (SideRow): a state patch draws the row it changed, not every row.
   // What they do reaches the latest state and props through here.
-  const latest = useRef({ drag, sections, onSelect, onKill, onFork, onDragSession, dropSession, nudgeSession });
-  latest.current = { drag, sections, onSelect, onKill, onFork, onDragSession, dropSession, nudgeSession };
+  const onMove = useContext(SessionActionsContext)?.move;
+  const latest = useRef({ drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession });
+  latest.current = { drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession };
   const rowApi = useMemo<SideRowApi>(() => {
     const groupOf = (w: Win) => latest.current.sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [];
     return {
@@ -151,6 +154,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
       select: (key) => latest.current.onSelect(key),
       kill: (w) => latest.current.onKill(w),
       fork: (w) => latest.current.onFork?.(w),
+      move: (w) => latest.current.onMove?.(w),
       dragStart: (w) => {
         setMenuKey(null);
         setDrag({ kind: 'session', key: w.key });
@@ -182,7 +186,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
     // The dot pops when the status changes, not every time the sidebar draws it.
     if (shown.current.has(w.key) && shown.current.get(w.key) !== w.status) popped.current.set(w.key, w.status);
     const over = overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : '';
-    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} api={rowApi} />;
+    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} />;
   }
 
   return (
@@ -444,6 +448,7 @@ type SideRowApi = {
   select: (key: string) => void;
   kill: (w: Win) => void;
   fork: (w: Win) => void;
+  move: (w: Win) => void;
   dragStart: (w: Win) => void;
   dragEnd: () => void;
   /** A Space's block is being dragged: rows let it through. */
@@ -460,12 +465,14 @@ function lowerHalf(e: React.DragEvent<HTMLElement>) {
   return e.clientY >= box.top + box.height / 2;
 }
 
-type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; api: SideRowApi };
+type SideRowProps = { w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; canMove: boolean; api: SideRowApi };
 
 /** A session in the sidebar: drawn again when it, or how it's shown (open, its menu, a drag over it), changed. */
-const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, api }: SideRowProps) {
+const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, canMove, api }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
+  // On a machine joined to this one: which, and whether it's there.
+  const machine = machineNote(w, false);
   const { color } = look(w.agent);
   const modelLabel = shortModel(w.model);
   // Its ··· menu, from a secondary click or a finger held on the row too.
@@ -494,6 +501,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         { id: 'copy-link', label: 'Copy Link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
         ...(canFork && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+        ...(canMove ? [{ id: 'move', label: MOVE_LABEL, onAction: go(() => api.move(w)) }] : []),
         {
           id: 'terminate',
           label: commandLabel('terminate'),
@@ -565,7 +573,13 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
           {/* Under the title, what it last said (sessionLine.tsx); its draft only once it's not the one open. */}
-          {said !== null && <span className="side-snippet">{said}</span>}
+          {(said !== null || machine) && (
+            <span className="side-snippet">
+              {machine}
+              {machine && said !== null && ' · '}
+              {said}
+            </span>
+          )}
         </span>
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>

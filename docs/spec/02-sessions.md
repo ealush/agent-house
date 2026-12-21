@@ -30,9 +30,11 @@ Fields, in order:
    **Permissions** (the agent's modes, Skip permissions marked as dangerous).
    For a shell: which shell.
 5. **Prompt**: optional, sent once the session starts.
-6. **More options**: Name, **Isolated git worktree** (SES-14), additional CLI
-   arguments (quoted, never concatenated into a shell string), tmux session,
-   machine (multi-host). "· changed" shows when any is set.
+6. **Machine**, once a host has joined this ah ([HSE-7](20-one-house.md#hse-7-clients)): beside the
+   folder, "in *app* on *mac*". It opens on the one last used for the project. Web only so far.
+   With peers alone, they're the buttons beside the title.
+7. **More options**: Name, **Isolated git worktree** (SES-14), additional CLI
+   arguments (quoted, never concatenated into a shell string), tmux session. "· changed" shows when any is set.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and

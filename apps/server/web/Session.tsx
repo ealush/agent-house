@@ -7,8 +7,10 @@ import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
-import { look } from './agents.ts';
+import { age, look } from './agents.ts';
 import { statusClass, statusWord } from './status.ts';
+import { MOVE_LABEL, machineName } from './machines.ts';
+import { SessionActionsContext } from './PressMenu.tsx';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { continuePrompt } from './handoff.ts';
 import type { Recovery } from './api.ts';
@@ -199,6 +201,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   const review = useReviewFor(w.host, w.uid, w.branch, w.project);
   const [openingReview, setOpeningReview] = useState(false);
   const features = useContext(HostFeaturesContext)(w.host);
+  const actions = useContext(SessionActionsContext);
   const terminalSupported = (features?.attachedTerminal ?? 0) > 0;
   // Snippets always target this session's companion shell. Keep the transcript callback
   // stable as polling changes the session's status and the attachment's activity.
@@ -227,7 +230,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
     [!!w.agent, runsIn, terminalSupported, features?.attachedTerminal],
   );
   // 'main' is the session itself, drawn by whichever surface is chosen.
-  const [tab, setTab] = useState<'main' | Panel>('main');
+  const [tabPicked, setTab] = useState<'main' | Panel>('main');
   const [storedPanel, setPanel] = stored<Panel | ''>('ah.panel', '');
   // Turns, a queue and forks belong to agents: a plain shell has none. The open
   // panel is remembered per device, so on a shell an agent-only one shows Files.
@@ -238,7 +241,11 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   // The stack a session builds is read on the host Review lives on, in a git checkout.
   const reviewHost = useContext(ReviewContext)?.host;
   const stackTab = reviewHost === w.host && !!w.branch;
-  const panel: Panel | '' = (!terminalSupported && storedPanel === 'terminal') || ((!queueShown && storedPanel === 'queue') || (!turns && storedPanel === 'snapshots')) || (!stackTab && storedPanel === 'stack') ? 'files' : storedPanel;
+  const wanted: Panel | '' = (!terminalSupported && storedPanel === 'terminal') || ((!queueShown && storedPanel === 'queue') || (!turns && storedPanel === 'snapshots')) || (!stackTab && storedPanel === 'stack') ? 'files' : storedPanel;
+  // Its files are on the machine it runs on, which this page can't read: never this ah's, at the same path.
+  const filesThere = !w.runsOn;
+  const panel: Panel | '' = wanted !== 'files' || filesThere ? wanted : w.branch ? 'diff' : queueShown ? 'queue' : '';
+  const tab = tabPicked === 'files' && !filesThere ? 'main' : tabPicked;
   // Last non-empty panel, so the single header toggle reopens where you left off.
   const [lastPanel, setLastPanel] = useState<Panel>('files');
   useEffect(() => {
@@ -719,7 +726,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
   };
   useCommand('panel-terminal', () => togglePanel('terminal'), active && terminalSupported);
   useCommand('panel-diff', () => togglePanel('diff'), active && !!diffTab);
-  useCommand('panel-files', () => togglePanel('files'), active);
+  useCommand('panel-files', () => togglePanel('files'), active && filesThere);
   useCommand('panel-chat', () => togglePanel('chat'), active);
   useCommand('panel-queue', () => togglePanel('queue'), active && queueShown);
   useCommand('panel-snapshots', () => togglePanel('snapshots'), active && turns);
@@ -887,7 +894,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       ['main', 'sessions', 'Session', true],
       ['terminal', 'terminal', 'Terminal', !!w.terminal || tab === 'terminal'],
       ['diff', 'diff', L('panel-diff'), diffTab],
-      ['files', 'files', L('panel-files'), true],
+      ['files', 'files', L('panel-files'), filesThere],
       // A side chat's own mark: the chat bubble is the header's GUI view, right above.
       ['chat', 'sparkle', L('panel-chat'), true],
       // Nothing queued: the tab steps aside (the menu and palette still open it).
@@ -952,6 +959,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
       : []),
     { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
     ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
+    ...(actions?.movable(w.host, w.agent) ? [{ id: 'move-machine', label: MOVE_LABEL, onAction: go(() => actions.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
     // Its usage, per model, in a sheet (as the app's session menu has it): App shows it (web/SessionUsage.tsx).
     ...(w.agent ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
     { separator: true },
@@ -967,7 +975,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
         ]
       : []),
     ...(diffTab && !onStrip('diff') ? [{ id: 'panel-diff', label: L('panel-diff'), onAction: go(() => togglePanel('diff')), end: <ShortcutHint id="panel-diff" /> }] : []),
-    ...(!onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
+    ...(filesThere && !onStrip('files') ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
     ...(!onStrip('chat') ? [{ id: 'panel-chat', label: L('panel-chat'), onAction: go(() => togglePanel('chat')), end: <ShortcutHint id="panel-chat" /> }] : []),
     ...(queueShown && !onStrip('queue')
       ? [{ id: 'panel-queue', label: L('panel-queue'), onAction: go(() => togglePanel('queue')), end: <>{w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id="panel-queue" /></> }]
@@ -1143,8 +1151,8 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
               {/* The status leads the second line, so the title keeps the first line's width. */}
               <span className={`pill ${statusClass(w)}`}>{statusWord(w)}</span>
               {/* A phone's header has room for two things: another device viewing it leads, then
-                  where the session works (its project and branch), then which agent it is. */}
-              {[elsewhere ? `On ${elsewhere} too` : null, place, elsewhere ? null : w.agent ? agentName : 'Shell', multiHost ? w.host : null].filter(Boolean).join(' · ')}
+                  where the session works (its machine when it's another, its project and branch), then which agent it is. */}
+              {[elsewhere ? `On ${elsewhere} too` : null, w.runsOn?.name, place, elsewhere ? null : w.agent ? agentName : 'Shell', w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ')}
             </span>
           )}
         </div>
@@ -1190,9 +1198,13 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                 </button>
               )}
               <span key={statusClass(w)} className={`pill ${statusClass(w)} ${changed ? 'pill-change' : ''}`}>
-                {w.status === 'waiting' && <span className="dot waiting" />} {statusWord(w)}
+                {statusClass(w) === 'waiting' && <span className="dot waiting" />} {statusWord(w)}
               </span>
-              {multiHost && <span className="pill">{w.host}</span>}
+              {machineName(w, multiHost) && (
+                <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
+                  {machineName(w, multiHost)}
+                </span>
+              )}
               {w.recovery && (
                 <span className={`pill ${w.recovery.state === 'needs_user' || w.recovery.state === 'failed' ? 'waiting' : ''}`} title={recoveryTitle(w.recovery)}>
                   ↻ {recoveryWord(w.recovery)}
@@ -1398,7 +1410,7 @@ export function Session({ w, client, windows, clientFor, narrow, touch: touchScr
                       ['diff', 'diff', diffTab],
                       // Beside Diff: both are about the branch.
                       ['stack', 'stack', stackTab],
-                      ['files', 'files', true],
+                      ['files', 'files', filesThere],
                       ['chat', 'sparkle', true],
                       ['queue', 'queue', turns],
                       ['snapshots', 'history', turns],

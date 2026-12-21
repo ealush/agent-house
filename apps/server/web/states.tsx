@@ -12,7 +12,7 @@ import { statusClass, statusWord } from './status.ts';
  * done green, limited amber, idle nothing at all (Style.swift's StatusDot). `pop`: it just
  * changed, so it pops in where the eye can catch it.
  */
-export function StatusDot({ w, pop = false }: { w: Pick<Win, 'status' | 'agent' | 'limit'>; pop?: boolean }) {
+export function StatusDot({ w, pop = false }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>; pop?: boolean }) {
   return (
     <span className={`dot ${statusClass(w)} ${pop ? 'pop' : ''}`}>
       <span className="sr-only">{statusWord(w)}</span>
@@ -21,7 +21,7 @@ export function StatusDot({ w, pop = false }: { w: Pick<Win, 'status' | 'agent' 
 }
 
 /** The same, as a pill with its word on it (the inbox's rows, a session's header). */
-export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit'> }) {
+export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'> }) {
   const c = statusClass(w);
   return <span className={`pill ${c === 'idle' ? '' : c}`}>{statusWord(w)}</span>;
 }

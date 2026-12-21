@@ -1,12 +1,14 @@
 import { withCaret } from './withCaret.ts';
 import { radioGridMove } from './rove.ts';
 import { bareProject } from './projectPath.ts';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { attachedSpaceFor, spaceToSend } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
+import { PICK_MACHINE, cantStart, machinesOf, noFilesFor } from './machines.ts';
+import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
@@ -194,8 +196,19 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [host, setHost] = useState(left?.host ?? initialHost);
   const state = hostState(host) ?? hostState(hosts[0])!;
   const client = clientFor(host);
-  // What's installed here, less what Settings → Agents keeps out of the way.
-  const presets = state.presets.filter((p) => p.available && !p.hidden);
+  // The machines joined to this page's own ah (HSE-7), and which one it starts on: '' is the host
+  // itself. None joined: no choice, and nothing below differs.
+  const home = hosts.find((h) => clientFor(h).base === '') ?? hosts[0];
+  const homeClient = clientFor(home);
+  const machines = machinesOf(hostState(home), PICK_MACHINE);
+  const hub = machines.find((m) => m.kind === 'local');
+  const [machine, setMachine] = useState('');
+  const on = machine ? machines.find((m) => m.id === machine) : undefined;
+  // Its folders are that machine's. Everything else is asked of the ah it joined.
+  const there = useMemo(() => (machine ? onMachine(client, machine) : client), [client, machine]);
+  const where = `${host}/${machine}`;
+  // What's installed there, less what Settings → Agents keeps out of the way.
+  const presets = state.presets.filter((p) => (machine ? on?.agents?.includes(p.id) : p.available) && !p.hidden);
   // Shell or agent first; then which agent: the most used have buttons, the rest a menu.
   const shellPreset = presets.find((p) => !p.command);
   const agents = presets.filter((p) => p.command);
@@ -214,6 +227,62 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // Nothing to go on (no focused session, nothing started from this device): the project of
   // the session that was active last, rather than the home folder.
   const [cwd, setCwd] = useState(() => (initialCwd === '~' ? (newestProject(state.windows) ?? '~') : canonicalProjectPath(initialCwd)));
+  // The folder as it was last chosen, and where: what another machine's folder is worked out from.
+  const origin = useRef({ machine: '', cwd });
+  // You chose the machine or the folder: nothing here changes either again by itself.
+  const touched = useRef(false);
+  const turn = useRef(0);
+  const [settling, setSettling] = useState(machines.length > 0);
+  // Why it isn't starting on the machine used last.
+  const [why, setWhy] = useState<string | null>(null);
+  // This ah's folder for the project, while the one shown is another machine's: its Space goes by it.
+  const [hubFolder, setHubFolder] = useState<{ machine: string; cwd: string; here: string } | null>(null);
+  const roots = (id: string) => machines.find((m) => m.id === id)?.roots ?? [];
+  const hubId = hub?.id ?? '';
+  /** Goes to `id` (the hub's own, or a joined one's), in the project's folder there, unless something newer took over. */
+  async function settleOn(id: string, last: LastPlace, current: () => boolean) {
+    const to = id === hubId ? '' : id;
+    const from = { machine: origin.current.machine || hubId, cwd: origin.current.cwd };
+    const next = await folderOn(id, from, last.folders, to ? onMachine(homeClient, id) : homeClient, roots(id));
+    if (!current()) return;
+    setMachine(to);
+    setCwd(next);
+    setHubFolder(to ? { machine: to, cwd: next, here: from.machine === hubId ? from.cwd : (last.folders[hubId] ?? next) } : null);
+  }
+  // Opens on the machine you last started a session on for this project.
+  const joined = machines.length > 0;
+  useEffect(() => {
+    if (!joined || host !== home) return setSettling(false);
+    let live = true;
+    const mine = turn.current;
+    const current = () => live && turn.current === mine && !touched.current;
+    void (async () => {
+      const last = await lastPlace(homeClient, cwd).catch((): LastPlace => ({ last: null, folders: {} }));
+      if (!current()) return;
+      const known = machineOfFolder(cwd, state.windows, state.history);
+      // A folder only ever used on that machine, though no session there is listed any more.
+      const only = last.last && last.last !== hubId && last.folders[last.last] === cwd && last.folders[hubId] !== cwd ? last.last : null;
+      origin.current = { machine: known ?? only ?? '', cwd };
+      const to = startMachine({ last: last.last, from: origin.current.machine || hubId, machines, agent: initialPreset, name: (id) => state.presets.find((p) => p.id === id)?.name ?? id });
+      setWhy(to.why);
+      // Files already attached are on this ah, where a session elsewhere can't read them.
+      if (to.machine !== hubId && filesNow.current.length) return;
+      if (to.machine !== hubId || origin.current.machine) await settleOn(to.machine, last, () => current() && (to.machine === hubId || !filesNow.current.length));
+    })().finally(() => live && turn.current === mine && setSettling(false));
+    return () => {
+      live = false;
+    };
+  }, [joined]);
+  /** A folder you chose (or typed), where the form is now. */
+  function pickFolder(next: string) {
+    touched.current = true;
+    turn.current++;
+    origin.current = { machine, cwd: next };
+    setSettling(false);
+    setWhy(null);
+    setHubFolder(null);
+    setCwd(next);
+  }
   const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? '');
   // Until the Space is picked here, it follows the folder (spaces 3: the Space its project is attached to).
   const [spaceTouched, setSpaceTouched] = useState(!!spaceContext);
@@ -238,7 +307,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       live = false;
     };
   }, [client, supportsSpaces2]);
-  const folderSpace = spaced ? attachedSpaceFor(spaceList, cwd, state.home) : null;
+  const folderSpace = spaced ? attachedSpaceFor(spaceList, machine && hubFolder?.machine === machine && hubFolder.cwd === cwd ? hubFolder.here : cwd, state.home) : null;
   useEffect(() => {
     if (spaced && !spaceTouched) setSelectedSpaceRaw(folderSpace ?? '');
   }, [spaced, spaceTouched, folderSpace]);
@@ -246,11 +315,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const setSelectedSpace = (name: string) => {
     setSpaceTouched(true);
     setSelectedSpaceRaw(name);
-    if (!spaced || !name) return;
+    // A Space's projects are folders of this ah's.
+    if (!spaced || !name || machine) return;
     const sp = spaceList.find((s) => s.name === name);
     if (!sp || attachedSpaceFor([sp], cwd, state.home) === name) return;
     const next = sp.projects?.[0] ?? sp.path;
-    if (next) setCwd(next);
+    if (next) pickFolder(next);
   };
   const [label, setLabel] = useState('');
   const [session, setSession] = useState(state.sessions.includes(state.defaultSession) ? state.defaultSession : (state.sessions[0] ?? NEW_SESSION));
@@ -304,6 +374,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [place, setPlace] = useState<{ host: string; cwd: string; state: DirState; git?: boolean; hasHead?: boolean } | null>(null);
   const [root, setRoot] = useState<string | null>(null);
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
+  const [outside, setOutside] = useState(false);
+  const presses = useRef(new Presses());
   const cwdInput = useRef<HTMLInputElement>(null);
   const caretToEnd = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -338,29 +410,42 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     return () => window.removeEventListener('keydown', esc);
   }, [onClose]);
   useEffect(() => {
-    client.projects().then(setProjects).catch(() => setProjects([]));
+    let live = true;
+    there.projects().then(
+      (list) => live && setProjects(list),
+      () => live && setProjects([]),
+    );
     setRoot(null);
-  }, [host]);
+    return () => {
+      live = false;
+    };
+  }, [there]);
   // A bare name that is one of the chips' projects ("acme-web") means that project, not
   // a folder of that name in the home directory: check and start there, chip lit.
   const path = bareProject(cwd, projects) ?? cwd;
   useEffect(() => {
+    if (settling) return;
     let live = true;
     const check = () =>
-      client
+      there
         .dir(path)
         .then((d) => {
           if (!live) return;
-          setPlace({ host, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
+          setOutside(false);
+          setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
           setRoot(d.root);
         })
-        .catch(() => live && setPlace(null)); // an older peer can't say
+        .catch((e) => {
+          if (!live) return;
+          setPlace(null); // an older peer can't say
+          setOutside((e as { code?: string } | null)?.code === 'outside_roots');
+        });
     const t = setTimeout(check, place ? 150 : 0);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [host, path]);
+  }, [there, path, settling]);
 
   // Per-agent memory of the last launch choices. A dangerous mode is never restored.
   useEffect(() => {
@@ -384,14 +469,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const recent = projects.slice(0, 6);
   // Shown: the last answer for this host, kept while the next check is in flight so nothing flickers.
   // Acted on: only an answer for exactly what is typed.
-  const shown = place?.host === host ? place.state : null;
-  const known = place?.host === host && place.cwd === path ? place.state : null;
+  const shown = place?.host === where ? place.state : null;
+  const known = place?.host === where && place.cwd === path ? place.state : null;
   const supportsCheckouts = (state.features?.checkouts ?? 0) >= 1;
   const worktree = worktreeTouched ?? supportsCheckouts;
-  const canIsolate = !isShell && !resume && place?.host === host && place.cwd === path && !!place.git && place.hasHead !== false;
+  const canIsolate = !isShell && !resume && place?.host === where && place.cwd === path && !!place.git && place.hasHead !== false;
   // The main checkout is shared: say who's already writing in it before adding another.
   const here = trimmedPath(path);
-  const writersHere = state.windows.filter((w) => w.agent && w.agent !== 'shell' && trimmedPath(w.cwd) === here).length;
+  const writersHere = state.windows.filter((w) => w.agent && w.agent !== 'shell' && (w.runsOn?.id ?? '') === machine && trimmedPath(w.cwd) === here).length;
   const isNew = shown === 'new';
   const trimmed = path.trim().replace(/\/+$/, '');
   const newName = trimmed.slice(trimmed.lastIndexOf('/') + 1);
@@ -401,7 +486,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   function newFolder() {
     if (!root) return;
     caretToEnd.current = true;
-    setCwd(`${root.replace(/\/$/, '')}/`);
+    pickFolder(`${root.replace(/\/$/, '')}/`);
   }
   // After the prefill lands, before the next keystroke: focus with the caret after the slash.
   useLayoutEffect(() => {
@@ -412,9 +497,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     input.setSelectionRange(input.value.length, input.value.length);
   }, [cwd]);
 
+  // What's attached goes to this ah, and a session on another machine can't read it there yet.
+  const noFiles = noFilesFor({ runsOn: on });
   function attach(picked: FileList | File[] | null) {
     const list = picked ? [...picked] : [];
     if (!list.length || isShell) return;
+    if (noFiles) return toast(noFiles);
     const at = host;
     // Into the draft, which this screen shows while it's open (`editKept`).
     void uploadAttachments(clientFor(at), list, (edit) => editKept(draftKey, at, edit), placeFiles);
@@ -423,7 +511,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // What's attached is a chip where it was put, as in a session's box: its path goes there.
   const chips: Chip[] = isShell ? [] : attachmentChips(files, prompt);
   const completion = useCompletion(isShell ? 'shell' : 'new-session', prompt, promptCaret);
-  const suggestions = useSuggestions(client, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
+  const suggestions = useSuggestions(there, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
   const picker = useCompletionPicker(completion, suggestions, (item, t) => {
     const at = t.start + item.value.length;
     setPrompt(prompt.slice(0, t.start) + item.value + prompt.slice(t.end));
@@ -479,14 +567,45 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     });
   }
 
-  function chooseHost(h: string) {
-    if (h === host) return;
+  /** Another ah (a peer), or a machine joined to this one ('' is the ah itself). */
+  function choosePlace(h: string, id: string) {
+    if (h === host && id === machine) return;
+    const mine = ++turn.current;
+    if (origin.current.machine === machine) origin.current.cwd = path;
+    touched.current = true;
+    setWhy(null);
+    if (h !== host) {
+      // A folder only another machine has says nothing to a peer.
+      if (machine && !origin.current.machine) setCwd(origin.current.cwd);
+      setHubFolder(null);
+      chooseHost(h);
+      if (!id) {
+        setMachine('');
+        setSettling(false);
+        return;
+      }
+    } else if (id) letFilesGo(`Attached files were left out: ${machines.find((m) => m.id === id)?.name ?? 'that machine'} can't read them yet`);
+    setMachine(id);
+    setSettling(true);
+    const current = () => turn.current === mine;
+    void lastPlace(homeClient, origin.current.cwd)
+      .catch((): LastPlace => ({ last: null, folders: {} }))
+      .then((last) => (current() ? settleOn(id || hubId, last, current) : undefined))
+      .finally(() => current() && setSettling(false));
+  }
+
+  function letFilesGo(said: string) {
     if (files.length) {
       // Their chips go with them, from the last so each place still holds.
       setPrompt(attachmentChips(files, prompt).reverse().reduce((t, chip) => removeMention(t, chip).text, prompt));
       setFiles([]);
-      toast('Attach the files again: they went to the other machine');
+      toast(said);
     }
+  }
+
+  function chooseHost(h: string) {
+    if (h === host) return;
+    letFilesGo('Attach the files again: they went to the other machine');
     setHost(h);
   }
 
@@ -501,9 +620,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       // Pressed Start before the path was checked: if it means a new folder, say so first.
       let dirState = known;
       if (!dirState) {
-        const d = await client.dir(path).catch(() => null);
+        const d = await there.dir(path).catch(() => null);
         dirState = d?.state ?? null;
-        if (dirState) setPlace({ host, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
+        if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
         if (dirState === 'new') {
           setBusy(false);
           return;
@@ -539,19 +658,21 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             : initialSupervision && !spaceContext
               ? initialSupervision
               : undefined;
-      const { id, uid } = await client.create({
+      const asked = {
         preset: preset.id,
         cwd: canonicalProjectPath(path),
         ...(create ? { create: true, git: gitInit } : {}),
         label,
-        session: session === NEW_SESSION ? newSession : session,
+        // Another machine's tmux sessions are its own: the one it starts in by itself.
+        session: machine ? '' : session === NEW_SESSION ? newSession : session,
         ...(worktreeChoice !== undefined ? { worktree: worktreeChoice } : {}),
         resume: resume && !!preset.resume,
         ...(mode !== 'default' ? { mode } : {}),
         ...(model ? { model } : {}),
         ...(eff ? { effort: eff } : {}),
         ...(extraArgs.trim() ? { extraArgs: extraArgs.trim() } : {}),
-        ...(spaced
+        // A folder elsewhere is in no Space by itself: the one shown is said.
+        ...(spaced && !machine
           ? (() => {
               const send = spaceToSend(selectedSpace.trim(), attachedSpaceFor(spaceList, path, state.home));
               return send !== undefined ? { space: send } : {};
@@ -560,7 +681,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             ? { space: explicitSpace }
             : {}),
         ...(supervision ? { supervision } : {}),
-      });
+        ...(machine ? { placement: { hostId: machine } } : {}),
+      };
+      const { id, uid } = await client.create(machine ? { ...asked, requestId: presses.current.id(asked) } : asked);
       // Started: the session opens now, as the app's does, and the next New session opens empty. The
       // first message follows it there (sendFirst), its files as they were at Start: those still
       // uploading go once they're up.
@@ -571,6 +694,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       onCreated(host, id, uid);
       if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, onSent);
     } catch (err) {
+      presses.current.failed(err);
       setError(errorText(err));
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
       setBusy(false);
@@ -588,7 +712,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const who = preset?.name ?? 'The agent';
   const promptField = (
     <div className="ns-prompt composer mobile composer-like" {...fileDrop.handlers}>
-      {fileDrop.over && <div className="drop-hint">Drop to attach to the first message</div>}
+      {fileDrop.over && <div className="drop-hint">{noFiles ?? 'Drop to attach to the first message'}</div>}
       {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
       <div className="composer-row">
         <div className="composer-input">
@@ -615,13 +739,13 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         </div>
         <div className="composer-actions">
           {!isShell && (
-            <button type="button" className="icon-btn small" title="Attach files (uploaded to the host now, sent with the first message)" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+            <button type="button" className="icon-btn small" title={noFiles ?? 'Attach files (uploaded to the host now, sent with the first message)'} aria-label="Attach files" aria-disabled={!!noFiles || undefined} onClick={() => (noFiles ? toast(noFiles) : fileInput.current?.click())}>
               <Icon name="attach" size={16} />
             </button>
           )}
           <ComposerMic mic={mic} className="icon-btn small" />
           {(
-            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
+            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={`Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()}>
               <Icon name="send" size={16} />
             </ConfirmButton>
           )}
@@ -644,7 +768,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             </button>
           )}
           <h2>New session</h2>
-          {hosts.length > 1 && (
+          {hosts.length > 1 && !joined && (
             <div className="seg" role="radiogroup" aria-label="Machine">
               {hosts.map((h) => (
                 <button type="button" key={h} role="radio" aria-checked={h === host} className={h === host ? 'on' : ''} onClick={() => chooseHost(h)}>
@@ -710,6 +834,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             ))}
           </div>
         )}
+        <div className={joined ? 'ns-where' : 'ns-where alone'}>
         <Popover
           up={false}
           className="ns-place"
@@ -731,7 +856,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                     className="picker-name"
                     title={p}
                     onClick={() => {
-                      setCwd(p);
+                      pickFolder(p);
                       close();
                     }}
                   >
@@ -753,7 +878,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               </button>
               <label className="field">
                 <span>Path</span>
-                <input className="mono" ref={cwdInput} value={cwd} onChange={(e) => setCwd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), close())} list="ah-projects" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="~/code/project" aria-label="Folder" />
+                <input className="mono" ref={cwdInput} value={cwd} onChange={(e) => pickFolder(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), close())} list="ah-projects" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="~/code/project" aria-label="Folder" />
               </label>
               {root && (
                 <button type="button" className={`picker-name ${naming || isNew ? 'on' : ''}`} onClick={newFolder}>
@@ -763,6 +888,55 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             </div>
           )}
         </Popover>
+        {joined && (
+          <Popover
+            up={false}
+            className="ns-place"
+            title="Machine it runs on"
+            label={
+              <>
+                <span className="dim">on</span> <span className="ns-place-name">{on?.name ?? (host === home ? (hub?.name ?? host) : host)}</span>
+                <Icon name="chevron-down" size={14} />
+              </>
+            }
+          >
+            {(close) => (
+              <div className="picker" aria-label="Machine">
+                <div className="picker-title">Machine</div>
+                {[
+                  ...machines.map((m) => ({ key: m.id, name: m.name, host: home, id: m.kind === 'local' ? '' : m.id, no: m.kind === 'local' ? null : cantStart(m) })),
+                  // Peers: ahs of their own, with their own sessions.
+                  ...hosts.filter((h) => h !== home).map((h) => ({ key: `peer:${h}`, name: h, host: h, id: '', no: null })),
+                ].map((m) => {
+                  const now = m.host === host && m.id === machine;
+                  return (
+                    <div key={m.key} className={`picker-row ${now ? 'on' : ''}`}>
+                      <button
+                        type="button"
+                        className="picker-name"
+                        disabled={!!m.no}
+                        onClick={() => {
+                          choosePlace(m.host, m.id);
+                          close();
+                        }}
+                      >
+                        <span>{m.name}</span>
+                        {m.no && <span className="picker-state">{m.no}</span>}
+                        {now && <span className="check">✓</span>}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Popover>
+        )}
+        </div>
+        {(why || (on && cantStart(on))) && (
+          <p className="hint" role="status">
+            {on ? (cantStart(on) === 'Draining' ? `${on.name} takes no new sessions now.` : `${on.name} is unavailable.`) : `${why}. This starts on ${hub?.name ?? host}.`}
+          </p>
+        )}
         <datalist id="ah-projects">
           {projects.map((p) => (
             <option key={p} value={p} />
@@ -781,6 +955,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           </div>
         ) : naming ? (
           <p className="hint dir-note">Type a name for the new folder.</p>
+        ) : on && outside && !settling ? (
+          <p className="hint dir-note">
+            Sessions on {on.name} start in {(on.roots ?? []).join(', ')}.
+          </p>
         ) : (
           shown && DIR_PROBLEM[shown] && <p className="hint dir-note">{DIR_PROBLEM[shown]}</p>
         )}
@@ -917,7 +1095,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
             <button type="button" className="tool-chip quiet" aria-expanded={more} onClick={() => setMore(!more)}>
               <Icon name="more" size={15} />
               <span className="chip-key">More</span>
-              {!more && (label || worktree !== supportsCheckouts || resume || extraArgs || session !== state.defaultSession) && <span className="dim"> · changed</span>}
+              {!more && (label || worktree !== supportsCheckouts || resume || extraArgs || (!machine && session !== state.defaultSession)) && <span className="dim"> · changed</span>}
             </button>
           </div>
         )}
@@ -932,7 +1110,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           </p>
         )}
         {browsing && createPortal(
-          <FolderBrowser client={client} home={state.home} start={path} onPick={(p) => (setCwd(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
+          <FolderBrowser client={there} home={machine ? null : state.home} machine={on?.name} start={path} onPick={(p) => (pickFolder(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
           document.body,
         )}
         {more && createPortal(
@@ -943,6 +1121,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                 <span>Name</span>
                 <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preset?.command ? preset.id : 'shell'} maxLength={80} />
               </label>
+              {!machine && (
               <label className="field">
                 <span>tmux session</span>
                 <select value={session} onChange={(e) => setSession(e.target.value)}>
@@ -954,8 +1133,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                   <option value={NEW_SESSION}>New session…</option>
                 </select>
               </label>
+              )}
             </div>
-            {session === NEW_SESSION && (
+            {!machine && session === NEW_SESSION && (
               <label className="field">
                 <span>New session name</span>
                 <input value={newSession} onChange={(e) => setNewSession(e.target.value)} required autoCapitalize="off" />
@@ -1026,7 +1206,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
  * above it by name, the folders in it, and a button that says which one it takes. At the top of
  * what ah may open, the other places it may, and how to reach a folder outside them.
  */
-function FolderBrowser({ client, home, start, onPick, onClose }: { client: HostApi; home: string; start: string; onPick: (path: string) => void; onClose: () => void }) {
+function FolderBrowser({ client, home, machine, start, onPick, onClose }: { client: HostApi; /** The home folder there, when it's known. */ home: string | null; /** A joined host's name: sessions start only in its folders. */ machine?: string; start: string; onPick: (path: string) => void; onClose: () => void }) {
   const [at, setAt] = useState(start && start !== '~' ? start : '');
   const [listing, setListing] = useState<FsListing | null>(null);
   const [error, setError] = useState('');
@@ -1037,7 +1217,7 @@ function FolderBrowser({ client, home, start, onPick, onClose }: { client: HostA
       (e) => {
         if (!live) return;
         // One it can't open (outside its folders, or gone): say so, and show the ones it can.
-        setError(at && (e as { status?: number }).status === 403 ? `${at} is outside the folders ah can browse. Type its path under “Where it starts” to use it.` : errorText(e));
+        setError(at && (e as { status?: number }).status === 403 ? (machine ? `Sessions on ${machine} start in these folders, not in ${at}.` : `${at} is outside the folders ah can browse. Type its path under “Where it starts” to use it.`) : errorText(e));
         if (at) setAt('');
       },
     );
@@ -1049,8 +1229,8 @@ function FolderBrowser({ client, home, start, onPick, onClose }: { client: HostA
     setError('');
     setAt(path);
   };
-  const short = (p: string) => (p === home ? '~' : p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
-  const nameOf = (p: string) => (p === home || p === '~' ? 'Home' : p.split('/').filter(Boolean).pop() || '/');
+  const short = (p: string) => (home === null ? p : p === home ? '~' : p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
+  const nameOf = (p: string) => (p === (home ?? '~') || p === '~' ? 'Home' : p.split('/').filter(Boolean).pop() || '/');
   const folders = (listing?.entries ?? []).filter((e) => e.type === 'dir');
   const here = listing?.path ?? '';
   const roots = (listing?.roots ?? []).filter((r) => !r.includes('/.cache/') && r !== short(here));
@@ -1109,7 +1289,7 @@ function FolderBrowser({ client, home, start, onPick, onClose }: { client: HostA
                 <Icon name="chevron-right" size={13} />
               </button>
             ))}
-            {!error && <p className="hint">These are the folders ah can browse. For one anywhere else, type its path under “Where it starts”.</p>}
+            {!error && <p className="hint">{machine ? `Sessions on ${machine} start in these folders.` : 'These are the folders ah can browse. For one anywhere else, type its path under “Where it starts”.'}</p>}
           </>
         )}
         <div className="actions">

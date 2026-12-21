@@ -606,6 +606,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A path this page can't open: on another machine, below what its ah can ask there. */
+.gui .file-link:not([href]) {
+  color: inherit;
+  text-decoration: none;
+}
+
 /* An @file in a message: the composer's chip (styles.css .mention-chip), as a link. Here
    nothing has to line up with a text box, so it takes real room around its name. */
 .gui .md a.mention-chip {

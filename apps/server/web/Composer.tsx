@@ -1,3 +1,4 @@
+import { noFilesFor } from './machines.ts';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
@@ -164,6 +165,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const fileInput = useRef<HTMLInputElement>(null);
   const tray = useRef<QueueTrayHandle>(null);
   const features = useContext(HostFeaturesContext);
+  const noFiles = noFilesFor(w);
   const [text, setText] = useState(() => drafts.get(target) ?? '');
   const [busy, setBusy] = useState(false);
   // Just sent: Stop waits a moment before taking Send's place, so a second click or
@@ -368,7 +370,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // "@path" naming a file that's there: a chip in the text, opened or removed from it.
   // Not the one the @ completion is still on, and not for a shell (its @ is the shell's).
   const typing = rawTrigger?.kind === 'file' ? rawTrigger.start : undefined;
-  const mentions = useFileMentions(isShell ? null : client.fs, w?.cwd, text, typing);
+  const mentions = useFileMentions(isShell || noFiles ? null : client.fs, w?.cwd, text, typing);
   // An attachment is a chip where it was put, too; its name wins over a file's of the same name.
   const named: Chip[] = isShell
     ? []
@@ -431,6 +433,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setSnippets(snippetsBy.get(target) ?? []);
     cursor.current = -1;
   }, [target]);
+  // Files attached before it moved, or kept in its draft, are on this ah, where a session elsewhere can't read them.
+  useEffect(() => {
+    const here = noFiles && w?.uid === target ? (attachments.get(target) ?? []) : [];
+    if (!here.length) return;
+    editFiles(target, () => []);
+    setText((t) => attachmentChips(here, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
+    onNotice(`Attached files were left out: ${w!.runsOn!.name} can't read them yet`);
+  }, [target, noFiles, files]);
   useEffect(() => {
     drafts.set(target, text);
   }, [target, text]);
@@ -636,6 +646,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   async function attach(picked: FileList | File[] | null) {
     const list = !picked ? [] : Array.isArray(picked) ? picked : [...picked];
     if (!list.length) return;
+    if (noFiles) return onNotice(noFiles);
     if (isShell) {
       setBusy(true);
       try {
@@ -783,14 +794,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message">
           {(close) => (
             <div className="picker composer-add-menu">
-              <button type="button" role="menuitem" onClick={() => { close(); fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>{isShell ? 'Attach files (their paths go in)' : 'Attach files'}</span></button>
+              <button type="button" role="menuitem" title={noFiles ?? undefined} aria-disabled={!!noFiles || undefined} onClick={() => { close(); if (noFiles) onNotice(noFiles); else fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>{isShell ? 'Attach files (their paths go in)' : 'Attach files'}</span></button>
               <button type="button" role="menuitem" onClick={() => { close(); latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}><Icon name="recall" size={20} /><span>Previous message</span>{!touchOnly && <kbd>↑</kbd>}</button>
               {cursor.current >= 0 && <button type="button" role="menuitem" onClick={() => { close(); cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}><Icon name="edit" size={20} /><span>Restore draft</span></button>}
             </div>
           )}
         </Popover>
       ),
-    [isShell, touchOnly],
+    [isShell, touchOnly, noFiles],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
