@@ -21,6 +21,7 @@ import {
   parseDuration,
   parseSseChunk,
   resolvePickerChoice,
+  howToDecide,
   shellLine,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
@@ -491,12 +492,6 @@ async function waitForSessions(uids, { until = 'settled', timeout = 0, grace = t
 }
 
 /** Polls a decision job run until the user approves, declines, or it finishes (or times out). */
-/** The command that answers a decision, by what it takes. */
-function howToDecide({ runId, options, freeText }) {
-  if (!options?.length && !freeText) return `ah job decide ${runId} yes|no`;
-  return [...(options ?? []).map((o) => `--choice ${JSON.stringify(o)}`), ...(freeText ? ['--text "…"'] : []), 'no'].map((how) => `ah job decide ${runId} ${how}`).join('\n  ');
-}
-
 async function waitForDecision(runId, { timeout = 0 } = {}) {
   const start = Date.now();
   for (;;) {

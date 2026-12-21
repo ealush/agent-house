@@ -10,6 +10,7 @@ import {
   parseDuration,
   parseSseChunk,
   resolvePickerChoice,
+  howToDecide,
   shellLine,
   type FleetWindow,
   type SseFrame,
@@ -140,4 +141,14 @@ test('formatAsk and formatFeedEntries render readable summaries', () => {
   assert.match(feedText, /USER/);
   assert.match(feedText, /check status/);
   assert.match(feedText, /\[tool: Bash\]/);
+});
+
+test('the command that answers a decision runs nothing an option says', () => {
+  const options = ['$(echo ran)', '`echo ran`', 'a "b" $HOME', "it's fine", 'Plain'];
+  const lines = howToDecide({ runId: 'jr-1', options, freeText: true }).split('\n').map((l) => l.trim());
+  // As pasted: a shell hands `ah` the option's own words.
+  const pasted = lines.slice(0, options.length).map((l) => execFileSync('sh', ['-c', `ah() { printf '%s\\n' "$@"; }; ${l}`], { encoding: 'utf8' }).split('\n').slice(0, -1));
+  assert.deepEqual(pasted, options.map((o) => ['job', 'decide', 'jr-1', '--choice', o]));
+  assert.deepEqual(lines.slice(options.length), ['ah job decide jr-1 --text "…"', 'ah job decide jr-1 no']);
+  assert.equal(howToDecide({ runId: 'jr-1' }), 'ah job decide jr-1 yes|no');
 });
