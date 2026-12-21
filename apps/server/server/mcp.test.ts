@@ -65,10 +65,11 @@ test('handleMcpRequest initializes with listChanged, lists role-scoped tools, an
   };
 
   const init = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, workerCtx);
-  const initRes = init?.result as { protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: { listChanged?: boolean } } };
+  const initRes = init?.result as { instructions: string; protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: { listChanged?: boolean } } };
   assert.equal(initRes.protocolVersion, '2025-03-26');
   assert.equal(initRes.serverInfo.name, 'ah');
   assert.equal(initRes.capabilities.tools.listChanged, true);
+  assert.match(initRes.instructions, /ask_user/, 'how to reach the user, for a session no playbook tells');
 
   // Notifications produce no response.
   assert.equal(await handleMcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }, workerCtx), null);
@@ -229,6 +230,6 @@ test('ask_user asks with the session’s words and says to carry on; cancel_ques
   assert.match(asked.content[0].text, /question jr-00000001.*Carry on/);
   existed = true;
   assert.match((await call('ask_user', { question: 'Which?' })).content[0].text, /^Already asked/);
-  for (const args of [{}, { question: ' ' }, { question: 'Q', timeoutMinutes: 0.1 }, { question: 'Q', timeoutMinutes: '5' }]) assert.equal((await call('ask_user', args)).isError, true, JSON.stringify(args));
+  for (const args of [{}, { question: ' ' }, { question: 'Q', timeoutMinutes: 0.1 }, { question: 'Q', timeoutMinutes: '5' }, { question: 'Q', option: 'A' }]) assert.equal((await call('ask_user', args)).isError, true, JSON.stringify(args));
   assert.equal((await call('cancel_question', { id: 'jr-00000001' })).isError, undefined);
 });

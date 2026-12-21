@@ -394,7 +394,9 @@ reader settle once their queue drains and the session settles (or immediately fo
 Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah ask "…"`, both
 `POST /api/jobs/ask`. It's a decision run made waiting at once, always open to an answer in words.
 
-- **It never holds the agent up.** The call returns the question's id (its run, `jr-…`); the agent
+- **It never holds the agent up.** An agent's own question dialog stops it until you answer; its
+  tool's description, the MCP server's own instructions (which a session with no role gets too) and
+  the playbooks say to ask here instead. The call returns the question's id (its run, `jr-…`); the agent
   carries on. The answer comes to it as a message naming the question and what you said, typed
   when it's idle, queued behind its turn when it's at work, and never typed into a prompt it has
   up: that would answer the prompt. A relaunched session hears the answers to what it asked before.

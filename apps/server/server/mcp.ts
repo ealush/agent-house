@@ -60,7 +60,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
   {
     name: 'ask_user',
     description:
-      'Ask the user (the person, not your supervisor) a question only they can settle: a product choice, a preference, something you may not decide. It appears in their Inbox and on their devices; this returns at once with the question id. Their answer comes later as a message in this conversation that names the question, possibly hours later, so do NOT wait, poll or stop for it: carry on with everything that does not depend on the answer, and end your turn when only that is left. Give 2 to 4 options when you can (they can always answer in their own words), say in `context` what you would do and why, and set `timeoutMinutes` if you would go ahead without an answer: you are then told there was none. Ask one thing per question, and not what you can find out or decide yourself.',
+      'Ask the user (the person, not your supervisor) a question only they can settle: a product choice, a preference, something you may not decide. Prefer it to a question dialog of your own (AskUserQuestion, request_user_input): a dialog stops you until someone answers it, and they may be away for hours. This appears in their Inbox and on their devices, and returns at once with the question id. Their answer comes later as a message in this conversation that names the question, possibly hours later, so do NOT wait, poll or stop for it: carry on with everything that does not depend on the answer, and end your turn when only that is left. Give 2 to 4 options when you can (they can always answer in their own words), say in `context` what you would do and why, and set `timeoutMinutes` if you would go ahead without an answer: you are then told there was none. Ask one thing per question, and not what you can find out or decide yourself.',
     inputSchema: {
       type: 'object',
       required: ['question'],
@@ -396,7 +396,7 @@ export function toolsForRole(role: McpRole, managedBy?: string | null): McpToolD
 
 /** How any session reaches the person, whatever its role. */
 const ASK_NOTE =
-  '- A question only the user can settle goes to them with `ask_user` (`ah ask "…" --option A --option B`), not into your transcript: it reaches their Inbox, and the answer comes back as a message here. Carry on with what does not depend on it.';
+  '- A question only the user can settle goes to them with `ask_user` (`question`, and `options: ["A", "B"]` when there are some; without the tool, `ah ask "…" --option A --option B`), not into your transcript nor a question dialog of your own, which stops you until it is answered: it reaches their Inbox, and the answer comes back as a message here. Carry on with what does not depend on it.';
 
 /** How a session tells another session's message, or the host's, from its user's (server/envelope.ts). */
 const ENVELOPE_NOTE =
@@ -495,6 +495,16 @@ async function resolveSpaceInfo(api: McpApi, spaceName: string): Promise<Record<
   return spaces.find((s) => String(s.name ?? '').toLowerCase() === spaceName.toLowerCase()) ?? null;
 }
 
+/**
+ * What a call names that its tool doesn't take, or null. Dropped in silence, a question asked with
+ * `option` for `options` went to the user without its choices.
+ */
+function unknownArgs(tool: string, args: Record<string, unknown>): string | null {
+  const takes = Object.keys(ALL_TOOLS.find((t) => t.name === tool)?.inputSchema.properties ?? {});
+  const odd = Object.keys(args).filter((k) => !takes.includes(k));
+  return odd.length ? `Nothing was sent: ${tool} takes no ${odd.map((k) => `\`${k}\``).join(' or ')}. It takes ${takes.map((k) => `\`${k}\``).join(', ')}.` : null;
+}
+
 async function callTool(name: string, args: Record<string, unknown>, ctx: McpContext): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
   const def = ALL_TOOLS.find((t) => t.name === name);
   if (!def) return errText(`Unknown tool: ${name}`);
@@ -506,6 +516,8 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
 
   switch (name) {
     case 'ask_user': {
+      const odd = unknownArgs(name, args);
+      if (odd) return errText(odd);
       const question = asStr(args.question);
       if (!question) return errText('question is required.');
       const minutes = args.timeoutMinutes;
@@ -984,6 +996,8 @@ export async function handleMcpRequest(msg: JsonRpcRequest, ctx: McpContext): Pr
           protocolVersion: clientProto,
           capabilities: { tools: { listChanged: true } },
           serverInfo: { name: 'ah', version: '1.0.0' },
+          // In every session's context, one with no role (so no playbook) included, before it looks a tool up.
+          instructions: `This session runs in Agent House, whose user may be away.\n${ASK_NOTE}`,
         });
       }
       case 'ping':
