@@ -270,6 +270,10 @@ struct SessionDTO: Codable, Equatable, Sendable {
         let role: String
         let text: String
         let at: Double
+        /// When you last wrote to it, in epoch ms (`features.replyUserAt`): not the last thing said
+        /// when the agent answered after. Nil from a host that predates it, or before it has read
+        /// a message of yours.
+        var userAt: Double? = nil
         var isYours: Bool { role == "user" }
     }
 

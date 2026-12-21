@@ -550,14 +550,27 @@ private struct AppearanceSection: View {
                     ? "Several pictures in a message sit in a pile, the first on top. Tap it to see them all, and swipe through."
                     : "Several pictures in a message sit side by side as tiles. Tap one to open it there, and swipe through.")
             }
-            Section("Sessions") {
-                Picker("Sort sessions", selection: $app.preferences.sessionSort) {
+            Section {
+                Picker("Group sessions", selection: $app.preferences.sessionSort) {
                     Text("By Space").tag(DevicePreferences.SessionSort.project)
-                    Text("Recent activity").tag(DevicePreferences.SessionSort.recent)
+                    Text("All sessions").tag(DevicePreferences.SessionSort.recent)
+                }
+                Picker("Order", selection: $app.preferences.sessionOrder) {
+                    Text("Latest message").tag(DevicePreferences.SessionOrder.message)
+                    Text("Your latest message").tag(DevicePreferences.SessionOrder.yours)
+                    Text("As arranged").tag(DevicePreferences.SessionOrder.manual)
                 }
                 Picker("Group the Inbox by", selection: $app.preferences.inboxGrouping) {
                     Text("Status").tag(DevicePreferences.InboxGrouping.status)
                     Text("Space").tag(DevicePreferences.InboxGrouping.project)
+                }
+            } header: {
+                Text("Sessions")
+            } footer: {
+                switch app.preferences.sessionOrder {
+                case .message: Text("The session with the newest message, yours or the agent’s, is first. Pinned sessions stay on top.")
+                case .yours: Text("The session you wrote to last is first. A host that hasn’t updated yet doesn’t say when that was: its sessions go by your last message the app has seen.")
+                case .manual: Text("Rows stay where you drag them, and new sessions join in the order they were opened. Drag in a Space’s block; “All sessions” has none.")
                 }
             }
             Section("Terminal") {

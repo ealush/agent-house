@@ -10,6 +10,9 @@ struct SessionRow: Equatable, Sendable, Identifiable {
     let dto: SessionDTO
     /// Its host works out the Space each session is in (`spaces` 3): `space` absent means none.
     var hostPlacesSpaces = false
+    /// Its host sends when you last wrote to each session (`replyUserAt`); an older one doesn't,
+    /// and "your latest message" then reads from what it does send.
+    var hostSendsUserAt = false
 
     var id: String { key }
     /// The Space it's in, as lists group and label it (docs/spec/17-spaces.md): on a `spaces` 3
@@ -30,6 +33,16 @@ struct SessionRow: Equatable, Sendable, Identifiable {
     var lastActive: Double {
         guard dto.status != .busy, let at = dto.reply?.at, at > 0 else { return dto.activity }
         return at / 1000
+    }
+}
+
+extension SessionRow {
+    /// When you last wrote to it, in epoch seconds (`web/sessionOrder.ts` `yoursAt`): the host's
+    /// own answer where it gives one; else the last message when it's yours, else its opening.
+    var yourLatest: Double {
+        if hostSendsUserAt, let at = dto.reply?.userAt, at > 0 { return at / 1000 }
+        if let reply = dto.reply, reply.isYours, reply.at > 0 { return reply.at / 1000 }
+        return max(dto.createdAt, 0)
     }
 }
 
@@ -123,9 +136,21 @@ enum SessionOrdering {
         return out
     }
 
-    /// Pins at the top of their block; status and activity never move a row.
-    static func sorted(_ rows: [SessionRow]) -> [SessionRow] {
-        arrange(rows.filter { $0.dto.pinned }) + arrange(rows.filter { !$0.dto.pinned })
+    /// The time a non-manual order goes by, newest first: the latest message, or your latest.
+    private static func time(_ row: SessionRow, _ order: DevicePreferences.SessionOrder) -> Double {
+        order == .yours ? row.yourLatest : max(row.lastActive, row.dto.createdAt)
+    }
+
+    private static func byTime(_ rows: [SessionRow], _ order: DevicePreferences.SessionOrder) -> [SessionRow] {
+        rows.sorted { time($0, order) != time($1, order) ? time($0, order) > time($1, order) : $0.key < $1.key }
+    }
+
+    /// Pins at the top of their block. The rest go by `order`: the latest message, your latest
+    /// message, or as arranged (drag keys, never-arranged rows in opening order). Status alone
+    /// never moves a row. Called without one, it's the arranged order, as before.
+    static func sorted(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .manual) -> [SessionRow] {
+        func band(_ rows: [SessionRow]) -> [SessionRow] { order == .manual ? arrange(rows) : byTime(rows, order) }
+        return band(rows.filter { $0.dto.pinned }) + band(rows.filter { !$0.dto.pinned })
     }
 
     struct Section: Equatable, Sendable, Identifiable {
@@ -166,43 +191,41 @@ enum SessionOrdering {
 
     /// One block per Space (`SessionRow.spaceName`: on a `spaces` 3 host the ones in none share a
     /// "Not in a Space" block), or per host when more than one machine is online.
-    static func sections(_ rows: [SessionRow], multiHost: Bool, saved: [String] = []) -> [Section] {
+    static func sections(_ rows: [SessionRow], multiHost: Bool, saved: [String] = [], within: DevicePreferences.SessionOrder = .manual) -> [Section] {
         var groups: [String: [SessionRow]] = [:]
-        var order: [String] = []
+        var blocks: [String] = []
         for row in rows {
             let id = multiHost ? row.host : (row.spaceName ?? (row.hostPlacesSpaces ? InboxProject.outsideTitle : row.dto.project))
-            if groups[id] == nil { order.append(id) }
+            if groups[id] == nil { blocks.append(id) }
             groups[id, default: []].append(row)
         }
         func opened(_ id: String) -> Double { groups[id]!.map(created).min() ?? .infinity }
-        let byOpening = order.sorted { opened($0) != opened($1) ? opened($0) < opened($1) : $0 < $1 }
-        return applyGroupOrder(byOpening, saved: saved).map { Section(id: $0, rows: sorted(groups[$0]!)) }
+        let byOpening = blocks.sorted { opened($0) != opened($1) ? opened($0) < opened($1) : $0 < $1 }
+        return applyGroupOrder(byOpening, saved: saved).map { Section(id: $0, rows: sorted(groups[$0]!, order: within)) }
     }
 
     /// The one block of the latest-active list: it has no header.
     static let recentSection = ""
 
-    /// Latest active first, as chats: pins on top, then by when each last printed something
-    /// (opening time for one that hasn't).
-    static func byRecency(_ rows: [SessionRow]) -> [SessionRow] {
-        func latest(_ row: SessionRow) -> Double { max(row.lastActive, row.dto.createdAt) }
-        func ordered(_ rows: [SessionRow]) -> [SessionRow] {
-            rows.sorted { latest($0) != latest($1) ? latest($0) > latest($1) : $0.key < $1.key }
-        }
-        return ordered(rows.filter { $0.dto.pinned }) + ordered(rows.filter { !$0.dto.pinned })
+    /// Latest first, as chats: pins on top, then by when each last had a message (opening time
+    /// for one that hasn't), or by your latest message when `order` asks for it.
+    static func byRecency(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .message) -> [SessionRow] {
+        let by: DevicePreferences.SessionOrder = order == .yours ? .yours : .message
+        return byTime(rows.filter { $0.dto.pinned }, by) + byTime(rows.filter { !$0.dto.pinned }, by)
     }
 
     /// The sidebar's blocks for `sort`: per project (or host), or one latest-active list.
-    static func sections(_ rows: [SessionRow], multiHost: Bool, saved: [String] = [], sort: DevicePreferences.SessionSort) -> [Section] {
+    static func sections(_ rows: [SessionRow], multiHost: Bool, saved: [String] = [], sort: DevicePreferences.SessionSort, order: DevicePreferences.SessionOrder = .manual) -> [Section] {
         switch sort {
-        case .project: return sections(rows, multiHost: multiHost, saved: saved)
-        case .recent: return rows.isEmpty ? [] : [Section(id: recentSection, rows: byRecency(rows))]
+        case .project: return sections(rows, multiHost: multiHost, saved: saved, within: order)
+        // One list has no blocks to arrange within: "as arranged" is the latest message there.
+        case .recent: return rows.isEmpty ? [] : [Section(id: recentSection, rows: byRecency(rows, order: order))]
         }
     }
 
     /// Sessions in sidebar paint order, top to bottom (what Previous/Next session walks).
-    static func sidebarOrder(_ rows: [SessionRow], multiHost: Bool, saved: [String] = []) -> [SessionRow] {
-        sections(rows, multiHost: multiHost, saved: saved).flatMap(\.rows)
+    static func sidebarOrder(_ rows: [SessionRow], multiHost: Bool, saved: [String] = [], order: DevicePreferences.SessionOrder = .manual) -> [SessionRow] {
+        sections(rows, multiHost: multiHost, saved: saved, within: order).flatMap(\.rows)
     }
 
     /// Order keys to persist so `dragged` lands before/after `target` (`movedSessionOrders`).
