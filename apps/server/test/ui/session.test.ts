@@ -608,8 +608,12 @@ test('desktop: Send while a file uploads: the message shows at once with its pro
 test("desktop: a file that doesn't upload brings the message back to the box", { skip, timeout: 90_000 }, async () => {
   const uid = await session('Upload fails');
   const { ctx, page, errors } = await open(desktop, uid);
+  // The upload fails once Send has been pressed, so the message is waiting on it. A fixed delay
+  // ran out first on a slow machine: the file failed alone and the words went without it.
+  let pressed!: () => void;
+  const sendPressed = new Promise<void>((r) => (pressed = r));
   await page.route('**/api/upload?**', async (route) => {
-    await new Promise((r) => setTimeout(r, 1500));
+    await sendPressed;
     await route.fulfill({ status: 507, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full' }) });
   });
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -619,6 +623,7 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   let sends = 0;
   page.on('request', (r) => r.method() === 'POST' && /\/send$/.test(r.url()) && sends++);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  pressed();
   await page.locator('.toast', { hasText: "Couldn't send" }).waitFor({ timeout: 10_000 });
   await until(async () => (await box.inputValue()).includes('Read this log'), 5000, 'the words back in the box');
   assert.equal(sends, 0, 'nothing was sent');
