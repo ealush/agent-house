@@ -43,6 +43,7 @@ const ELSEWHERE = {
 for (const r of ['POST /api/migrations/incoming/preflight', 'POST /api/migrations/incoming', 'PUT /api/migrations/incoming/(mg-[0-9a-f]{8})/files/(transcript|doc|att-\\d{1,3}|ldoc-lk-[0-9a-f]{8})', 'POST /api/migrations/incoming/(mg-[0-9a-f]{8})/commit', 'POST /api/migrations/incoming/(mg-[0-9a-f]{8})/verify', 'DELETE /api/migrations/incoming/(mg-[0-9a-f]{8})'])
   ELSEWHERE[r] = 'Host to host: the host a session moves from calls this on the host it moves to (`server/migrate`); no client does.';
 
+ELSEWHERE['POST /api/spaces/([^/]{1,600})/artifacts'] = 'A session adds a file it made to its Space (`ah space artifacts add` and its tool); the app reads them through the Space.';
 ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (`ah join`); no client does.';
 
 // Routes the app has no path to yet, each named with what it waits for. They're listed in the

@@ -8,7 +8,7 @@
 //   4. Default deny: every route needs a signed-in device or machine token, except the
 //      short PUBLIC list below (sign-in itself).
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { readFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { readFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -32,7 +32,7 @@ import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
 import { createWorktree, changes, projectId } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
@@ -52,7 +52,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
-import { sweepParts } from './uploads.ts';
+import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
 import { ReviewService, readTextFile, type SessionLite } from './review/service.ts';
@@ -1024,6 +1024,7 @@ async function askHub(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   if (!uid || !crosses(method, url.pathname)) return false;
   // It speaks for this session there: only once it proved it's that session here.
   if (!core.proves(uid, actorToken(req))) throw new HttpError(403, `session ${uid} isn't one this ah started, or didn't prove it is`, 'invalid_session_token');
+  if (/\/artifacts$/.test(url.pathname)) return await artifactToHub(req, res, url, uid);
   const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString() || null;
   const out = await runner!.ask({ uid, method, path: url.pathname + url.search, body });
   if ('ws' in out) await toResponse(out.ws, res);
@@ -1037,6 +1038,29 @@ function named(path: string): string | null {
   if (ref) return core.registry.uidOf(ref);
   const id = path.match(/^\/api\/windows\/(@\d+)(?:\/|$)/)?.[1];
   return (id && core.registry.everywhere().find((r) => r.tmux?.windowId === id)?.id) || null;
+}
+
+/** Files sessions here are giving the hub, each under a name made for it and only while it's being fetched. */
+const offers = new Map<string, string>();
+
+/** A Space's files are the hub's: what a session here adds to them waits here until the hub has fetched it. */
+async function artifactToHub(req: IncomingMessage, res: ServerResponse, url: URL, uid: string): Promise<true> {
+  const declared = declaredLength(req);
+  await mkdir(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+  await admit(UPLOAD_DIR, declared, config.uploads, UPLOAD_DIR);
+  const offer = randomUUID();
+  const { path } = await streamToFile(req, join(UPLOAD_DIR, `offer-${offer}`), config.uploads, { declared, quotaDir: UPLOAD_DIR });
+  offers.set(offer, path);
+  try {
+    const query = new URLSearchParams({ name: url.searchParams.get('name') ?? '', offer });
+    const out = await runner!.ask({ uid, method: 'POST', path: `${url.pathname}?${query}`, body: null }, 10 * 60_000);
+    if ('ws' in out) throw new HttpError(502, 'the hub answered something else');
+    send(res, out.status, out.body);
+  } finally {
+    offers.delete(offer);
+    await rm(path, { force: true });
+  }
+  return true;
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
@@ -1583,6 +1607,7 @@ const runner: Runner | null = joined
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
           return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
         },
+        offered: (offer) => offers.get(offer) ?? null,
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;
           const root = await core.rootOfSubagent(ref);

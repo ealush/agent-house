@@ -34,7 +34,7 @@ export type McpApiResult = { status: number; data: unknown };
 
 export type McpApi = {
   request: (method: string, path: string, body?: unknown) => Promise<McpApiResult>;
-  uploadArtifact?: (o: { dir: string; filePath: string; name?: string }) => Promise<McpApiResult>;
+  uploadArtifact?: (o: { space: string; filePath: string; name?: string }) => Promise<McpApiResult>;
 };
 
 export type McpContext = {
@@ -495,7 +495,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         if (!filePath) return errText('filePath is required when action="add".');
         if (!info.artifactsDir) return errText(`Space "${space}" has no artifacts directory.`);
         if (!ctx.api.uploadArtifact) return errText('Artifact upload is unavailable in this environment.');
-        const up = await ctx.api.uploadArtifact({ dir: info.artifactsDir, filePath, name: asStr(args.name) ?? basename(filePath) });
+        const up = await ctx.api.uploadArtifact({ space, filePath, name: asStr(args.name) ?? basename(filePath) });
         if (up.status >= 400) return errText(apiError(up));
         await ctx.api.request('GET', `/api/spaces/${encodeURIComponent(space)}/context`).catch(() => {});
         return okText(JSON.stringify(up.data, null, 2));

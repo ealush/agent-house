@@ -145,6 +145,7 @@ GET    ^\/api\/spaces\/([^/]{1,600})\/memory$
 PUT    ^\/api\/spaces\/([^/]{1,600})\/memory\/([^/]{1,200})$
 DELETE ^\/api\/spaces\/([^/]{1,600})\/memory\/([^/]{1,200})$
 POST   ^\/api\/spaces\/([^/]{1,600})\/knowledge\/promote$
+POST   ^\/api\/spaces\/([^/]{1,600})\/artifacts$
 GET    ^\/api\/spaces\/([^/]{1,600})\/context$
 GET    ^\/api\/spaces\/([^/]{1,600})\/brief$
 GET    ^\/api\/fs\/list$

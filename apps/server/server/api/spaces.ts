@@ -1,7 +1,13 @@
 // Spaces (docs/spec/17-spaces.md): the list, a new plain Space, its preferences and
 // memory, removing and restoring. Thin: the rules are server/spaces.
+import { stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
+import { basename } from 'node:path';
 import { actorUid, HttpError, readBody, send } from '../http.ts';
+import type { Config } from '../config.ts';
+import { receive } from '../files.ts';
+import { vouched } from '../hosts/asks.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { SpacesService } from '../spaces/service.ts';
 import { buildChiefBrief, type SupervisionGraph } from '../supervision.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -14,6 +20,9 @@ export type SpacesRouteDeps = {
   whereIs?: (uid: string) => Promise<{ uid: string; title: string; space: string | null; project: string; projectPath: string } | null>;
   /** Writes a renamed Space's new name wherever the old one was kept. */
   renamed?: (from: string, to: string) => Promise<void>;
+  /** A file a session on another machine handed over (server/hosts/elsewhere.ts). */
+  elsewhere: Pick<Elsewhere, 'file'>;
+  config: Pick<Config, 'uploads'>;
   sessionsInSpace?: (spaceName: string) => Promise<Array<{ uid: string; title: string; agent: string | null; status: string }>>;
 };
 
@@ -88,7 +97,7 @@ function decoded(seg: string): string {
   }
 }
 
-export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, renamed }: SpacesRouteDeps): Route[] {
+export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, renamed, elsewhere, config }: SpacesRouteDeps): Route[] {
   // A session started before a rename asks by the name it was given.
   const named = (seg: string) => spaces.nameNow(decoded(seg));
   return [
@@ -185,6 +194,22 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
       });
       audit(req, 'space.knowledge.promote', { name, file: out.file.name });
       return send(res, 201, out);
+    }),
+    // Adds a file to the Space's artifacts/: the body, or, from a session on another machine, the file it `offer`s there.
+    route('POST', /^\/api\/spaces\/([^/]{1,600})\/artifacts$/, async ({ req, res, url, m }) => {
+      const name = named(m[1]);
+      assertSpaceReadAllowed(req, graph, name);
+      const as = url.searchParams.get('name') ?? '';
+      if (!as || as.length > 200 || as.startsWith('.') || /[/\\\x00-\x1f]/.test(as)) throw new HttpError(400, 'invalid artifact filename', 'invalid_name');
+      const there = url.searchParams.get('offer');
+      const uid = actorUid(req);
+      if (there !== null && !(uid && vouched.has(req))) throw new HttpError(400, 'send the file itself');
+      const { artifactsDir } = await spaces.context(name, { sync: true });
+      const path = await receive(there === null ? req : await elsewhere.file(uid!, there), artifactsDir, as, config.uploads);
+      const { size } = await stat(path);
+      audit(req, 'space.artifact', { name, file: basename(path), bytes: size });
+      await spaces.context(name, { sync: true });
+      return send(res, 201, { name: basename(path), path, bytes: size });
     }),
     // Live Space context snapshot for harnesses & CLI (preferences, memory index, artifacts, notes, markdown).
     route('GET', /^\/api\/spaces\/([^/]{1,600})\/context$/, async ({ req, res, m }) => {

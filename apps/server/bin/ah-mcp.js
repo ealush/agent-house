@@ -47,18 +47,12 @@ const api = {
     const data = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text().catch(() => '');
     return { status: res.status, data };
   },
-  async uploadArtifact({ dir, filePath, name }) {
-    const destName = (name?.trim() || basename(filePath)).replace(/^\/+/, '');
-    await fetch(`${BASE}/api/fs/mkdir`, {
-      method: 'POST',
-      headers: authHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify({ path: dir }),
-    }).catch(() => {});
-    const bytes = readFileSync(filePath);
-    const up = await fetch(`${BASE}/api/fs/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(destName)}`, {
+  async uploadArtifact({ space, filePath, name }) {
+    const destName = name?.trim() || basename(filePath);
+    const up = await fetch(`${BASE}/api/spaces/${encodeURIComponent(space)}/artifacts?name=${encodeURIComponent(destName)}`, {
       method: 'POST',
       headers: authHeaders({ 'content-type': 'application/octet-stream' }),
-      body: bytes,
+      body: readFileSync(filePath),
     });
     const ct = up.headers.get('content-type') ?? '';
     const data = ct.includes('application/json') ? await up.json().catch(() => null) : await up.text().catch(() => '');

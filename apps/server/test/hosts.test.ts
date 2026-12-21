@@ -1,7 +1,7 @@
 // Two real hosts, one House (docs/spec/20-one-house.md): see hosts-bed.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -416,7 +416,16 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
     // Let in again with a new code: the same machine, so the session still running there is back.
     await house.far.stop();
     const address = `http://127.0.0.1:${house.wire.port}`;
-    const again = await joinCli(house.far.dir, [address, await pairCode(hub), '--name', 'far', '--root', join(house.far.dir, 'files')]);
+    // What this machine still lacks for agents there to work as they do on the hub, said once each and no longer once it's there.
+    const bin = mkdtempSync(join(tmpdir(), 'ah-bin-'));
+    const put = (name: string) => writeFileSync(join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+    put('claude');
+    const bare = await joinCli(house.far.dir, [address, await pairCode(hub), '--name', 'far', '--root', join(house.far.dir, 'files')], { PATH: bin });
+    assert.match(bare.out, /No `ah` on your PATH[\s\S]*`ah hooks install`/);
+    put('ah');
+    assert.ok((await joinCli(house.far.dir, ['install'], { PATH: bin, command: 'hooks' })).ok);
+    const again = await joinCli(house.far.dir, [address, await pairCode(hub), '--name', 'far', '--root', join(house.far.dir, 'files')], { PATH: bin });
+    assert.doesNotMatch(again.out, /PATH|hooks/);
     assert.ok(again.ok, again.out);
     await house.restartFar();
     const returned = await until(async () => { const x = await windowOf(hub, worker); return x?.host.online && x; }, 15_000, 'the same session, after joining again');

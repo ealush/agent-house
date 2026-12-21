@@ -113,20 +113,20 @@ export class Runner {
    * answers what came of the first: an agent told "it may have done this" would do it twice.
    * Not back soon is `host_lost`.
    */
-  async ask(a: Ask): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
+  async ask(a: Ask, ms = ASK_MS): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
     const id = randomUUID();
     const asked = performance.now();
     try {
-      return await this.askOnce(a, id);
+      return await this.askOnce(a, id, ms);
     } catch (err) {
       if (a.method === 'GET' || (err as HostError).code !== 'host_lost' || !(await this.back(AGAIN_MS))) throw err;
-      return await this.askOnce(a, id, Math.ceil(performance.now() - asked)).catch((e) => {
+      return await this.askOnce(a, id, ms, Math.ceil(performance.now() - asked)).catch((e) => {
         throw (e as HostError).code === 'hub_unavailable' ? err : e;
       });
     }
   }
 
-  private async askOnce(a: Ask, id: string, again?: number): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
+  private async askOnce(a: Ask, id: string, ms: number, again?: number): Promise<{ status: number; body: unknown } | { ws: WebSocket }> {
     const ws = this.ws;
     const hub = new URL(this.deps.joined.hub).host;
     if (!this.welcome || ws?.readyState !== WebSocket.OPEN) throw new HostError(503, `the hub (${hub}) can't be reached from here now. Nothing was done.`, 'hub_unavailable');
@@ -136,7 +136,7 @@ export class Runner {
     let timer: NodeJS.Timeout | undefined;
     const answer = await new Promise<Answer | null>((resolve) => {
       this.asks.set(id, resolve);
-      timer = setTimeout(() => resolve(null), ASK_MS);
+      timer = setTimeout(() => resolve(null), ms);
       ws.send(frame);
     });
     clearTimeout(timer);
