@@ -1022,6 +1022,9 @@ test('on a phone: the machine is in reach of the folder; one that went away is s
   assert.ok(box && box.x >= 0 && box.x + box.width <= phone.viewport.width + 0.5, `the menu is on the screen: ${JSON.stringify(box)}`);
   await page.keyboard.press('Escape');
 
+  // At work as its machine goes: nothing says it still is.
+  await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 60000 LOUD' } });
+  await until(async () => (await windowOf(hub, uid))?.status === 'busy', 15_000, 'at work');
   house.wire.cut();
   await until(async () => !(await hostNamed(hub, 'far')).online, 15_000, 'away');
   // Chosen already: it stays chosen, and says so.

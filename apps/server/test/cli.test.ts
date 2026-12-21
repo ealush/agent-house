@@ -222,7 +222,7 @@ test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, int
   const waited = ahCli('decide', '--title', 'Which database?', '--option', 'Postgres', '--option', 'SQLite', '--expires', '2h', '--wait', '--timeout', '30');
   const open = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().jobs.waiting.find((w: { title: string }) => w.title === 'Which database?'), 8000, 'the question waiting');
   assert.deepEqual(open.options, ['Postgres', 'SQLite']);
-  assert.match((await ahCli('jobs')).out, new RegExp(`ah job decide ${open.runId} --choice "SQLite"`));
+  assert.match((await ahCli('jobs')).out, new RegExp(`ah job decide ${open.runId} --choice SQLite`));
   const bare = await ahCli('job', 'decide', open.runId, 'yes');
   assert.notEqual(bare.code, 0);
   assert.match(bare.err, /choose one of: Postgres, SQLite/);
