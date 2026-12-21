@@ -1,0 +1,88 @@
+# 20 · One House, multiple hosts — in progress
+
+A session belongs to a Space and runs on a host. You sign in once, to one address, and open one
+Inbox with every session in it, whichever machine runs it. Only placement, and operations that
+need a particular machine, show the difference. The owner asked for this on 20 December 2026.
+
+This is not peers ([FND-13](01-foundation.md#fnd-13--hosts--shipped-f31-open)). A peer is an
+independent ah with its own database, reached under `/h/<host>/`. Peers stay as they are. A
+**joined host** has no sign-ins, Spaces, tasks or supervision of its own: it runs sessions for
+the one ah it joined, its **hub**, and never shows up as a peer.
+
+| Layer | What it brings | State |
+|---|---|---|
+| HSE-1 Host identity | every session knows its host by a stable id | not built |
+| HSE-2 Joining | pairing, the runner's connection, the host list | not built |
+| HSE-3 Run on | explicit placement; open, answer, stop a session there | not built |
+| HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | not built |
+| HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
+| HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
+| HSE-7 Clients | Run on, Settings → Hosts, unavailable states, on web and native | not built |
+
+## The acceptance demo
+
+From the phone, tell the Chief: "Fix the composer jump. Record the same interaction before and
+after on an iPhone simulator." A Linux session fixes it; a session on the Mac records both
+commits; you can open, read, answer, stop or take over either one; the two videos play from the
+hub with the Mac asleep. A remote command that produces a file but can't be opened as a session
+fails it. This needs HSE-1 to HSE-7 and two real machines. Until then the proof is two real
+servers with separate tmux, homes and state on one machine (`apps/server/test/hosts.test.ts`),
+and is described as that.
+
+## HSE-1 Host identity
+
+- Each ah makes a random host id once and keeps it in its database (`Host`, kind `local`).
+  Names are labels: renaming the machine changes the label, never the id.
+- `Session.hostId` says where a session runs. Sessions from before have the local id.
+- A host's inventory ends only that host's sessions. Local code that lists sessions
+  (checkouts, cleanup, review, previews, recovery) sees local ones only: a path on another
+  machine is never taken for a path here.
+
+## HSE-2 Joining
+
+- The hub makes a pairing code (`ah hosts pair`, or `POST /api/hosts/pair`): ten minutes, one
+  use, and good only for a host, never for a device. A session's agent can't make one.
+- On the other machine, `ah join <hub address> <code>` trades it for a credential of its own,
+  kept in `runner.json` (0600) and nowhere else: not in prompts, logs or agents' environment.
+  The hub keeps its hash. The address must be https, or loopback.
+- An ah that already has a database refuses to join: its sessions and history stay untouched.
+  Use a state directory and a tmux socket of its own on such a machine.
+- The joined host dials out, over the hub's existing private address, and keeps dialing. It
+  listens on loopback only. The credential opens the runner's sockets and no API route.
+- Each connection has a generation. A new one replaces the old; what the old one still says is
+  ignored. A host that stops answering is **unavailable**, which says nothing about its
+  processes: its sessions stay listed as last seen.
+- Versions: the two sides agree on a runner protocol version when they connect. No common
+  version means not connected, said in the host list. `API_VERSION` is unrelated.
+- Rename, drain (no new sessions; running ones go on) and revoke (its sockets close and its
+  credential stops working; its processes aren't stopped, and ah says so).
+
+## HSE-3 Run on
+
+- `POST /api/windows` takes `placement: { hostId }` and `requestId`; the CLI takes
+  `ah new … --on <host>`. A named host is a hard constraint: unavailable, draining or unknown
+  is an error, never another host. A constraint ah doesn't support yet (`requires`, `source`)
+  is refused, never ignored.
+- The hub picks the session's uid and writes down what it's about to ask before asking. The
+  runner writes down that it accepted before starting. Asking again with the same `requestId`
+  answers with the first result. When the answer is lost, the launch is **uncertain**
+  (`launch_uncertain`): the hub settles it from the runner's record once it's back, and never
+  starts it again or elsewhere.
+- The runner starts sessions only inside the folders given at `ah join --root`.
+- Afterwards the uid is enough. Messages, answers, pickers, questions, Stop, model and mode,
+  rename, end, resume, the queue, the conversation, the screen, changes and the terminal go to
+  the host the session is on. Anything else says `unsupported_on_host`.
+- Two hosts can both have tmux window `@3`. Clients see an alias for a window elsewhere, from a
+  range tmux never reaches, never reused. An alias ah doesn't know is "not found", never a
+  local window. The runner checks the session is still in that window before attaching.
+- Supervision and Spaces are decided on the hub, before anything is sent. The approval
+  guardrails run again on the runner, against the prompt on screen there.
+- Terminals and feeds each have a connection of their own, open while someone looks, with
+  backpressure from the viewer to the runner. They can't hold up the control connection.
+- Keystrokes are never replayed. A message keeps its id, so a retry isn't typed twice.
+
+## What doesn't change
+
+With no joined host, nothing: same form, same state, same routes. Peers keep `/h/<host>/` and
+`--host`. The hub is the only writer of shared state and there is no failover: with the hub
+down, sessions run on and can't be reached until it's back.
