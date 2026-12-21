@@ -217,6 +217,21 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   couldn't be asked. History says what one there was forked from or continued, and its worktree.
 - **Cut off there** (a crash, a restart, tmux gone): said in the same banner and alert, with the
   machine's name; restored and dismissed from here, one or all.
+- **Scheduled work** (`multiHostExecution` 8) starts sessions on any machine (a launch action's `hostId`, `ah job add … --on`),
+  in that machine's folder. A run's id is the request, so a retry never starts it twice. Whether a
+  scheduled message arrived, and what came of it, is read from the conversation where it is.
+  When that machine was asked and its answer was lost, the run hasn't failed: it's asked again under
+  the same id, which that machine does at most once, also after either ah restarted. Only a start or
+  message known not to have happened is retried as a new run. Past the job's time limit you decide.
+  What a run asks for (the words filled in, the session, the machine) is written down with it before
+  anything is asked, and is what's asked again: editing the job changes its next runs only. A session
+  such a run hasn't heard back from isn't moved (`session_busy`): the other machine wouldn't know.
+  A decision's follow-up is the one it put to you, whatever the job says by the time you say yes.
+  A message for a session whose machine is away waits for it, up to the job's time limit: an event
+  a Chief isn't told is told once it's back. (A schedule's waits for its next time.)
+  An ah from before there were other machines, rolled back to, fails such a start and says why; it
+  never starts it here. Sessions on other machines are in its History as if they were its own: they
+  can't be resumed there, and are as they were once ah is updated again.
 - A route that isn't asked of hosts answers `unsupported_on_host` to `?host=`. It's never done on
   the hub instead. An older ah on a joined host says what it can't do.
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's

@@ -20,7 +20,7 @@ import { ALIAS_BASE, aliasOf, asked, hostRoute, isAlias, windowRoute, type Decid
 import { deliver, drawn, joinSockets, toResponse } from './pipe.ts';
 import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
-import { parseInventory, statusOf, type Inventory } from './protocol.ts';
+import { parseInventory, statusOf, type Inventory, type Said } from './protocol.ts';
 import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
@@ -352,8 +352,8 @@ export class Elsewhere {
    * error; it's never started anywhere else. When the answer is lost it's `launch_uncertain`,
    * settled from the host's own record of it once it's back.
    */
-  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown> }): Promise<Record<string, unknown>> {
-    const uid = this.d.registry.freshId();
+  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; /** One it was given already. */ uid?: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown> }): Promise<Record<string, unknown>> {
+    const uid = o.uid ?? this.d.registry.freshId();
     return this.d.launches.once(
       { requestId: o.requestId, uid, hostId: o.hostId, fingerprint: o.fingerprint },
       async () => {
@@ -834,6 +834,16 @@ export class Elsewhere {
     if (reply.status !== 200) throw refusal(reply);
     const b = (reply.body ?? {}) as { ports?: unknown; live?: unknown };
     return { ports: Array.isArray(b.ports) ? b.ports.filter((p): p is number => Number.isInteger(p) && p > 0 && p < 65536).slice(0, 100) : [], live: b.live === true };
+  }
+
+  /** What was said in its conversation after that byte of it. */
+  async said(uid: string, from: number): Promise<Said | null> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const reply = await this.d.links.call(rec.hostId!, 'said', { uid, from });
+    if (reply.status !== 200) throw refusal(reply);
+    const b = reply.body as Said | null;
+    return b && typeof b.size === 'number' && Array.isArray(b.user) && Array.isArray(b.replies) ? b : null;
   }
 
   /** A connection to one of them, there. */

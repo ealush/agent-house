@@ -85,7 +85,7 @@ import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
 import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
-import { Launches, type LaunchRow } from './hosts/launches.ts';
+import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
 import { decidedBy, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
@@ -320,16 +320,35 @@ const portable = new PortableService(new PortableStore(getDb()), {
 });
 core.afterTick.add(() => portable.reconcile());
 
+/** What was said in a session of this machine after that byte of its transcript. */
+async function saidHere(uid: string, from: number) {
+  const t = await sessions.transcriptOf(uid);
+  return t ? readAfter(t.file, t.adapter, from) : null;
+}
+
+/** Whether an agent can be started so; on another host of the House, by what that host says it has. */
+async function checkJobLaunch(preset: string, sel: { model?: string; effort?: string; mode?: string }, hostId?: string): Promise<{ dangerous: boolean }> {
+  if (!hostId || hostId === core.registry.hostId) return sessions.checkLaunch(preset, sel);
+  const host = hosts.get(hostId);
+  if (!host || host.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
+  if (preset === 'shell') throw new HttpError(400, 'a job starts an agent', 'invalid_launch');
+  if (!hostLinks.view(host).agents?.includes(preset)) throw new HttpError(400, `${host.name} has no agent called ${preset}`, 'agent_unavailable');
+  // A mode this ah doesn't know could be one that asks nothing: it's taken for one.
+  const modes = core.presets().find((p) => p.id === preset)?.modes;
+  return { dangerous: !!sel.mode && (modes?.find((m) => m.id === sel.mode)?.dangerous ?? true) };
+}
+
 // Scheduled and conditional work (server/jobs): runs from the core tick, launches only
 // configured agents through core.launch, speaks through core.send (queue ids = run ids).
 const scheduler = new Scheduler(getDb(), {
   // A job keeps its saved worktree choice; none means in place (never a branch per run).
   launch: async (o) => {
-    const cwd = await resolveDir(o.cwd);
+    const there = o.hostId && o.hostId !== core.registry.hostId ? o.hostId : null;
+    const cwd = there ? o.cwd : await resolveDir(o.cwd);
     const jobActor = jobSession(o.createdBy);
-    if (jobActor && o.preset === 'shell') core.assertShellAt(jobActor, core.registry.hostId);
+    if (jobActor && o.preset === 'shell') core.assertShellAt(jobActor, there ?? core.registry.hostId);
     if (jobActor && o.mode) {
-      const checked = await sessions.checkLaunch(o.preset, { model: o.model, effort: o.effort, mode: o.mode });
+      const checked = await checkJobLaunch(o.preset, { model: o.model, effort: o.effort, mode: o.mode }, o.hostId);
       if (checked.dangerous) {
         throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
       }
@@ -340,7 +359,8 @@ const scheduler = new Scheduler(getDb(), {
           targetUid: o.uid,
           requested: null,
           graph: core.supervisionGraph(),
-          targetSpace: core.spaceOfDir(cwd),
+          // Another machine's folder says nothing about the projects here.
+          targetSpace: there ? null : core.spaceOfDir(cwd),
         })
       : null;
     const meta = {
@@ -348,7 +368,12 @@ const scheduler = new Scheduler(getDb(), {
       ...(inheritedSup ? { 'ah.supervision': inheritedSup } : {}),
       ...(inheritedSup?.space ? { 'ah.space': inheritedSup.space } : {}),
     };
-    await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
+    if (there) {
+      const body = { preset: o.preset, cwd, label: o.name, worktree: o.worktree === true, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.mode ? { mode: o.mode } : {}) };
+      // The run is the request: asked again, it says what became of it and never starts it twice
+      // (even if the job was changed meanwhile, which is for its next run).
+      await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: `run:${o.id}`, actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
+    } else await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
     await sessions.sendAs(o.uid, o.prompt, o.id);
   },
   send: async (target, text, id, actor, from) => {
@@ -356,13 +381,18 @@ const scheduler = new Scheduler(getDb(), {
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
-  checkLaunch: (id, sel) => sessions.checkLaunch(id, sel),
+  checkLaunch: (id, sel, hostId) => checkJobLaunch(id, sel, hostId),
+  self: () => core.registry.hostId,
+  away: (uid) => {
+    const rec = core.registry.get(uid);
+    return !!rec && !core.registry.isLocal(rec);
+  },
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
   readTranscript: async (uid, from) => {
-    const t = await sessions.transcriptOf(uid);
-    return t ? readAfter(t.file, t.adapter, from) : null;
+    const rec = core.registry.get(uid);
+    return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from) : saidHere(uid, from);
   },
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);
@@ -373,7 +403,8 @@ const scheduler = new Scheduler(getDb(), {
   limits: () => config.jobs,
   capacity: (harness) => usage.knownLimit(harness),
   harnessOf: (uid) => core.registry.get(uid)?.harness ?? null,
-  records: () => core.registry.all(),
+  // Wherever it ran: one that ended elsewhere ended.
+  records: () => core.registry.everywhere(),
   hasTranscript: (uid) => {
     const h = core.registry.get(uid)?.harness;
     return !!h && !!core.presets().find((p) => p.id === h)?.feed;
@@ -872,6 +903,7 @@ const moves = new Moves({
   record: (uid) => core.registry.get(uid),
   window: (uid) => core.windowAnywhere(uid),
   queued: (uid) => core.queue(uid).length,
+  unanswered: (uid) => scheduler.unanswered(uid),
   stop: async (uid) => {
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));
@@ -992,7 +1024,7 @@ const { auth: authTable, routes } = apiRoutes({
       .map((w) => ({ uid: w.uid, title: w.title, agent: w.agent, status: w.status }));
   },
   whereIs: async (uid) => {
-    const w = (await core.current()).windows.find((x) => x.uid === uid);
+    const w = (await core.published()).windows.find((x) => x.uid === uid);
     return w ? { uid, title: w.title, space: w.space ?? null, project: w.project, projectPath: w.projectPath } : null;
   },
   renamed: async (from, to) => {
@@ -1607,6 +1639,7 @@ const runner: Runner | null = joined
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
           return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
         },
+        said: saidHere,
         offered: (offer) => offers.get(offer) ?? null,
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;

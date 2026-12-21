@@ -22,6 +22,7 @@ import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
 import { drawn, fromResponse, pour } from './pipe.ts';
+import type { Said } from './protocol.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { HostError } from './store.ts';
@@ -41,6 +42,8 @@ export type ExecuteDeps = {
   shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   /** What its processes listen on there, less this ah's own; null when it isn't running. */
   listensOn: (uid: string) => Promise<Listener[] | null>;
+  /** What was said in its conversation after that byte; null when it has none. */
+  said: (uid: string, from: number) => Promise<Said | null>;
   /** A file a session here is giving the hub, by the name it was offered under. */
   offered: (offer: string) => string | null;
   /** Through these conversations; with `lineage`, only those of it. */
@@ -293,6 +296,14 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
       if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
       return reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+    },
+
+    // Whether a scheduled message arrived, and what came of it (jobs/scheduler.ts): the latest of it.
+    said: async (a) => {
+      const from = typeof a.from === 'number' && a.from >= 0 ? a.from : 0;
+      const got = await d.said(known(a.uid).id, from);
+      const cut = (t: string) => t.slice(0, 40_000);
+      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })) } };
     },
 
     // The hub's sessions here, by what was said in them: it names which are its own.

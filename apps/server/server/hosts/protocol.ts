@@ -50,6 +50,9 @@ export type Result = { t: 'result'; id: string; status: number; body: unknown };
  */
 export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[]; past?: Past[] };
 
+/** What was said in a conversation after some point: how far it is now, the messages to the agent, its replies. */
+export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }> };
+
 /** What a host says of one that ended there, beyond what the hub keeps of it: only those with something to say. */
 export type Past = Pick<HistoryItem, 'worktree' | 'fork' | 'continued'> & { uid: string; interrupted: (Interrupted & { queued: number; reviving: boolean }) | null };
 

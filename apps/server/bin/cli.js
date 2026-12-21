@@ -87,7 +87,7 @@ export const HELP = `usage: ah <command>
   migrations [--json] | migrations retry|cancel <id>
                                               moves between hosts and how far they got
   jobs [--json]                               scheduled work: what's next, running, waiting on you
-  job add --name N (--launch AGENT --cwd DIR --prompt "…" [--mode M] [--model M] [--effort E] [--worktree]
+  job add --name N (--launch AGENT --cwd DIR --prompt "…" [--on HOST] [--mode M] [--model M] [--effort E] [--worktree]
                     | --send TARGET --text "…"
                     | --decide --title "…" [--body "…"] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT])
           [--at "2026-11-15 09:00" | --in 30m | --every 5m | --daily 09:00 | --cron "0 9 * * 1-5" [--tz Zone]
@@ -1152,7 +1152,9 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const launchAgent = opt(args, '--launch', undefined);
         const sendTo = opt(args, '--send', undefined);
         const isDecide = flag(args, '--decide');
-        const cwd = opt(args, '--cwd', process.cwd());
+        const cwdGiven = opt(args, '--cwd', undefined);
+        const cwd = cwdGiven ?? process.cwd();
+        const on = opt(args, '--on', undefined);
         const prompt = opt(args, '--prompt', undefined);
         const text = opt(args, '--text', undefined);
         const mode = opt(args, '--mode', undefined);
@@ -1205,15 +1207,19 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           action = { kind: 'decide', title, ...(body ? { body } : {}), ...(then ? { then } : {}) };
         } else if (launchAgent) {
           if (!prompt) fail('--prompt is required with --launch');
+          const placed = await hostFor(on);
+          if (placed && !cwdGiven) fail('--cwd DIR is required with --on');
           action = {
             kind: 'launch',
             preset: launchAgent,
-            cwd: resolve(cwd),
+            // Another machine's folder is as you wrote it.
+            cwd: placed ? cwd : resolve(cwd),
             prompt,
             ...(mode ? { mode } : {}),
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
             ...(worktree ? { worktree: true } : {}),
+            ...(placed ? { hostId: placed.id } : {}),
           };
         } else if (sendTo) {
           if (!text) fail('--text is required with --send');

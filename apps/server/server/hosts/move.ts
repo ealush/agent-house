@@ -41,6 +41,8 @@ export type MoveDeps = {
   record: (uid: string) => SessionRecord | undefined;
   window: (uid: string) => Promise<WindowView | undefined>;
   queued: (uid: string) => number;
+  /** Its machine was asked something by scheduled work, and hasn't said yet that it did it. */
+  unanswered?: (uid: string) => Promise<boolean>;
   stop: (uid: string) => Promise<void>;
   /** Started where it is now, though it's still held for the move. */
   resume: (uid: string) => Promise<{ id?: string }>;
@@ -139,6 +141,8 @@ export class Moves {
       }
       const w = await this.d.window(uid);
       mustRest(w, this.d.queued(uid));
+      // Asked again after the move, the other machine wouldn't know it was done already.
+      if (await this.d.unanswered?.(uid)) throw new HostError(409, 'scheduled work is waiting to hear whether it got its message: try again in a moment', 'session_busy');
       // A copy it left there the last time goes first: this one is newer.
       await this.putAway(uid, hostId);
       // Everything that can be refused is, before it's stopped.

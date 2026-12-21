@@ -9,7 +9,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { http, until, type Ah } from './helpers.ts';
-import { ahAs, identityOf, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
+import { ahAs, hostNamed, identityOf, QUICK_PING_MS, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
 
@@ -643,6 +643,95 @@ test('a session there adds a file to its Space, and it’s kept by the hub', asy
     const played = await raw(hub, 'GET', `/api/fs/media?${new URLSearchParams({ path: item.path })}`, { headers: { range: 'bytes=0-99' } });
     assert.equal(played.status, 206, String(played.bytes));
     assert.ok(played.bytes.equals(video.subarray(0, 100)));
+  } finally {
+    await house.close();
+  }
+});
+
+test('scheduled work starts on another machine, is heard there, and is told when a session there ends', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, farProject } = house;
+    const add = async (body: Record<string, unknown>) => { const r = await http(hub, 'POST', '/api/jobs', { body }); assert.ok(r.status < 300, r.body); return r.json().job ?? r.json(); };
+    const runs = async (id: string) => (await http(hub, 'GET', `/api/jobs/${id}`)).json();
+    const soon = () => ({ kind: 'at', at: Math.floor(Date.now() / 1000) });
+    const over = (id: string) => until(async () => { const j = await runs(id); const r = j.lastRun ?? j.runs?.[0]; return r && ['succeeded', 'failed', 'uncertain'].includes(r.state) && r; }, 40_000, 'the run over');
+
+    const launch = await add({ name: 'Nightly', action: { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the walruses', hostId: farId, worktree: true }, trigger: soon() });
+    const ran = await over(launch.id);
+    assert.equal(ran.state, 'succeeded', JSON.stringify(ran));
+    const w = await windowOf(hub, ran.sessionUid);
+    assert.deepEqual([w.host.name, w.title.length > 0], ['far', true]);
+    assert.match(JSON.stringify(ran), /Got: count the walruses/, 'what it answered, read there');
+    assert.equal((await started(hub)).length, 0, 'nothing of it ran here');
+    assert.ok(git(farProject, 'worktree', 'list').split('\n').length > 1, 'in a worktree of its own there');
+
+    const ended = await add({ name: 'After any', action: { kind: 'launch', preset: 'codex', cwd: farProject, prompt: 'tidy up', hostId: farId }, trigger: { kind: 'session', uid: '*', on: 'ended' } });
+    const told = await add({ name: 'Tell it', action: { kind: 'send', target: ran.sessionUid, text: 'one more walrus' }, trigger: soon() });
+    assert.equal((await over(told.id)).state, 'succeeded', 'a message to one there is known to have arrived');
+    await http(hub, 'POST', `/api/sessions/${ran.sessionUid}/terminate`);
+    assert.equal((await over(ended.id)).state, 'succeeded', 'one that ended there ended');
+
+    const bad = async (action: Record<string, unknown>) => (await http(hub, 'POST', '/api/jobs', { body: { name: 'x', action: { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'x', hostId: farId, ...action }, trigger: { kind: 'manual' } } })).json();
+    assert.match((await bad({ hostId: 'nobody' })).error, /no such host/);
+    assert.match((await bad({ preset: 'nothing' })).error, /no agent called nothing/);
+    assert.equal((await bad({ preset: 'shell' })).code, 'invalid_launch');
+    assert.equal((await bad({ mode: 'whatever' })).code, 'dangerous_mode', 'a mode nobody here knows is taken for one that asks nothing');
+    assert.ok(far.port);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a scheduled start and a scheduled message whose answers are lost happen once, retries or not', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { farId, farProject, wire } = house;
+    const online = (want: boolean) => until(async () => (await hostNamed(house.hub, 'far')).online === want, 20_000, want ? 'back' : 'away');
+    const add = async (name: string, action: Record<string, unknown>) => { const r = await http(house.hub, 'POST', '/api/jobs', { body: { name, action, trigger: { kind: 'manual' }, policy: { retries: 3, backoffSeconds: 0 } } }); assert.ok(r.status < 300, r.body); return (r.json().job ?? r.json()).id as string; };
+    const job = async (id: string) => (await http(house.hub, 'GET', `/api/jobs/${id}`)).json() as { runs: any[] };
+    const unsure = (id: string) => until(async () => { const [r] = (await job(id)).runs; return r?.delivery.unsureAt !== undefined && r; }, 20_000, 'not known');
+    const over = (id: string) => until(async () => { const { runs } = await job(id); return ['succeeded', 'failed', 'uncertain'].includes(runs[0].state) && runs; }, 40_000, 'over');
+    const there = async () => (await started(house.far)).filter((w: any) => w.agent);
+
+    // It starts there, and the hub never hears so.
+    const launch = await add('Lost start', { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the walruses', hostId: farId });
+    wire.mute();
+    assert.equal((await http(house.hub, 'POST', `/api/jobs/${launch}/run`)).status < 300, true);
+    await until(async () => (await there()).length === 1, 20_000, 'started there');
+    const open = await unsure(launch);
+    assert.deepEqual([open.state, /won't start it again/.test(open.error)], ['running', true], JSON.stringify(open));
+    // Changed meanwhile: that's for its next run.
+    const edit = async (id: string, action: Record<string, unknown>) => { const r = await http(house.hub, 'PATCH', `/api/jobs/${id}`, { body: { action } }); assert.ok(r.status < 300, r.body); };
+    await edit(launch, { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'count the penguins', hostId: farId });
+    wire.cut();
+    await online(false);
+    // The hub stops too, before it's heard.
+    await house.restartHub();
+    wire.mend();
+    const runs = await over(launch);
+    assert.deepEqual([runs.length, runs[0].state, runs[0].error], [1, 'succeeded', null], JSON.stringify(runs));
+    assert.match(JSON.stringify(runs[0]), /Got: count the walruses/);
+    assert.deepEqual((await there()).map((w: any) => w.uid), [runs[0].sessionUid], 'one session');
+
+    // A message: typed there, and the hub never hears so.
+    const uid = runs[0].sessionUid as string;
+    const said = async () => (await http(house.far, 'GET', `/api/sessions/${uid}/feed`)).body.split('Got: one more walrus').length - 1;
+    await online(true);
+    // To one that's ended: it's started again for it, and the answer is lost meanwhile.
+    await http(house.hub, 'POST', `/api/sessions/${uid}/terminate`);
+    await until(async () => (await there()).length === 0, 20_000, 'ended');
+    const tell = await add('Lost message', { kind: 'send', target: uid, text: 'one more walrus' });
+    await http(house.hub, 'POST', `/api/jobs/${tell}/run`);
+    await until(() => house.far.tmux('list-windows', '-a').trim().split('\n').length > 1, 20_000, 'starting again');
+    wire.mute();
+    await unsure(tell);
+    await edit(tell, { kind: 'send', target: uid, text: 'one penguin' });
+    wire.mend();
+    const told = await over(tell);
+    assert.deepEqual([told.length, told[0].state], [1, 'succeeded'], JSON.stringify(told));
+    assert.equal(await said(), 1, 'said once');
+    assert.doesNotMatch((await http(house.far, 'GET', `/api/sessions/${uid}/feed`)).body, /penguin/);
   } finally {
     await house.close();
   }
