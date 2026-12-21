@@ -2,6 +2,7 @@
 // opens on the machine last used on the project, starts on the one you pick and says when one is
 // unavailable; a session elsewhere says where it runs; and it moves to another machine (one test
 // moves one for real; in the other the test gives the host's answers, to show each thing it can say).
+// Settings → Hosts adds a machine with the command it shows.
 // AH_HOUSE_SHOTS=<dir> saves screenshots.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +13,8 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
-import { say, withHost } from '../fake-agents.ts';
-import { hostNamed, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
+import { bedDir, say, withHost } from '../fake-agents.ts';
+import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -418,6 +419,110 @@ test('moved for real from its menu: it goes on there under the same link, with w
   await page.locator('.session-pills .pill', { hasText: 'far' }).waitFor();
   await page.locator('.msg.user', { hasText: 'Remember the blue one' }).first().waitFor({ timeout: 20_000 });
   await page.context().close();
+});
+
+/** The code out of the picture: a screenshot is kept. */
+const hideCode = (page: Page) => page.locator('.add-machine .token-secret').evaluate((el) => (el.textContent = el.textContent!.replace(/\S+$/, 'XXXXX-XXXXX')));
+
+test('Settings → Hosts: a machine is added with the command it shows, then renamed, paused, tested and removed', { skip, timeout: 120_000 }, async () => {
+  const { hub, farId, project } = house;
+  const bed = bedDir();
+  const phone = devices['iPhone 13'];
+  const page = await device(project);
+  // Where others reach it, as Tailscale Serve would publish it.
+  const published = (p: Page) => p.route('**/api/auth/overview', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), address: 'https://desk.example.ts.net' } }));
+  await published(page);
+  const code = async () => /^ah join https:\/\/desk\.example\.ts\.net (\S+)$/.exec((await page.locator('.add-machine .token-secret').textContent()) ?? '')?.[1];
+  await page.goto(url('#settings/hosts'), { waitUntil: 'domcontentloaded' });
+  const row = (name: string) => page.locator(`.house-hosts [data-host="${name}"]`);
+  await row('desk').getByText('this host').waitFor();
+  const there = (await state(hub)).windows.filter((w: any) => w.host?.id === farId).length;
+  await row('far').getByText(new RegExp(`online · ${there === 1 ? '1 session' : `${there} sessions`}`)).waitFor();
+  assert.match((await row('far').textContent()) ?? '', /Claude Code.*files/);
+  assert.equal(await row('desk').getByRole('button').count(), 0, 'this one is nobody’s to remove');
+  await shot(page, 'hosts-desktop');
+
+  // The code is in the sheet alone, gone with it: another opening has another.
+  await page.getByRole('button', { name: 'Add a machine…' }).click();
+  await page.locator('.add-machine .token-secret').waitFor();
+  const first = (await code())!;
+  assert.ok(first, 'the whole command, as it is run');
+  await page.getByText('It works once, for 10 more minutes.').waitFor();
+  assert.equal(page.url().includes(first), false);
+  assert.equal(await page.evaluate((c) => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(c), first), false);
+  await page.keyboard.press('Escape');
+  await page.locator('.add-machine').waitFor({ state: 'detached' });
+  assert.equal((await page.content()).includes(first), false);
+  await page.getByRole('button', { name: 'Add a machine…' }).click();
+  await page.locator('.add-machine .token-secret').waitFor();
+  const second = (await code())!;
+  assert.notEqual(second, first);
+
+  // Run there, it shows up here by itself.
+  const joined = await joinCli(bed.dir, [`http://127.0.0.1:${house.wire.port}`, second, '--name', 'attic']);
+  assert.equal(joined.ok, true, joined.out);
+  await page.locator('.add-machine').getByText('attic joined. Start ah there (ah serve) and it takes sessions.').waitFor();
+  assert.equal((await page.content()).includes(second), false, 'spent, and off the page');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await row('attic').getByText('never connected · 0 sessions').waitFor();
+
+  if (SHOTS) {
+    await page.getByRole('button', { name: 'Add a machine…' }).click();
+    await page.locator('.add-machine .token-secret').waitFor();
+    await hideCode(page);
+    await shot(page, 'hosts-add-desktop');
+    await page.keyboard.press('Escape');
+  }
+
+  const act = (name: string, what: string) => row(name).getByRole('button', { name: what }).click();
+  await act('attic', 'Rename…');
+  await page.getByRole('textbox', { name: 'Name' }).fill('loft');
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await row('loft').waitFor();
+  await act('loft', 'Test');
+  await row('loft').locator('.form-error').waitFor();
+
+  await act('far', 'Pause new sessions');
+  await row('far').getByText('Paused').waitFor();
+  assert.equal((await hostNamed(hub, 'far')).draining, true);
+  await act('far', 'Take sessions again');
+  await row('far').getByText('Paused').waitFor({ state: 'detached' });
+  assert.equal((await hostNamed(hub, 'far')).draining, false);
+  await act('far', 'Test');
+  await row('far').getByText(/^Answered in \d+ ms\.$/).waitFor();
+
+  // What removing does is said first, and Cancel removes nothing.
+  await act('far', 'Remove…');
+  await page.getByText(/running there, but this House no longer sees|Anything running there keeps running/).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal((await hostNamed(hub, 'far')).id, farId);
+  await act('loft', 'Remove…');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await row('loft').waitFor({ state: 'detached' });
+  assert.equal(await hostNamed(hub, 'loft'), undefined);
+  await page.context().close();
+
+  // With no address another machine can't reach it: it says what to run, and asks for no code.
+  const small = await device(project, { viewport: phone.viewport, userAgent: phone.userAgent, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  let asked = 0;
+  await small.route('**/api/hosts/pair', async (r) => (asked++, r.continue()));
+  await small.goto(url('#settings'), { waitUntil: 'domcontentloaded' });
+  await small.getByRole('button', { name: 'Hosts' }).click();
+  await small.locator('.house-hosts [data-host="far"]').waitFor();
+  await shot(small, 'hosts-phone');
+  await small.getByRole('button', { name: 'Add a machine…' }).click();
+  await small.getByText('node bin/ah.js setup tailscale').waitFor();
+  assert.equal(asked, 0);
+  if (SHOTS) {
+    await small.locator('.add-machine').getByRole('button', { name: 'Close' }).last().click();
+    await small.locator('.add-machine').waitFor({ state: 'detached' });
+    await published(small);
+    await small.getByRole('button', { name: 'Add a machine…' }).click();
+    await small.locator('.add-machine .token-secret').waitFor();
+    await hideCode(small);
+    await shot(small, 'hosts-add-phone');
+  }
+  await small.context().close();
 });
 
 test('on a phone: the machine is in reach of the folder; one that went away is said, not picked, and its sessions say so', { skip, timeout: 90_000 }, async () => {

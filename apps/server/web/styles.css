@@ -5028,6 +5028,40 @@ a.btn {
   display: flex;
   gap: 8px;
 }
+/* Settings → Hosts (web/HostsSettings.tsx): what's known of a machine, whole, under its name. */
+.house-hosts .sec-row {
+  align-items: flex-start;
+}
+.house-hosts .stack {
+  gap: 2px;
+}
+.house-hosts .name {
+  flex-wrap: wrap;
+}
+.house-hosts .sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* In line with the words above them. */
+.house-hosts .system-actions {
+  gap: 2px;
+  margin: 4px 0 0 -10px;
+}
+.add-machine .sheet-body {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+.add-machine p,
+.add-machine .new-token {
+  margin: 0;
+}
+.add-machine p code {
+  white-space: nowrap;
+}
+.add-machine .token-secret {
+  font-variant-ligatures: none;
+}
 /* A failed build's own output (web/System.tsx), scrolled in its box. */
 .build-log {
   max-height: 16rem;

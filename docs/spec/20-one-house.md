@@ -17,7 +17,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | artifacts built; conversations while a host is away aren't |
-| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native, less Settings → Hosts |
+| HSE-7 Clients | a machine in New session, moving a session, unavailable states, Settings → Hosts | built on web and native; Settings → Hosts on web |
 | HSE-8 Moving | a session goes on on another machine, as itself | built; its clients with HSE-7 |
 | HSE-9 Parity | what a session here can do, one on another machine can | built |
 
@@ -154,7 +154,13 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   change it) and what to know first, agree to that, and it's moved. It's the same session, with
   its link, its Space and its place in lists. A running one goes on there; an ended one stays
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
-- Not yet: Settings → Hosts (`ah hosts` lists, renames, drains and revokes them).
+- **Settings → Hosts** (`multiHostExecution` 2, on every hub: it's where the first machine is
+  added) lists this machine and each joined one: online or when last seen, its OS, its ah, its
+  agents, its folders and how many sessions run there. Rename, Pause new sessions (draining), Test
+  and Remove, which says first that what runs there goes on and the House stops seeing it.
+  **Add a machine** shows the `ah join` command to run there, with this ah's address and a code
+  good once for ten minutes. The code is only ever in that sheet, gone when it closes, when its
+  time is up or when a machine joins; the machine shows up by itself. `ah hosts` does the same.
 
 ## HSE-8 Moving a session
 

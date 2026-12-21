@@ -4,9 +4,11 @@ import { Security } from './Security.tsx';
 import { SubscriptionsPanel } from './Subscriptions.tsx';
 import { EnvironmentPanel } from './Environment.tsx';
 import { SpacesPanel } from './SpacesSettings.tsx';
+import { HostsPanel } from './HostsSettings.tsx';
 import { VoicePanel } from './Voice.tsx';
+import type { State } from './api.ts';
 
-// Settings with a side panel: Security, Appearance, Shortcuts, Notifications,
+// Settings with a side panel: Security, Hosts, Appearance, Shortcuts, Notifications,
 // Subscriptions, Voice, Environment, Spaces, Search, System. Sections are hash-addressable
 // (#settings/subscriptions) so anything in the app can link straight at one.
 import { SearchSettingsPanel } from './SearchSettings.tsx';
@@ -16,7 +18,7 @@ import { AgentsPanel } from './AgentsSettings.tsx';
 import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
-import { openSection, placeSettingsScroll, SECTIONS, sectionHash, useSectionPart, type Section } from './settingsMenu.ts';
+import { openSection, placeSettingsScroll, SECTIONS, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
 import { getMode, getPalette } from './theme.ts';
 
 /**
@@ -24,8 +26,10 @@ import { getMode, getPalette } from './theme.ts';
  * tiled; a section is a page of its own, named in the sheet's bar with Back to the
  * list (App.tsx). On a desktop bare #settings is Security, beside the section list.
  */
-export function Settings({ onLocked, onNotifyChange, phone = false, features }: { onLocked: () => void; onNotifyChange: (active: boolean) => void; phone?: boolean; features?: Record<string, number> }) {
-  const part = useSectionPart();
+export function Settings({ onLocked, onNotifyChange, phone = false, features, state }: { onLocked: () => void; onNotifyChange: (active: boolean) => void; phone?: boolean; features?: Record<string, number>; state?: State | null }) {
+  const named = useSectionPart();
+  const sections = sectionsOf(features);
+  const part = sections.some((s) => s.id === named) ? named : null;
   const section: Section = part ?? 'security';
 
   // In a narrow desktop window the sections are one row that scrolls: the one you're on stays in view.
@@ -40,7 +44,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features }: 
     if (phone) placeSettingsScroll(part);
   }, [phone, part]);
 
-  if (phone && !part) return <SettingsList />;
+  if (phone && !part) return <SettingsList offered={sections.map((s) => s.id)} />;
 
   return (
     <div className={`page settings ${phone ? 'settings-page' : ''}`} data-title="Settings">
@@ -54,7 +58,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features }: 
       <div className="settings-body">
         {!phone && <nav className="settings-nav" aria-label="Settings sections" data-rove>
           <Glide match=".nav-item.on" className="side-glide" />
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <button key={s.id} className={`nav-item ${section === s.id ? 'on' : ''}`} aria-current={section === s.id ? 'page' : undefined} title={s.detail} onClick={() => go(s.id)}>
               <Icon name={s.icon} />
               <span className="grow">{s.label}</span>
@@ -64,6 +68,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features }: 
 
         <div className="settings-content">
           {section === 'security' && <Security onLocked={onLocked} />}
+          {section === 'hosts' && state && <HostsPanel state={state} />}
           {section === 'appearance' && <AppearancePanel />}
           {section === 'shortcuts' && <ShortcutsPanel />}
           {section === 'notifications' && (
@@ -88,7 +93,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features }: 
 // iOS Settings' groups: what this device keeps, then what the host does for every device.
 const GROUPS: { name: string; ids: Section[] }[] = [
   { name: 'This device', ids: ['appearance', 'shortcuts', 'notifications'] },
-  { name: 'This host', ids: ['security', 'agents', 'subscriptions', 'voice', 'environment', 'spaces', 'search', 'system'] },
+  { name: 'This host', ids: ['security', 'hosts', 'agents', 'subscriptions', 'voice', 'environment', 'spaces', 'search', 'system'] },
 ];
 /** Each section's tile, as iOS Settings colors its icons: one saturated color in both themes
  *  (the theme's pastel status colors left a white glyph at 1.7:1 in the dark), each at least
@@ -98,6 +103,7 @@ const TILE: Record<Section, string> = {
   shortcuts: '#636b7a',
   notifications: '#d93a3a',
   security: '#1a73e8',
+  hosts: '#3a5bc7',
   agents: '#c26a0a',
   subscriptions: '#1e8e4e',
   voice: '#7b3fc4',
@@ -107,7 +113,7 @@ const TILE: Record<Section, string> = {
   system: '#636b7a',
 };
 
-function SettingsList() {
+function SettingsList({ offered }: { offered: Section[] }) {
   const theme = getMode();
   return (
     <div className="page settings settings-list" data-title="Settings">
@@ -121,7 +127,7 @@ function SettingsList() {
         <section key={g.name} className="ios-group">
           <h2 className="ios-group-name">{g.name}</h2>
           <ul className="ios-list">
-            {g.ids.map((id) => {
+            {g.ids.filter((id) => offered.includes(id)).map((id) => {
               const s = SECTIONS.find((x) => x.id === id)!;
               return (
                 <li key={id}>

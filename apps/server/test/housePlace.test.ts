@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, normalize, type ExecutionHost, type State } from '../web/api.ts';
 import { hostMerger } from '../web/hostMerge.ts';
-import { MOVE_MACHINE, PICK_MACHINE, machineName, machineNote, machinesOf, movesMachine } from '../web/machines.ts';
+import { MOVE_MACHINE, PICK_MACHINE, hasHostsPage, joinCommand, machineName, machineNote, machinesOf, movesMachine, osName, sessionsOn } from '../web/machines.ts';
 import { Presses, folderOn, machineOfFolder, startMachine } from '../web/newPlace.ts';
 import { statusClass, statusWord } from '../web/status.ts';
 
@@ -91,4 +91,13 @@ test('a row says the machine it runs on, and that it’s unavailable; this ah on
   assert.deepEqual([statusWord(there), statusClass(there)], ['unavailable', 'idle'], 'what it was doing when last seen isn’t what it’s doing');
   assert.equal(statusWord(here), 'working');
   assert.equal(normalize(state).windows[1].runsOn?.name, 'mac', 'kept as later patches come over it');
+});
+
+test('Settings → Hosts: on an ah that has it, each machine counting its own sessions', () => {
+  assert.deepEqual([{ multiHostExecution: 2 }, { multiHostExecution: 1 }, {}, undefined].map(hasHostsPage), [true, false, false, true]);
+  const windows = [{ host: 'desk' }, { host: 'desk', runsOn: on }, { host: 'desk', runsOn: on }, { host: 'peer' }, { host: 'peer', runsOn: { ...on, id: 'X' } }];
+  assert.equal(sessionsOn(windows, 'desk', hub), 1, 'not a peer’s');
+  assert.equal(sessionsOn(windows, 'desk', mac), 2);
+  assert.deepEqual(['darwin', 'linux', 'freebsd', null].map(osName), ['macOS', 'Linux', 'freebsd', null]);
+  assert.equal(joinCommand('https://desk.example.ts.net', 'ABCDE-FGHJK'), 'ah join https://desk.example.ts.net ABCDE-FGHJK');
 });

@@ -3,9 +3,13 @@
 // are other ahs under /h/<name>/.
 import type { ExecutionHost, HistoryItem, State, Win } from './api.ts';
 
-/** `multiHostExecution` versions: choosing a machine in New session, and moving a session to one. */
+/** `multiHostExecution` versions: Settings → Hosts, choosing a machine in New session, and moving a session to one. */
+export const HOSTS_PAGE = 2;
 export const PICK_MACHINE = 3;
 export const MOVE_MACHINE = 4;
+
+/** Whether an ah has Settings → Hosts, joined hosts or not: it's where the first is added. Features not known yet rule nothing out. */
+export const hasHostsPage = (features: Record<string, number> | undefined): boolean => !features || (features.multiHostExecution ?? 0) >= HOSTS_PAGE;
 
 const NONE: ExecutionHost[] = [];
 
@@ -39,3 +43,13 @@ export const MOVE_LABEL = 'Move to Another Machine…';
 /** The agents whose conversation goes on from a copy on another machine (server: `POST /api/sessions/:uid/move`). */
 const MOVES = new Set(['claude', 'codex', 'muse']);
 export const movesMachine = (state: State | null | undefined, agent: string | null): boolean => !!agent && MOVES.has(agent) && machinesOf(state, MOVE_MACHINE).length > 1;
+
+const OS: Record<string, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
+export const osName = (os: string | null | undefined): string | null => (os ? (OS[os] ?? os) : null);
+
+/** How many sessions run on a machine of `host`'s House now. */
+export const sessionsOn = (windows: Array<Pick<Win, 'host' | 'runsOn'>>, host: string, m: Pick<ExecutionHost, 'id' | 'kind'>): number =>
+  windows.filter((w) => w.host === host && (m.kind === 'local' ? !w.runsOn : w.runsOn?.id === m.id)).length;
+
+/** What another machine runs to join the House at `address`. */
+export const joinCommand = (address: string, code: string): string => `ah join ${address} ${code}`;
