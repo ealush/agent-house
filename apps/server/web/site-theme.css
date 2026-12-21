@@ -841,3 +841,29 @@ button.pill {
 .side-snippet .side-space { color: var(--muted); font-weight: 500; }
 .sidebar.no-arrange .side-row .grip { display: none; }
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
+
+/* A session's title is what the row is for: it wraps to a second line before it is cut off. */
+.side-session .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Terminate and ··· appear over the end of the row under a pointer, so they never take the title's width. */
+:where(:root:not([data-touch])) .side-row .row-kill,
+:where(:root:not([data-touch])) .side-row .row-more {
+  position: absolute;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  margin: 0;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+:where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 6px; }
+:where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 42px; }
+/* On a short window the page links take less of the sidebar, and its list of sessions the rest. */
+@media (max-height: 860px) {
+  .sidebar .nav-item { padding-block: 4px; }
+}
