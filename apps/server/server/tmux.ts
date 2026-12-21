@@ -511,7 +511,27 @@ async function createWindowNow(opts: { session: string; cwd: string; name: strin
   return out.trim();
 }
 
+/**
+ * The longest line a terminal keeps while nothing reads it by the key: macOS drops what comes
+ * after 1,024 bytes, its Enter too, Linux after 4,096. A shell still starting (a slow prompt, a
+ * version manager) reads nothing yet, and a start command with its instructions is longer.
+ */
+const UNREAD_LINE = 1000;
+const LINE_EDITOR_MS = 10_000;
+
+/** Waits until the shell's own line editor reads its terminal. One that has none never does: typed anyway. */
+async function lineEditor(target: string): Promise<void> {
+  const tty = (await tmux('display-message', '-p', '-t', target, '#{pane_tty}')).trim();
+  const until = Date.now() + LINE_EDITOR_MS;
+  while (tty && Date.now() < until) {
+    const { stdout } = await run('stty', [process.platform === 'linux' ? '-F' : '-f', tty, '-a'], { timeout: 2000 }).catch(() => ({ stdout: '' }));
+    if (!stdout || /(^|\s)-icanon\b/.test(stdout)) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 export async function sendLine(target: string, text: string): Promise<void> {
+  if (Buffer.byteLength(text) > UNREAD_LINE) await lineEditor(target);
   await sendKeys(target, '-l', text);
   await sendKeys(target, 'Enter');
 }
