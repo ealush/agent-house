@@ -126,6 +126,8 @@ export const FEATURES: Record<string, number> = {
   houseUpdate: 1,
   /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). */
   messageFrom: 1,
+  /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
+  replyUserAt: 1,
 };
 
 export function features(): Record<string, number> {

@@ -100,8 +100,8 @@ export type Win = {
   viewers: number;
   devices: string[];
   activity: number;
-  /** The last thing said in its conversation; `at` in milliseconds. Absent until read, and for agents without a transcript. */
-  reply?: { role: 'assistant' | 'user'; text: string; at: number } | null;
+  /** The last thing said in its conversation; `at` in milliseconds, and `userAt` when the person last said something (`features.replyUserAt`). Absent until read, and for agents without a transcript. */
+  reply?: { role: 'assistant' | 'user'; text: string; at: number; userAt?: number } | null;
   /** Text left in its box (server/drafts.ts), as lists show it: "Draft: …". Absent from older hosts. */
   draft?: { text: string; at: number } | null;
   createdAt: number;

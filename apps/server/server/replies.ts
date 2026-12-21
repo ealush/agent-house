@@ -6,8 +6,12 @@ import { open, stat } from 'node:fs/promises';
 import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
 
-/** `role`: who said it (the person, or the agent); `text`: its words, plain, clipped. */
-export type LastReply = { role: 'assistant' | 'user'; text: string; at: number };
+/**
+ * `role`: who said it (the person, or the agent); `text`: its words, plain, clipped; `userAt`: when the
+ * person last said something (ms), which is `at` when the person has the last word. Absent when it's
+ * not in the part of the transcript that was read and wasn't seen before.
+ */
+export type LastReply = { role: 'assistant' | 'user'; text: string; at: number; userAt?: number };
 
 /** How much of a transcript's end is read: enough for a long last answer and its tools. */
 const TAIL_BYTES = 256 * 1024;
@@ -28,17 +32,28 @@ export function plain(text: string): string {
   return flat.length > MAX_CHARS ? flat.slice(0, MAX_CHARS - 1).trimEnd() + '…' : flat;
 }
 
-/** The newest message with words in it (the person's or the agent's), or null. Not one from another session: nobody here said it. */
+/** The words of a message somebody here said (not a tool, not one from another session, not a harness wrapper), or null. */
+function wordsOf(e: Entry): string | null {
+  if ((e.role !== 'assistant' && e.role !== 'user') || e.from) return null;
+  const words = e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
+  return !words || WRAPPER.test(words) ? null : words;
+}
+
+/** The newest message with words in it (the person's or the agent's), and when the person last spoke, or null. Not one from another session: nobody here said it. */
 export function lastSaid(entries: Entry[]): LastReply | null {
+  let found: LastReply | null = null;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if ((e.role !== 'assistant' && e.role !== 'user') || e.from) continue;
-    const words = e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
-    if (!words || WRAPPER.test(words)) continue;
-    const text = plain(words);
-    if (text) return { role: e.role, text, at: e.at };
+    const words = wordsOf(e);
+    if (words === null) continue;
+    if (!found) {
+      const text = plain(words);
+      if (!text) continue;
+      found = { role: e.role as 'assistant' | 'user', text, at: e.at };
+    }
+    if (e.role === 'user') return { ...found, userAt: e.at };
   }
-  return null;
+  return found;
 }
 
 /** The last message in the final `TAIL_BYTES` of a line transcript, or in a whole document (a SQLite store: Gemini's). */
@@ -123,7 +138,9 @@ export class LastReplies {
       if (!v) continue;
       const before = this.known.get(t.uid);
       if (before && before.file === t.file && before.version === v.version) continue;
-      const reply = await readLastSaid(t.file, v.size, t.adapter).catch(() => before?.reply ?? null);
+      let reply = await readLastSaid(t.file, v.size, t.adapter).catch(() => before?.reply ?? null);
+      // A long answer can push the person's last message out of the tail that is read: it's still the last.
+      if (reply && reply.userAt === undefined && before?.file === t.file && before.reply?.userAt !== undefined) reply = { ...reply, userAt: before.reply.userAt };
       this.known.set(t.uid, { file: t.file, version: v.version, reply });
       if (JSON.stringify(reply) !== JSON.stringify(before?.reply ?? null)) changed = true;
     }

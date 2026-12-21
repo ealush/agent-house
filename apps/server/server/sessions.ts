@@ -119,7 +119,7 @@ export type WindowView = {
    * while it works on it), plain and clipped, for lists to show as a chat shows its last
    * message. Null until its transcript has been read, or for agents without one.
    */
-  reply?: { role: 'assistant' | 'user'; text: string; at: number } | null;
+  reply?: { role: 'assistant' | 'user'; text: string; at: number; userAt?: number } | null;
   /**
    * Text left unsent in its composer (server/drafts.ts), plain and clipped, for lists to show
    * as "Draft: …" the way a chat app does once you've stepped out of the conversation. Null
