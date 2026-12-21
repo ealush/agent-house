@@ -36,6 +36,43 @@ struct InboxView: View {
     @State private var tuckPending = true
     /// A Mac's keyboard highlight over the session rows (↑ ↓, Return, ⌘⌫): `InboxKeyNav`.
     @State private var keyRow: String?
+    @State private var expandedTeams: Set<String> = []
+
+    private func sessionLink(_ row: SessionRow, space: String?) -> some View {
+        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space) { scene.openClicked(row.key) }
+            .equatable()
+            .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+            .sessionSwipes(row: row, scene: scene, hub: hub)
+            .ahRow()
+    }
+
+    @ViewBuilder private func team(_ row: SessionRow, workers: [SessionRow], space: String?) -> some View {
+        sessionLink(row, space: space)
+        if !workers.isEmpty {
+            let open = expandedTeams.contains(row.key)
+            let running = workers.filter { $0.word == .working }.count
+            Button {
+                if open { expandedTeams.remove(row.key) } else { expandedTeams.insert(row.key) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.forward")
+                    Text("\(workers.count) worker\(workers.count == 1 ? "" : "s") · \(running) working")
+                }
+                .font(.ah(.footnote).weight(.medium))
+                .foregroundStyle(theme.text2)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.ahPress)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .ahRow()
+            if open {
+                ForEach(workers) { worker in
+                    sessionLink(worker, space: space).padding(.leading, 16)
+                }
+            }
+        }
+    }
 
     #if targetEnvironment(macCatalyst)
     /// The session rows in the order the page lists them (what ↑ ↓ walk): by status, or in the blocks.
@@ -44,7 +81,7 @@ struct InboxView: View {
             return (project.map { p in scene.sidebarSections.map { $0.rows.filter { p.holds($0) } } } ?? scene.sidebarSections.map(\.rows))
                 .flatMap { $0 }.filter { $0.dto.status != .waiting }.map(\.key)
         }
-        return (inbox.running + inbox.rest).map(\.key)
+        return inbox.visibleKeys(expanded: expandedTeams)
     }
     #endif
 
@@ -196,11 +233,7 @@ struct InboxView: View {
                 if !inbox.running.isEmpty {
                     Section {
                         ForEach(inbox.running) { row in
-                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.openClicked(row.key) }
-                                .equatable()
-                                .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
-                                .sessionSwipes(row: row, scene: scene, hub: hub)
-                                .ahRow()
+                            team(row, workers: inbox.workers[row.key] ?? [], space: space?.name)
                         }
                     } header: {
                         AhSectionHeader(title: "Working", count: inbox.running.count)
@@ -209,14 +242,10 @@ struct InboxView: View {
                 if !inbox.rest.isEmpty {
                     Section {
                         ForEach(inbox.rest) { row in
-                            SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space?.name) { scene.openClicked(row.key) }
-                                .equatable()
-                                .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
-                                .sessionSwipes(row: row, scene: scene, hub: hub)
-                                .ahRow()
+                            team(row, workers: inbox.workers[row.key] ?? [], space: space?.name)
                         }
                     } header: {
-                        AhSectionHeader(title: "Idle and done", count: inbox.rest.count)
+                        AhSectionHeader(title: "Other sessions", count: inbox.rest.count)
                     }
                 }
                 }
@@ -763,7 +792,7 @@ struct SessionRowView: View, Equatable {
     }
     let row: SessionRow
     let multiHost: Bool
-    /// The sidebar: titles get the room, and only a status that needs you takes words.
+    /// The sidebar uses a compact state label under the title.
     var dense = false
     /// In a list that selects (the sidebar): the list opens it, and the row is plain content,
     /// so a selected row in a focused list gets the list's white-on-accent treatment.
@@ -815,7 +844,11 @@ struct SessionRowView: View, Equatable {
         if let terminal = row.dto.terminal { parts.append(terminal.busy ? "Attached terminal running \(terminal.command)" : "Terminal attached") }
         if let fork = row.dto.fork { parts.append(fork.parentTitle.isEmpty ? "\(fork.forks) fork\(fork.forks == 1 ? "" : "s")" : "Fork of \(fork.parentTitle)") }
         if let scm { parts.append(scm.spoken) }
-        parts.append(Elapsed.format(Date(timeIntervalSince1970: row.lastActive), now: .now))
+        if let since = row.dto.workingSince {
+            parts.append("Working for " + WorkingRow.elapsed(Date.now.timeIntervalSince1970 - since))
+        } else {
+            parts.append(Elapsed.format(Date(timeIntervalSince1970: row.lastActive), now: .now))
+        }
         return parts.joined(separator: ". ")
     }
 
@@ -847,8 +880,6 @@ struct SessionRowView: View, Equatable {
         } else {
             // A page's row, with room: a larger mark, the title with when it last moved
             // beside it, and under them what it's doing with its status at the line's end.
-            // Idle says nothing, so a list at rest is names and places, and what's working
-            // or waiting stands out of it.
             HStack(spacing: 12) {
                 AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
                 VStack(alignment: .leading, spacing: 3) {
@@ -857,16 +888,22 @@ struct SessionRowView: View, Equatable {
                         Spacer(minLength: 6)
                         // Where its checkout stands, faint beside when it last moved.
                         if let scm { SourceControlGlyph(mark: scm, onAccent: onAccent) }
-                        Elapsed(seconds: row.lastActive, short: true)
-                            .font(.ah(.caption).monospacedDigit())
-                            .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
+                        if let since = row.dto.workingSince {
+                            WorkingTime(since: since)
+                        } else {
+                            Elapsed(seconds: row.lastActive, short: true)
+                                .font(.ah(.caption).monospacedDigit())
+                                .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
+                        }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // Two lines, as a chat list shows a conversation's last message.
                         detailText(onAccent, empty: " ").font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
                         Spacer(minLength: 6)
-                        QueueCount(count: row.dto.queued)
-                        if row.unavailable { unavailable(compact: false) } else if row.word != .idle { StatusPill(word: row.word, detail: row.dto.detail) }
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if row.unavailable { unavailable(compact: false) } else { StatusPill(word: row.word, detail: row.dto.detail) }
+                            QueueCount(count: row.dto.queued)
+                        }
                     }
                 }
             }
@@ -887,9 +924,9 @@ struct SessionRowView: View, Equatable {
             // The one session that reaches down to others: a small crown by its name, and no
             // more. Its workers are sessions like any other.
             if row.dto.supervision?.role == .chief {
-                Image(systemName: "crown.fill")
-                    .font(.ah(.caption2))
-                    .foregroundStyle(onAccent ? .white : theme.accent)
+                Text("Chief")
+                    .font(.ah(.caption2).weight(.semibold))
+                    .foregroundStyle(onAccent ? .white : theme.text2)
                     .accessibilityLabel("Chief of Staff")
             }
             if let terminal = row.dto.terminal {
@@ -927,6 +964,7 @@ struct SessionRowView: View, Equatable {
     private func status(compact: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             if row.unavailable { unavailable(compact: compact) } else { StatusPill(word: row.word, compact: compact, detail: row.dto.detail) }
+            if !row.unavailable, let since = row.dto.workingSince { WorkingTime(since: since) }
             QueueCount(count: row.dto.queued)
         }
     }

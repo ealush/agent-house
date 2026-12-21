@@ -437,6 +437,7 @@ private struct SessionHeader: View {
                         .transition(.opacity)
                 } else if let row = session.row {
                     StatusPill(word: row.word, compact: tight, toolKind: session.activeToolKind, detail: row.dto.detail).fixedSize()
+                    if let since = row.dto.workingSince { WorkingTime(since: since) }
                 }
                 if desktopSingleRow, let row = session.row {
                     Text("·").foregroundStyle(theme.faint)

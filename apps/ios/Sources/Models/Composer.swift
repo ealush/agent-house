@@ -30,6 +30,7 @@ final class Outbox {
         var state: State
         /// When the server answered; a queue fetch that started later has the real row.
         var confirmedAt: Double?
+        var queueID: String?
         /// The uploads it waits on before it goes (see `uploads`); none once they're up.
         var waitingOn: [Int] = []
         /// Held by the host (its queue item's id) only until a just-started agent is up: it's
@@ -103,11 +104,12 @@ final class Outbox {
         return each.reduce(0, +) / Double(each.count)
     }
 
-    func update(_ id: Int, state: Item.State, confirmedAt: Double?, heldAs: String? = nil) {
+    func update(_ id: Int, state: Item.State, confirmedAt: Double?, heldAs: String? = nil, queueID: String? = nil) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].state = state
         items[i].confirmedAt = confirmedAt
         items[i].heldAs = heldAs
+        items[i].queueID = queueID
     }
 
     func remove(_ ids: [Int]) {
@@ -351,21 +353,44 @@ final class QueueModel {
 
     /// Our queued messages the server hasn't listed yet.
     var pendingRows: [Outbox.Item] {
-        outbox.items(for: key).filter { mine in mine.state == .queued && (mine.confirmedAt == nil || !items.contains { $0.text == mine.text }) }
+        Self.pending(outbox.items(for: key), listed: items + unsent)
     }
+
+    /// A repeated prompt is still a separate message. Reserve exact ids first and consume
+    /// a matching row only once on older hosts that don't return queue ids.
+    static func pending(_ mine: [Outbox.Item], listed: [QueueItem]) -> [Outbox.Item] {
+        var ids = Set(listed.map(\.id))
+        let unmatched = mine.filter { item in
+            guard item.state == .queued else { return false }
+            guard let id = item.queueID else { return true }
+            return ids.remove(id) == nil
+        }
+        return unmatched.filter { item in
+            guard item.queueID == nil, item.confirmedAt != nil,
+                  let match = listed.first(where: { ids.contains($0.id) && $0.at >= item.at - 10 && $0.text == item.text })
+            else { return true }
+            ids.remove(match.id)
+            return false
+        }
+    }
+
+    private var loadRevision = 0
 
     var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
 
     func load() async {
+        loadRevision += 1
+        let revision = loadRevision
         let started = Date().timeIntervalSince1970
         do {
             let list = hostShowsUnsent() ? try await api.queueAndUnsent(uid) : try await api.queue(uid)
+            guard revision == loadRevision, !isDragging else { return }
             unsent = list.filter { $0.unsent == true }
-            if !isDragging { listed = list.filter { $0.unsent != true } }
+            listed = list.filter { $0.unsent != true }
             outbox.retireQueued(key: key, fetchStarted: started)
             unreadable = nil
         } catch {
-            unreadable = APIError.wrap(error).message
+            if revision == loadRevision { unreadable = APIError.wrap(error).message }
         }
     }
 
@@ -714,6 +739,8 @@ final class ComposerModel {
     private var beforeRecall = ""
     private(set) var justSent = false
     private(set) var events: [Event] = []
+    private(set) var failedMessage: String?
+    func dismissFailure() { failedMessage = nil }
     private var chain: Task<Void, Never>?
     private var nextAttachment = 0
     private var nextSnippet = 0
@@ -742,6 +769,7 @@ final class ComposerModel {
         drafts = DraftSync(api: api, uid: uid, debounce: draftDebounce)
         if let back = outbox.takeReturned(key) {
             text = back.text
+            failedMessage = back.text
             events.append(.failed(back.reason))
         }
     }
@@ -843,6 +871,7 @@ final class ComposerModel {
         let tasks = Dictionary(waits, uniquingKeysWith: { first, _ in first })
         let message = compose(Dictionary(uniqueKeysWithValues: sentFiles.compactMap { file in file.path.map { (file.id, $0) } }))
         // The server decides; this only picks where it shows until the server says.
+        if failedMessage == message { failedMessage = nil }
         let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
         let id = outbox.add(key: key, text: message, state: state, waitingOn: sentFiles.filter { tasks[$0.id] != nil }.compactMap(\.upload))
         if aside == nil {
@@ -893,7 +922,7 @@ final class ComposerModel {
                         outbox.update(id, state: .sent, confirmedAt: Date().timeIntervalSince1970)
                         self?.events.append(.sent(now))
                     } catch {
-                        outbox.update(id, state: .queued, confirmedAt: Date().timeIntervalSince1970)
+                        outbox.update(id, state: .queued, confirmedAt: Date().timeIntervalSince1970, queueID: queued)
                         self?.events.append(.failed("Queued; couldn’t send it now: \(APIError.wrap(error).message)"))
                     }
                     return
@@ -901,7 +930,7 @@ final class ComposerModel {
                 // Held only for a just-started agent: sent, as your message in the conversation,
                 // not a row in the queue (it goes in as soon as the agent is up).
                 let held = result.outcome == .queued && result.starting == true
-                outbox.update(id, state: result.outcome == .queued && !held ? .queued : .sent, confirmedAt: Date().timeIntervalSince1970, heldAs: held ? result.queueId : nil)
+                outbox.update(id, state: result.outcome == .queued && !held ? .queued : .sent, confirmedAt: Date().timeIntervalSince1970, heldAs: held ? result.queueId : nil, queueID: result.queueId)
                 self?.events.append(.sent(result))
                 // Edited out of the queue and queued again: back in its place.
                 if let requeueBefore, result.outcome == .queued, !held, let queued = result.queueId {
@@ -917,6 +946,7 @@ final class ComposerModel {
                     outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                     return
                 }
+                let failedText = outbox.items.first(where: { $0.id == id })?.text ?? message
                 outbox.remove([id])
                 let reason = "Couldn’t send: \(APIError.wrap(error).message)"
                 // The box it came from is gone (you'd left the session): back into the next
@@ -927,9 +957,16 @@ final class ComposerModel {
                 }
                 // Back into the box, unless something new was typed or attached meanwhile
                 // (what never got up isn't: it would wait there for an upload that's over).
-                if self.text.isEmpty { self.text = typed }
-                if self.attachments.isEmpty { self.attachments = sentFiles.compactMap { file in file.path != nil ? file : nil } }
-                if self.snippets.isEmpty { self.snippets = sentSnippets }
+                // Restore a failed draft as a unit. Keep a newer draft and its files separate.
+                if self.isEmpty {
+                    self.text = typed
+                    self.attachments = sentFiles.filter { $0.path != nil }
+                    self.snippets = sentSnippets
+                    self.requeueBefore = requeueBefore
+                    self.failedMessage = self.draftText.isEmpty ? nil : self.draftText
+                } else {
+                    self.failedMessage = failedText
+                }
                 self.events.append(.failed(reason))
             }
         }

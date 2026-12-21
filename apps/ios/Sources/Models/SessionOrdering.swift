@@ -253,6 +253,7 @@ enum SessionOrdering {
 /// working, then idle and done by most recent activity; pins on top of each.
 struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
+    let workers: [String: [SessionRow]]
     let running: [SessionRow]
     let rest: [SessionRow]
     let reviews: [ReviewStateDTO.Alert]
@@ -262,11 +263,31 @@ struct InboxSections: Equatable, Sendable {
         // Pins on top of each section, as in every other list.
         func pinsFirst(_ rows: [SessionRow]) -> [SessionRow] { rows.filter(\.dto.pinned) + rows.filter { !$0.dto.pinned } }
         waiting = pinsFirst(rows.filter { $0.dto.status == .waiting })
-        running = pinsFirst(rows.filter { $0.dto.status == .busy })
-        rest = pinsFirst(rows.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive })
+        // Group only within the selected scope. Never bury a request, a queue or a limit.
+        let chiefs = Dictionary(rows.filter { $0.dto.supervision?.role == .chief && $0.dto.status != .waiting }
+            .map { ($0.host + "/" + $0.uid, $0) }, uniquingKeysWith: { first, _ in first })
+        var teams: [String: [SessionRow]] = [:]
+        let topLevel = rows.filter { row in
+            guard row.dto.supervision?.role == .worker, let owner = row.dto.supervision?.managedBy,
+                  let chief = chiefs[row.host + "/" + owner], !row.dto.pinned,
+                  row.dto.queued == 0, row.dto.unsent == 0, row.word != .limited, row.word != .needsYou,
+                  row.word != .working || chief.word == .working else { return true }
+            teams[chief.key, default: []].append(row)
+            return false
+        }
+        workers = teams
+        running = pinsFirst(topLevel.filter { $0.dto.status == .busy })
+        rest = pinsFirst(topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive })
         self.reviews = reviews
         let hosts = narrow && hostsTotal > 1 ? "\(hostsOnline) of \(hostsTotal) hosts online. " : ""
-        summary = hosts + StatusWord.summary(rows.map(\.word))
+        let queued = rows.reduce(0) { $0 + $1.dto.queued }
+        summary = hosts + StatusWord.summary(rows.map(\.word)) + (queued > 0 ? " \(queued) queued." : "")
+    }
+
+    func visibleKeys(expanded: Set<String>) -> [String] {
+        (running + rest).flatMap { row in
+            [row.key] + (expanded.contains(row.key) ? workers[row.key]?.map(\.key) ?? [] : [])
+        }
     }
 
     /// The app icon's badge: sessions that need you.

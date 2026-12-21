@@ -836,7 +836,7 @@ private struct QueuePanel: View {
 
     var body: some View {
         List {
-            if session.queue.items.isEmpty && session.queue.unsent.isEmpty {
+            if session.queue.isEmpty {
                 EmptyState(symbol: "text.line.last.and.arrowtriangle.forward", title: "Nothing Queued", message: "Messages you send while the agent works wait here, in order. Drag to reorder, or send one now to stop the turn and go first.")
                     .listRowBackground(Color.clear)
             }
@@ -898,6 +898,13 @@ private struct QueuePanel: View {
                 guard let index = from.first else { return }
                 let item = session.queue.items[index]
                 Task { await session.queue.move(item.id, to: to > index ? to - 1 : to) }
+            }
+            ForEach(session.queue.pendingRows) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: Uploads.summary(item.text))
+                    StateLabel(state: .sending, compact: true)
+                }
+                .ahRow()
             }
             if !session.queue.items.isEmpty {
                 Button("Remove All…", role: .destructive) { confirmRemoveAll = true }

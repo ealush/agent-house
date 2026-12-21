@@ -53,7 +53,7 @@ struct ComposerView: View {
     /// always a line. Short of room, the box comes first: the transcript's share goes before it.
     private var textCap: CGFloat {
         guard roomHeight.isFinite else { return .infinity }
-        let queueLine: CGFloat = session.queue.isEmpty || roomHeight < Self.roomForQueueLine ? 0 : 60
+        let queueLine: CGFloat = session.panel == .queue || session.queue.isEmpty || roomHeight < Self.roomForQueueLine ? 0 : 60
         let tiles: CGFloat = composer.attachments.isEmpty ? 0 : 76
         // A quote's card is up to three lines, the quotes at most their cap; the other chips share one row.
         let quotes = composer.snippets.count { $0.kind == .quote }
@@ -65,14 +65,12 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            // Folded to its line while you ask for it, while the settings are out above the box
-            // (the two together, over a long queue, left a sliver of the conversation), and
-            // while the Queue panel shows the same list beside it.
+            // Only one owner draws the queue. Opening its panel gives the transcript the room back.
             // With hardly any room (a phone on its side, the keyboard up), not even its line: the box
             // comes first, and the queue is a tap away in its panel (and the menu's Send Queued Now).
-            if roomHeight >= Self.roomForQueueLine {
+            if session.panel != .queue, roomHeight >= Self.roomForQueueLine {
                 QueueTrayView(queue: session.queue, composer: composer, working: session.working, held: session.awaitingGate, hold: session.queueHeld, hardwareKeyboard: scene.hardwareKeyboard,
-                              folded: scene.app.preferences.queueFolded || showsTray || session.panel == .queue,
+                              folded: scene.app.preferences.queueFolded || showsTray,
                               maxHeight: queueRoom,
                               // Too little room to open it here: the line opens the Queue panel (a
                               // sheet on a phone), where the whole list fits.
@@ -84,6 +82,21 @@ struct ComposerView: View {
                                   }
                               },
                               showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil)
+            }
+            if let failed = composer.failedMessage {
+                HStack(spacing: 8) {
+                    StateLabel(state: .failed, compact: true)
+                    let restored = composer.draftText == failed && !composer.isUploading
+                    Text(restored ? "Message restored" : Uploads.summary(failed))
+                        .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("Retry") {
+                        if restored { send() }
+                        else if composer.submit(working: session.working, aside: (snippets: [], words: failed)) { Haptics.tap() }
+                    }.touchTarget()
+                    Button("Dismiss failed send", systemImage: "xmark") { composer.dismissFailure() }
+                        .labelStyle(.iconOnly).touchTarget()
+                }
             }
             if let from = composer.drafts.from {
                 Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
@@ -237,8 +250,8 @@ struct ComposerView: View {
                 // and an eased Stop, Send or Queue slid from where it sat in the old box.
                 .transaction(value: session.dictation.phase) { $0.animation = nil }
                 .transaction(value: composer.justSent) { $0.animation = nil }
-                .animation(.snappy(duration: 0.22), value: composer.showsStop(working: session.working))
-                .animation(.snappy(duration: 0.22), value: session.isShell || (session.working && composer.canSend))
+                .animation(nil, value: composer.showsStop(working: session.working))
+                .animation(nil, value: session.isShell || (session.working && composer.canSend))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
         .accessibilityAction(named: trayOpen ? "Hide session settings" : "Show session settings") {
@@ -306,9 +319,9 @@ struct ComposerView: View {
                 // Stop where Send was, in its accent: the one filled control in the box.
                 Image(systemName: "stop.fill")
                     .font(.system(size: control * 0.25, weight: .bold))
-                    .foregroundStyle(theme.accentInk)
+                    .foregroundStyle(theme.surface)
                     .frame(width: control - 12, height: control - 12)
-                    .background(theme.accentStrong, in: Circle())
+                    .background(theme.text, in: Circle())
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
@@ -321,13 +334,13 @@ struct ComposerView: View {
             Button {
                 send()
             } label: {
-                // Send's pink, its height and its place, with the word for what it does.
+                // Send's height and placement, with the word for what it does.
                 Text(queues ? "Queue" : "Run")
                     .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.accentInk)
+                    .foregroundStyle(theme.surface)
                     .padding(.horizontal, 13)
                     .frame(height: control - 12)
-                    .background(theme.accentStrong, in: Capsule())
+                    .background(theme.text, in: Capsule())
                     .opacity(composer.canSend ? 1 : 0.45)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
@@ -2650,6 +2663,11 @@ struct AttachMenu: View {
             if recall, !composer.recent.isEmpty {
                 // ↑ in an empty box does this from a keyboard.
                 Button("Previous Message", systemImage: "clock.arrow.circlepath") { composer.recall(1) }
+                Menu("Recent Prompts", systemImage: "text.quote") {
+                    ForEach(Array(composer.recent.prefix(12).enumerated()), id: \.offset) { _, message in
+                        Button(String(Uploads.summary(message).prefix(100))) { composer.insertReuse(message) }
+                    }
+                }
             }
         } label: {
             // A glyph in the box's corner, as Send is in the other: no glass of its own.

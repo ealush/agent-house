@@ -245,6 +245,10 @@ struct SessionDTO: Codable, Equatable, Sendable {
     let subagents: SubagentSummaryDTO?
     /// Epoch seconds when the session entered `busy` (`features.supervision` / stall detection).
     let busySince: Double?
+    /// The existing turnClock timestamp spans long tools and handoffs. Older hosts omit it.
+    let turnSince: Double?
+
+    var workingSince: Double? { status == .busy ? turnSince ?? busySince : nil }
     /// Unidirectional supervision metadata (`features.supervision` 1): role, manager, space scope.
     let supervision: SupervisionDTO?
     /// Where its checkout stands in source control (`features.sourceControl`): files uncommitted,
@@ -304,7 +308,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm, host
+        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, turnSince, supervision, scm, host
     }
 
     init(from decoder: any Decoder) throws {
@@ -354,6 +358,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         draft = try? c.decodeIfPresent(DraftPreview.self, forKey: .draft)
         continued = try? c.decodeIfPresent(ContinuedLineage.self, forKey: .continued)
         subagents = try? c.decodeIfPresent(SubagentSummaryDTO.self, forKey: .subagents)
+        turnSince = try? c.decodeIfPresent(Double.self, forKey: .turnSince)
         busySince = try? c.decodeIfPresent(Double.self, forKey: .busySince)
         supervision = try? c.decodeIfPresent(SupervisionDTO.self, forKey: .supervision)
         // A state this build doesn't know leaves the glyph out, never the session.
