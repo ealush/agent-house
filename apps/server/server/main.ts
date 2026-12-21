@@ -67,6 +67,7 @@ import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
 import { jobSession, Scheduler } from './jobs/scheduler.ts';
 import { HeldAlerts } from './heldAlerts.ts';
+import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
@@ -434,10 +435,8 @@ const scheduler = new Scheduler(getDb(), {
     await sessions.sendAs(o.uid, o.prompt, o.id);
   },
   send: async (target, text, id, actor, from) => {
-    const out = await sessions.sendAs(target, text, id, actor, from);
-    // Queued for good only once the queue is on disk: a run counts on it from here.
-    const rec = out.outcome === 'queued' ? core.registry.get(target) : undefined;
-    if (rec && core.registry.isLocal(rec)) await core.registry.written(rec.id).catch((err) => console.warn(`a job's message queued for ${rec.id} isn't saved yet:`, (err as Error).message));
+    // A run counts on it from here: queued for good, or asked again under the same id.
+    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, actor, from));
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -1709,7 +1708,11 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said }),
+        say: async (uid, text, o) => {
+          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said });
+          // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
+          return o.id ? queuedForGood(core.registry, uid, out) : out;
+        },
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

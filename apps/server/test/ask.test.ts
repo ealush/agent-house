@@ -109,6 +109,50 @@ test('an answer never goes into a prompt the session has up', async () => {
   }
 });
 
+/** Its machine can't save its sessions for a while: an answer queued there isn't kept yet, so it isn't told. */
+async function answeredWhileUnsaved(hub: Parameters<typeof state>[0], host: typeof hub, uid: string) {
+  await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 15000 LOUD' } });
+  await until(async () => (await state(hub)).windows.find((w: any) => w.uid === uid)?.status === 'busy', 10_000, 'at work');
+  const id = idIn((await tool(host, uid, 'ask_user', { question: 'Which?' })).text);
+  const db = new DatabaseSync(join(host.dir, 'state', 'ah', 'ah.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const run = async () => (await http(hub, 'GET', `/api/jobs/runs/${id}`)).json();
+  try {
+    db.exec("CREATE TRIGGER full BEFORE UPDATE ON Session BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    assert.equal((await http(hub, 'POST', `/api/jobs/runs/${id}/decide`, { body: { text: 'that one' } })).status, 200);
+    await until(async () => /couldn't be saved/.test((await run()).error ?? ''), 15_000, 'it says why it isn’t told yet');
+    assert.equal((await run()).state, 'running');
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS full');
+    db.close();
+  }
+  await until(async () => (await run()).state === 'succeeded', 20_000, 'told, once it’s kept');
+  const said = `answered your question ${id}`;
+  await until(async () => (await transcriptOf(host, uid))?.includes(said), 30_000, 'heard');
+  assert.equal((await transcriptOf(host, uid))!.split('\n').filter((l) => l.includes(said) && l.includes('"user"')).length, 1, 'once');
+}
+
+test('an answer counts as told only once its session’s queue is on disk', async () => {
+  const ah = await startBed();
+  try {
+    await answeredWhileUnsaved(ah, ah, (await launch(ah, 'claude', ah.project, 'worker')).uid);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('…and on another machine, once it is on that one’s', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, farProject } = house;
+    const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } })).json();
+    await until(async () => (await state(hub)).windows.find((w: any) => w.uid === uid)?.harnessId, 20_000, 'up there');
+    await answeredWhileUnsaved(hub, far, uid);
+  } finally {
+    await house.close();
+  }
+});
+
 test('a session on another machine asks, and hears back there', async () => {
   const house = await startHouse();
   try {

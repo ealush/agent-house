@@ -404,6 +404,56 @@ test('scheduler: a muted session’s question or decision is in the Inbox at onc
   assert.equal((await later.heldAlerts()).length, 0);
 });
 
+test('scheduler: questions asked at once: the same one is one, and the limit counts them all', async () => {
+  const b = await bed();
+  b.sessions.set('w1', { uid: 'w1', status: 'busy', queue: [], transcript: [] });
+  const ask = (question: string) => b.sched.ask({ question, createdBy: 'session:w1' });
+  const both = await Promise.all([ask('Which?'), ask('Which?')]);
+  assert.deepEqual([both[0].run.id === both[1].run.id, both.map((x) => x.existed), b.alerts.length], [true, [false, true], 1]);
+  const more = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => ask(`Q${i}?`)));
+  assert.equal(more.filter((r) => r.status === 'fulfilled').length, 9);
+  assert.ok(more.every((r) => r.status === 'fulfilled' || r.reason.code === 'too_many_questions'));
+  assert.equal(b.sched.state().waiting.length, 10);
+});
+
+test('scheduler: a muted session’s question is held from the moment it exists: a crash right after loses no alert', async () => {
+  const b = await bed();
+  b.sessions.set('w1', { uid: 'w1', status: 'busy', queue: [], transcript: [] });
+  b.deps.muted = () => true;
+  await b.db.$executeRawUnsafe("CREATE TRIGGER crash BEFORE UPDATE ON JobRun BEGIN SELECT RAISE(ABORT, 'stopped'); END");
+  await b.sched.ask({ question: 'Which?', createdBy: 'session:w1' }).catch(() => {});
+  await b.db.$executeRawUnsafe('DROP TRIGGER crash');
+  assert.equal((await new Scheduler(b.db, b.deps).heldAlerts()).length, 1);
+});
+
+test('scheduler: an answer whose machine went quiet, and whose session has a prompt up by then, still waits for it', async () => {
+  const b = await bed();
+  b.sessions.set('w1', { uid: 'w1', status: 'busy', queue: [], transcript: [] });
+  b.deps.away = () => true;
+  const ids: string[] = [];
+  let say: string | null = 'host_lost';
+  const send = b.deps.send;
+  b.deps.send = async (uid, text, id, ...rest) => {
+    ids.push(id);
+    if (say) throw Object.assign(new Error(say), { status: say === 'host_lost' ? 504 : 403, code: say });
+    return send(uid, text, id, ...rest);
+  };
+  const { run } = await b.sched.ask({ question: 'Which?', createdBy: 'session:w1' });
+  await b.sched.decide(run.id, { text: 'that one' });
+  await b.settle();
+  assert.deepEqual([(await b.sched.run(run.id)).state, ids.length], ['running', 1], 'it may have been told: asked about, not told anew');
+  say = 'self_control_denied';
+  const kept = (await b.db.jobRun.findUniqueOrThrow({ where: { id: run.id } })).deliveryJson;
+  await b.db.jobRun.update({ where: { id: run.id }, data: { deliveryJson: JSON.stringify({ ...JSON.parse(kept), unsureAt: 0 }) } });
+  await b.settle();
+  assert.deepEqual([(await b.sched.run(run.id)).state, ids.length], ['eligible', 2]);
+  say = null;
+  await b.db.jobRun.update({ where: { id: run.id }, data: { scheduledFor: 0 } });
+  await b.settle();
+  assert.equal((await b.sched.run(run.id)).state, 'succeeded');
+  assert.deepEqual([ids, b.sent.length], [[run.id, run.id, run.id], 1], 'the same message each time');
+});
+
 test('scheduler: after a crash the evidence decides: relaunch what never started, keep watching what arrived, ask about the rest', async () => {
   const b = await bed();
   const mk = async (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' });

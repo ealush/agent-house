@@ -215,6 +215,10 @@ const putTo = (run: RunRow, job: Action): Put | null => parse<Kept>(run.delivery
 const askedOf = (run: RunRow): Asked | undefined => parse<Kept>(run.deliveryJson, {}).asked;
 /** Its follow-up, once you said yes: a failure isn't tried again by itself. */
 const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.outcomeJson, {}).decision;
+/** What a session asks you (`ah ask`, `ask_user`). */
+type Asking = { question: string; context?: string; options?: string[]; expiresSeconds?: number; createdBy: string };
+/** Why a session can't be told something yet, and can later: a prompt it has up, its machine away or taking it over. */
+const notNow = (err: unknown): boolean => ['self_control_denied', 'already_answered', 'host_unavailable', 'session_moving'].includes((err as { code?: string }).code ?? '');
 export type JobView = { id: string; name: string; state: string; action: Action; trigger: Trigger; policy: Policy; nextRunAt: number | null; runCount: number; createdBy: string; createdAt: number; updatedAt: number; lastRun: RunView | null };
 export type RunView = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Delivery; outcome: { reply?: string; body?: string; decision?: string; choice?: string; answer?: string; note?: string; skippedBecause?: string; event?: SessionEventOutcome }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 
@@ -591,10 +595,10 @@ export class Scheduler {
       if (action.kind === 'decide') {
         const body = action.body ? await this.fill(action.body, run) : '';
         const { title, then, options, freeText } = putTo(run, action)!;
-        const put: Put = { title, ...(then ? { then } : {}), ...(options ? { options } : {}), ...(freeText ? { freeText } : {}), ...(action.expiresSeconds ? { expiresAt: now() + action.expiresSeconds } : {}) };
+        const put: Put = { title, ...(then ? { then } : {}), ...(options ? { options } : {}), ...(freeText ? { freeText } : {}), ...(action.expiresSeconds ? { expiresAt: now() + action.expiresSeconds } : {}), ...this.holds(job, run.createdAt) };
         run = await this.setRun(run.id, { state: 'waiting', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), body: body.slice(0, 16_000) }), deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), decide: put }) });
         await this.db.job.update({ where: { id: job.id }, data: { state: job.state === 'paused' ? 'paused' : 'waiting', updatedAt: now() } });
-        await this.announce(run, job, put);
+        this.announce(run, job, put);
         return;
       }
       if (action.kind === 'send' && (policy.ifLive || policy.skipIfBusy)) {
@@ -644,16 +648,17 @@ export class Scheduler {
   }
 
   /**
-   * Your devices are told of a decision, unless the session it's from has its alerts muted: then
-   * they're told once its supervisor has had its time with it (heldAlerts). It's yours to answer either way.
+   * Whether your devices hear of a decision only once its session's supervisor has had its time with
+   * it (heldAlerts): the session has its alerts muted. It's yours to answer either way. Written with
+   * the decision itself, so a crash right after can't leave one nobody is ever told of.
    */
-  private async announce(run: RunRow, job: JobRow, put: Put): Promise<void> {
+  private holds(job: JobRow, since: number): { held?: true } {
     const from = this.askedBy(job);
-    if (from && this.deps.muted?.(from.uid, run.createdAt)) {
-      await this.db.jobRun.updateMany({ where: { id: run.id, state: 'waiting' }, data: { deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), decide: { ...put, held: true } }) } });
-      return;
-    }
-    this.deps.alert(this.alertOf(run, job, put));
+    return from && this.deps.muted?.(from.uid, since) ? { held: true } : {};
+  }
+
+  private announce(run: RunRow, job: JobRow, put: Put): void {
+    if (!put.held) this.deps.alert(this.alertOf(run, job, put));
   }
 
   /** The decisions your devices haven't been told of yet. */
@@ -681,7 +686,16 @@ export class Scheduler {
    * A session asks you something (`ah ask`, `ask_user`): yours to answer from the moment this
    * returns, whatever else waits. The same question still open is that one, not a second.
    */
-  async ask(o: { question: string; context?: string; options?: string[]; expiresSeconds?: number; createdBy: string }): Promise<{ run: RunView; existed: boolean }> {
+  ask(o: Asking): Promise<{ run: RunView; existed: boolean }> {
+    const asked = this.asking.then(() => this.putQuestion(o));
+    this.asking = asked.catch(() => {});
+    return asked;
+  }
+
+  /** One question at a time: the same one asked twice at once is one, and the limit counts them all. */
+  private asking: Promise<unknown> = Promise.resolve();
+
+  private async putQuestion(o: Asking): Promise<{ run: RunView; existed: boolean }> {
     const { action, trigger, policy } = await this.validate(
       { kind: 'decide', title: o.question, ...(o.context ? { body: o.context } : {}), ...(o.options?.length ? { options: o.options } : {}), freeText: true, ...(o.expiresSeconds ? { expiresSeconds: o.expiresSeconds } : {}) },
       { kind: 'manual' },
@@ -701,13 +715,14 @@ export class Scheduler {
       if (runs.length >= OPEN_MAX) throw new JobError(429, 'too_many_questions', `${runs.length} of your questions are still open: wait for answers, or withdraw some`);
     }
     const t = now();
-    const put: Put = { title: a.title, ...(a.options ? { options: a.options } : {}), freeText: true, ...(a.expiresSeconds ? { expiresAt: t + a.expiresSeconds } : {}) };
-    const [job, run] = await this.db.$transaction(async (tx) => {
+    const base: Put = { title: a.title, ...(a.options ? { options: a.options } : {}), freeText: true, ...(a.expiresSeconds ? { expiresAt: t + a.expiresSeconds } : {}) };
+    const [job, run, put] = await this.db.$transaction(async (tx) => {
       const j = await tx.job.create({ data: { id: id('jb'), name: a.title.split('\n')[0].slice(0, 120), state: 'waiting', actionJson: keep(a), triggerJson: JSON.stringify(trigger), policyJson: JSON.stringify(policy), armedAt: t, runCount: 1, createdBy: o.createdBy, createdAt: t, updatedAt: t } });
       const key = `ask:${j.id}`;
-      return [j, await tx.jobRun.create({ data: { id: id('jr'), jobId: j.id, seq: 1, state: 'waiting', idempotencyKey: key, triggeredBy: 'ask', scheduledFor: t, outcomeJson: JSON.stringify({ body: (a.body ?? '').slice(0, 16_000) }), deliveryJson: JSON.stringify({ decide: put }), createdAt: t, updatedAt: t } })];
+      const put: Put = { ...base, ...this.holds(j, t) };
+      return [j, await tx.jobRun.create({ data: { id: id('jr'), jobId: j.id, seq: 1, state: 'waiting', idempotencyKey: key, triggeredBy: 'ask', scheduledFor: t, outcomeJson: JSON.stringify({ body: (a.body ?? '').slice(0, 16_000) }), deliveryJson: JSON.stringify({ decide: put }), createdAt: t, updatedAt: t } }), put] as const;
     });
-    await this.announce(run, job, put);
+    this.announce(run, job, put);
     const from = this.askedBy(job);
     if (from) this.deps.asked?.(from.uid, { runId: run.id, title: a.title, body: a.body ?? '', options: a.options });
     await this.refreshSummary();
@@ -743,8 +758,7 @@ export class Scheduler {
       await this.act(await this.setRun(run.id, { deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), asked }) }), job, undefined, windows);
     } catch (err) {
       if (await this.unsure(run.id, err)) return;
-      const code = (err as { code?: string }).code ?? '';
-      if (['self_control_denied', 'already_answered', 'host_unavailable', 'session_moving'].includes(code)) return this.later(run, (err as Error).message);
+      if (notNow(err)) return this.later(run, (err as Error).message);
       await this.fail(run.id, (err as Error).message, false);
     }
   }
@@ -773,7 +787,7 @@ export class Scheduler {
 
   /**
    * Whether a failed ask may have been done after all: another machine was asked, and its answer
-   * never came. Then the run hasn't failed and isn't tried again as a new one, which would start or
+   * never came (or the message is in the session's queue, and the queue isn't saved: server/queued.ts). Then the run hasn't failed and isn't tried again as a new one, which would start or
    * say it twice. It's asked again as itself (askAgain), until that machine says what became of it.
    */
   private async unsure(runId: string, err: unknown): Promise<boolean> {
@@ -808,6 +822,8 @@ export class Scheduler {
       await this.act(run, job, undefined);
     } catch (err) {
       if (await this.unsure(run.id, err)) return;
+      // An answer its session can't take now (it has a prompt up by this time) waits, as when it was first told (tell).
+      if (notNow(err) && decided(run) && this.askerOf(job, putTo(run, actionOf(job.actionJson)))) return this.later(run, (err as Error).message);
       await this.fail(run.id, (err as Error).message, !decided(run) && !(err instanceof JobError && err.code === 'missing_input'));
     }
   }
