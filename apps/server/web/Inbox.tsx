@@ -4,6 +4,7 @@ import { Fragment, memo, Suspense, useContext, useEffect, useMemo, useRef, useSt
 import { lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { DecisionCard } from './DecisionCard.tsx';
+import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { AskPanel, AskSummary } from './AskPanel.tsx';
@@ -176,6 +177,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   const reviews = onReview ? (state.review?.alerts ?? []) : [];
   // Scheduled workflows waiting on you (server/jobs), on the host you opened.
   const decisions = state.jobs?.waiting ?? [];
+  // What agents told you (server/notices), on the host you opened too.
+  const notices = state.notices?.open.length ? state.notices : null;
+  /** To a session on that host, while it runs. */
+  const opener = (uid: string) => {
+    const w = all.windows.find((x) => x.uid === uid && x.host === state.hostname);
+    return w && (() => onOpen(w));
+  };
   const needs = waiting.length + reviews.length + decisions.length + incidents.length;
   const { rows: topLevel, workers } = useMemo(() => inboxTeams(state.windows), [state.windows]);
   const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
@@ -456,18 +464,19 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                     <ReviewCard key={`${r.stackId}:${r.pr}:${r.kind}`} r={r} onOpen={() => onReview!(r.stackId, r.pr)} />
                   ))}
                   {decisions.map((d) => (
-                    <DecisionCard key={d.runId} d={d} client={clientFor(state.hostname)} />
+                    <DecisionCard key={d.runId} d={d} client={clientFor(state.hostname)} onOpen={d.from && opener(d.from.uid)} />
                   ))}
                 </div>
               </>
             )}
+            {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!needs} onOpen={opener} />}
             {!chosen && by !== 'status' ? (
-              <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={needs > 0} />
+              <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={needs > 0 || !!notices} />
             ) : (
               <>
                 {running.length > 0 && (
                   <>
-                    <h2 className={`section-label busy ${needs ? '' : 'first'}`} data-flip="h:running">
+                    <h2 className={`section-label busy ${needs || notices ? '' : 'first'}`} data-flip="h:running">
                       Working <span className="count">{running.length}{nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}</span>
                     </h2>
                     {!narrow && <ListHead flip="lh:running" />}
@@ -476,7 +485,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 )}
                 {rest.length > 0 && (
                   <>
-                    <h2 className={`section-label ${needs || running.length ? '' : 'first'}`} data-flip="h:rest">Other sessions <span className="count">{rest.length}</span></h2>
+                    <h2 className={`section-label ${needs || notices || running.length ? '' : 'first'}`} data-flip="h:rest">Other sessions <span className="count">{rest.length}</span></h2>
                     {!narrow && <ListHead flip="lh:rest" />}
                     <Rows windows={rest} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />
                   </>

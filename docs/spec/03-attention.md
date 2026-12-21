@@ -98,7 +98,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 ### What agents raise themselves
 
 A question an agent asks you (`ask_user`, `ah ask`: [CND-4](13-conductor.md), *A session asks you*)
-is in **Needs you** at once, whoever supervises it. Your devices hear of it at once too, unless the
+is in **Needs you** at once, whoever supervises it: its options as buttons, a field for your own
+words, Dismiss to close it unanswered, who asks and until when. An alert opens the question; it never
+answers from a browser's notification, which can't ask who you are first. Your devices hear of it at once too, unless the
 session's alerts are muted; then the push waits for its supervisor as a prompt's does
 (`escalateAfterSeconds`, 120 by default). What comes due together is one alert ("11 questions from
 your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
@@ -107,6 +109,8 @@ and nothing is said of what you answered meanwhile.
 A **notice** (`notify_user`, `ah notify "…"`; `notices` v1) is something to know, not to answer. Any
 session raises one, whatever its role.
 
+- The web Inbox lists them under **Notices**, below Needs you, `attention` first, each with Dismiss and
+  all with Dismiss all.
 - It stays until **you** dismiss it, on every device at once; no session can dismiss one (403). It
   outlives the session that raised it and still says who that was.
 - `info` is only in the Inbox. `attention` also reaches your devices, held as above when the
