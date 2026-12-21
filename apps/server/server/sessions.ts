@@ -708,6 +708,8 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
  * `launching`: windows ah is still setting up (core.launch). One listed before its
  * @ah-uid landed is left out of this pass, never stamped with a uid of its own:
  * that would replace the one launch chose, and the session would vanish under it.
+ * A window tmux has made and not yet named to ah may be any new one: while there is one
+ * (its session's uid stands in for it here), every window without a uid waits a pass.
  */
 /**
  * One read of tmux into windows at a time. Reading registers what it finds — a window
@@ -821,7 +823,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
 
       // Register every window, shells included (F3).
       let uid = w.uid;
-      if (!uid && launching.has(w.windowId)) return null;
+      if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
       if (!uid) {
         uid = registry.freshId();
         await setWindowOption(w.windowId, '@ah-uid', uid).catch(() => {});
