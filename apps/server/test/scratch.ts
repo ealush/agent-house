@@ -13,7 +13,8 @@ import { join } from 'node:path';
 
 // A tmux socket's path can be 103 characters on macOS, and its own temporary directory
 // (/private/var/folders/…) takes 50 of them: a host a few folders down then can't start tmux.
-const dir = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'ah-unit-'));
+// By its real name: /tmp is a link there, and what git and a shell say of a folder isn't a link.
+const dir = mkdtempSync(join(process.platform === 'darwin' ? '/private/tmp' : tmpdir(), 'ah-unit-'));
 process.env.TMPDIR = dir;
 export const scratch = dir;
 // A host's `gh` leaves a process of its own behind to report its use, which writes under the host's
