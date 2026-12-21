@@ -1,0 +1,97 @@
+{
+  "hosts": [
+    {
+      "id": "ddb0bd77-30d6-41a2-ace2-bd6a23c3f92f",
+      "name": "host",
+      "kind": "local",
+      "os": "linux",
+      "online": true,
+      "lastSeenAt": null,
+      "draining": false,
+      "problem": null,
+      "createdAt": 1797797046,
+      "version": null,
+      "features": {},
+      "agents": [],
+      "roots": []
+    },
+    {
+      "id": "e8b99291-08ed-47b8-aaad-42d8155ca2fd",
+      "name": "far",
+      "kind": "runner",
+      "os": "linux",
+      "online": true,
+      "lastSeenAt": null,
+      "draining": false,
+      "problem": null,
+      "agents": [
+        {
+          "id": "shell",
+          "name": "Shell",
+          "available": true
+        },
+        {
+          "id": "claude",
+          "name": "Claude Code",
+          "available": true
+        },
+        {
+          "id": "codex",
+          "name": "Codex",
+          "available": true
+        }
+      ],
+      "roots": [
+        "/home/me/far-host/files"
+      ],
+      "createdAt": 1797797046,
+      "version": "43c2021a",
+      "features": {
+        "attachedTerminal": 2,
+        "capabilities": 1,
+        "uploads": 2,
+        "concurrentCreate": 1,
+        "portable": 1,
+        "migration": 1,
+        "jobs": 2,
+        "recovery": 1,
+        "reviewPulls": 1,
+        "reviewLinks": 1,
+        "reviewKnownPulls": 1,
+        "reviewReady": 1,
+        "reviewPost": 1,
+        "reviewChecks": 1,
+        "reviewContext": 1,
+        "reviewVerdict": 1,
+        "usage": 1,
+        "activityPush": 1,
+        "interruptions": 2,
+        "resumeInPlace": 1,
+        "multiHostExecution": 9,
+        "relaunchInterrupt": 1,
+        "voice": 3,
+        "notes": 2,
+        "draftParts": 1,
+        "draftPreview": 1,
+        "folderFiles": 1,
+        "answerOnce": 1,
+        "queueHeld": 1,
+        "sendId": 1,
+        "subagents": 1,
+        "spaces": 4,
+        "checkouts": 1,
+        "unsent": 2,
+        "turnClock": 1,
+        "logging": 1,
+        "media": 1,
+        "sessionForward": 1,
+        "supervision": 1,
+        "spaceChief": 1,
+        "fleet": 2,
+        "sourceControl": 1,
+        "serverUpdate": 2,
+        "messageFrom": 1
+      }
+    }
+  ]
+}
