@@ -3,6 +3,7 @@
 // rule is in auth.ts. Only the sign-in routes are public (admission.ts PUBLIC_ROUTES).
 import type { ServerResponse } from 'node:http';
 import { clearCookies, type Auth } from '../auth.ts';
+import type { HostLinks } from '../hosts/hub.ts';
 import type { HostStore } from '../hosts/store.ts';
 import { HttpError, readJson, send, str } from '../http.ts';
 import { publicRoute, route, type Route } from './router.ts';
@@ -13,6 +14,7 @@ export type AuthRouteDeps = {
   address: () => Promise<string | null>;
   /** The machines that joined this House (server/hosts). */
   hosts: HostStore;
+  hostLinks: HostLinks;
   joinedElsewhere: boolean;
 };
 
@@ -23,7 +25,7 @@ function signedIn(res: ServerResponse, cookie: { cookie: string } | null) {
   return send(res, 200, { ok: true });
 }
 
-export function authRoutes({ auth, address, hosts, joinedElsewhere }: AuthRouteDeps): Route[] {
+export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }: AuthRouteDeps): Route[] {
   return [
     publicRoute('GET', /^\/api\/auth\/status$/, ({ res, caller }) => send(res, 200, { enabled: auth.enabled, enrolled: auth.enrolled, authenticated: !!caller, password: auth.hasPassword })),
     publicRoute('POST', /^\/api\/auth\/register\/options$/, async ({ req, res, caller }) => {
@@ -63,8 +65,11 @@ export function authRoutes({ auth, address, hosts, joinedElsewhere }: AuthRouteD
       const name = str(body.name, 'name', 64);
       const os = str(body.os ?? '', 'os', 40);
       auth.spendHostCode(req, str(body.code, 'code', 40));
-      const { host, token } = await hosts.enroll({ name, os });
-      auth.audit('host.joined', { host: host.id, name: host.name, os });
+      const was = body.was && typeof body.was === 'object' ? (body.was as Record<string, unknown>) : null;
+      const { host, token } = await hosts.enroll({ name, os, was: was && { hostId: str(was.hostId, 'was.hostId', 40), token: str(was.token, 'was.token', 80) } });
+      // Joined again: a connection let in by the credential that was just replaced ends here.
+      hostLinks.drop(host.id);
+      auth.audit('host.joined', { host: host.id, name: host.name, os, ...(host.generation ? { again: true } : {}) });
       return send(res, 201, { hostId: host.id, name: host.name, token });
     }),
     publicRoute('POST', /^\/api\/auth\/logout$/, ({ res, caller }) => {

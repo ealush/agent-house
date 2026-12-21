@@ -318,3 +318,18 @@ test('this host’s windows end only this host’s sessions, and only those are 
   assert.deepEqual(r.get('away')?.meta['ah.queue'], [q('q1')]);
   assert.equal(r.get('resumed')?.meta['ah.queue'], undefined);
 });
+
+test('what another host calls its conversation never takes over one here; one lost there keeps when it ended', async () => {
+  const r = await freshRegistry();
+  await r.ready();
+  const there = { harness: 'claude', harnessId: 'conv1', host: 'far', cwd: '/p', title: 't', status: 'idle' as const, lastActivityAt: 1 };
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'live' });
+  assert.equal(r.uidOf('claude:conv1'), null);
+  assert.equal(r.uidOf('theirs'), 'theirs');
+  r.starting('ours', { harness: 'claude', harnessId: 'conv1', cwd: '/p', title: 't', tmux });
+  assert.equal(r.uidOf('claude:conv1'), 'ours');
+  // Let go of with its host: ended now, so it's forgotten in its time like any other.
+  r.elsewhere('far', 'theirs', { ...there, lifecycle: 'unavailable' });
+  assert.ok(r.get('theirs')!.endedAt);
+  await r.settled();
+});

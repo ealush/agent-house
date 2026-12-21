@@ -4,17 +4,30 @@
 // connection answers pings. Losing it says nothing about the processes there.
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, parseResult, RUNNER_PROTOCOL, type Result, type ToRunner } from './protocol.ts';
+import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, parseInventory, parseResult, RUNNER_PROTOCOL, type Inventory, type Result, type ToRunner } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 
-/** How often a host is asked whether it's still there. Away after two and a half of these without an answer. */
+/** How often a host is asked whether it's still there. Away when two in a row go unanswered. */
 export const PING_MS = Number(process.env.AH_HOST_PING_MS) || 10_000;
 const HELLO_MS = 10_000;
 const CALL_MS = 20_000;
 /** How long a host that's let go has to close its socket itself. */
 const GOODBYE_MS = 1000;
+/** How long a host has to open a socket it was asked for. */
+const STREAM_MS = 10_000;
 
-type Link = { ws: WebSocket; generation: number; calls: Map<string, { done: (r: Result) => void; lost: () => void }> };
+type Link = {
+  ws: WebSocket;
+  generation: number;
+  calls: Map<string, { done: (r: Result) => void; lost: () => void; answered?: boolean }>;
+  /** Sockets it was asked for and hasn't opened yet, by id. */
+  awaited: Map<string, (ws: WebSocket | null) => void>;
+  streams: Set<WebSocket>;
+  /** What it said it runs, not looked at yet: a later word replaces it, so a flood of them is one. */
+  unread: { frame: Record<string, unknown> } | null;
+  /** It has said what it runs, on this connection. */
+  told: boolean;
+};
 
 export type HostView = {
   id: string;
@@ -40,6 +53,10 @@ export class HostLinks {
   private waiting = new Map<string, WebSocket>();
   /** Told when a host comes, goes or changes. */
   changed: () => void = () => {};
+  /** What a host says it runs. Later frames wait for it. */
+  inventory: (hostId: string, said: Inventory, current: () => boolean) => Promise<void> = async () => {};
+  /** A host is connected and has said what it runs: what was left open with it can be settled. */
+  connected: (hostId: string) => void = () => {};
 
   constructor(store: HostStore) {
     this.store = store;
@@ -103,29 +120,48 @@ export class HostLinks {
     if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
     const prior = this.links.get(host.id);
     if (prior && prior.generation > generation) return ws.close(CLOSE.replaced, 'replaced');
-    const link: Link = { ws, generation, calls: new Map() };
+    const link: Link = { ws, generation, calls: new Map(), awaited: new Map(), streams: new Set(), unread: null, told: false };
+    let turn = Promise.resolve();
     this.links.set(host.id, link);
     this.problems.delete(host.id);
     if (prior) {
       this.lose(prior);
       prior.ws.close(CLOSE.replaced, 'replaced');
     }
-    let heard = Date.now();
+    // Counted, not timed: after this process itself stalled, what the host said meanwhile is
+    // still unread when the timer runs, and by the clock it would look like silence.
+    let unanswered = 0;
     const ping = setInterval(() => {
-      if (Date.now() - heard > PING_MS * 2.5) return ws.terminate();
+      if (unanswered >= 2) return ws.terminate();
+      unanswered++;
       ws.ping();
     }, PING_MS);
-    ws.on('pong', () => (heard = Date.now()));
+    ws.on('pong', () => (unanswered = 0));
     ws.on('message', (raw, binary) => {
-      heard = Date.now();
+      unanswered = 0;
       // Late frames of a connection that was replaced say nothing any more.
       if (binary || this.links.get(host.id) !== link) return;
       const f = parseFrame(raw.toString());
-      const said = f?.t === 'result' ? parseResult(f) : null;
-      if (!said) return;
-      const call = link.calls.get(said.id);
-      link.calls.delete(said.id);
-      call?.done(said);
+      // In order: an answer that says a session started comes after the state that shows it.
+      const then = (read: () => Promise<void> | void) => (turn = turn.then(read).catch((err) => console.error(`host ${host.name}:`, err)));
+      if (f?.t === 'state') {
+        if (link.unread) return void (link.unread.frame = f);
+        const unread = (link.unread = { frame: f as Record<string, unknown> });
+        then(() => {
+          if (link.unread === unread) link.unread = null;
+          return this.hear(host.id, link, unread.frame);
+        });
+        return;
+      }
+      const result = f?.t === 'result' ? parseResult(f) : null;
+      if (result) {
+        // Once: a repeat would keep its place in line too, and what's said between them.
+        const call = link.calls.get(result.id);
+        if (!call || call.answered) return;
+        call.answered = true;
+        link.unread = null;
+        then(() => this.take(link, result));
+      }
     });
     ws.on('close', () => {
       clearInterval(ping);
@@ -140,6 +176,21 @@ export class HostLinks {
     this.changed();
   }
 
+  private async hear(hostId: string, link: Link, f: Record<string, unknown>): Promise<void> {
+    const said = this.links.get(hostId) === link ? parseInventory(f) : null;
+    if (!said) return;
+    await this.inventory(hostId, said, () => this.links.get(hostId) === link);
+    if (link.told || this.links.get(hostId) !== link) return;
+    link.told = true;
+    this.connected(hostId);
+  }
+
+  private take(link: Link, r: Result): void {
+    const call = link.calls.get(r.id);
+    link.calls.delete(r.id);
+    call?.done(r);
+  }
+
   private tell(link: Link, frame: ToRunner): void {
     link.ws.send(JSON.stringify(frame));
   }
@@ -147,6 +198,11 @@ export class HostLinks {
   private lose(link: Link): void {
     for (const c of link.calls.values()) c.lost();
     link.calls.clear();
+    for (const a of link.awaited.values()) a(null);
+    link.awaited.clear();
+    // What someone is looking at stops with it, rather than showing a screen that no longer moves.
+    for (const s of link.streams) s.terminate();
+    link.streams.clear();
   }
 
   /**
@@ -179,6 +235,49 @@ export class HostLinks {
       });
       link.ws.send(frame);
     });
+  }
+
+  /**
+   * A socket of its own for something long or large (a terminal, a conversation's stream):
+   * the host is asked to open one, and does, or says why not (a refusal as its own answer).
+   */
+  async stream(id: string, args: Record<string, unknown>): Promise<{ ws: WebSocket } | { refused: { status: number; body: unknown } }> {
+    const link = this.links.get(id);
+    if (!link) throw new HostError(503, `${this.store.get(id)?.name ?? 'that host'} is unavailable`, 'host_unavailable');
+    const stream = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    // Opened, and nobody's yet: the host may open it and then say it couldn't, or say nothing.
+    let spare: WebSocket | null = null;
+    const opened = new Promise<WebSocket | null>((resolve) => {
+      link.awaited.set(stream, (ws) => resolve((spare = ws)));
+      timer = setTimeout(() => resolve(null), STREAM_MS);
+    });
+    try {
+      const said = await this.call(id, 'open', { ...args, stream }, STREAM_MS);
+      if (said.status !== 200) return { refused: said };
+      const ws = await opened;
+      if (!ws) throw new HostError(504, `${this.store.get(id)?.name} didn't open the connection`, 'host_lost');
+      spare = null;
+      return { ws };
+    } finally {
+      (spare as WebSocket | null)?.terminate();
+      clearTimeout(timer);
+      link.awaited.delete(stream);
+    }
+  }
+
+  /** A socket a host opened: only one it was just asked for, on its current connection. */
+  acceptStream(ws: WebSocket, host: HostRow, stream: string, holds: () => boolean): void {
+    if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
+    const link = this.links.get(host.id);
+    const awaited = link?.awaited.get(stream);
+    if (!link || !awaited) return ws.close(CLOSE.replaced, 'not asked for');
+    link.awaited.delete(stream);
+    link.streams.add(ws);
+    ws.on('close', () => link.streams.delete(ws));
+    // Held until whoever asked listens: what it says first isn't lost.
+    ws.pause();
+    awaited(ws);
   }
 
   /**

@@ -3,6 +3,7 @@ import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { openPullReview, pullOf, reviewable, useReviewRepos } from './pullLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
+import { webUrl } from './safeUrl.ts';
 
 /**
  * A pull request's link that opens its review here on a plain click, as its chips in a
@@ -14,6 +15,7 @@ export function PullAnchor({ url, number, className, label, from, children }: { 
   const review = useContext(ReviewContext);
   const repos = useReviewRepos();
   const pull = pullOf(url);
+  if (!webUrl(url)) return <span className={className}>{children}</span>;
   if (!review || !reviewable(repos, pull))
     return (
       <a className={className} href={url} target="_blank" rel="noreferrer" title={`#${number} on GitHub`}>
@@ -39,6 +41,7 @@ export function PullAnchor({ url, number, className, label, from, children }: { 
 
 /** GitHub, said: the pull request on github.com, in a tab of its own. */
 export function GitHubLink({ url, number, className = 'icon-btn', children }: { url: string; number: number; className?: string; children?: React.ReactNode }) {
+  if (!webUrl(url)) return null;
   return (
     <a className={className} href={url} target="_blank" rel="noreferrer" aria-label={`Open #${number} on GitHub`} title={`Open #${number} on GitHub`}>
       {children ?? <Icon name="external" size={13} />}

@@ -28,7 +28,15 @@ export type Status = 'busy' | 'idle' | 'waiting' | 'attention';
 
 export type AttachedTerminal = { id: string; cwd: string; command: string; busy: boolean };
 
+/** Another host of this House a session runs on (server/hosts), and whether it answers now. */
+export type SessionHost = { id: string; name: string; online: boolean; lastSeenAt: number | null };
+
 export type WindowView = {
+  /**
+   * Where it runs, when that isn't this machine (docs/spec/20-one-house.md): its `id` is then a
+   * number only this ah knows, and its paths are that host's. `online: false`: as last seen.
+   */
+  host?: SessionHost | null;
   terminal?: AttachedTerminal | null;
   id: string;
   session: string;
@@ -279,6 +287,8 @@ export type HistoryItem = {
   recovery?: RecoveryView | null;
   /** It didn't end, it was cut off: the tmux server stopped, the host restarted, its window closed mid-turn (server/interruptions). */
   interrupted?: Interrupted | null;
+  /** The other host it ran on (see WindowView.host): Resume runs it there. */
+  host?: SessionHost | null;
 };
 
 const HOME = homedir();

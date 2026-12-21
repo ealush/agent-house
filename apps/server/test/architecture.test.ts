@@ -115,6 +115,7 @@ const CORE = [
   'cliHelpers.ts',
   'supervision.ts',
   'hosts/protocol.ts',
+  'hosts/operations.ts',
   'fleet/mailbox.ts',
   'fleet/tasks.ts',
   'agentgate.ts',

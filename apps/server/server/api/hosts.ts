@@ -2,6 +2,7 @@
 // new one, renaming, draining, testing and revoking. Yours to do, never an agent's. A host
 // joins with its code at /api/auth/host/join (api/auth.ts), the one public step.
 import type { Auth } from '../auth.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { HostLinks } from '../hosts/hub.ts';
 import type { HostStore } from '../hosts/store.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
@@ -13,6 +14,7 @@ export type HostsRouteDeps = {
   auth: Auth;
   hosts: HostStore;
   hostLinks: HostLinks;
+  elsewhere: Elsewhere;
   /** Whether this ah is itself a host of another House. */
   joinedElsewhere: boolean;
 };
@@ -21,7 +23,7 @@ function yours(req: IncomingMessage) {
   if (actorUid(req)) throw new HttpError(403, 'only you may manage hosts, not a session', 'upward_control_denied');
 }
 
-export function hostsRoutes({ audit, auth, hosts, hostLinks, joinedElsewhere }: HostsRouteDeps): Route[] {
+export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, joinedElsewhere }: HostsRouteDeps): Route[] {
   const full = (id: string) => {
     const h = hosts.get(id)!;
     return { ...hostLinks.view(h), createdAt: h.createdAt, version: h.info?.version ?? null, features: h.info?.features ?? {}, agents: h.info?.agents ?? [], roots: h.info?.roots ?? [] };
@@ -62,6 +64,7 @@ export function hostsRoutes({ audit, auth, hosts, hostLinks, joinedElsewhere }: 
       // Now, not once it's written down: that can be slow, or fail.
       hostLinks.drop(m[1]);
       const h = await revoked;
+      elsewhere.letGo(h.id);
       audit(req, 'host.revoke', { host: h.id, name: h.name });
       hostLinks.changed();
       // Its credential is gone; what runs there wasn't, and can't be, stopped from here.

@@ -2,6 +2,7 @@
 // Pure: frames, their validation and the version they agree on. The sockets are hub.ts and
 // runner.ts. This is between two servers of ours; clients never see it, and API_VERSION has
 // nothing to do with it.
+import { parseWindow } from './window.ts';
 
 /** The runner protocol versions this build speaks. */
 export const RUNNER_PROTOCOL = { min: 1, max: 1 } as const;
@@ -40,8 +41,14 @@ export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generati
 export type Call = { t: 'call'; id: string; op: string; args: unknown };
 export type Result = { t: 'result'; id: string; status: number; body: unknown };
 
+/**
+ * Everything that runs there now, whole: a later one replaces it, so one that couldn't be sent
+ * is simply skipped. `epoch` is its tmux server: window numbers mean something only with it.
+ */
+export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[] };
+
 export type ToRunner = Welcome | Call;
-export type ToHub = Hello | Result;
+export type ToHub = Hello | Result | Inventory;
 
 /** The highest version both speak, or null. */
 export function negotiate(a: Range, b: Range): number | null {
@@ -75,6 +82,19 @@ export function parseResult(f: Record<string, unknown>): Result | null {
 /** A host's name as others see and type it (`--on <name>`). */
 export function hostLabel(v: unknown): string {
   return text(v, 64).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+const SESSION = /^[\w-]{1,40}$/;
+/** More than this runs on no one machine; a longer list is cut. */
+const WINDOWS_MAX = 500;
+
+/** A host's account of what it runs, checked as far as the hub relies on it; null when it isn't one. */
+export function parseInventory(f: Record<string, unknown> | null): Inventory | null {
+  if (!f || f.t !== 'state' || !Array.isArray(f.windows) || !Array.isArray(f.starting) || typeof f.epoch !== 'string') return null;
+  // One of each: clients know a session by its uid, and can't read a list that has it twice.
+  const seen = new Set<string>();
+  const windows = f.windows.slice(0, WINDOWS_MAX).map(parseWindow).filter((w) => w !== null).filter((w) => !seen.has(w.uid) && seen.add(w.uid));
+  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
 }
 
 /** The hello of a connecting host, every field checked and bounded; null when it isn't one. */

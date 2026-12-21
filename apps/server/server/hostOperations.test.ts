@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aliasOf, asked, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
+import { negotiate, parseHello, parseInventory } from './hosts/protocol.ts';
+import { within } from './hosts/execute.ts';
+import { fingerprint } from './hosts/launches.ts';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const args = (o: object) => ({ uid: 'abcd1234', parts: [], query: '', body: null, actor: null, mode: 'control', ...o });
+
+test('what can be asked of a session elsewhere is the list, and the rest is refused', () => {
+  const op = (m: string, r: string) => { const a = asked(m, r); return a.kind === 'op' ? a.op.name : a.kind; };
+  assert.equal(op('POST', 'answer'), 'answer');
+  assert.equal(op('GET', 'feed/stream'), 'feed.stream');
+  assert.equal(op('POST', 'queue/q1/send-now'), 'queue.send-now');
+  for (const [m, r] of [['POST', 'pin'], ['PUT', 'space'], ['PUT', 'draft'], ['POST', 'send'], ['DELETE', '']]) assert.equal(op(m, r), 'hub', r);
+  for (const [m, r] of [['POST', 'fork'], ['POST', 'branches'], ['GET', 'answer'], ['GET', 'feed/../../env'], ['POST', 'exec'], ['GET', '']]) assert.equal(op(m, r), 'unsupported', `${m} ${r}`);
+  assert.deepEqual(windowRoute('DELETE', ''), { method: 'POST', rest: 'terminate' });
+});
+
+test('a name becomes the host’s own route for that session, and nothing else', () => {
+  for (const o of OPERATIONS) {
+    const parts = o.name.startsWith('queue.') ? ['q-1'] : [];
+    const r = routeOf(o.name, { uid: 'abcd1234', parts, query: '' })!;
+    assert.ok(r && r.method === o.method && r.path.includes('/abcd1234'), o.name);
+  }
+  assert.deepEqual(routeOf('queue.clear', { uid: 'u', parts: [''], query: '' }), { method: 'DELETE', path: '/api/sessions/u/queue' });
+  assert.equal(routeOf('../../env', { uid: 'u', parts: [], query: '' }), null);
+  assert.equal(routeOf('queue.move', { uid: 'u', parts: [], query: '' }), null);
+  assert.ok(opArgs(args({})));
+  for (const bad of [{ uid: '../x' }, { uid: 1 }, { parts: ['../env'] }, { parts: 'x' }, { body: {} }, { actor: 'a b' }, { mode: 'root' }, { query: null }]) assert.equal(opArgs(args(bad)), null, JSON.stringify(bad));
+});
+
+test('a window elsewhere has a number tmux never gives', () => {
+  assert.ok(isAlias(aliasOf(1)) && isAlias(aliasOf(5_000_000)));
+  for (const id of ['@0', '@3', '@999999999', '@1000000000x', '1000000001', '@00000000001']) assert.ok(!isAlias(id), id);
+});
+
+test('what the other side says is checked: versions, a hello, what it runs', () => {
+  assert.equal(negotiate({ min: 1, max: 3 }, { min: 2, max: 5 }), 3);
+  assert.equal(negotiate({ min: 1, max: 1 }, { min: 2, max: 5 }), null);
+  assert.equal(parseHello({ t: 'hello', protocol: { min: 1, max: 1 } }), null);
+  assert.equal(parseHello({ t: 'hello', protocol: { min: 1, max: 1 }, info: { name: 'My  Mac!\n', os: 'darwin', agents: [{ id: 'x', available: 1 }, 'y'], roots: ['~/a', 4] } })!.info.name, 'My-Mac');
+  const w = { uid: 'abcd1234', id: '@3', title: 't', name: 'n', status: 'idle', cwd: '~', project: 'p', session: 's', command: 'c', createdAt: 1, activity: 1 };
+  const said = parseInventory({ t: 'state', epoch: 'e', windows: [w, { ...w, uid: '../x' }, { ...w, id: '@3; kill-server' }, { ...w, title: undefined }, null], starting: ['u1', 7] })!;
+  assert.deepEqual([said.windows.length, said.starting], [1, ['u1']]);
+});
+
+test('a session starts inside the folders given, links followed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-roots-'));
+  try {
+    const root = join(dir, 'root');
+    mkdirSync(join(root, 'in'), { recursive: true });
+    mkdirSync(join(dir, 'root-beside'));
+    symlinkSync(dir, join(root, 'out'));
+    symlinkSync(root, join(dir, 'alias'));
+    for (const p of [root, join(root, 'in'), join(root, 'in', 'not-yet', 'made'), join(dir, 'alias', 'in')]) assert.ok(await within(p, [root]), p);
+    for (const p of [dir, join(dir, 'root-beside'), join(root, '..'), join(root, 'out'), join(root, 'out', 'new'), '/']) assert.ok(!(await within(p, [root])), p);
+    assert.ok(!(await within(root, [])));
+    // Up from a link is up from where it goes, for a session started at the path as typed.
+    const far = join(dir, 'far', 'deep');
+    mkdirSync(far, { recursive: true });
+    symlinkSync(far, join(root, 'link'));
+    symlinkSync(join(root, 'in'), join(root, 'near'));
+    for (const p of [`${root}/link/..`, `${root}/link/../new`, `${root}/new/../link/..`, `${dir}/alias/link/..`]) assert.ok(!(await within(p, [root])), p);
+    for (const p of [`${root}/near/..`, `${root}/in/../in`, `${root}/in/`]) assert.ok(await within(p, [root]), p);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the same request is the same whatever order its fields came in', () => {
+  assert.equal(fingerprint({ a: 1, b: { c: 2, d: 3 }, requestId: 'x' }), fingerprint({ b: { d: 3, c: 2 }, a: 1, requestId: 'y' }));
+  assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
+});

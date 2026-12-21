@@ -7,6 +7,7 @@ import { connect, createServer, type Socket } from 'node:net';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { WebSocket } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
@@ -14,11 +15,11 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; mend: () => void; close: () => Promise<void> };
 
 /** A fixed address for a hub whose port changes as it restarts. */
 export async function relay(target: number): Promise<Relay> {
-  let state: 'open' | 'cut' | 'frozen' = 'open';
+  let state: 'open' | 'cut' | 'frozen' | 'muted' = 'open';
   const pairs = new Set<[Socket, Socket]>();
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
@@ -31,6 +32,7 @@ export async function relay(target: number): Promise<Relay> {
       from.pipe(to);
     }
     if (state === 'frozen') for (const s of pair) s.pause();
+    if (state === 'muted') a.pause();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
@@ -44,9 +46,13 @@ export async function relay(target: number): Promise<Relay> {
       state = 'frozen';
       for (const pair of pairs) for (const s of pair) s.pause();
     },
+    mute: () => {
+      state = 'muted';
+      for (const [a] of pairs) a.pause();
+    },
     mend: () => {
       // What was held while frozen is dropped with its connection, as a network does.
-      if (state === 'frozen') for (const [a, b] of pairs) (a.destroy(), b.destroy());
+      if (state === 'frozen' || state === 'muted') for (const [a, b] of pairs) (a.destroy(), b.destroy());
       state = 'open';
     },
     close: () =>
@@ -60,7 +66,8 @@ export async function relay(target: number): Promise<Relay> {
 export type House = { hub: Ah; far: Ah; wire: Relay; farId: string; project: string; farProject: string; farBin: string; restartHub: () => Promise<Ah>; restartFar: () => Promise<Ah>; close: () => Promise<void> };
 
 /** Fast enough that a test sees a host go, slow enough that a busy machine isn't called away. */
-export const PING_MS = 400;
+/** A heartbeat quick enough to test losing a host; a process starved for two of them counts as lost. */
+export const QUICK_PING_MS = 1000;
 
 const withEnv = async <T>(env: Record<string, string>, fn: () => Promise<T>): Promise<T> => {
   const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
@@ -80,6 +87,14 @@ export function joinCli(dir: string, args: string[]) {
   return run(process.execPath, [CLI, 'join', ...args], { env }).then((r) => ({ ok: true, out: r.stdout + r.stderr }), (e) => ({ ok: false, out: `${e.stdout}${e.stderr}` }));
 }
 
+/** `ah`, as you run it on that machine: its words, or a line for a shell. */
+export function ahCli(ah: Ah, words: string[] | string) {
+  const env: NodeJS.ProcessEnv = { ...ah.env, AH_PORT: String(ah.port) };
+  for (const k of Object.keys(env)) if (/^(AH_SESSION|AH_SPACE|AH_ROLE|AH_MANAGED|TMUX)/.test(k)) delete env[k];
+  const asked = typeof words === 'string' ? run('sh', ['-c', `ah() { '${process.execPath}' '${CLI}' "$@"; }\n${words}`], { env }) : run(process.execPath, [CLI, ...words], { env });
+  return asked.then((r) => ({ code: 0, out: r.stdout, err: r.stderr }), (e) => ({ code: e.code as number, out: String(e.stdout), err: String(e.stderr) }));
+}
+
 export async function pairCode(hub: Ah): Promise<string> {
   const r = await http(hub, 'POST', '/api/hosts/pair', { token: hub.localToken() });
   if (r.status !== 200) throw new Error(`pair: ${r.status} ${r.body}`);
@@ -89,11 +104,16 @@ export async function pairCode(hub: Ah): Promise<string> {
 export const executionHosts = async (hub: Ah): Promise<any[]> => (await http(hub, 'GET', '/api/state', { token: hub.localToken() })).json().executionHosts ?? [];
 export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(hub)).find((h) => h.name === name);
 
-export async function startHouse(config: Record<string, unknown> = {}): Promise<House> {
+/**
+ * `pingMs`: only where a test freezes a host or its link. Otherwise the real heartbeat, which a busy machine doesn't miss.
+ * `farTmux: false`: the far host has no tmux server until a session starts there, nor after its last one, as a real machine.
+ * `auth`: the hub's clients sign in.
+ */
+export async function startHouse({ agents = [], pingMs, farTmux, auth = false }: { agents?: unknown[]; pingMs?: number; farTmux?: boolean; auth?: boolean } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
-  const common = { auth: { mode: 'off' }, idleAfter: 1, ...config };
-  const start = (d: { dir: string; bin: string }) => withEnv({ AH_HOST_PING_MS: String(PING_MS) }, () => startAh({ ...common, presets: fakePresets(d.bin) }, d.dir));
+  const common = { idleAfter: 1 };
+  const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...fakePresets(d.bin), ...agents] }, d.dir, d === b ? { tmux: farTmux } : {}));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
   const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);
@@ -123,4 +143,21 @@ export async function startHouse(config: Record<string, unknown> = {}): Promise<
       await house.wire.close();
     },
   });
+}
+
+export const state = async (ah: Ah) => (await http(ah, 'GET', '/api/state')).json();
+/** What ah started there: not the window each test's tmux server begins with. */
+export const started = async (ah: Ah) => (await state(ah)).windows.filter((w: any) => w.session !== '_harness' && !w.host);
+export const windowOf = async (ah: Ah, uid: string) => (await state(ah)).windows.find((w: any) => w.uid === uid);
+
+/** A terminal as a client has one: what it was sent, and what it can do. */
+export function terminal(ah: Ah, id: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+  let out = '';
+  let code: number | null = null;
+  ws.on('error', () => {});
+  ws.on('message', (d, binary) => binary && (out += d.toString()));
+  ws.on('close', (c) => (code = c));
+  const send = (m: unknown) => ws.send(JSON.stringify(m));
+  return { ws, out: () => out, closed: () => code, type: (d: string) => send({ t: 'i', d }), resize: (c: number, r: number) => send({ t: 'r', c, r }) };
 }

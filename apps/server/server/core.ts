@@ -19,7 +19,7 @@ import { SubagentService, type Root as SubagentRoot } from './subagents/service.
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
 import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, projectOf, promptUp, type WindowView, type HistoryItem } from './sessions.ts';
-import { Registry, uidOfRef, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
+import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
 import { claudeTranscriptOf, discover } from './discovery.ts';
@@ -41,6 +41,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { decision } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
@@ -128,6 +129,8 @@ export type CoreViews = {
   fleet?: () => { revision: number } | null;
   /** Undefined: there has only been this one. */
   executionHosts?: () => HostView[] | null | undefined;
+  /** Sessions on this House's other hosts (server/hosts/elsewhere.ts). Only what's published has them: `current()` is this machine. */
+  elsewhere?: () => { windows: WindowView[]; history: HistoryItem[] };
   /** Which of History's conversations to show this pass: a removed Space's are hidden (server/spaces). */
   historyFilter: (live: Array<{ space?: string | null; createdAt: number }>) => (h: HistoryItem) => boolean;
   /**
@@ -184,6 +187,8 @@ export type CoreConnections = {
   /** Actual listening loopback port (when started on an ephemeral/override port). */
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
+  /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
+  sayElsewhere?: (uid: string, m: { text: string; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate' }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -337,6 +342,7 @@ export class Core {
   private onRekey: ((oldUid: string, newUid: string) => Promise<void> | void) | null = null;
   private prepareSpaceContext: CoreConnections['prepareSpaceContext'] | null = null;
   private portFn: (() => number) | null = null;
+  private sayElsewhere: CoreConnections['sayElsewhere'] | null = null;
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
@@ -361,6 +367,7 @@ export class Core {
     this.onRekey = c.onRekey ?? null;
     this.prepareSpaceContext = c.prepareSpaceContext ?? null;
     this.portFn = c.port ?? null;
+    this.sayElsewhere = c.sayElsewhere ?? null;
     this.onChiefActive = c.onChiefActive ?? null;
     this.onChiefInactive = c.onChiefInactive ?? null;
     this.registry.onEnd = c.ended;
@@ -451,7 +458,7 @@ export class Core {
         if (!w || !this.placeMessages(w)) return;
         // Working from the same word that says it went in, or the box would wait for a turn the row doesn't show.
         this.holdBusy(w);
-        this.stream.publish(this.state!);
+        this.republish();
       },
     });
     try {
@@ -478,6 +485,35 @@ export class Core {
   /** Current state, recomputed if nothing has been computed yet. */
   async current(): Promise<State> {
     return this.state ?? this.tick();
+  }
+
+  /** The state clients get: this machine's, and the sessions on this House's other hosts. */
+  async published(): Promise<State> {
+    return this.everywhere(this.withHosts(await this.current()));
+  }
+
+  /** The hosts as they are now, not as of the last pass. */
+  private withHosts(state: State): State {
+    const executionHosts = this.views.executionHosts?.();
+    return executionHosts === undefined ? state : { ...state, executionHosts };
+  }
+
+  private everywhere(state: State): State {
+    const there = this.views.elsewhere?.();
+    if (!there || (!there.windows.length && !there.history.length)) return state;
+    const history = there.history.length ? [...state.history, ...there.history].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at).slice(0, 150) : state.history;
+    return { ...state, windows: [...state.windows, ...there.windows], history };
+  }
+
+  /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
+  republish(): void {
+    if (!this.state) return;
+    this.stream.publish(this.everywhere(this.withHosts(this.state)));
+  }
+
+  /** A running session on any host, as clients see it. */
+  async windowAnywhere(uid: string): Promise<WindowView | undefined> {
+    return (await this.published()).windows.find((w) => w.uid === uid);
   }
 
   /** `fn(full, patch)`: the whole state once at subscribe (patch null), then each change as a patch of changed fields. */
@@ -597,7 +633,7 @@ export class Core {
       }
       this.busyBefore = new Set(windows.filter((w) => w.status === 'busy').map((w) => w.uid));
       this.waitingBefore = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
-      this.push.observe(windows, (id) => this.config.presets.find((p) => p.id === id)?.name ?? id, this.config.queue?.maxWait ?? 0);
+      this.push.observe([...windows, ...(this.views.elsewhere?.().windows ?? [])], (id) => this.config.presets.find((p) => p.id === id)?.name ?? id, this.config.queue?.maxWait ?? 0);
       for (const w of windows) if (w.agent) w.recovery = this.views.recoveryOf(w);
       for (const w of windows) {
         const space = this.placeSpace(chosenSpace(this.registry.get(w.uid)?.meta), w.projectPath);
@@ -648,7 +684,7 @@ export class Core {
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
-      this.stream.publish(state);
+      this.stream.publish(this.everywhere(state));
       for (const fn of this.afterTick) {
         try {
           void Promise.resolve(fn(state)).catch((err) => console.error('after-tick hook failed:', err));
@@ -730,6 +766,11 @@ export class Core {
     const p = this.config.presets.find((p) => p.id === id);
     if (!p) throw new CoreError(400, `unknown harness: ${id}`);
     return p;
+  }
+
+  /** Whether `ref` (`harness:conversation:agent`) is a subagent whose transcript is on this machine. */
+  async hasSubagent(ref: string): Promise<boolean> {
+    return !!(await this.subagents.source(ref));
   }
 
   /**
@@ -921,6 +962,7 @@ export class Core {
     // A Claude subagent runs inside its parent's process: there is nothing of its own to start.
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
     const rec = this.registry.get(ref);
+    this.here(rec);
     const key = rec?.harnessId ? `${rec.harness}:${rec.harnessId}` : ref;
     const pending = this.resuming.get(key);
     if (pending) return pending;
@@ -931,6 +973,14 @@ export class Core {
     } finally {
       if (this.resuming.get(key) === task) this.resuming.delete(key);
     }
+  }
+
+  /**
+   * Refuses a session on another host: its folder, window and conversation aren't here, and
+   * started here it would be a second one. (Requests about one go to its host before this.)
+   */
+  private here(rec: SessionRecord | undefined): void {
+    if (rec && !this.registry.isLocal(rec)) throw new CoreError(501, "that can't be done yet for a session on another host", 'unsupported_on_host');
   }
 
   private async resumeOnce(ref: string, stillWanted?: () => void, inPlace = false): Promise<{ uid: string; windowId: string; resumed: boolean }> {
@@ -1095,6 +1145,7 @@ export class Core {
 
   /** What the fork dialog needs to know before anything is created. */
   async forkInfo(ref: string): Promise<ForkInfo> {
+    this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const reason = forkUnavailableReason(parent.harness, parent.harnessId, !!this.config.presets.find((p) => p.id === parent.harness)?.fork);
     const head = await headInfo(expandHome(parent.cwd)).catch(() => null);
@@ -1131,6 +1182,7 @@ export class Core {
    * the worktree and the launch roll back as one if anything fails midway.
    */
   async fork(ref: string, o: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string } = {}): Promise<ForkResult> {
+    this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const native = !!this.config.presets.find((p) => p.id === parent.harness)?.fork;
     const reason = forkUnavailableReason(parent.harness, parent.harnessId, native);
@@ -1314,15 +1366,15 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub, which already said who it's from. */ signed?: boolean } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
-    const resolvedTarget = uidOfRef(this.registry.everywhere(), ref) ?? ref;
+    const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
     if (controlMode === 'upward_communicate') {
       if (!enter) {
         throw new CoreError(403, 'unidirectional control: cannot type raw keystrokes (enter=false) into a supervisor session; use a normal message or `ah mail send`', 'upward_control_denied');
       }
-      const liveNow = (await this.current()).windows.find((w) => w.uid === resolvedTarget);
+      const liveNow = await this.windowAnywhere(resolvedTarget);
       if (!liveNow) {
         throw new CoreError(403, 'unidirectional control: a child session cannot resume a stopped supervisor; leave a message with `ah mail send`', 'upward_control_denied');
       }
@@ -1334,6 +1386,11 @@ export class Core {
     // resume, no picker row, not remembered twice) — wherever the conversation is now.
     const again = o.id ? this.namedAgain(ref, o.id) : null;
     if (again) return again;
+    const there = this.registry.get(resolvedTarget);
+    if (there && !this.registry.isLocal(there)) {
+      if (launchChange || !this.sayElsewhere) this.here(there);
+      return this.sendElsewhere(there, text, enter, controlMode, o);
+    }
     const target = await this.resume(ref);
     const state = target.resumed ? await this.tick() : await this.current();
     // A message that is just one of the picker's keys ("2", "y") picks that row, as
@@ -1352,7 +1409,7 @@ export class Core {
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
     const toAgent = !!shown?.agent || this.launchedAgent(target.uid);
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
-    const from = toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
+    const from = toAgent && enter && !o.signed ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
     if (o.remember !== false && !from) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
     if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
@@ -1462,9 +1519,10 @@ export class Core {
    * A queued one on a stopped record is left to the send, whose resume delivers it.
    */
   private namedAgain(ref: string, id: string): SendResult | null {
-    const known = uidOfRef(this.registry.everywhere(), ref);
+    const known = this.registry.uidOf(ref);
     const rec = known ? this.registry.get(known) : undefined;
-    if (!rec) return null;
+    // One elsewhere keeps its own account of what went in.
+    if (!rec || !this.registry.isLocal(rec)) return null;
     const records = rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
     const answer = (r: SessionRecord, outcome: SendResult['outcome']): SendResult => {
       const queued = this.queues.items(r.id);
@@ -1608,6 +1666,18 @@ export class Core {
   }
 
   /** `sender`, with what this host knows of its session; null when it names none. */
+  /**
+   * A message for a session on another host: who it's from is said here, where that's known, and
+   * its host types it, queues it or answers the picker with it, as it would one of its own.
+   */
+  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender }): Promise<SendResult> {
+    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.current()) : null;
+    // No `ah` commands for reading or answering the sender: from there they don't reach it (HSE-4).
+    const out = await this.sayElsewhere!(rec.id, { text: from ? wrapMessage(from, text) : text, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode });
+    if (o.remember !== false && !from) this.remember(text);
+    return out;
+  }
+
   private senderOf(sender: Sender | null | undefined, state: State): MessageFrom | null {
     if (!sender?.session) return null;
     const live = state.windows.find((w) => w.uid === sender.session);
@@ -1713,11 +1783,11 @@ export class Core {
     );
     if (!owners.size) return;
     const sessions = [
-      ...windows.filter((w) => w.agent).map((w) => ({ uid: w.uid, space: w.space ?? null })),
+      ...[...windows, ...(this.views.elsewhere?.().windows ?? [])].filter((w) => w.agent).map((w) => ({ uid: w.uid, space: w.space ?? null })),
       ...this.registry
-        .all()
+        .everywhere()
         .filter((r) => r.lifecycle === 'ended' && r.harness !== 'shell')
-        .map((r) => ({ uid: r.id, space: placeDir(chosenSpace(r.meta), r.cwd) })),
+        .map((r) => ({ uid: r.id, space: this.registry.isLocal(r) ? placeDir(chosenSpace(r.meta), r.cwd) : chosenSpace(r.meta) || null })),
     ];
     const live = (uid: string) => {
       const lifecycle = this.registry.get(uid)?.lifecycle;
@@ -1734,7 +1804,7 @@ export class Core {
   }
 
   /** The Chief a session starting in `space` belongs to (claimForChiefs), from the last pass's windows. */
-  private chiefOwning(space: string | null): string | null {
+  chiefOwning(space: string | null): string | null {
     if (!space) return null;
     const chiefs = (this.state?.windows ?? []).filter((w) => w.supervision?.role === 'chief');
     return spaceOwners(chiefs.map((w) => ({ uid: w.uid, space: w.supervision?.space ?? w.space ?? null, createdAt: w.createdAt }))).get(space) ?? null;
@@ -1752,10 +1822,12 @@ export class Core {
 
   /** Which Space a session is in (docs/spec/17-spaces.md): the one it was put in, else its project's, else none. */
   spaceOf(ref: string): string | null {
-    const uid = uidOfRef(this.registry.everywhere(), ref) ?? ref;
+    const uid = this.registry.uidOf(ref) ?? ref;
     const rec = this.registry.get(uid);
     const chosen = chosenSpace(rec?.meta);
     if (chosen !== undefined) return chosen;
+    // Its folder is another machine's: it says nothing about the projects here.
+    if (rec && !this.registry.isLocal(rec)) return null;
     const live = this.state?.windows.find((w) => w.uid === uid);
     if (live) return live.space ?? null;
     return rec?.cwd ? this.spaceOfDir(rec.cwd) : null;
@@ -1768,6 +1840,8 @@ export class Core {
   verifyActorToken(actor: string | null, token: string | null): void {
     if (!actor) return;
     const rec = this.registry.get(actor);
+    // A session elsewhere has its secret there: here, anyone could say its name.
+    if (rec && !this.registry.isLocal(rec)) throw new CoreError(403, `session ${actor} runs on another host and can't act here`, 'invalid_session_token');
     const expected = typeof rec?.meta['ah.sessionToken'] === 'string' ? (rec.meta['ah.sessionToken'] as string) : null;
     if (!expected) return;
     if (!token) throw new CoreError(403, `session ${actor} identity requires X-AH-Session-Token`, 'invalid_session_token');
@@ -1783,13 +1857,18 @@ export class Core {
    * when `actorUid` is set. Returns `'upward_communicate'` when a child sends upward.
    */
   assertControl(actorUid: string | null | undefined, targetRef: string, action: ControlAction): 'control' | 'upward_communicate' {
-    const targetUid = uidOfRef(this.registry.everywhere(), targetRef) ?? targetRef;
-    const targetSpace = this.spaceOf(targetUid);
+    const targetUid = this.registry.uidOf(targetRef) ?? targetRef;
+    const hub = decision.getStore();
+    if (actorUid && hub?.mode === 'upward_communicate') {
+      if (action !== 'send') throw new CoreError(403, `session ${actorUid} may only message ${targetUid}`, 'upward_control_denied');
+      return 'upward_communicate';
+    }
     const verdict = checkSessionControl({
       actorUid,
       targetUid,
-      graph: this.supervisionGraph(),
-      targetSpace,
+      // The hub decided it may: here it counts as the session's supervisor, with what even one can't do.
+      graph: actorUid && hub ? new Map<string, Supervision>([[actorUid, { role: 'chief' }], [targetUid, { managedBy: actorUid }]]) : this.supervisionGraph(),
+      targetSpace: hub ? null : this.spaceOf(targetUid),
       action,
     });
     if (!verdict.ok) throw new CoreError(403, verdict.message, verdict.code);
@@ -1843,6 +1922,7 @@ export class Core {
     if (!check.ok) throw new CoreError(check.status, check.message, check.code);
     const current = supervisionOf(rec.meta as Record<string, unknown>);
     const next = mergeSupervision(current, patch, uid, graph);
+    if (next?.role === 'chief' && !this.registry.isLocal(rec)) throw new CoreError(501, "a Chief of Staff can't run on another host yet", 'unsupported_on_host');
     this.registry.setMeta(uid, 'ah.supervision', next ?? undefined);
     if (next?.role === 'chief' && (current?.role !== 'chief' || current?.space !== next.space)) {
       void Promise.resolve(this.onChiefActive?.({ uid, space: next.space ?? this.spaceOf(uid) })).catch(() => {});

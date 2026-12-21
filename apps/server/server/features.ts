@@ -54,6 +54,13 @@ export const FEATURES: Record<string, number> = {
   interruptions: 2,
   /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. */
   resumeInPlace: 1,
+  /**
+   * Sessions on other hosts of this House (docs/spec/20-one-house.md): POST /api/windows takes
+   * `placement: { hostId }` and `requestId`; a session with `host` runs there, and is messaged,
+   * answered, stopped and opened by its uid like any other (what isn't there yet answers 501
+   * `unsupported_on_host`). `executionHosts` in the state, once there is more than one.
+   */
+  multiHostExecution: 1,
   /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
   relaunchInterrupt: 1,
   /**

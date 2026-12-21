@@ -96,7 +96,7 @@ test('revoking a host ends its connection even when that can’t be written down
   ws.once('open', () => ws.send(JSON.stringify(hello())));
   try {
     await until(() => links.online(host.id), 'connected');
-    const del = hostsRoutes({ audit: () => {}, hosts: store, hostLinks: links } as unknown as Parameters<typeof hostsRoutes>[0]).find((r) => r.method === 'DELETE')!;
+    const del = hostsRoutes({ audit: () => {}, hosts: store, hostLinks: links, elsewhere: { letGo: () => {} } } as unknown as Parameters<typeof hostsRoutes>[0]).find((r) => r.method === 'DELETE')!;
     let status = 0;
     const res = { setHeader() {}, writeHead(s: number) { status = s; return this; }, end() {} };
     const revoke = () => del.run({ req: { headers: {} }, res, m: [null, host.id] } as unknown as Parameters<typeof del.run>[0]);
@@ -131,7 +131,12 @@ test('hosts that join, or are renamed, at the same moment each have a name of th
   assert.deepEqual(said.map((s) => s.status), ['fulfilled', 'rejected']);
   assert.equal((said[1] as PromiseRejectedResult).reason.code, 'host_name_taken');
   assert.equal((await store.rename(joined[0].host.id, 'Desk')).name, 'Desk', 'its own name isn’t taken');
-  const names = ['Desk', 'Mac-2', 'mac-3'];
+  // One that joins again while another takes the name it had.
+  await store.revoke(joined[2].host.id);
+  const was = { hostId: joined[2].host.id, token: joined[2].token };
+  const again = await Promise.all([store.enroll({ name: 'mac', os: 'darwin', was }), store.enroll({ name: 'mac', os: 'darwin' })]);
+  assert.equal(again[0].host.id, was.hostId);
+  const names = ['Desk', 'Mac-2', 'mac', 'mac-3'];
   assert.deepEqual(store.list().map((h) => h.name).sort(), names);
   assert.deepEqual((await getDb(path).host.findMany()).map((h) => h.name).sort(), names, 'as written down');
 });
@@ -221,7 +226,7 @@ test('a call or an answer too large for a frame is refused, and the connection g
 });
 
 const runs = (port: number, ops = {}) => {
-  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => hello().info, ops } as unknown as ConstructorParameters<typeof Runner>[0]);
+  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => hello().info, connected: () => {}, ops } as unknown as ConstructorParameters<typeof Runner>[0]);
   runner.start();
   return runner;
 };

@@ -13,7 +13,7 @@ the one ah it joined, its **hub**, and never shows up as a peer.
 |---|---|---|
 | HSE-1 Host identity | every session knows its host by a stable id | built |
 | HSE-2 Joining | pairing, the runner's connection, the host list | built |
-| HSE-3 Run on | explicit placement; open, answer, stop a session there | not built |
+| HSE-3 Run on | explicit placement; open, answer, stop a session there | built |
 | HSE-4 Coordination | CLI and MCP on the joined host reach the hub; mail, tasks and Chiefs across hosts | not built |
 | HSE-5 Automatic placement | capabilities, project mappings, pinned commits | not built |
 | HSE-6 Artifacts and Space context | uploads to the hub, context on the runner, history while a host is away | not built |
@@ -59,6 +59,8 @@ and is described as that.
 
 ## HSE-3 Run on
 
+- Joining the same hub again, with a new code, is the same host: the machine shows the credential
+  it had, which no longer lets it in but says which it is, and what still runs there is back.
 - `POST /api/windows` takes `placement: { hostId }` and `requestId`; the CLI takes
   `ah new … --on <host>`. A named host is a hard constraint: unavailable, draining or unknown
   is an error, never another host. A constraint ah doesn't support yet (`requires`, `source`)
@@ -68,6 +70,9 @@ and is described as that.
   answers with the first result. When the answer is lost, the launch is **uncertain**
   (`launch_uncertain`): the hub settles it from the runner's record once it's back, and never
   starts it again or elsewhere.
+- `ah new` and `session_spawn` name every start. One whose answer was lost says its id, and how to
+  ask again under it (`--request-id`, `requestId`): that says what became of it, and neither the
+  session nor its first message comes twice.
 - The runner starts sessions only inside the folders given at `ah join --root`.
 - Afterwards the uid is enough. Messages, answers, pickers, questions, Stop, model and mode,
   rename, end, resume, the queue, the conversation, the screen, changes and the terminal go to
@@ -80,6 +85,15 @@ and is described as that.
 - Terminals and feeds each have a connection of their own, open while someone looks, with
   backpressure from the viewer to the runner. They can't hold up the control connection.
 - Keystrokes are never replayed. A message keeps its id, so a retry isn't typed twice.
+- The hub trusts a host with that host's sessions and nothing else. What it says it runs is
+  checked and bounded, its answers are never served as a page of the hub, and what it calls a
+  conversation never stands for one here: a session elsewhere is named by its uid.
+- A session on a joined host can't make that ah act, on itself or on others: who may do what is
+  the hub's to say, and it can't ask the hub yet (HSE-4). It gets `unsupported_on_host`.
+- Not yet, for a session elsewhere: fork, relaunch, snapshots and rollback, the companion
+  terminal, side chat, forwarding, recovery, switching branches, pictures attached to a message
+  and links to its files (both are paths on one machine), and a Chief of Staff there. Asked for,
+  they say `unsupported_on_host`, except pictures and file links, which are HSE-6.
 
 ## What doesn't change
 

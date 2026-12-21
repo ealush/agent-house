@@ -203,6 +203,16 @@ export class Push {
     this.apns?.follow(windows, askLine);
   }
 
+  private heldSeen = new Map<string, { since: number; at: number }>();
+
+  /** When a queue that says it's held since then, by its own host's clock, was first seen so here. */
+  private heldHere(uid: string, since: number, now: number): number {
+    const seen = this.heldSeen.get(uid);
+    if (seen?.since === since) return seen.at;
+    this.heldSeen.set(uid, { since, at: now });
+    return now;
+  }
+
   /**
    * Messages queued for a session that has held them longer than `maxWait` seconds: said once
    * for each time one sticks (its oldest message), never for a session whose question or screen
@@ -214,13 +224,16 @@ export class Push {
       const held = w.queueHeld;
       if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
         this.queueAlerted.delete(w.uid);
+        this.heldSeen.delete(w.uid);
         continue;
       }
-      if (now - held.since < (held.reason === 'working' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
+      // By this machine's clock: another host's may be minutes off.
+      const since = w.host ? this.heldHere(w.uid, held.since, now) : held.since;
+      if (now - since < (held.reason === 'working' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
       this.queueAlerted.set(w.uid, held.since);
       // Learnt, not told, on the first pass: restarting ah must not replay alerts.
       if (!this.primed) continue;
-      const waited = Math.round((now - held.since) / 60);
+      const waited = Math.round((now - since) / 60);
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
         title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${w.title || w.name}`,
@@ -230,6 +243,7 @@ export class Push {
       });
     }
     for (const uid of this.queueAlerted.keys()) if (!windows.some((w) => w.uid === uid)) this.queueAlerted.delete(uid);
+    for (const uid of this.heldSeen.keys()) if (!windows.some((w) => w.uid === uid)) this.heldSeen.delete(uid);
   }
 
   /** A needs-you alert that isn't a session's status (stack review, forwarded prompt): goes where "needs you" goes. */

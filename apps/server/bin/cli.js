@@ -13,12 +13,15 @@ import { readableConversation } from '../server/portable/readable.ts';
 import {
   applyStateDelta,
   diffFleet,
+  firstMessageId,
   formatAsk,
   formatDuration,
   formatFeedEntries,
+  isUncertain,
   parseDuration,
   parseSseChunk,
   resolvePickerChoice,
+  shellLine,
 } from '../server/cliHelpers.ts';
 
 const STATE = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
@@ -50,8 +53,8 @@ export const HELP = `usage: ah <command>
   whoami [--json]                             this session's id and state (when run inside an ah session)
   harnesses [--json]                          configured harnesses, permission modes, models & capabilities
   history [--json]                            ended and saved conversations
-  new <harness> [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
-      [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--json]
+  new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
+      [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
   attach <target>                             open a session in this terminal
   send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write)
@@ -180,7 +183,7 @@ function apiPath(path) {
   return targetHost ? `/h/${encodeURIComponent(targetHost)}${path}` : path;
 }
 
-async function call(method, path, body, { throwOnError = false } = {}) {
+async function call(method, path, body, { throwOnError = false, lost = false } = {}) {
   let res;
   const selfUid = currentSessionUid();
   const selfToken = currentSessionToken();
@@ -195,7 +198,9 @@ async function call(method, path, body, { throwOnError = false } = {}) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
+  } catch (err) {
+    // It went out, and no answer came back: whether it was done isn't known.
+    if (lost && err.cause?.code !== 'ECONNREFUSED') throw Object.assign(new Error('ah stopped before it answered'), { code: 'answer_lost' });
     fail(`ah isn't running on ${BASE} (start it with \`systemctl --user start ah\` or \`pnpm start\`)`);
   }
   const text = await res.text();
@@ -221,6 +226,27 @@ async function call(method, path, body, { throwOnError = false } = {}) {
 function fail(msg) {
   console.error(`ah: ${msg}`);
   process.exit(1);
+}
+
+/** The id a start goes by: yours (`--request-id`, to ask again for one whose answer was lost), or a new one. */
+function requestIdOf(args) {
+  const given = args.includes('--request-id');
+  const id = opt(args, '--request-id', undefined);
+  return given ? id || fail('--request-id needs the id that was given') : randomUUID();
+}
+
+/** Starts a session under `body.requestId`. Its answer lost, says how to ask again: `again`, the same command with that id. */
+function startSession(body, again) {
+  return call('POST', '/api/windows', body, { throwOnError: true, lost: true }).catch((err) =>
+    fail(isUncertain(err.code) ? `${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}` : err.message),
+  );
+}
+
+/** A started session's first message, under an id of its start's (`what` it is), so it isn't said twice either. */
+function sayFirst(uid, requestId, what, text, again) {
+  return call('POST', `/api/sessions/${encodeURIComponent(uid)}/send`, { text, enter: true, id: firstMessageId(requestId, what) }, { throwOnError: true, lost: true }).catch((err) =>
+    fail(`${uid} started, but its first message may not have reached it: ${err.message}\nThis sends it if it didn't, and never starts a second one:\n  ${again}`),
+  );
 }
 
 function opt(args, name, fallback) {
@@ -706,6 +732,8 @@ export async function run(cmd, args) {
       return;
     }
     case 'new': {
+      const requestId = requestIdOf(args);
+      const asked = [...args];
       const json = flag(args, '--json');
       const harness = args.shift() ?? 'shell';
       const wantWt = flag(args, '--worktree');
@@ -730,9 +758,22 @@ export async function run(cmd, args) {
           ...(tags.length ? { tags } : {}),
         };
       }
+      // Another host of this House (`ah hosts`): its folder, so nothing here is assumed of it.
+      const on = opt(args, '--on', undefined);
+      const cwdAsked = opt(args, '--cwd', undefined);
+      let placed;
+      if (on) {
+        const { hosts } = await call('GET', '/api/hosts');
+        const h = hosts.find((x) => x.id === on) ?? hosts.find((x) => x.name.toLowerCase() === on.toLowerCase()) ?? fail(`no host called ${on} (${hosts.map((x) => x.name).join(', ')})`);
+        if (h.kind !== 'local') placed = h;
+      }
+      if (placed && !cwdAsked) fail(`--on ${placed.name} needs --cwd: a folder on that host (${placed.roots.join(', ')})`);
       const body = {
         preset: harness,
-        cwd: resolve(opt(args, '--cwd', process.cwd())),
+        cwd: placed ? cwdAsked : resolve(cwdAsked ?? process.cwd()),
+        // Asked again under the same id (--request-id), it isn't started a second time.
+        requestId,
+        ...(placed ? { placement: { hostId: placed.id } } : {}),
         label: opt(args, '--name', ''),
         session: opt(args, '--session', ''),
         resume: flag(args, '--continue'),
@@ -746,12 +787,10 @@ export async function run(cmd, args) {
         extraArgs: opt(args, '--args', undefined),
       };
       for (const k of ['mode', 'model', 'effort', 'extraArgs']) if (body[k] === undefined) delete body[k];
-      const out = await call('POST', '/api/windows', body);
-      let promptOut = null;
-      if (promptText) {
-        promptOut = await call('POST', `/api/sessions/${encodeURIComponent(out.uid)}/send`, { text: promptText, enter: true });
-      }
-      if (json) return console.log(JSON.stringify({ ...out, ...(promptOut ? { prompt: promptOut } : {}) }, null, 2));
+      const again = shellLine(['ah', 'new', ...(targetHost ? ['--host', targetHost] : []), ...asked, ...(cwdAsked ? [] : ['--cwd', body.cwd]), '--request-id', requestId]);
+      const out = await startSession(body, again);
+      const promptOut = promptText ? await sayFirst(out.uid, requestId, promptText, promptText, again) : null;
+      if (json) return console.log(JSON.stringify({ ...out, requestId, ...(promptOut ? { prompt: promptOut } : {}) }, null, 2));
       console.log(`${out.uid} ${out.id}${out.branch ? `  ${out.branch}` : ''}${out.worktree ? `  ${out.worktree}` : ''}`);
       return;
     }
@@ -771,6 +810,7 @@ export async function run(cmd, args) {
     }
     case 'attach': {
       const { live } = await find(args[0]);
+      if (live.host) fail(`${live.title} runs on ${live.host.name}: open it in the app, or attach there`);
       return attach(live);
     }
     case 'resume': {

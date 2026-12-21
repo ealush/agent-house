@@ -239,6 +239,15 @@ export class Registry {
   }
 
   /**
+   * The session a reference names: a uid on any host, or `harness:harnessId` among this
+   * machine's. One elsewhere is only ever named by its uid: what its host says its conversation
+   * is called must not take over a conversation here.
+   */
+  uidOf(ref: string): string | null {
+    return this.records.has(ref) ? ref : uidOfRef(this.all(), ref);
+  }
+
+  /**
    * The sessions of this machine. What reads a session's folder, window or transcript asks for
    * these: the same path on another host is another folder.
    */
@@ -294,6 +303,49 @@ export class Registry {
   held(id: string) {
     const r = this.records.get(id);
     if (r?.lifecycle === 'live' && r.status !== 'busy' && r.status !== 'waiting') r.status = 'busy';
+  }
+
+  /**
+   * A session on another host, as that host says it is (server/hosts). What's decided here
+   * (Space, supervision, order, pins) is in its meta and stays. False when the uid is taken by
+   * a session of some other host: a host can't speak for those.
+   */
+  elsewhere(hostId: string, id: string, f: Pick<SessionRecord, 'harness' | 'cwd' | 'title' | 'status' | 'lifecycle' | 'lastActivityAt'> & Partial<Pick<SessionRecord, 'harnessId' | 'model' | 'tmux' | 'createdAt' | 'endedAt'>> & { host: string; meta?: Record<string, unknown> }): boolean {
+    const prev = this.records.get(id);
+    if (hostId === this.self || (prev && prev.hostId !== hostId)) return false;
+    const next: SessionRecord = {
+      id,
+      host: f.host,
+      hostId,
+      harness: f.harness,
+      harnessId: f.harnessId ?? (prev?.harness === f.harness ? prev.harnessId : undefined),
+      cwd: f.cwd,
+      model: f.model ?? prev?.model,
+      title: f.title,
+      status: f.status,
+      lifecycle: f.lifecycle,
+      pendingResume: false,
+      createdAt: prev?.createdAt ?? f.createdAt ?? now(),
+      lastActivityAt: Math.max(f.lastActivityAt, prev?.lastActivityAt ?? 0),
+      exitCode: null,
+      ...(f.lifecycle === 'unavailable' ? { endedAt: f.endedAt ?? now() } : {}),
+      tmux: f.tmux ?? prev?.tmux,
+      meta: { ...prev?.meta, ...f.meta },
+    };
+    this.records.set(id, next);
+    if (!prev || prev.lifecycle !== next.lifecycle || key(prev) !== key(next) || next.lastActivityAt - prev.lastActivityAt > 60) this.dirty = true;
+    return true;
+  }
+
+  /** Another host's sessions it no longer runs, now that it said what it does. `keep`: asked for, and not settled yet. */
+  endElsewhere(hostId: string, alive: ReadonlySet<string>, keep: ReadonlySet<string>): void {
+    for (const r of this.records.values()) {
+      if (r.hostId !== hostId || hostId === this.self || alive.has(r.id) || keep.has(r.id)) continue;
+      if (r.lifecycle !== 'live' && r.lifecycle !== 'starting') continue;
+      Object.assign(r, { lifecycle: 'ended', status: 'ended', endedAt: now(), tmux: undefined });
+      this.dirty = true;
+    }
+    this.flush();
   }
 
   /** Returns what it changed, for abandonStart() if the start fails before the agent runs. */

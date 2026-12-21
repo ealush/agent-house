@@ -94,7 +94,9 @@ test('a terminal WebSocket: the path, then the sign-in', () => {
 
 test('a joined host opens its own connection with its credential, and nothing else', () => {
   const host: UpgradeFacts = { path: '/ws/host', origin: false, cookie: false, sameOrigin: false, signedIn: false, native: false, self: 'box', runner: true };
-  assert.deepEqual(admitUpgrade(host), { kind: 'runner' });
+  assert.deepEqual(admitUpgrade(host), { kind: 'runner', stream: null });
+  assert.deepEqual(admitUpgrade({ ...host, path: '/ws/host/stream/0a1b2c3d-4e5f' }), { kind: 'runner', stream: '0a1b2c3d-4e5f' });
+  assert.equal(admitUpgrade({ ...host, path: '/ws/host/stream/../x' }).kind, 'reject');
   assert.deepEqual(admitUpgrade({ ...host, runner: false }), { kind: 'reject', status: '401 Unauthorized' }, 'no credential, or a revoked one');
   // Anything a browser adds refuses it, and a person's sign-in isn't a host's.
   assert.deepEqual(admitUpgrade({ ...host, origin: true, sameOrigin: true }), { kind: 'reject', status: '403 Forbidden' });
