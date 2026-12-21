@@ -99,6 +99,51 @@ test('an update fast-forwards to GitHub, builds what it moved to, and says so', 
   assert.deepEqual(runs, [second]);
 });
 
+test('an update to a named commit of main goes there, however far main has moved since', async () => {
+  const w = world();
+  const second = publish(w.dev, { capabilities: 1 }, 'second');
+  const third = publish(w.dev, { capabilities: 1 }, 'third');
+  const { runs, build } = recorder();
+  const check = await checkUpdate(w.host, {}, API, { to: second });
+  assert.equal(check.target.commit, second);
+  assert.equal(check.behind, 1);
+  assert.deepEqual(await applyUpdate(w.host, {}, API, build, undefined, { to: second }), { updated: true, from: w.first, to: second });
+  assert.equal(git(w.host, 'rev-parse', 'HEAD'), second);
+  assert.deepEqual(runs, [second]);
+  // There already: nothing moves. The newest main is still one more away.
+  assert.deepEqual(await applyUpdate(w.host, {}, API, build, undefined, { to: second, running: { commit: second, startedAt: '2026-12-21T12:00:00.000Z' } }), { updated: false, from: second, to: second });
+  assert.equal((await checkUpdate(w.host, {}, API, { running: { commit: second, startedAt: '2026-12-21T12:00:00.000Z' } })).target.commit, third);
+});
+
+test('a named commit that main as this host fetches it lacks is refused, and nothing moves', async () => {
+  const w = world();
+  // Only in someone's clone: never pushed to GitHub.
+  writeFileSync(join(w.dev, 'only-here.txt'), 'x');
+  git(w.dev, 'add', 'only-here.txt');
+  git(w.dev, 'commit', '--quiet', '-m', 'unpushed');
+  const unpushed = git(w.dev, 'rev-parse', 'HEAD');
+  // On a branch of GitHub's, not its main.
+  git(w.dev, 'push', '--quiet', 'origin', `HEAD:refs/heads/side`);
+  const { runs, build } = recorder();
+  for (const to of [unpushed, 'a'.repeat(40), 'main', `${w.first.slice(0, 12)}`, '']) {
+    await assert.rejects(applyUpdate(w.host, {}, API, build, undefined, { to }), (err: UpdateError) => err.status === 409 && err.code === 'not_on_main', to);
+  }
+  assert.equal(git(w.host, 'rev-parse', 'HEAD'), w.first);
+  assert.deepEqual(runs, []);
+});
+
+test('a checkout already past the named commit on main is refused: an update never goes back', async () => {
+  const w = world();
+  const second = publish(w.dev, { capabilities: 1 }, 'second');
+  git(w.host, 'pull', '--quiet', '--ff-only');
+  const running = { commit: second, startedAt: '2026-12-21T12:00:00.000Z' };
+  const { runs, build } = recorder();
+  assert.equal((await checkUpdate(w.host, {}, API, { to: w.first, running })).blocked?.code, 'newer');
+  await assert.rejects(applyUpdate(w.host, {}, API, build, undefined, { to: w.first, running }), (err: UpdateError) => err.code === 'newer' && /1 commit past/.test(err.message));
+  assert.equal(git(w.host, 'rev-parse', 'HEAD'), second);
+  assert.deepEqual(runs, []);
+});
+
 test('already on the newest main: nothing moves and nothing builds', async () => {
   const w = world();
   const { runs, build } = recorder();
