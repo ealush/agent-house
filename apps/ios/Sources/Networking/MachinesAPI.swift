@@ -71,12 +71,21 @@ struct MovePlanDTO: Codable, Equatable, Sendable {
         let blocking: Bool
         let message: String
     }
+    /// What the machine makes for it first, having no folder for it (`movePrepare`): its checkout,
+    /// cloned from its origin; its own worktree; or a folder.
+    struct Prepare: Codable, Equatable, Sendable {
+        let kind: String
+        let cwd: String
+        let message: String
+    }
     let ok: Bool
     let hostId: String
     let host: String
     /// Its folder there; nil when the machine can't tell which it is.
     let cwd: String?
     let requirements: [Requirement]
+    /// Absent from hubs before `movePrepare`, and when a folder was named.
+    var prepare: Prepare? = nil
 }
 
 /// A session that moved: the same uid, on `hostId` now.
@@ -124,14 +133,18 @@ extension APIClient {
 
     /// What moving a session to `machine` would do (`multiHostExecution` 4). `cwd`: its folder
     /// there, when it isn't the one the machine finds by itself.
+    ///
+    /// With no folder named it asks for `prepare`: the plan is the one where that machine makes
+    /// the folder it has none for. A hub from before `movePrepare` doesn't read it.
     func movePlan(_ uid: String, to machine: String, cwd: String? = nil) async throws -> MovePlanDTO {
-        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, preview: true))
+        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, preview: true, prepare: cwd == nil ? true : nil))
     }
 
     /// Moves it: stopped, carried over and started again there when it runs, which can take a
     /// minute. Asked again after an answer that was lost, it answers as done.
+    /// A clone there first can take as long as the network does.
     func move(_ uid: String, to machine: String, cwd: String? = nil, acceptWarnings: Bool) async throws -> MovedSessionDTO {
-        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, acceptWarnings: acceptWarnings), timeout: 240)
+        try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, acceptWarnings: acceptWarnings, prepare: cwd == nil ? true : nil), timeout: cwd == nil ? 900 : 240)
     }
 }
 
@@ -172,4 +185,5 @@ private struct MoveBody: Encodable {
     let cwd: String?
     var preview: Bool? = nil
     var acceptWarnings: Bool? = nil
+    var prepare: Bool? = nil
 }

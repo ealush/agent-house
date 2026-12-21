@@ -208,6 +208,12 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(last.last == far.id && last.folders[far.id] != nil)
     let plan = try decode(MovePlanDTO.self, "house-move-plan.json")
     #expect(plan.ok && plan.cwd != nil && plan.requirements.map(\.code) == ["uncommitted_changes"])
+    #expect(plan.prepare == nil)
+    // A folder the hub has none of (`movePrepare`): what it makes first, and where it then works.
+    let made = try decode(MovePlanDTO.self, "house-move-prepare.json")
+    let prepare = try #require(made.prepare)
+    #expect(made.ok && prepare.kind == "folder" && made.cwd == prepare.cwd && !prepare.message.isEmpty)
+    #expect(made.requirements.contains { $0.code == "will_prepare" && !$0.blocking })
     #expect(try decode(MovedSessionDTO.self, "house-moved.json").resumed)
     guard case .launch(let start) = try decode(JobDTO.self, "house-job.json").action else { Issue.record("not a start"); return }
     #expect(start.hostId == far.id)

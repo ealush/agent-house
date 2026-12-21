@@ -139,7 +139,11 @@ private struct MoveForm: View {
                 } header: {
                     Text("Folder on \(chosen.name)")
                 } footer: {
-                    Text(running ? "It stops here and starts again there with its conversation." : "It moves with its conversation and stays ended: resume it there.")
+                    if plan.prepare != nil {
+                        Text("\(chosen.name) makes it when you move it, and takes it back if the move doesn’t go through. Choose a folder to use one that’s there.")
+                    } else {
+                        Text(running ? "It stops here and starts again there with its conversation." : "It moves with its conversation and stays ended: resume it there.")
+                    }
                 }
                 if !plan.requirements.isEmpty {
                     Section("Know First") {
