@@ -34,6 +34,18 @@ private final class HexColors: @unchecked Sendable {
     private var pairs: [String: UIColor] = [:]
     private var deepened: [String: String] = [:]
 
+    /// Cache the contrast calculation, as a busy Inbox can paint hundreds of labels per tick.
+    private var badges: [ThemePalette: [StatusTone: StatusColors]] = [:]
+
+    func badge(_ tone: StatusTone, in palette: ThemePalette) -> StatusColors {
+        lock.lock()
+        defer { lock.unlock() }
+        if let pair = badges[palette]?[tone] { return pair }
+        let pair = palette.statusColors(tone)
+        badges[palette, default: [:]][tone] = pair
+        return pair
+    }
+
     static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
@@ -97,6 +109,17 @@ struct Theme: Hashable, Sendable {
     /// The interface style to force on windows, or nil to follow the system.
     var interfaceStyle: UIUserInterfaceStyle {
         followsSystem ? .unspecified : (palette.isDark ? .dark : .light)
+    }
+
+    func badge(_ tone: StatusTone) -> (ink: Color, base: Color) {
+        if followsSystem {
+            let dark = HexColors.shared.badge(tone, in: .dark)
+            let light = HexColors.shared.badge(tone, in: .light)
+            return (Color(uiColor: .dynamic(dark: dark.ink, light: light.ink)),
+                    Color(uiColor: .dynamic(dark: dark.base, light: light.base)))
+        }
+        let pair = HexColors.shared.badge(tone, in: palette)
+        return (Color(uiColor: .cached(hex: pair.ink)), Color(uiColor: .cached(hex: pair.base)))
     }
 
     private func pair(_ key: KeyPath<ThemePalette, String>) -> Color { Color(uiColor: uiPair(key)) }
@@ -620,74 +643,92 @@ private final class ActivityGlyphUIView: UIView {
     }
 }
 
-/// A session's status as a dot and a word, with its meaning spoken.
+/// Always show the word. Compact rows save space by dropping the activity glyph.
 struct StatusPill: View {
     let word: StatusWord
-    /// The dot alone (compact rows, the sidebar).
     var compact = false
-    /// Structured active tool kind when the transcript is open.
-    var toolKind: ToolKind? = nil
-    /// Fallback live detail line for unopened rows.
-    var detail: String? = nil
-    @Environment(\.theme) private var theme
-    /// Increased on a selected row filled with the accent (a focused list): status colors
-    /// would vanish into it, so the pill turns white there.
-    @Environment(\.backgroundProminence) private var prominence
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var toolKind: ToolKind?
+    var detail: String?
 
     var body: some View {
-        Group {
-            if compact { StatusDot(word: word, onAccent: prominence == .increased) } else { pill }
-        }
-        // Working to done, idle to needs you: the pill changes as it's watched, not between frames.
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: word)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(word.label)
+        StateLabel(state: .session(word), compact: compact, toolKind: toolKind, detail: detail)
     }
+}
 
-    /// ah's StatusPill: the word in its status color on its tint; only "needs you" is filled,
-    /// the loudest thing on screen. Idle is quiet.
-    private var pill: some View {
-        let filled = word == .needsYou
-        return HStack(spacing: 5) {
-            // Working is alive: semantic micro-animation reflecting what the agent is doing.
-            if word == .working {
-                ActivityGlyph(kind: ActivityKind.resolve(toolKind: toolKind, detail: detail), color: theme.status(word))
+struct StateLabel: View {
+    let state: DisplayState
+    var compact = false
+    var toolKind: ToolKind?
+    var detail: String?
+    var count: Int?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let pair = theme.badge(state.tone)
+        let label = count.map { "\($0) \(state.label)" } ?? state.label
+        HStack(spacing: 5) {
+            if !compact && state == .session(.working) {
+                ActivityGlyph(kind: ActivityKind.resolve(toolKind: toolKind, detail: detail), color: pair.ink)
             }
-            Text(word.rawValue)
+            Text(verbatim: label).monospacedDigit()
         }
-        .font(.ah(.caption).weight(.semibold))
-        .foregroundStyle(filled ? theme.accentInk : word == .idle ? theme.text2 : theme.status(word))
+        .font(.ah(compact ? .caption2 : .caption).weight(state.tone == .request ? .semibold : .medium))
+        .foregroundStyle(pair.ink)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .background(filled ? theme.accentStrong : word == .idle ? theme.text.opacity(0.06) : theme.tint(word), in: Capsule())
+        .background(pair.base, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label))
     }
 }
 
-/// The pill's short form: pink with a halo for needs you, a cyan ring for working, green for
-/// done, amber for limited, nothing for idle.
-struct StatusDot: View {
-    let word: StatusWord
-    var onAccent = false
+struct QueueCount: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 { StateLabel(state: .queued, compact: true, count: count) }
+    }
+}
+
+#if DEBUG
+private struct StatusGallery: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let color = onAccent ? Color.white : theme.status(word)
-        Group {
-            switch word {
-            case .working:
-                Circle().strokeBorder(color, lineWidth: 2).overlay { PulseRing(color: color) }
-            case .needsYou:
-                Circle().fill(color).background(Circle().fill(color.opacity(0.25)).padding(-3))
-            case .idle:
-                Color.clear
-            default:
-                Circle().fill(color)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(DisplayState.all, id: \.self) { state in
+                    StateLabel(state: state)
+                }
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text("Payments review")
+                        StatusPill(word: .working)
+                        QueueCount(count: 1)
+                    }.fixedSize()
+                    VStack(alignment: .leading) {
+                        Text("Payments review")
+                        StatusPill(word: .working)
+                        QueueCount(count: 1)
+                    }
+                }
+                Text(verbatim: "בדוק גם את timeout בקובץ payments.ts")
             }
+            .font(.ah(.body))
+            .foregroundStyle(theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
         }
-        .frame(width: 8, height: 8)
+        .background(theme.surface)
     }
 }
+
+#Preview("States • light") { StatusGallery().preferredColorScheme(.light) }
+#Preview("States • dark") { StatusGallery().preferredColorScheme(.dark) }
+#Preview("States • large text") { StatusGallery().dynamicTypeSize(.accessibility3) }
+#endif
 
 /// The working dot's slow pulse; still under Reduce Motion.
 ///
