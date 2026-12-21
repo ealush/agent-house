@@ -51,7 +51,7 @@ test('a host updates itself to the commit its hub names, unless its own config s
   let allowed = true;
   let answer: unknown = { ok: true, updated: true, from: 'a'.repeat(40), to: 'b'.repeat(40), restarting: true };
   const last = { phase: 'rolled_back', from: 'a'.repeat(40), to: 'b'.repeat(40), at: 2, reason: "the new server: it didn't answer within 180s" };
-  const ops = operations({ roots: [], update: { allowed: () => allowed, apply: async (_r: unknown, to?: string) => (asked.push(to), answer), now: async () => ({ commit: 'a'.repeat(40), lastUpdate: last }) } } as unknown as ExecuteDeps);
+  const ops = operations({ roots: [], update: { allowed: () => allowed, apply: async (_r: unknown, o: { to?: string }) => (asked.push(o.to), answer), now: async () => ({ commit: 'a'.repeat(40), lastUpdate: last }) } } as unknown as ExecuteDeps);
   const to = 'b'.repeat(40);
   assert.deepEqual(await ops.update({ to }), { status: 200, body: answer });
   assert.deepEqual(asked, [to]);

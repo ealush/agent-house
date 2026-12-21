@@ -110,7 +110,7 @@ export async function relay(target: number): Promise<Relay> {
   };
 }
 
-export type House = { hub: Ah; far: Ah; wire: Relay; farId: string; project: string; farProject: string; farBin: string; restartHub: () => Promise<Ah>; restartFar: () => Promise<Ah>; close: () => Promise<void> };
+export type House = { hub: Ah; far: Ah; wire: Relay; farId: string; project: string; farProject: string; farBin: string; /** `samePort`: back where it listened, as a restart under systemd is. `config`: added to its config for this start. */ restartHub: (o?: { samePort?: boolean; config?: Record<string, unknown> }) => Promise<Ah>; restartFar: (o?: { samePort?: boolean; config?: Record<string, unknown> }) => Promise<Ah>; close: () => Promise<void> };
 
 /** Fast enough that a test sees a host go, slow enough that a busy machine isn't called away. */
 /** A heartbeat quick enough to test losing a host; a process starved for two of them counts as lost. */
@@ -156,11 +156,11 @@ export const hostNamed = async (hub: Ah, name: string) => (await executionHosts(
  * `farTmux: false`: the far host has no tmux server until a session starts there, nor after its last one, as a real machine.
  * `auth`: the hub's clients sign in.
  */
-export async function startHouse({ agents = [], pingMs, farTmux, auth = false, config = {} }: { agents?: unknown[]; /** Added to both hosts' config. */ config?: Record<string, unknown>; pingMs?: number; farTmux?: boolean; auth?: boolean } = {}): Promise<House> {
+export async function startHouse({ agents = [], pingMs, farTmux, auth = false, config = {}, env = {} }: { agents?: unknown[]; /** Added to both hosts' config. */ config?: Record<string, unknown>; pingMs?: number; farTmux?: boolean; auth?: boolean; /** Each one's own environment, as its unit gives it. */ env?: { hub?: Record<string, string>; far?: Record<string, string> } } = {}): Promise<House> {
   const a = bedDir();
   const b = bedDir();
   const common = { idleAfter: 1, ...config };
-  const start = (d: { dir: string; bin: string }) => withEnv(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}, () => startAh({ ...common, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...fakePresets(d.bin), ...agents] }, d.dir, d === b ? { tmux: farTmux } : {}));
+  const start = (d: { dir: string; bin: string }, port?: number, more: Record<string, unknown> = {}) => withEnv({ ...(pingMs ? { AH_HOST_PING_MS: String(pingMs) } : {}), ...((d === a ? env.hub : env.far) ?? {}) }, () => startAh({ ...common, ...more, ...(auth && d === a ? {} : { auth: { mode: 'off' } }), presets: [...fakePresets(d.bin), ...agents] }, d.dir, { ...(d === b ? { tmux: farTmux } : {}), port }));
   const house = { hub: await start(a), wire: null as unknown as Relay } as House;
   house.wire = await relay(house.hub.port);
   const joined = await joinCli(b.dir, [`http://127.0.0.1:${house.wire.port}`, await pairCode(house.hub), '--name', 'far', '--root', join(b.dir, 'files')]);
@@ -171,16 +171,18 @@ export async function startHouse({ agents = [], pingMs, farTmux, auth = false, c
     project: a.project,
     farProject: b.project,
     farBin: b.bin,
-    restartHub: async () => {
+    restartHub: async ({ samePort = false, config: more = {} } = {}) => {
+      const port = house.hub.port;
       await house.hub.stop();
-      const next = await start(a);
+      const next = await start(a, samePort ? port : undefined, more);
       house.hub.next = next;
       house.wire.to(next.port);
       return (house.hub = next);
     },
-    restartFar: async () => {
+    restartFar: async ({ samePort = false, config: more = {} } = {}) => {
+      const port = house.far.port;
       await house.far.stop();
-      const next = await start(b);
+      const next = await start(b, samePort ? port : undefined, more);
       house.far.next = next;
       return (house.far = next);
     },

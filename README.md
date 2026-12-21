@@ -134,6 +134,12 @@ then say what happened and why; the watchdog's own log is
 with what the running server loaded, not the checkout: a checkout pulled by hand without a build
 and a restart (or a page built before it moved) is built and restarted into by `ah update` too.
 
+On a hub, the same update covers the House: the hub first, then every joined host, each to the
+commit the hub moved to. Each host fetches from its own GitHub, builds, and restarts under its own
+watchdog; Version lists each machine with its commit and how its update went, and a host that's
+away is updated when it's back. `"updatesFromHub": false` in a host's config keeps its hub from
+updating it. A host joined before ah could update a House needs `ah update` there once.
+
 By hand, for an ah from before `ah update` or one that isn't running (nothing then undoes an
 update that doesn't start):
 

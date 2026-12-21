@@ -38,7 +38,8 @@ import { createWorktree, changes, projectId } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
-import { hostLastUpdate, updateFailedAtStartup } from './update.ts';
+import { hostLastUpdate, lastUpdate, updateFailedAtStartup } from './update.ts';
+import { HouseUpdate } from './houseUpdate.ts';
 import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
@@ -952,6 +953,7 @@ core.moving = (uid) => moves.moving(uid);
 hostLinks.connected = (id) => {
   void moves.settle(id).catch((err) => console.error('hosts: what moved off one:', err));
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
+  houseUpdate?.connected(id);
 };
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
@@ -1031,6 +1033,17 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 /** This server's own update: Settings → Version's, and on a joined host its hub's (hosts/execute.ts). */
 const thisUpdate = updater({ root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(), listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }) });
+/** On a hub, every machine's update: this one first, then its joined hosts to the commit it moved to. */
+const houseUpdate = joined
+  ? null
+  : new HouseUpdate({
+      stateDir: STATE_DIR,
+      hubLast: () => lastUpdate(STATE_DIR),
+      machines: () => hosts.list().filter((h) => h.kind === 'runner' && !h.revokedAt).map((h) => ({ id: h.id, name: h.name, online: hostLinks.online(h.id), info: h.info })),
+      call: (id, op, args, ms) => hostLinks.call(id, op, args, ms),
+      changed: () => {},
+    });
+houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
@@ -1055,6 +1068,7 @@ const { auth: authTable, routes } = apiRoutes({
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
+  houseUpdate,
 });
 
 /** Said to be a session, and not readable as one: never taken for you instead. */
@@ -1637,7 +1651,8 @@ const runner: Runner | null = joined
         features: features(),
         agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
         roots: joined.roots.map(shortPath),
-        commit: await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: ROOT, timeout: 3000 }).then((r) => r.stdout.trim(), () => null),
+        // What runs: the commit this server loaded, as its own Version says (api/system.ts).
+        commit: (await thisUpdate.running())?.commit ?? null,
         updates: config.updatesFromHub,
         lastUpdate: hostLastUpdate(STATE_DIR),
       }),
@@ -1674,7 +1689,7 @@ const runner: Runner | null = joined
         attach: (ws, id, o) => attach(ws, id, o.cols, o.rows, o.device.replace(/[^\w .-]/g, '') || 'browser', clientId(o.client)),
         move: joinedEnd,
         open: (stream) => runner!.open(stream),
-        update: { apply: thisUpdate.apply, allowed: () => config.updatesFromHub, now: async () => ({ commit: await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: ROOT, timeout: 3000 }).then((r) => r.stdout.trim(), () => null), lastUpdate: hostLastUpdate(STATE_DIR) }) },
+        update: { apply: thisUpdate.apply, allowed: () => config.updatesFromHub, now: async () => ({ commit: (await thisUpdate.running())?.commit ?? null, lastUpdate: hostLastUpdate(STATE_DIR) }) },
       }),
     })
   : null;

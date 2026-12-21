@@ -1,5 +1,5 @@
 {
-  "id": "jb-e4e26e24",
+  "id": "jb-ec3eb616",
   "name": "Nightly there",
   "state": "scheduled",
   "action": {
@@ -7,7 +7,7 @@
     "preset": "claude",
     "cwd": "/home/me/far-host/files/proj",
     "prompt": "Go",
-    "hostId": "e8b99291-08ed-47b8-aaad-42d8155ca2fd"
+    "hostId": "5abbdc3f-2a51-4f5f-b8dc-665904ca2d9f"
   },
   "trigger": {
     "kind": "cron",
@@ -15,10 +15,10 @@
     "tz": "UTC"
   },
   "policy": {},
-  "nextRunAt": 1797825600,
+  "nextRunAt": 1797912000,
   "runCount": 0,
   "createdBy": "local",
-  "createdAt": 1797797050,
-  "updatedAt": 1797797050,
+  "createdAt": 1797879956,
+  "updatedAt": 1797879956,
   "lastRun": null
 }

@@ -269,6 +269,36 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
 - The preview and "folder in use" checks read `/proc` on Linux and ask `lsof` on a Mac, so a Mac's
   dev servers are found and a worktree something still works in isn't removed.
 
+## HSE-10 Updating the House
+
+Settings → Version on the hub, and `ah update` there, update every machine of the House (#763,
+`houseUpdate` 1, `server/houseUpdate.ts`).
+
+- **The hub first.** A newer hub works with older hosts (the runner protocol and per-host features
+  allow mixed versions); an older hub may not understand a newer host. The hub updates itself as
+  before, under its own watchdog. Only once its watchdog says the new server came up and kept
+  answering is any host asked; an update of the hub that's undone asks none.
+- **One commit for all.** The hub asks each joined host, together, for the very commit it moved to,
+  so the machines match however far `main` moved since. A host's own `ah update` runs to that commit:
+  it fetches from its own GitHub, builds, and restarts under its own watchdog, which undoes it there
+  if its new server doesn't start.
+- **A request, never code.** The hub sends a whole commit id and nothing else; it runs nothing on
+  the host. A host goes only to a commit its own `origin/main` holds, never back past where it is,
+  and refuses its hub altogether with `"updatesFromHub": false` in its config. A session can't
+  update the House: not from the hub (`owner_only`), not through a joined host (it's not among
+  what a session there may ask, HSE-4).
+- **Each machine's outcome**, on its row in Version (`GET /api/system/version` `hosts`, `house`):
+  the commit it runs; asked, restarting, running the update; refused and why; its build failed;
+  its new server didn't start and it went back, and why. A host is back, and reconnected, before
+  its watchdog has decided (its new server must keep answering, and its rollback starts the old
+  one before saying so), so while that watchdog decides on the House's commit the row stays
+  "updating" and the hub asks the host how it went (`lastUpdate`) until it says.
+  A host that's away is shown as behind, and asked when it's back. The record
+  (`house-update.json`, the hub's state directory) outlasts the hub's own restart.
+- **Sessions go on.** Restarting ah never ends sessions, on any machine.
+- **Known limit.** A host joined at the first multi-host version doesn't know the request
+  (`unsupported_on_host`): its row says to run `ah update` there once, and Version covers it after.
+
 ## What doesn't change
 
 With no joined host, nothing: same form, same state, same routes. Peers keep `/h/<host>/` and
