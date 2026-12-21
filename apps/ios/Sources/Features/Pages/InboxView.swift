@@ -1036,7 +1036,7 @@ private struct GroupHeader: View {
                 if !hub.multiHost, let lead = section.rows.first {
                     if lead.hostPlacesSpaces && lead.spaceName == nil {
                         Button("Show \(InboxProject.outsideTitle)", systemImage: "tray") { scene.openSpace(.outside) }
-                        if lead.isLocal, !lead.dto.projectPath.isEmpty {
+                        if lead.isLocal, lead.dto.host == nil, !lead.dto.projectPath.isEmpty {
                             Button("Make \(section.id) a Space…", systemImage: "square.stack.3d.up.badge.automatic") { scene.sheet = .newSpace(project: lead.dto.projectPath) }
                         }
                     } else {
@@ -1287,7 +1287,7 @@ struct SessionRowMenu: View {
 
     var body: some View {
         Button("Open", systemImage: "arrow.up.right") { scene.open(row.key) }
-        if hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
+        if hub.reach(row).actions, hub.state(host: row.isLocal ? nil : row.host)?.supports("attachedTerminal") == true {
             Button("Terminal", systemImage: "terminal") {
                 scene.open(row.key)
                 scene.session(row.key)?.panel = .terminal
@@ -1313,7 +1313,7 @@ struct SessionRowMenu: View {
                 }
             }
         }
-        if row.dto.agent != nil && row.dto.feed != nil {
+        if row.dto.agent != nil && row.dto.feed != nil && hub.reach(row).actions {
             Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: row.key, preset: nil) }
         }
         if MoveRules.offered(row, machines: hub.machines) {
@@ -1617,7 +1617,7 @@ struct HistoryRowView: View {
         }
         .contextMenu {
             Button("Resume", systemImage: "play") { resume() }
-            if item.dto.harness != "shell" {
+            if item.dto.harness != "shell", hub.reach(item).actions {
                 Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(item.id) }
                 Button("Continue in Another Agent…", systemImage: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: item.id, preset: nil) }
             }
@@ -1677,7 +1677,7 @@ struct SearchResults: View {
     private func searchMeta(_ hit: SearchHit, live: SessionRow?) -> String {
         let project = live?.dto.project ?? (hit.cwd as NSString).lastPathComponent
         let when = hit.at > 0 ? Date(timeIntervalSince1970: hit.at / 1000).formatted(.relative(presentation: .named)) : nil
-        let host = (scene.hub?.multiHost ?? false) ? hit.host : nil
+        let host = (scene.hub?.multiHost ?? false) || hit.hostId != nil ? hit.host : nil
         return [project, when, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 

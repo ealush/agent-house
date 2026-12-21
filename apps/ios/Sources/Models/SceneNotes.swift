@@ -210,7 +210,7 @@ extension SceneModel {
         let current = composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? draft : composer.text
         let text = Self.combined(draft: current, note: note.markdown, combine)
         // Its files as tiles and chips where they are, as if attached there (SCR-7).
-        composer.compose(text)
+        composer.compose(text, fromHost: true)
         composer.caret = composer.text.utf16.count
         goTo(key)
         requestFocus(.composer(key))

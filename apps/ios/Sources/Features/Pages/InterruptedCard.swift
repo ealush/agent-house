@@ -32,7 +32,7 @@ struct InterruptedCard: View {
                         }
                         .buttonStyle(.borderless)
                         Spacer(minLength: 4)
-                        Text(row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished")
+                        Text([row.dto.host?.name, row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished"].compactMap { $0 }.joined(separator: " · "))
                             .font(.ah(.caption)).foregroundStyle(theme.muted)
                         Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { Task { await model.restore(row, of: incident.id) } }
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)

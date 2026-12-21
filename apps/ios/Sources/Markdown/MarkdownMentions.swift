@@ -38,6 +38,26 @@ extension Markdown {
         return map(blocks, inlines)
     }
 
+    /// The blocks with each link to a file on the host as its words alone: where files can't be
+    /// read (a session on another machine, before `multiHostExecution` 6).
+    static func withoutFileLinks(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        func inlines(_ list: [MarkdownInline]) -> [MarkdownInline] {
+            list.flatMap { inline -> [MarkdownInline] in
+                switch inline {
+                case .link(let label, let url):
+                    if Mentions.path(fromLink: url) != nil { return inlines(label) }
+                    if case .hostFile = LinkPolicy.classify(url.removingPercentEncoding ?? url) { return inlines(label) }
+                    return [inline]
+                case .emphasis(let c): return [.emphasis(inlines(c))]
+                case .strong(let c): return [.strong(inlines(c))]
+                case .strike(let c): return [.strike(inlines(c))]
+                case .text, .code, .image, .lineBreak: return [inline]
+                }
+            }
+        }
+        return map(blocks, inlines)
+    }
+
     /// Turns session references (`#<uid>`, bare `<uid>`, or `https://host/#<uid>`) matching a
     /// known session (`uid → displayLabel`) into clickable `ah-session:<uid>` name chips, each
     /// naming its agent (`agents`: uid → agent) for the logo it leads with.

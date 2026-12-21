@@ -60,11 +60,11 @@ final class ContinueModel {
     @ObservationIgnored private(set) var idempotencyKey = "native-\(UUID().uuidString.lowercased())"
     @ObservationIgnored private var asked: ContinueRequest?
 
-    init(source: Source, api: APIClient, presets: [PresetDTO], preset: String? = nil) {
+    init(source: Source, api: APIClient, presets: [PresetDTO], on joined: ExecutionHostDTO? = nil, preset: String? = nil) {
         self.source = source
         self.api = api
-        destinations = presets.filter { $0.offered && !$0.isShell }
-        destination = preset ?? destinations.first { $0.id != source.agent && $0.available }?.id
+        destinations = MachineChoice.presets(presets, on: joined).filter { !$0.isShell }
+        destination = preset ?? destinations.first { $0.id != source.agent && (joined != nil || $0.available) }?.id
     }
 
     var chosen: PresetDTO? { destinations.first { $0.id == destination } }

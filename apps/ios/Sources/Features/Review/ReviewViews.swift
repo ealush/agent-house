@@ -897,7 +897,7 @@ struct StackCockpitView: View {
                 Section {
                     ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text, openLayer: openContextLayer)
                         .id("about:\(stack.id)")
-                        .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                        .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
                         .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
                             async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
                             if stack.planPath != nil { await model.loadPlan() }
@@ -1257,7 +1257,7 @@ struct LayerView: View {
                     }
                     .padding()
                 }
-                .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
                 .refreshable {
                     await model.refresh()
                     await model.context.load(stack: stack.id, pr: layer.pr, head: model.layer?.headSha ?? layer.headSha, supported: hostContext, force: true)
@@ -1625,7 +1625,7 @@ struct LayerView: View {
             if !hostContext || model.context.entry(stack: model.stack?.id ?? "", pr: layer.pr)?.value?.github == nil, let description = model.description, !description.body.isEmpty {
                 DisclosureGroup("The PR’s description") {
                     MarkdownView(GitHubHTML.remembered(description.body), compact: true)
-                        .environment(\.hostFiles, HostFiles(load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
+                        .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
                 }
             }
         }
@@ -3173,11 +3173,18 @@ private struct DispatchSheetForm: View {
         get { box.text }
         nonmutating set { box.text = newValue }
     }
+    /// What works where it goes: a new agent starts on the host itself.
+    private var reach: MachineReach { target.flatMap { scene.hub?.reach(session: $0, host: model.review.api.scope) } ?? .here }
+    /// The files go where the session that gets them can read them.
+    private func place() {
+        if box.place(on: reach.machine?.id, takesFiles: reach.files), let why = reach.noFiles { box.notify("\(why): the ones attached were let go") }
+    }
     private var uploading: Bool { box.attachments.contains { $0.path == nil } }
     private var canSend: Bool { !box.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && !uploading && !dictation.isDictating }
 
     /// To the session (or a new agent), with the chips' text and the words, and the files.
     private func send() {
+        place()
         guard canSend else { return }
         let sessionTitle = model.linkedSession?.title ?? "Session"
         Haptics.tap()
@@ -3220,7 +3227,7 @@ private struct DispatchSheetForm: View {
                     if DictationCard.shows(dictation) { DictationCard(dictation: dictation, composer: box) }
                     // The box every composer has (`ComposerBox`): files (to a host that takes them),
                     // the chips, the words and dictation, as a session's has them. Send is the bar's.
-                    ComposerBox(composer: box, role: .message(ComposerMessage(identifier: "review-message", placeholder: "Message \(sessionTitle)", dictation: dictation, takesFiles: hostPosts, busy: sending, send: send)), scene: scene, micRings: true) {}
+                    ComposerBox(composer: box, role: .message(ComposerMessage(identifier: "review-message", placeholder: "Message \(sessionTitle)", dictation: dictation, takesFiles: hostPosts && reach.files, busy: sending, send: send)), scene: scene, micRings: true) {}
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                         .listRowBackground(Color.clear)
                     if kind == nil && !openFindings.isEmpty {
@@ -3302,6 +3309,17 @@ private struct DispatchSheetForm: View {
             }
         }
         .interactiveDismissDisabled(sending)
+        .onChange(of: reach, initial: true) { place() }
+        .onChange(of: box.events.count) { _, count in
+            guard count > 0 else { return }
+            for event in box.takeEvents() {
+                switch event {
+                case .failed(let message): scene.toast(message, error: true)
+                case .notice(let text): scene.toast(text)
+                default: break
+                }
+            }
+        }
     }
 }
 

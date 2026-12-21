@@ -33,7 +33,10 @@ final class SessionModel: Identifiable {
         get { chosenSurface == .gui && hasGUI ? .gui : .terminal }
         set { chosenSurface = newValue }
     }
-    var panel: SceneSnapshot.Panel?
+    var panel: SceneSnapshot.Panel? {
+        // One the host can't show for a session on another machine (a restored window, a link).
+        didSet { if let panel, !panel.works(reach) { self.panel = nil } }
+    }
     /// A message a link asked for (its transcript seq): the transcript brings it into sight once
     /// it has loaded, then clears it.
     var pendingMessage: Int?
@@ -105,13 +108,18 @@ final class SessionModel: Identifiable {
             hostShowsUnsent: { [weak hub] in hub?.state(host: stateHost)?.supports("unsent") ?? false },
             hostResumesInPlace: { [weak hub] in hub?.state(host: stateHost)?.supports("resumeInPlace") ?? false }
         )
-        files = HostFileStore(api: api, streamsMedia: { [weak hub, apiHost = child?.host ?? parsed?.host] in hub?.state(host: apiHost)?.supports("media") ?? false })
-        mentionFiles = MentionFiles { [api] dir in try await api.list(path: dir, hidden: true).entries }
+        let reach = Reach()
+        files = HostFileStore(api: api, streamsMedia: { [weak hub, apiHost = child?.host ?? parsed?.host] in hub?.state(host: apiHost)?.supports("media") ?? false }, reach: { reach.now() })
+        mentionFiles = MentionFiles(reach: { reach.now() }) { [api] dir in try await api.on(dir.machine).list(path: dir.path, hidden: true).entries }
         // Agents open in the GUI unless this device chose the terminal. Not pinned to the
         // terminal when the host hasn't attached a transcript reader yet: a session opened
         // right after it started would have stayed there.
         chosenSurface = surface
         composer.mentionLookup = mentionLookup
+        composer.houseMachines = { [weak hub] in
+            guard let hub, let machines = Machines(stateHost == nil ? hub.shownState : hub.state(host: stateHost)), machines.files else { return [] }
+            return [nil] + machines.joined.map(\.id)
+        }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []
@@ -123,7 +131,52 @@ final class SessionModel: Identifiable {
         composer.currentSpace = { [weak self] in
             self?.row?.spaceName
         }
+        reach.now = { [weak self] in self?.reach ?? .here }
         watchRow()
+        watchReach()
+    }
+
+    // MARK: Its machine
+
+    /// The joined machine it's on and what works for it there (docs/spec/20-one-house.md). Kept
+    /// as it changes: the transcript's rows read it, and the host's state changes with every
+    /// session's every tick.
+    private(set) var reach = MachineReach.here
+    /// The host's API for its files, on the machine they're on now.
+    var filesAPI: APIClient { api.on(reach.machine?.id) }
+
+    /// One of its files, where they can be read.
+    func readFile(_ path: String) async -> Data? {
+        guard reach.files else { return nil }
+        return try? await filesAPI.file(path)
+    }
+
+    /// `reach`, for what's made before the session is and asks it later.
+    @MainActor private final class Reach { var now: @MainActor () -> MachineReach = { .here } }
+
+    private func watchReach() {
+        let next = withObservationTracking { reachNow } onChange: { [weak self] in
+            Task { @MainActor in self?.watchReach() }
+        }
+        if next != reach {
+            reach = next
+            if let panel, !panel.works(next) { self.panel = nil }
+        }
+        // Its box attaches to the machine it's on: moved, what was attached goes along.
+        guard child == nil, row != nil || history != nil else { return }
+        if composer.place(on: reach.machine?.id, takesFiles: reach.files), let why = reach.noFiles {
+            composer.notify("\(why): the ones attached were let go")
+        }
+    }
+
+    private var reachNow: MachineReach {
+        // Live first, as everywhere here: History is the whole hub's.
+        guard child != nil else { return hub.reach(row.map(\.dto.host) ?? history?.dto.host, host: host) }
+        // A subagent is where the session that runs it is.
+        guard host == nil ? hub.machines != nil : Machines(hub.state(host: host)) != nil else { return .here }
+        guard let root = subagents.tree?.root else { return .unknown }
+        let row = root.uid.flatMap { uid in hub.row(host.map { "\($0)/\(uid)" } ?? uid) }
+        return hub.reach(row.map(\.dto.host) ?? hub.history.first { $0.dto.ref == root.ref }?.dto.host, host: host)
     }
 
     /// Live sessions on the same host as this session (`host == nil` means the local hub).
@@ -164,7 +217,7 @@ final class SessionModel: Identifiable {
     private func takeRow(_ row: SessionRow?) {
         guard let row else { return }
         subagents.rowChanged(rev: row.dto.subagents?.rev)
-        commits.rowChanged(working: row.dto.status == .busy)
+        if reach.reviews { commits.rowChanged(working: row.dto.status == .busy) }
         var report = modelReport
         report.take(chosen: row.dto.launchModel, reported: row.dto.model)
         if report != modelReport { modelReport = report }
@@ -203,8 +256,9 @@ final class SessionModel: Identifiable {
     var acceptsInput: Bool { child == nil || subagentNode?.capabilities.send == true }
     /// What the host says of this subagent: its name, state, parent, capabilities.
     var subagentNode: SubagentNodeDTO? { child.flatMap { subagents.node($0.ref) } }
-    /// Its host reads subagents at all.
-    var hostReadsSubagents: Bool { hub.state(host: host)?.supports("subagents") ?? false }
+    /// Its host reads subagents at all, and for a session on another machine, there too. A
+    /// subagent being shown says so itself.
+    var hostReadsSubagents: Bool { (hub.state(host: host)?.supports("subagents") ?? false) && (child != nil || reach.actions) }
     /// The host may read messages aloud for this device (its Voice settings say whether it does).
     var hostReadsAloud: Bool { hub.state(host: host)?.supports("voice", version: 2) ?? false }
     /// Its host can open a pull request for a branch this session committed on, and the review of it.
@@ -238,7 +292,7 @@ final class SessionModel: Identifiable {
     /// Why its queue isn't going in now, and since when (`queueHeld`); nil from an older host.
     var queueHeld: SessionDTO.QueueHeld? { row?.dto.queueHeld }
     var turnLive: Bool { working || waiting }
-    var launch: LaunchState { LaunchState(preset: slot.preset ?? heldPreset, session: row?.dto, preferChosen: modelReport.pickIsNewer) }
+    var launch: LaunchState { LaunchState(preset: slot.preset ?? heldPreset, session: row?.dto, preferChosen: modelReport.pickIsNewer, restarts: reach.actions) }
     /// The held agent's preset while a scan misses it, so its model and effort stay put.
     private var heldPreset: PresetDTO? {
         guard let agent = hold.agent, let row else { return nil }
@@ -368,7 +422,7 @@ final class SessionModel: Identifiable {
         // An ended session's tree, to know whether it had any (a live row says so itself).
         if !isLive, hasSubagentsEntry { Task { await subagents.load() } }
         // What it committed, for the Commits chip; a shell commits nothing it's asked about.
-        if !isShell { Task { await commits.load() } }
+        if !isShell, reach.reviews { Task { await commits.load() } }
         queue.watch(queued: (row?.dto.queued ?? 0) + (row?.dto.unsent ?? 0))
         // None of these waits on another: asked together, the rail's prompts and this
         // device's focus no longer queue behind the draft, the history and the queue (five
@@ -653,6 +707,10 @@ final class SessionModel: Identifiable {
                 return nil
             }
             guard let row else { return nil }
+            guard reach.actions else {
+                notify("It takes a restart to change that, which \(reach.machine?.name ?? "its machine") can’t do from here yet")
+                return nil
+            }
             return await apply(launch.relaunchPlan(LaunchState.Change(mode: id), session: row.dto, stopsTurn: hostStopsTurnForMode))
         }
     }
@@ -721,10 +779,21 @@ final class SessionModel: Identifiable {
         }
     }
 
+    /// The last fork whose answer never came: pressing Fork again for the same asks about that one.
+    @ObservationIgnored private var unsettledFork: ForkRequest?
+
     func fork(_ request: ForkRequest) async -> ForkResult? {
+        var named = request
+        named.requestId = unsettledFork?.requestId
+        if named != unsettledFork { named.requestId = UUID().uuidString.lowercased() }
+        unsettledFork = named
         var result: ForkResult?
         await run("fork") {
-            result = try await api.fork(ref, request)
+            do { result = try await api.fork(ref, named) } catch {
+                if !LaunchAttempt.mayHaveStarted(APIError.wrap(error)) { unsettledFork = nil }
+                throw error
+            }
+            unsettledFork = nil
             if let prompt = result?.prompt { notify(prompt == .queued ? "Forked; your prompt is queued until it starts" : "Forked") }
         }
         return result

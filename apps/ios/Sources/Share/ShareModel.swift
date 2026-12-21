@@ -93,6 +93,10 @@ struct ShareSession: Equatable, Sendable, Identifiable {
     let projectPath: String
     let status: SessionDTO.Status
     let activity: Double
+    /// The machine that runs it, when that isn't the host itself (docs/spec/20-one-house.md).
+    var machine: SessionHostDTO? = nil
+    /// Files can go to it (`multiHostExecution` 6, for one on another machine).
+    var takesFiles = true
     var id: String { (host.map { "\($0)/" } ?? "") + uid }
 }
 
@@ -212,7 +216,8 @@ final class ShareModel {
     }
 
     nonisolated static func sessions(_ state: HubStateDTO, host: String?) -> [ShareSession] {
-        state.windows.map { ShareSession(host: host, uid: $0.uid, title: $0.title, agent: $0.agent, project: $0.project, projectPath: $0.projectPath, status: $0.status, activity: $0.activity) }
+        let reaches = state.supports("multiHostExecution", version: 6)
+        return state.windows.map { ShareSession(host: host, uid: $0.uid, title: $0.title, agent: $0.agent, project: $0.project, projectPath: $0.projectPath, status: $0.status, activity: $0.activity, machine: $0.host, takesFiles: $0.host == nil || reaches) }
     }
 
     /// Projects to start a new session in (on the account's own host, where new ones start):
@@ -220,7 +225,7 @@ final class ShareModel {
     var projects: [(path: String, name: String)] {
         var seen = Set<String>()
         return sessions.compactMap { s in
-            guard s.host == nil, !s.projectPath.isEmpty, seen.insert(s.projectPath).inserted else { return nil }
+            guard s.host == nil, s.machine == nil, !s.projectPath.isEmpty, seen.insert(s.projectPath).inserted else { return nil }
             return (s.projectPath, s.project)
         }
     }
@@ -237,12 +242,20 @@ final class ShareModel {
         }()
         guard let api = api(host: host) else { return }
         let files = self.files
+        var machine: String?
+        if case .session(let s) = destination, let its = s.machine {
+            guard files.isEmpty || s.takesFiles else {
+                phase = .failed("Files can’t go to \(its.name) yet. Nothing was sent.")
+                return
+            }
+            machine = its.id
+        }
         var uploaded: [String] = []
-        // Files go to the host that runs the session (a peer's own disk).
+        // Files go to the machine that runs the session (a peer's own disk, a joined machine's).
         for (index, file) in files.enumerated() {
             phase = .uploading(done: index, of: files.count, fraction: 0)
             do {
-                let path = try await api.upload(name: file.name, file: file.url) { fraction in
+                let path = try await api.on(machine).upload(name: file.name, file: file.url) { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, case .uploading(let done, let of, _) = self.phase, done == index else { return }
                         self.phase = .uploading(done: done, of: of, fraction: fraction)

@@ -58,16 +58,20 @@ enum ComposerRole {
     /// New session's unless it starts a shell (a first command takes none).
     var takesFiles: Bool {
         switch self {
-        case .session: true
+        case .session(let session): session.reach.files
         case .newSession(let draft, _): draft.attached != nil
         case .message(let message): message.takesFiles
         }
     }
 
-    /// Why files don't go in, where they would otherwise: New session's on a joined machine.
+    /// Why files don't go in, where they would otherwise: on a joined machine the host can't
+    /// send them to.
     var noFiles: String? {
-        if case .newSession(let draft, _) = self { return draft.noFiles }
-        return nil
+        switch self {
+        case .session(let session): session.reach.noFiles
+        case .newSession(let draft, _): draft.noFiles
+        case .message: nil
+        }
     }
 
     /// The box takes typing: New session's not while it starts.

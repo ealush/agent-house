@@ -94,6 +94,7 @@ struct NoteScreen: View {
         // Its pictures and files load from its host, and open in Quick Look.
         .environment(\.hostFiles, doc.files.map { files in
             HostFiles(
+                place: doc.api?.place ?? "",
                 load: { [api = doc.api] path in try? await api?.file(path) },
                 open: { path in await preview(path, files: files) },
                 browse: { sources, index in await browse(sources, at: index, files: files) },

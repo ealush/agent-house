@@ -110,7 +110,7 @@ enum MenuCommands {
         (.own(.session, "Session"), [
             .section(["reply", "attach-files", "dictate", "approve", "deny", "interrupt"]),
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
-            .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in", "open-in-review"]),
+            .section(["rename", "pin", "switch-branch", "fork", "send-to", "continue-in", "move-machine", "open-in-review"]),
             .section(["find", "find-next", "find-prev"]),
             .section(["jump-latest", "browse-messages", "copy-last"]),
             .submenu("Terminal", "terminal", ["toggle-keys", "scrollback", "copy-attach"]),

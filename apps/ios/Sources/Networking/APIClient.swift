@@ -13,17 +13,22 @@ protocol CredentialProvider: Sendable {
 
 /// Typed client for one host's API (`apps/server/web/api.ts`), addressed through the hub:
 /// `scope` is nil for the hub itself and a peer's name for `/h/<peer>` (the hub proxies).
+/// `machine` is a joined machine's id (docs/spec/20-one-house.md), for what's read by its path or
+/// is each machine's own: files and uploads (`multiHostExecution` 6), usage, agents, worktrees and
+/// checkouts (7). A session's own routes find its machine by its uid and don't look at it.
 /// Requests carry `X-AH: 1` on writes and the device's bearer, never a cookie or Origin.
 struct APIClient: Sendable {
     let origin: URL
     let scope: String?
+    let machine: String?
     let transport: any HTTPTransport
     let credentials: any CredentialProvider
     let device: DeviceDescriptor
 
-    init(origin: URL, scope: String? = nil, transport: any HTTPTransport, credentials: any CredentialProvider, device: DeviceDescriptor) {
+    init(origin: URL, scope: String? = nil, machine: String? = nil, transport: any HTTPTransport, credentials: any CredentialProvider, device: DeviceDescriptor) {
         self.origin = origin
         self.scope = scope
+        self.machine = machine
         self.transport = transport
         self.credentials = credentials
         self.device = device
@@ -34,7 +39,20 @@ struct APIClient: Sendable {
         APIClient(origin: origin, scope: name, transport: transport, credentials: credentials, device: device)
     }
 
+    /// Whose paths it reads: the account's host, a peer of it, or a machine that joined it.
+    var place: String { [origin.absoluteString, scope, machine].map { $0 ?? "" }.joined(separator: "|") }
+
+    /// The same host's API for a machine that joined it; nil is the host itself.
+    func on(_ machine: String?) -> APIClient {
+        APIClient(origin: origin, scope: scope, machine: machine, transport: transport, credentials: credentials, device: device)
+    }
+
     // MARK: Request plumbing
+
+    /// A query with the machine it asks about.
+    func there(_ query: [URLQueryItem] = []) -> [URLQueryItem] {
+        machine.map { query + [URLQueryItem(name: "host", value: $0)] } ?? query
+    }
 
     func url(_ path: String, query: [URLQueryItem] = []) -> URL {
         var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
@@ -250,7 +268,7 @@ struct APIClient: Sendable {
     func commands(_ uid: String) async throws -> [SlashCommand] { try await call("GET", "\(s(uid))/commands") }
     func files(_ uid: String, query: String) async throws -> [String] { try await call("GET", "\(s(uid))/files", query: [URLQueryItem(name: "q", value: query)]) }
     /// The @ completion's files under a folder, relative to it (`folderFiles`): a note's Space, which has no session to ask.
-    func folderFiles(_ dir: String, query: String) async throws -> [String] { try await call("GET", "/api/fs/complete", query: [URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "q", value: query)]) }
+    func folderFiles(_ dir: String, query: String) async throws -> [String] { try await call("GET", "/api/fs/complete", query: there([URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "q", value: query)])) }
     func answerQuestions(_ uid: String, _ answers: [QuestionAnswer]) async throws { try await perform("POST", "\(s(uid))/questions", json: ["answers": answers]) }
     func answerQuestion(_ uid: String, question: String, answer: QuestionAnswer) async throws {
         try await perform("POST", "\(s(uid))/questions", json: CurrentQuestion(current: .init(question: question, answer: answer)))
@@ -462,7 +480,7 @@ struct APIClient: Sendable {
         return try JSONDecoder().decode(ClientLogSaved.self, from: try await send(req))
     }
     func omarchyTheme() async throws -> OmarchyTheme? { try await call("GET", "/api/omarchy/theme") }
-    func harnesses() async throws -> Harnesses { try await call("GET", "/api/harnesses") }
+    func harnesses() async throws -> Harnesses { try await call("GET", "/api/harnesses", query: there()) }
     func checkHarnesses() async throws -> Harnesses { try await call("POST", "/api/harnesses/check") }
     func setHarnessHidden(_ id: String, hidden: Bool) async throws -> Harnesses { try await call("POST", "/api/harnesses/\(Self.enc(id))", json: ["hidden": hidden]) }
     func addHarness(name: String, command: String, resume: String?) async throws -> Harnesses {
@@ -472,10 +490,10 @@ struct APIClient: Sendable {
 
     // MARK: Worktrees
 
-    func worktrees() async throws -> [WorktreeInfo] { try await call("GET", "/api/worktrees") }
-    func removeWorktree(_ path: String, force: Bool) async throws { try await perform("DELETE", "/api/worktrees", json: RemoveWorktree(path: path, force: force)) }
+    func worktrees() async throws -> [WorktreeInfo] { try await call("GET", "/api/worktrees", query: there()) }
+    func removeWorktree(_ path: String, force: Bool) async throws { try await perform("DELETE", "/api/worktrees", query: there(), json: RemoveWorktree(path: path, force: force)) }
     func removeWorktrees(_ paths: [String], force: [String]) async throws -> [BulkRemoveResult] {
-        (try await call("POST", "/api/worktrees/remove-bulk", json: ["paths": paths, "force": force], as: BulkRemoveResponse.self)).results
+        (try await call("POST", "/api/worktrees/remove-bulk", query: there(), json: ["paths": paths, "force": force], as: BulkRemoveResponse.self)).results
     }
 
     // MARK: Files
@@ -484,14 +502,14 @@ struct APIClient: Sendable {
         var query: [URLQueryItem] = []
         if let path { query.append(URLQueryItem(name: "path", value: path)) }
         if hidden { query.append(URLQueryItem(name: "hidden", value: "1")) }
-        return try await call("GET", "/api/fs/list", query: query)
+        return try await call("GET", "/api/fs/list", query: there(query))
     }
     /// A host file's bytes, authenticated (for Quick Look and images).
-    func file(_ path: String) async throws -> Data { try await send(await request("GET", "/api/fs/file", query: [URLQueryItem(name: "path", value: path)])) }
+    func file(_ path: String) async throws -> Data { try await send(await request("GET", "/api/fs/file", query: there([URLQueryItem(name: "path", value: path)]))) }
 
     /// A picture, video or sound's stream (`features.media`): byte ranges for a player to seek
     /// in, from the roots and the media folders (~/Videos…), with this device's bearer.
-    func media(_ path: String) async -> URLRequest { await request("GET", "/api/fs/media", query: [URLQueryItem(name: "path", value: path)]) }
+    func media(_ path: String) async -> URLRequest { await request("GET", "/api/fs/media", query: there([URLQueryItem(name: "path", value: path)])) }
 
     /// How a host file's download to disk ended.
     enum Download: Equatable, Sendable {
@@ -507,7 +525,7 @@ struct APIClient: Sendable {
     /// `progress`: the share so far, when the host says how big it is. `media`: through the media
     /// stream (`features.media`), which also reads the media folders; for pictures, video and sound.
     func download(_ path: String, to file: URL, atMost limit: Int? = nil, media: Bool = false, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Download {
-        let request = media ? await self.media(path) : await request("GET", "/api/fs/file", query: [URLQueryItem(name: "path", value: path)])
+        let request = media ? await self.media(path) : await request("GET", "/api/fs/file", query: there([URLQueryItem(name: "path", value: path)]))
         do {
             let (response, stream) = try await checkedStream(request)
             let expected = response.expectedContentLength
@@ -537,16 +555,40 @@ struct APIClient: Sendable {
             throw APIError.wrap(error)
         }
     }
-    func mkdir(_ path: String) async throws -> String { (try await call("POST", "/api/fs/mkdir", json: ["path": path], as: UploadedPath.self)).path }
+    /// Whether there's a file at `path`, without fetching it.
+    func hasFile(_ path: String) async throws -> Bool {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            _ = try await download(path, to: file, atMost: 0)
+            return true
+        } catch let error as APIError {
+            switch error {
+            case .notFound, .forbidden: return false
+            default: throw error
+            }
+        }
+    }
+    /// An uploaded file, copied here from where `from` reads it: a message's files go to the
+    /// machine its agent reads them on. Through this device, a file at a time, never in memory.
+    func copyUpload(_ path: String, name: String, from: APIClient, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> String {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent("file")
+        _ = try await from.download(path, to: copy)
+        return try await upload(name: name, file: copy, progress: progress)
+    }
+    func mkdir(_ path: String) async throws -> String { (try await call("POST", "/api/fs/mkdir", query: there(), json: ["path": path], as: UploadedPath.self)).path }
     /// Upload into a folder on the host (Files panel).
     func uploadFile(into dir: String, name: String, data: Data) async throws -> String {
-        let req = await request("POST", "/api/fs/upload", query: [URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "name", value: name)], body: data, contentType: "application/octet-stream")
+        let req = await request("POST", "/api/fs/upload", query: there([URLQueryItem(name: "dir", value: dir), URLQueryItem(name: "name", value: name)]), body: data, contentType: "application/octet-stream")
         return try JSONDecoder().decode(UploadedPath.self, from: try await send(req)).path
     }
     /// An attachment for a prompt: lands in ah's upload folder; its path goes into the message.
     /// `progress`: the share sent so far, as it goes.
     func upload(name: String, data: Data, progress: (@Sendable (Double) -> Void)? = nil) async throws -> String {
-        var req = await request("POST", "/api/upload", query: [URLQueryItem(name: "name", value: name)], body: data, contentType: "application/octet-stream")
+        var req = await request("POST", "/api/upload", query: there([URLQueryItem(name: "name", value: name)]), body: data, contentType: "application/octet-stream")
         // Between bytes: the host only answers once the last one lands (a photo on a slow
         // connection took longer than the default).
         req.timeoutInterval = 120
@@ -557,7 +599,7 @@ struct APIClient: Sendable {
 
     /// The same from a file on disk, for what's too big to hold in memory (a video).
     func upload(name: String, file: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> String {
-        var req = await request("POST", "/api/upload", query: [URLQueryItem(name: "name", value: name)], contentType: "application/octet-stream")
+        var req = await request("POST", "/api/upload", query: there([URLQueryItem(name: "name", value: name)]), contentType: "application/octet-stream")
         req.httpBody = nil
         // Between bytes: the host only answers once the last one lands.
         req.timeoutInterval = 120

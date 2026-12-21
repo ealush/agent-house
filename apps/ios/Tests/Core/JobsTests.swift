@@ -117,6 +117,48 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     #expect(nightly.timeoutMinutes == 60 && nightly.notify)
 }
 
+@Test func aJobOnAnotherMachineStaysThereWhenEdited() throws {
+    let job = JobDTO(id: "jb-9", name: "Nightly", action: .launch(JobLaunchDTO(preset: "claude", cwd: "~/tides", prompt: "Run the tests", hostId: "h-mac")), trigger: .manual)
+    var draft = try #require(JobDraft(job))
+    draft.prompt = "Run the slow tests"
+    let sent = String(decoding: try JSONEncoder().encode(draft.request()), as: UTF8.self)
+    #expect(sent.contains(#""hostId":"h-mac""#), "saved without its machine, it would start on the host")
+    draft.machine = nil
+    #expect(!String(decoding: try JSONEncoder().encode(draft.request()), as: UTF8.self).contains("hostId"), "an older host is never asked for one")
+    #expect(JobsModel.actionWords(job.action, presets: []) == "Starts claude on another machine")
+}
+
+@Test func aJobWhoseMachineLeftAsksForAnother() throws {
+    func state(_ machines: String) throws -> HubStateDTO {
+        try decode(HubStateDTO.self, #"{"api":28,"hostname":"box","windows":[],"history":[],"features":{"multiHostExecution":8},"executionHosts":\#(machines)}"#)
+    }
+    let box = #"{"id":"h-box","name":"box","kind":"local","online":true}"#, nas = #"{"id":"h-nas","name":"nas","kind":"runner","online":true}"#
+    let job = JobDTO(id: "jb-9", name: "Nightly", action: .launch(JobLaunchDTO(preset: "claude", cwd: "~/tides", prompt: "Run the tests", hostId: "h-mac")), trigger: .manual)
+    let gone = "Choose a machine: the one this starts on isn’t in this House any more."
+    // It left, others are still there; and it was the last one, when the host lists nobody.
+    for listed in ["[\(box),\(nas)]", "null"] {
+        var draft = try #require(JobDraft(job))
+        let machines = try #require(Machines.jobs(state(listed), chosen: draft.machine), "there's one to choose: \(listed)")
+        draft.settle(hub: machines.hub.id)
+        #expect(draft.missing(on: machines) == gone, "not saved for a machine that's gone")
+        draft.kind = .decide
+        draft.title = "Run them?"
+        #expect(draft.missing(on: machines) == gone)
+        draft.followUp = .none
+        #expect(draft.missing(on: machines) == nil, "nothing starts anywhere")
+        draft.followUp = .launch
+        draft.machine = nil
+        #expect(draft.missing(on: machines) == nil)
+    }
+    // The host's own id (`ah job … --on box`) is no machine that left.
+    var draft = try #require(JobDraft(job))
+    draft.machine = "h-box"
+    let machines = try #require(Machines.jobs(state("[\(box),\(nas)]"), chosen: draft.machine))
+    draft.settle(hub: machines.hub.id)
+    #expect(draft.machine == nil && draft.missing(on: machines) == nil)
+    #expect(Machines.jobs(try state("null")) == nil, "with only the host there's still nothing to choose")
+}
+
 @Test func theFormSaysWhatsMissing() {
     var draft = JobDraft(preset: "claude", cwd: "~/code/orbit")
     #expect(draft.missing == "Say what to ask the agent.")

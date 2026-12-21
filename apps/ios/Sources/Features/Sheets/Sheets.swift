@@ -129,18 +129,8 @@ struct NewSessionSheet: View {
                 if let error { Banner(text: error, tone: .error) }
                 if let machines {
                     Section {
-                        LabeledContent("Machine") {
-                            Menu {
-                                MachineOptions(machines: machines.all, selected: machine ?? machines.hub.id) { choose(machine: $0 == machines.hub.id ? nil : $0) }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(machine == nil ? machines.hub.name : joined?.name ?? "—")
-                                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
-                                }
-                            }
-                            .menuOrder(.fixed)
-                        }
-                        .accessibilityIdentifier("new-session-machine")
+                        MachineField(machines: machines, selected: machine) { choose(machine: $0) }
+                            .accessibilityIdentifier("new-session-machine")
                     } footer: {
                         if let line = machineProblem ?? machineNote { Text(line) }
                     }
@@ -282,7 +272,7 @@ struct NewSessionSheet: View {
                         .focused($promptFocused)
                         // Kept for the next time it opens, until it starts a session.
                         .onChange(of: prompt) { _, words in if context.prompt == nil { scene.newSessionSheetPrompt = words } }
-                    if let file = context.attachment, preset?.isShell != true, machine == nil {
+                    if let file = context.attachment, preset?.isShell != true, machine == nil || machines?.files == true {
                         Label("\(file.name) attached", systemImage: "doc.text").font(.ah(.callout)).foregroundStyle(theme.muted)
                     }
                 }
@@ -403,8 +393,8 @@ struct NewSessionSheet: View {
             presetID = first.id
             applyDefaults(first)
         }
-        if let joined, let file = context.attachment, preset?.isShell != true {
-            scene.toast("\(MachineChoice.noFiles(on: joined)): it starts without \(file.name)")
+        if let joined, machines?.files != true, let file = context.attachment, preset?.isShell != true {
+            scene.toast("\(MachineChoice.noFiles(on: joined.name)): it starts without \(file.name)")
         }
     }
 
@@ -416,14 +406,7 @@ struct NewSessionSheet: View {
     }
 
     private var dirProblem: String? {
-        if let dirRefusal { return dirRefusal }
-        switch dirState {
-        case .outside where machine != nil: return "\(joined?.name ?? "That machine") creates folders only inside \((joined?.roots ?? []).joined(separator: ", "))."
-        case .file: return "That’s a file, not a folder."
-        case .missing: return "No such folder. A new one goes inside a folder that exists."
-        case .outside: return "Agent House creates folders only inside the browsable folders (files.roots in the config)."
-        default: return nil
-        }
+        dirRefusal ?? MachineChoice.folderProblem(dirState, on: joined)
     }
 
     /// Each agent comes back as it was last started from here (a dangerous mode never does).
@@ -498,9 +481,9 @@ struct NewSessionSheet: View {
         // A note attached: uploaded to the host it starts on, its path leading the first
         // message, as the box sends a file (`ComposerModel.submit`).
         var first = prompt
-        if let file = context.attachment, preset.isShell == false, machine == nil {
+        if let file = context.attachment, preset.isShell == false, machine == nil || machines?.files == true {
             do {
-                let path = try await hub.client(host: host).upload(name: file.name, data: file.data)
+                let path = try await hub.client(host: host).on(machine).upload(name: file.name, data: file.data)
                 first = ([Uploads.shellQuote(path)] + (prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [prompt])).joined(separator: " ")
             } catch {
                 scene.toast("Couldn’t attach \(file.name): \(APIError.wrap(error).message)", error: true)
@@ -699,7 +682,7 @@ struct ForksSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss(); scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItem(placement: .primaryAction) {
-                    if session.isLive { Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(session.key) } }
+                    if session.isLive, session.reach.actions { Button("Fork…", systemImage: "arrow.branch") { scene.sheet = .fork(session.key) } }
                 }
             }
             .task { await loadChanges() }
@@ -1123,7 +1106,8 @@ struct BranchSheet: View {
 struct WorktreesView: View {
     @State var model: WorktreesModel
     let scene: SceneModel
-    @State private var removing: WorktreeInfo?
+    /// The one being asked about, and the machine it's on.
+    @State private var removing: (tree: WorktreeInfo, machine: String?)?
     @State private var confirmingBulk = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -1141,6 +1125,10 @@ struct WorktreesView: View {
                                 .foregroundStyle(r.ok ? theme.done : theme.danger)
                         }
                     }
+                }
+                if let machines = scene.hub?.pageMachines {
+                    Section { MachineField(machines: machines, selected: model.machine, starting: false) { model.show($0) } }
+                        .accessibilityIdentifier("worktrees-machine")
                 }
                 let sections = model.sections
                 if !model.loaded && model.error == nil {
@@ -1188,12 +1176,18 @@ struct WorktreesView: View {
                     }
                 }
             }
-            .task { await model.watch() }
+            .task(id: model.machine) { await model.watch() }
+            .onChange(of: scene.hub?.pageMachines) { _, machines in
+                guard machines?.machine(model.machine) == nil else { return }
+                model.show(nil)
+                removing = nil
+                confirmingBulk = false
+            }
             .refreshable { await model.load() }
-            .confirmationDialog("Remove \(removing?.branch ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { tree in
-                Button("Remove Worktree", role: .destructive) { Task { await model.remove(tree, force: WorktreesModel.needsForce(tree)) } }
-            } message: { tree in
-                Text(removeMessage(tree))
+            .confirmationDialog("Remove \(removing?.tree.branch ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { asked in
+                Button("Remove Worktree", role: .destructive) { Task { await model.remove(asked.tree, on: asked.machine, force: WorktreesModel.needsForce(asked.tree)) } }
+            } message: { asked in
+                Text(removeMessage(asked.tree))
             }
             .confirmationDialog("Remove \(model.selected.count) worktree\(model.selected.count == 1 ? "" : "s")?", isPresented: $confirmingBulk, titleVisibility: .visible) {
                 Button("Remove \(model.selected.count)", role: .destructive) {
@@ -1243,7 +1237,7 @@ struct WorktreesView: View {
                 // Red by tint, not role: a destructive action swiped all the way is taken for
                 // the row's deletion, and the list aborts when the row is still there (it is,
                 // until the confirmation says).
-                Button { removing = tree } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
+                Button { removing = (tree, model.machine) } label: { Image(systemName: "trash") }.accessibilityLabel("Remove").tint(theme.swipe(\.danger))
             }
         }
         .contextMenu {
@@ -1251,7 +1245,7 @@ struct WorktreesView: View {
             Button("Copy Path", systemImage: "doc.on.doc") { scene.copy(tree.path, say: "the path") }
             if !inUse {
                 Divider()
-                Button("Remove…", systemImage: "trash", role: .destructive) { removing = tree }
+                Button("Remove…", systemImage: "trash", role: .destructive) { removing = (tree, model.machine) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -1305,8 +1299,10 @@ struct WorktreesView: View {
 
     private func shell(_ tree: WorktreeInfo) {
         Task {
-            let request = NewSessionRequest(preset: "shell", cwd: tree.path, session: scene.hub?.hub.state?.defaultSession ?? "", label: tree.branch)
-            if await scene.start(request) != nil { scene.sheet = nil }
+            let request = model.shell(in: tree, session: scene.hub?.hub.state?.defaultSession ?? "")
+            guard await scene.start(request, failed: { model.shellEnded(in: tree, $0) }) != nil else { return }
+            model.shellEnded(in: tree, nil)
+            scene.sheet = nil
         }
     }
 }
@@ -1463,7 +1459,7 @@ struct SessionMenuSheet: View {
     }
 
     private var items: [Command] {
-        let ids: [CommandID] = ["rename", "pin", "toggle-view", "pick-model", "pick-effort", "switch-branch", "fork", "continue-in", "conversation-lineage", "session-usage", "send-to", "scrollback", "copy-attach", "copy-last", "panel-terminal", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "terminate"]
+        let ids: [CommandID] = ["rename", "pin", "toggle-view", "pick-model", "pick-effort", "switch-branch", "fork", "continue-in", "move-machine", "conversation-lineage", "session-usage", "send-to", "scrollback", "copy-attach", "copy-last", "panel-terminal", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "terminate"]
         return ids.compactMap { id in scene.isAvailable(id) ? CommandCatalog.byID[id] : nil }
     }
 }

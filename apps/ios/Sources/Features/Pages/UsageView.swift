@@ -23,6 +23,10 @@ struct UsageView: View {
                         Banner(text: error, tone: .error, action: model.loaded ? ("OK", { model.clearError() }) : ("Retry", { retry() }))
                             .formBanner()
                     }
+                    if let machines = hub.pageMachines {
+                        Section { MachineField(machines: machines, selected: model.machine, starting: false) { model.show($0) } }
+                            .accessibilityIdentifier("usage-machine")
+                    }
                     Section {
                         Picker("Period", selection: $model.period) {
                             ForEach(UsageModel.Period.allCases) { Text($0.title).tag($0) }
@@ -53,17 +57,20 @@ struct UsageView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Menu {
-                        ForEach(UsageExportFormat.allCases, id: \.self) { format in
-                            Button("Export \(format.rawValue.uppercased())", systemImage: format == .csv ? "tablecells" : "curlybraces") {
-                                Task { sharing = await model.export(format, host: hub.hostname ?? "host") }
+                    // The export is the host's own numbers, whichever machine is shown.
+                    if model.machine == nil {
+                        Menu {
+                            ForEach(UsageExportFormat.allCases, id: \.self) { format in
+                                Button("Export \(format.rawValue.uppercased())", systemImage: format == .csv ? "tablecells" : "curlybraces") {
+                                    Task { sharing = await model.export(format, host: hub.hostname ?? "host") }
+                                }
                             }
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
                         }
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
+                        .accessibilityLabel("Export")
+                        .disabled(model.exporting)
                     }
-                    .accessibilityLabel("Export")
-                    .disabled(model.exporting)
                     Button { Task { await model.refresh() } } label: {
                         if model.refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
@@ -73,7 +80,8 @@ struct UsageView: View {
                 }
                 .macFlat()
             }
-            .task(id: model.period) { await model.load() }
+            .task(id: "\(model.period.rawValue)|\(model.machine ?? "")") { await model.load() }
+            .onChange(of: hub.pageMachines) { _, machines in if machines?.machine(model.machine) == nil { model.show(nil) } }
             .refreshable { await model.refresh() }
             .sheet(item: Binding(get: { sharing.map(SharedFile.init) }, set: { sharing = $0?.url })) { shared in
                 ActivitySheet(items: [shared.url])

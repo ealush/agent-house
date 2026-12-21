@@ -368,11 +368,11 @@ enum HistoryFilter {
     }
 
     static func matches(_ row: HistoryRow, _ query: String) -> Bool {
-        matches([row.dto.title, row.dto.project, row.dto.harness, row.dto.cwd, row.host, row.dto.model ?? ""], query)
+        matches([row.dto.title, row.dto.project, row.dto.harness, row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? ""], query)
     }
 
     static func matches(_ row: SessionRow, _ query: String) -> Bool {
-        matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.model ?? "", row.dto.branch ?? ""], query)
+        matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? "", row.dto.branch ?? ""], query)
     }
 
     /// Live sessions for Search: the latest active first (pins on top), as the query narrows them.
@@ -704,7 +704,9 @@ final class PreviewModel {
 @MainActor
 @Observable
 final class WorktreesModel {
-    let api: APIClient
+    private(set) var api: APIClient
+    /// The joined machine whose worktrees these are; nil: the host's own.
+    var machine: String? { api.machine }
     private(set) var trees: [WorktreeInfo] = []
     private(set) var error: String?
     private(set) var results: [BulkRemoveResult] = []
@@ -714,13 +716,27 @@ final class WorktreesModel {
 
     init(api: APIClient) { self.api = api }
 
+    /// Another machine's: nothing of the last one's stays on screen, or chosen to be removed.
+    func show(_ machine: String?) {
+        guard machine != self.machine else { return }
+        api = api.on(machine)
+        trees = []
+        results = []
+        error = nil
+        loaded = false
+        endCleanup()
+    }
+
     func load() async {
+        let asked = machine
         do {
-            trees = try await settled { [api] in try await api.worktrees() }
+            let listed = try await settled { [api] in try await api.worktrees() }
+            guard asked == machine else { return }
+            trees = listed
             error = nil
             loaded = true
         } catch {
-            self.error = APIError.shown(error)
+            if asked == machine { self.error = APIError.shown(error) }
         }
     }
 
@@ -729,26 +745,44 @@ final class WorktreesModel {
     /// Uncommitted or unpushed work: removing needs an explicit force.
     nonisolated static func needsForce(_ tree: WorktreeInfo) -> Bool { tree.dirty > 0 || tree.ahead > 0 }
 
-    func remove(_ tree: WorktreeInfo, force: Bool) async {
+    /// `on`: the machine it was listed on when you asked. The page can go back to the host
+    /// while you're being asked (that machine left), where the same path is another checkout.
+    func remove(_ tree: WorktreeInfo, on asked: String?, force: Bool) async {
         do {
-            try await api.removeWorktree(tree.path, force: force)
-            await load()
+            try await api.on(asked).removeWorktree(tree.path, force: force)
+            if asked == machine { await load() }
         } catch {
-            self.error = APIError.wrap(error).message
+            if asked == machine { self.error = APIError.wrap(error).message }
         }
     }
 
+    /// Each worktree's shell, while nobody knows whether the last one started: asked for again,
+    /// it's that one.
+    @ObservationIgnored private var shells: [String: LaunchAttempt] = [:]
+
+    /// A shell in a worktree, on its machine. `session`: the host's tmux session for it.
+    func shell(in tree: WorktreeInfo, session: String) -> NewSessionRequest {
+        var request = NewSessionRequest(preset: "shell", cwd: tree.path, session: machine == nil ? session : "", label: tree.branch)
+        if let machine { request.placement = .init(hostId: machine) }
+        return shells[tree.path, default: LaunchAttempt()].name(request)
+    }
+
+    /// What came of it; nil: it started.
+    func shellEnded(in tree: WorktreeInfo, _ error: APIError?) { shells[tree.path]?.ended(error) }
+
     /// The host re-checks every path; what it refused comes back per path.
     func removeSelected(forcing: Set<String>) async {
-        let paths = Array(selected)
+        let paths = Array(selected), asked = machine
         guard !paths.isEmpty else { return }
         do {
-            results = try await api.removeWorktrees(paths, force: paths.filter { forcing.contains($0) })
+            let done = try await api.removeWorktrees(paths, force: paths.filter { forcing.contains($0) })
+            guard asked == machine else { return }
+            results = done
             selected = []
             cleaningUp = false
             await load()
         } catch {
-            self.error = APIError.wrap(error).message
+            if asked == machine { self.error = APIError.wrap(error).message }
         }
     }
 

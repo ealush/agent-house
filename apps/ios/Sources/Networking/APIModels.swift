@@ -104,6 +104,8 @@ struct ForkInfo: Codable, Equatable, Sendable {
 }
 
 struct ForkRequest: Encodable, Equatable, Sendable {
+    /// Names this fork: asked again by it, it's answered with the one there is.
+    var requestId: String? = nil
     var name: String? = nil
     var prompt: String? = nil
     var model: String? = nil
@@ -361,6 +363,9 @@ struct SearchHit: Codable, Equatable, Sendable, Hashable {
     let at: Double
     let matches: Int
     let excerpts: [SearchExcerpt]
+    /// The joined machine its session runs on (`multiHostExecution` 7): `host` is then that
+    /// machine's name, and `uid` opens it.
+    var hostId: String? = nil
 }
 
 struct SearchResponse: Codable, Equatable, Sendable {

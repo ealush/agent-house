@@ -205,11 +205,11 @@ extension APIClient {
         var query = [URLQueryItem(name: "by", value: group.rawValue)]
         if let from { query.append(URLQueryItem(name: "from", value: from)) }
         if let to { query.append(URLQueryItem(name: "to", value: to)) }
-        return try await call("GET", "/api/usage", query: query)
+        return try await call("GET", "/api/usage", query: there(query))
     }
-    func usageLimits() async throws -> UsageLimitsDTO { try await call("GET", "/api/usage/limits") }
+    func usageLimits() async throws -> UsageLimitsDTO { try await call("GET", "/api/usage/limits", query: there()) }
     /// Reads what the agents wrote since the last pass, now rather than within the minute.
-    func refreshUsage() async throws -> UsageIngestDTO { try await call("POST", "/api/usage/refresh") }
+    func refreshUsage() async throws -> UsageIngestDTO { try await call("POST", "/api/usage/refresh", query: there()) }
     /// Every daily row the host keeps, as a file to keep or chart elsewhere.
     func usageExport(_ format: UsageExportFormat) async throws -> Data {
         try await send(await request("GET", "/api/usage/export", query: [URLQueryItem(name: "format", value: format.rawValue)]))

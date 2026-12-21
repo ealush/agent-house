@@ -170,14 +170,18 @@ final class JobsModel {
     }
 
     /// What a job does, in a few words: the agent's name by its preset.
-    nonisolated static func actionWords(_ action: JobActionDTO, presets: [PresetDTO]) -> String {
-        func agent(_ id: String) -> String { presets.first { $0.id == id }?.name ?? id }
+    nonisolated static func actionWords(_ action: JobActionDTO, presets: [PresetDTO], machines: [ExecutionHostDTO] = []) -> String {
+        func agent(_ launch: JobLaunchDTO) -> String {
+            let name = presets.first { $0.id == launch.preset }?.name ?? launch.preset
+            guard let machine = launch.hostId else { return name }
+            return "\(name) on \(machines.first { $0.id == machine }?.name ?? "another machine")"
+        }
         switch action {
-        case .launch(let launch): return "Starts \(agent(launch.preset))"
+        case .launch(let launch): return "Starts \(agent(launch))"
         case .send: return "Messages a session"
         case .decide(_, _, let then):
             switch then {
-            case .launch(let launch): return "Asks you, then starts \(agent(launch.preset))"
+            case .launch(let launch): return "Asks you, then starts \(agent(launch))"
             case .send: return "Asks you, then messages a session"
             case nil: return "Asks you"
             }
@@ -252,6 +256,8 @@ struct JobDraft: Equatable, Sendable {
     var kind = Kind.launch
     // Start an agent (also a decision's follow-up)
     var preset = ""
+    /// The joined machine it starts on; nil: the host itself.
+    var machine: String?
     var cwd = ""
     var prompt = ""
     var model: String?
@@ -338,6 +344,7 @@ struct JobDraft: Equatable, Sendable {
 
     private mutating func fill(_ l: JobLaunchDTO) {
         preset = l.preset
+        machine = l.hostId
         cwd = l.cwd
         prompt = l.prompt
         model = l.model
@@ -346,8 +353,11 @@ struct JobDraft: Equatable, Sendable {
         worktree = l.worktree ?? false
     }
 
+    /// `ah job … --on` can name the host itself, which is none here.
+    mutating func settle(hub: String?) { if machine != nil, machine == hub { machine = nil } }
+
     private var launch: JobLaunchDTO {
-        JobLaunchDTO(preset: preset, cwd: cwd.trimmingCharacters(in: .whitespaces), prompt: prompt, model: model, effort: effort, mode: mode, worktree: worktree ? true : nil)
+        JobLaunchDTO(preset: preset, cwd: cwd.trimmingCharacters(in: .whitespaces), prompt: prompt, model: model, effort: effort, mode: mode, worktree: worktree ? true : nil, hostId: machine)
     }
 
     var action: JobActionDTO {
@@ -399,9 +409,18 @@ struct JobDraft: Equatable, Sendable {
 
     func request() -> JobDraftBody { JobDraftBody(name: shownName, action: action, trigger: trigger, policy: policy) }
 
+    private var needsLaunch: Bool { kind == .launch || (kind == .decide && followUp == .launch) }
+
+    /// What's missing, its machine too: the one it starts on can leave the House.
+    func missing(on machines: Machines?) -> String? {
+        if needsLaunch, let machine, let machines, machines.joinedMachine(machine) == nil {
+            return "Choose a machine: the one this starts on isn’t in this House any more."
+        }
+        return missing
+    }
+
     /// What's missing before the host would take it, in the form's words; nil when it's complete.
     var missing: String? {
-        let needsLaunch = kind == .launch || (kind == .decide && followUp == .launch)
         let needsSend = kind == .send || (kind == .decide && followUp == .send)
         if kind == .decide && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Say what to ask you." }
         if needsLaunch {

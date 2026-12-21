@@ -10,6 +10,8 @@ struct Machines: Equatable, Sendable {
     let joined: [ExecutionHostDTO]
     /// A session can be moved from one to another.
     let moves: Bool
+    /// Files go to any of them, and are read there.
+    let files: Bool
 
     /// `chosen`: the joined machine picked already. Should the last one leave with it picked,
     /// there's still the hub (which lists nothing then, itself neither) to choose in its place.
@@ -22,6 +24,17 @@ struct Machines: Equatable, Sendable {
         self.hub = hub
         self.joined = joined
         moves = state.supports("multiHostExecution", version: 4)
+        files = state.supports("multiHostExecution", version: 6)
+    }
+
+    /// The machines a page about one of them (Usage, Worktrees) can be asked for.
+    static func pages(_ state: HubStateDTO?) -> Machines? {
+        state?.supports("multiHostExecution", version: 7) == true ? Machines(state) : nil
+    }
+
+    /// The machines a job can start an agent on.
+    static func jobs(_ state: HubStateDTO?, chosen: String? = nil) -> Machines? {
+        state?.supports("multiHostExecution", version: 8) == true ? Machines(state, chosen: chosen) : nil
     }
 
     /// The host can have machines join it, whether or not one has (Settings → Hosts).
@@ -37,6 +50,42 @@ struct Machines: Equatable, Sendable {
 
     /// A joined machine by id; nil for the hub's own, and for one that's gone.
     func joinedMachine(_ id: String?) -> ExecutionHostDTO? { joined.first { $0.id == id } }
+}
+
+/// What works for something by the machine it's on: all of it on the host itself, and on a joined
+/// machine what the host carries there. A screen leaves out the rest.
+struct MachineReach: Equatable, Sendable {
+    /// The joined machine; nil: the host itself.
+    let machine: SessionHostDTO?
+    /// Fork, relaunch, snapshots, its terminal, preview, usage, branches, restore, a side chat.
+    let actions: Bool
+    /// Its files: opening, browsing and attaching them.
+    let files: Bool
+    /// Its stack, commits and reviews: made of the host's own clone of its repository.
+    let reviews: Bool
+
+    static let here = MachineReach(nil, on: nil)
+    /// On one of the House's machines, not known which yet: nothing is read off the wrong one.
+    static let unknown = MachineReach(machine: nil, actions: false, files: false, reviews: false)
+
+    private init(machine: SessionHostDTO?, actions: Bool, files: Bool, reviews: Bool) {
+        self.machine = machine
+        self.actions = actions
+        self.files = files
+        self.reviews = reviews
+    }
+
+    init(_ machine: SessionHostDTO?, on state: HubStateDTO?) {
+        self.machine = machine
+        actions = machine == nil || state?.supports("multiHostExecution", version: 5) == true
+        files = machine == nil || state?.supports("multiHostExecution", version: 6) == true
+        reviews = machine == nil || state?.supports("multiHostExecution", version: 9) == true
+    }
+
+    /// What opens in this host's own tmux: never another machine's.
+    var isHere: Bool { machine == nil && actions }
+    /// Why nothing can be attached, in a few words; nil when it can.
+    var noFiles: String? { files ? nil : machine.map { MachineChoice.noFiles(on: $0.name) } }
 }
 
 extension ExecutionHostDTO {
@@ -67,7 +116,7 @@ struct MachineChoice: Equatable, Sendable {
 
     /// What New session opens on for the project at `asked`: the machine you last started a
     /// session on there, with the project's folder on it. One that can't take a session now
-    /// isn't picked, and neither is one the first message's files can't go to (`holdsFiles`) or
+    /// isn't picked, and neither is one the first message's files (`holdsFiles`) can't go to or
     /// that lacks the agent asked for (`lacks`): it stays on the hub and says why.
     ///
     /// `seenOn`: the joined machine that folder is known from, when no session of the hub's is in
@@ -78,7 +127,7 @@ struct MachineChoice: Equatable, Sendable {
         guard let there = machines.joinedMachine(project?.last ?? seenOn) else { return stay }
         if let line = there.stateLine {
             stay.note = "\(line). This starts on \(machines.hub.name)."
-        } else if holdsFiles {
+        } else if holdsFiles, !machines.files {
             stay.note = "Files can’t go to \(there.name) yet. This starts on \(machines.hub.name)."
         } else if let agent = lacks?(there) {
             stay.note = "\(there.name) doesn’t have \(agent). This starts on \(machines.hub.name)."
@@ -136,8 +185,20 @@ struct MachineChoice: Equatable, Sendable {
         return all.filter { $0.hidden != true && machine.agents?.contains($0.id) == true }
     }
 
+    /// Why a session can't start in the folder a machine was asked about (nil: the host itself).
+    static func folderProblem(_ state: DirState?, on joined: ExecutionHostDTO?) -> String? {
+        switch state {
+        case .file: return "That’s a file, not a folder."
+        case .missing: return "No such folder. A new one goes inside a folder that exists."
+        case .outside:
+            guard let joined else { return "Agent House creates folders only inside the browsable folders (files.roots in the config)." }
+            return "\(joined.name) creates folders only inside \((joined.roots ?? []).joined(separator: ", "))."
+        case .dir, .new, nil: return nil
+        }
+    }
+
     /// Why files can't be attached there, in a few words.
-    static func noFiles(on machine: ExecutionHostDTO) -> String { "Files can’t go to \(machine.name) yet" }
+    static func noFiles(on name: String) -> String { "Files can’t go to \(name) yet" }
 }
 
 /// One start and its name (`requestId`): a press of Send names a start, and pressing again when

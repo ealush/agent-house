@@ -116,26 +116,10 @@ struct SessionScreen: View {
         .onAppear { makeRoomForPanel(open: session.panel != nil) }
         // A Markdown file you tap reads as a page; here, under the host's files, so its
         // pictures load and its other files open as they do from the conversation.
-        .markdownDocument($document) { [hub = session.hub, key = session.key] path in try await hub.client(forKey: key).file(path) }
+        .markdownDocument($document) { [session] path in try await session.filesAPI.file(path) }
         // Images in the conversation (what you attached, what the agent drew) load from the
         // host, and a host path you tap opens in Quick Look, or plays when it's a video or sound.
-        .environment(\.hostFiles, HostFiles(
-            load: { [hub = session.hub, key = session.key] path in try? await hub.client(forKey: key).file(path) },
-            open: { path in await preview(path) },
-            browse: { sources, index in await browse(sources, at: index) },
-            kept: session.files,
-            mentions: session.mentionLookup,
-            sessions: { [session] in session.sessionChipLabels() },
-            sessionAgents: { [session] in session.sessionChipAgents() },
-            openSession: { [scene, session] uid in
-                scene.open(session.sessionKey(for: uid))
-            },
-            pulls: { [hub = session.hub] in hub.reviewableRepos() },
-            pullHome: { [hub = session.hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) },
-            pullKnown: { [hub = session.hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) },
-            openPull: { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } },
-            reviews: { [hub = session.hub] in hub.reviewBranches.map { (origin: hub.api.origin.absoluteString, branches: $0) } },
-            openReview: { [scene] route in scene.openReview(fromSession: route) }))
+        .environment(\.hostFiles, HostFiles(of: session, scene: scene, open: { path in await preview(path) }, browse: { sources, index in await browse(sources, at: index) }))
         .quickLook($previewURL, in: previewItems)
         .mediaPlayer($playing)
         // A phone renames as iOS does, in an alert with the name selected: a header of its own
@@ -159,6 +143,8 @@ struct SessionScreen: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+            .onAppear { scene.panelSheet(of: session.key, up: true) }
+            .onDisappear { scene.panelSheet(of: session.key, up: false) }
         }
         .onChange(of: session.isShell, initial: true) { _, shell in session.composer.isShell = shell }
         .onChange(of: session.hasGUI) { _, _ in session.stateChanged() }
@@ -203,7 +189,7 @@ struct SessionScreen: View {
     /// it plays: Quick Look would fetch all of it first. Its first byte is asked for before, so a
     /// file the host won't serve (outside the folders it serves) says why, not a player that won't start.
     private func play(_ path: String) async {
-        let api = session.api
+        let api = session.filesAPI
         var first = await api.media(path)
         first.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         do {
@@ -259,6 +245,31 @@ struct SessionScreen: View {
             // An ended session without a transcript: its last screen, read-only.
             EndedScreen(session: session).transition(.opacity)
         }
+    }
+}
+
+extension HostFiles {
+    /// A session's files, where they are now: none opens where the host can't read them.
+    @MainActor
+    init(of session: SessionModel, scene: SceneModel, open: @escaping @MainActor @Sendable (String) async -> Void, browse: @escaping @MainActor @Sendable ([String], Int) async -> Void) {
+        let hub = session.hub
+        self.init(
+            place: session.filesAPI.place,
+            away: !session.reach.files,
+            load: { [session] path in await session.readFile(path) },
+            open: session.reach.files ? open : nil,
+            browse: session.reach.files ? browse : nil,
+            kept: session.files,
+            mentions: session.mentionLookup)
+        sessions = { [session] in session.sessionChipLabels() }
+        sessionAgents = { [session] in session.sessionChipAgents() }
+        openSession = { [scene, session] uid in scene.open(session.sessionKey(for: uid)) }
+        pulls = { [hub] in hub.reviewableRepos() }
+        pullHome = { [hub, session] in hub.homeRepo(project: session.row?.dto.project ?? session.history?.dto.project) }
+        pullKnown = { [hub] repo, numbers in hub.knownPulls(repo: repo, numbers: numbers) }
+        openPull = { [scene, session] pull in Task { await scene.openPull(pull, from: session.host == nil ? session.ref : nil) } }
+        reviews = { [hub] in hub.reviewBranches.map { (origin: hub.api.origin.absoluteString, branches: $0) } }
+        openReview = { [scene] route in scene.openReview(fromSession: route) }
     }
 }
 
@@ -624,9 +635,9 @@ private struct SessionHeader: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(theme.muted)
-                .disabled(!session.isLive)
+                .disabled(!session.isLive || !session.reach.actions)
                 .accessibilityLabel("Branch \(branch)")
-                .accessibilityHint("Switch branch")
+                .accessibilityHint(session.reach.actions ? "Switch branch" : "")
             }
             if row.isLocal, let match = scene.hub?.reviewLink(for: session.ref, branch: row.dto.branch, project: row.dto.project) {
                 Button {
@@ -644,7 +655,7 @@ private struct SessionHeader: View {
                 .buttonStyle(.plain)
                 .ahHover(mac: Capsule())
                 .accessibilityLabel("Open \(match.stackTitle) in Review")
-            } else if row.isLocal, row.dto.branch != nil, !session.isSubagent {
+            } else if row.dto.branch != nil, scene.reviewable(session) {
                 let opening = scene.openingReviewForSession == session.ref
                 Button {
                     Haptics.selection()
@@ -702,6 +713,7 @@ private struct SessionHeader: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(theme.faint)
+                .disabled(!session.reach.actions)
                 .accessibilityHint("Show where this conversation came from")
             }
         }
@@ -850,7 +862,7 @@ struct SessionAction: Identifiable {
         guard session.isLive else {
             // A shell has no conversation to fork, so it isn't offered.
             let endedReview: SessionAction? = {
-                guard let history = session.history, history.isLocal, !session.isShell else { return nil }
+                guard let history = session.history, scene.reviewable(session), !session.isShell else { return nil }
                 if let match = scene.hub?.reviewLink(for: session.ref, branch: nil, project: history.dto.project) {
                     return SessionAction(title: match.label, symbol: "square.stack.3d.up", subtitle: match.stackTitle) {
                         scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
@@ -863,8 +875,8 @@ struct SessionAction: Identifiable {
             return [[
                 SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
                 endedReview,
-                session.isShell ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
-                session.isShell ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },
+                session.isShell || !session.reach.actions ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
+                session.isShell || !session.reach.actions ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },
                 scene.canMove(session) ? SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer") { scene.sheet = .move(session.key) } : nil,
                 session.isShell || !scene.portable(session) ? nil : SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage")) { scene.sheet = .lineage(session.key) },
                 SessionAction(title: session.history?.dto.pinned == true ? "Unpin" : "Pin", symbol: session.history?.dto.pinned == true ? "pin.slash" : "pin") { Task { await session.togglePin() } },
@@ -879,7 +891,7 @@ struct SessionAction: Identifiable {
                 work.append(SessionAction(title: match.label, symbol: "square.stack.3d.up", subtitle: match.stackTitle) {
                     scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
                 })
-            } else if row.dto.branch != nil {
+            } else if row.dto.branch != nil, session.reach.reviews {
                 work.append(SessionAction(title: "Review", symbol: "square.stack.3d.up") {
                     Task {
                         let opened = await scene.openReview(forSession: session.ref, branch: row.dto.branch, project: row.dto.project)
@@ -891,11 +903,11 @@ struct SessionAction: Identifiable {
         if scene.attachedTerminal(session) {
             work.append(SessionAction(title: "Terminal", symbol: "terminal", subtitle: TerminalGlyph.subtitle(.terminal, session), active: session.row?.dto.terminal?.busy == true) { session.panel = .terminal })
         }
-        if session.row?.dto.branch != nil { work.append(SessionAction(title: "Switch Branch…", symbol: CommandCatalog.icon("switch-branch")) { scene.sheet = .branch(session.key) }) }
-        if !session.isShell { work.append(SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) }) }
+        if session.row?.dto.branch != nil, session.reach.actions { work.append(SessionAction(title: "Switch Branch…", symbol: CommandCatalog.icon("switch-branch")) { scene.sheet = .branch(session.key) }) }
+        if !session.isShell, session.reach.actions { work.append(SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) }) }
         if session.row?.dto.fork != nil { work.append(SessionAction(title: "Forks…", symbol: "square.on.square") { scene.sheet = .forks(session.key) }) }
         if session.hasSubagentsEntry { work.append(SessionAction(title: "Subagents…", symbol: SubagentGlyph.symbol) { scene.showSubagents(session.key) }) }
-        if !session.isShell && session.hasGUI { work.append(SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) }) }
+        if !session.isShell && session.hasGUI && session.reach.actions { work.append(SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) }) }
         if scene.canMove(session) { work.append(SessionAction(title: "Move to Another Machine…", symbol: "desktopcomputer") { scene.sheet = .move(session.key) }) }
         if !session.isShell && scene.portable(session) { work.append(SessionAction(title: "Conversation Lineage", symbol: CommandCatalog.icon("conversation-lineage")) { scene.sheet = .lineage(session.key) }) }
         if scene.usage(session) { work.append(SessionAction(title: "Usage", symbol: CommandCatalog.icon("session-usage")) { scene.sheet = .sessionUsage(session.key) }) }
@@ -911,7 +923,7 @@ struct SessionAction: Identifiable {
             view.append(SessionAction(title: "Copy Last Reply", symbol: CommandCatalog.icon("copy-last")) { scene.perform("copy-last") })
         }
         view.append(SessionAction(title: "Scrollback as Text", symbol: CommandCatalog.icon("scrollback")) { scene.perform("scrollback") })
-        view.append(SessionAction(title: "Copy Attach Command", symbol: CommandCatalog.icon("copy-attach")) { scene.perform("copy-attach") })
+        if session.reach.isHere { view.append(SessionAction(title: "Copy Attach Command", symbol: CommandCatalog.icon("copy-attach")) { scene.perform("copy-attach") }) }
         let here = Place(.session(session.key), surface: session.surface == .terminal ? .terminal : nil, panel: session.panel)
         view.append(SessionAction(title: "Copy Link", symbol: "link") { scene.copyLink(to: here) })
         view.append(SessionAction(title: "Share Link…", symbol: "square.and.arrow.up") { scene.shareLink(to: here) })

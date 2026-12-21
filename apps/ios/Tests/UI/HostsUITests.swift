@@ -56,6 +56,45 @@ final class HostsUITests: XCTestCase {
         XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the code gone with its sheet")
     }
 
+    /// A session on the other machine ("Landing page"): its header says where it is, its menu
+    /// moves it and has no attach command, and files attach to it.
+    func testASessionOnTheOtherMachineHasWhatOneHereHas() throws {
+        let (app, name) = try openDemo()
+        let row = app.descendants(matching: .any)["session:Landing page"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the session on \(name)")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 10), "its machine, under its title")
+        XCTAssertFalse(app.buttons["Attach, off"].exists, "files attach")
+        keep(app, "far-session")
+        app.buttons["Session menu"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Move to Another Machine…"].waitForExistence(timeout: 5), "moves")
+        XCTAssertTrue(app.buttons["Fork…"].exists, "forks")
+        XCTAssertFalse(app.buttons["Copy Attach Command"].exists, "its tmux is another machine’s")
+        keep(app, "far-session-menu")
+    }
+
+    /// Usage and Worktrees are about this host until the other machine is picked.
+    func testUsageAndWorktreesAreAboutTheMachinePicked() throws {
+        let (app, name) = try openDemo()
+        for (page, row) in [("Usage…", "usage-machine"), ("Worktrees…", "worktrees-machine")] {
+            let more = app.buttons["More"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 20), "More, in the Inbox’s bar")
+            more.tap()
+            app.buttons[page].firstMatch.tap()
+            let machine = app.descendants(matching: .any)[row].firstMatch
+            XCTAssertTrue(machine.waitForExistence(timeout: 8), "\(page) has its Machine row")
+            let menu = machine.buttons.firstMatch
+            (menu.exists ? menu : machine).tap()
+            let other = app.buttons[name].firstMatch
+            XCTAssertTrue(other.waitForExistence(timeout: 5), "\(name) to pick")
+            other.tap()
+            if page == "Worktrees…" { XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'ah/landing-page'")).firstMatch.waitForExistence(timeout: 8), "its worktree") }
+            if page == "Usage…" { XCTAssertTrue(app.buttons["Export"].waitForNonExistence(timeout: 5), "the export is the host’s own") }
+            keep(app, row)
+            app.buttons["Close"].firstMatch.tap()
+        }
+    }
+
     private func openHosts(_ app: XCUIApplication) {
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Settings, in the Inbox’s bar")

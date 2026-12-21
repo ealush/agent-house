@@ -16,6 +16,8 @@ enum NoteHandoff {
         let title: String
         let host: String?
         let live: Bool
+        /// The machine it runs on, where its files have to be.
+        var reach = MachineReach.here
     }
 
     enum Outcome: Equatable, Sendable {
@@ -59,14 +61,17 @@ enum NoteHandoff {
         notes.flushText(id)
         guard let note = notes.note(id) else { return (.failed("the note is gone"), nil) }
         guard reachable else { return (.offline, retrying) }
+        // Asking about one that went sends no files: only a new one needs them there.
+        let there = api.on(to.reach.machine?.id)
         var record: NoteHandoffRecord
         if let retrying {
             record = retrying
         } else {
             let text: String
             if asFile {
+                if let why = to.reach.noFiles { return (.failed(why), nil) }
                 do {
-                    let path = try await api.upload(name: NoteFiles.fileName(for: note), data: Data(note.markdown.utf8))
+                    let path = try await there.upload(name: NoteFiles.fileName(for: note), data: Data(try await carrying(note.markdown, to: to, from: api).utf8))
                     text = Uploads.shellQuote(path) + " " + note.shownTitle
                 } catch {
                     // Nothing was sent: the message never left without its file.
@@ -75,7 +80,9 @@ enum NoteHandoff {
                     return (.failed("the note couldn’t be uploaded: \(wrapped.message)"), nil)
                 }
             } else {
-                text = note.markdown
+                do { text = try await carrying(note.markdown, to: to, from: api) } catch {
+                    return (.failed("its files couldn’t be copied to \(to.reach.machine?.name ?? "that machine"): \(APIError.wrap(error).message)"), nil)
+                }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (.failed("the note is empty"), nil) }
                 guard text.utf16.count <= maxText else { return (.tooLong, nil) }
             }
@@ -93,6 +100,17 @@ enum NoteHandoff {
         record.detail = outcome.sentence
         try? notes.repository.saveHandoff(record)
         return (outcome, record)
+    }
+
+    /// The note's words with its files where the agent can read them: copied to its machine, when
+    /// that isn't the host that keeps them.
+    private static func carrying(_ text: String, to: Destination, from api: APIClient) async throws -> String {
+        guard let machine = to.reach.machine, to.reach.files else { return text }
+        let (files, words) = Uploads.place(text)
+        guard !files.isEmpty else { return text }
+        var placed: [(token: String?, path: String)] = []
+        for file in files { placed.append((file.token, try await api.on(machine.id).copyUpload(file.upload.path, name: file.upload.name, from: api))) }
+        return Uploads.placing(placed, in: words)
     }
 
     private static func viaLedger(_ record: NoteHandoffRecord, to: Destination, api: APIClient, resend: Bool) async -> Outcome {

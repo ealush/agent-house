@@ -710,6 +710,7 @@ final class SceneModel {
     func modalDidDismiss() {
         guard modalShown else { return }
         modalShown = false
+        defer { showHeldPanel() }
         let back = focusBeforeModal
         focusBeforeModal = nil
         defer { spotAtModal = nil }
@@ -1402,7 +1403,7 @@ final class SceneModel {
     // MARK: Commands
 
     /// Commands that write to the session or carry its conversation on elsewhere.
-    static let writesToSession: Set<String> = ["reply", "copy-attach", "fork", "send-to", "continue-in", "conversation-lineage", "toggle-view", "send-now", "clear-queue", "pick-model", "pick-effort", "interrupt", "approve", "deny"]
+    static let writesToSession: Set<String> = ["reply", "copy-attach", "fork", "send-to", "continue-in", "move-machine", "conversation-lineage", "toggle-view", "send-now", "clear-queue", "pick-model", "pick-effort", "interrupt", "approve", "deny"]
 
     /// Whether a command can run right now in this window (the palette lists only these).
     func isAvailable(_ id: CommandID) -> Bool {
@@ -1445,7 +1446,9 @@ final class SceneModel {
         case "go-jobs": return hub?.jobs != nil
         case "go-usage": return hub?.shownState?.supports("usage") == true
         case "toggle-sidebar": return !narrow
-        case "focus-main", "reply", "session-menu", "toggle-panel", "copy-attach": return s != nil
+        case "focus-main", "reply", "session-menu", "toggle-panel": return s != nil
+        // `ah attach` is this machine's own tmux.
+        case "copy-attach": return s?.reach.isHere == true
         case "copy-link", "share-link": return accountOrigin != nil
         case "open-link": return true
         case "focus-pane-left", "focus-pane-right", "focus-pane-up", "focus-pane-down", "move-pane-left", "move-pane-right", "move-pane-up", "move-pane-down", "toggle-split":
@@ -1466,15 +1469,16 @@ final class SceneModel {
         case "send-now": return !(s?.queue.items.isEmpty ?? true) || (row?.dto.queued ?? 0) > 0
         case "clear-queue": return (row?.dto.queued ?? 0) > 0 || !(s?.queue.items.isEmpty ?? true)
         case "pick-model", "pick-effort": return live && agent
-        case "switch-branch": return row?.dto.branch != nil
+        case "switch-branch": return row?.dto.branch != nil && s?.reach.actions == true
         case "rename": return live || focusedNoteID != nil
         case "pin", "terminate", "scrollback": return live
-        case "fork": return agent || (s?.history != nil && s?.isShell == false)
+        case "fork": return s?.reach.actions == true && (agent || (s?.history != nil && s?.isShell == false))
         case "send-to": return s.map { $0.isLive && $0.hasGUI } ?? false
-        case "open-in-review": return row.map { $0.isLocal && $0.dto.branch != nil } == true && !(s?.isSubagent ?? true)
-        case "attach-files": return gui && live && !(s?.isShell ?? true)
+        case "open-in-review": return row?.dto.branch != nil && (s.map(reviewable) ?? false)
+        case "attach-files": return gui && live && !(s?.isShell ?? true) && s?.reach.files == true
         case "dictate": return gui && live && !(s?.isShell ?? true)
-        case "continue-in": return s.map { $0.hasGUI && !$0.isShell } ?? false
+        case "continue-in": return s.map { $0.hasGUI && !$0.isShell && $0.reach.actions } ?? false
+        case "move-machine": return s.map(canMove) ?? false
         case "conversation-lineage": return s.map { !$0.isShell && portable($0) } ?? false
         case "session-usage": return s.map { usage($0) } ?? false
         case "reveal-in-finder", "open-in-terminal": return localFolder != nil
@@ -1661,7 +1665,7 @@ final class SceneModel {
         case "send-to": if let key { sheet = .sendTo(key) }
         case "open-in-review":
             guard let s, let row = s.row else { return }
-            Task { if await openReview(forSession: s.ref, branch: row.dto.branch, project: row.dto.project) == false { s.panel = .stack } }
+            Task { if await openReview(forSession: s.ref, branch: row.dto.branch, project: row.dto.project) == false, SceneSnapshot.Panel.stack.applies(to: s) { s.panel = .stack } }
         case "dictate":
             guard let s else { return }
             requestFocus(.composer(s.key))
@@ -1671,6 +1675,7 @@ final class SceneModel {
             requestFocus(.composer(s.key))
             s.composer.attachFilesRequest += 1
         case "continue-in": if let key { sheet = .continueIn(key: key, preset: nil) }
+        case "move-machine": if let key { sheet = .move(key) }
         case "conversation-lineage": if let key { sheet = .lineage(key) }
         case "session-usage": if let key { sheet = .sessionUsage(key) }
         case "pin": Task { await s?.togglePin() }
@@ -1849,10 +1854,13 @@ final class SceneModel {
         }
         switch place.route {
         case .session(let key):
+            // What's over the window now leaves with this: see `heldPanel`.
+            let covered = narrow && (modalShown || panelSheets.contains { $0 != key })
+            heldPanel = nil
             open(key)
             guard let session = session(key) else { return }
             if let surface = place.surface ?? (place.message != nil ? .gui : nil) { setSurface(surface, for: key) }
-            if let panel = place.panel { session.panel = panel }
+            if let panel = place.panel { if covered { heldPanel = (key, panel) } else { session.panel = panel } }
             if let seq = place.message { session.pendingMessage = seq }
         case .review(let target):
             openReview(target)
@@ -1863,6 +1871,25 @@ final class SceneModel {
         default:
             show(place.route)
         }
+    }
+
+    /// The panel a link asks for, on a phone with another sheet up. A panel is a sheet there, and
+    /// one put up while another is going away is never shown: it waits until that one's gone.
+    @ObservationIgnored private var heldPanel: (key: String, panel: SceneSnapshot.Panel)?
+    /// The sessions whose panels are up as sheets, the one going away included.
+    @ObservationIgnored private var panelSheets: [String] = []
+
+    /// A phone's panel sheet came up, or has gone.
+    func panelSheet(of key: String, up: Bool) {
+        if up { panelSheets.append(key) } else if let i = panelSheets.firstIndex(of: key) { panelSheets.remove(at: i) }
+        showHeldPanel()
+    }
+
+    private func showHeldPanel() {
+        guard let held = heldPanel, !modalShown, panelSheets.allSatisfy({ $0 == held.key }) else { return }
+        heldPanel = nil
+        // Unless you've gone on somewhere else meanwhile.
+        if workspace.focusedKey == held.key { session(held.key)?.panel = held.panel }
     }
 
     /// The web link to a place on this window's host: what Copy Link copies.
@@ -2000,12 +2027,9 @@ final class SceneModel {
     func openHit(_ hit: SearchHit) {
         switcher = nil
         guard let hub else { return }
-        let local = hit.host == hub.hostname
         let seq = hit.kind == "transcript" ? hit.excerpts.first?.seq : nil
-        let live = hub.rows.first { row in
-            (local ? row.isLocal : row.host == hit.host) && (hit.uid.map { row.uid == $0 } ?? (hit.harnessId != nil && row.dto.harnessId == hit.harnessId))
-        }
-        if let row = live {
+        let found = hub.session(of: hit)
+        if let row = found.live {
             open(row.key)
             if hit.kind == "chat" {
                 session(row.key)?.panel = .chat
@@ -2015,11 +2039,10 @@ final class SceneModel {
             }
             return
         }
-        guard let ref = hit.ref else {
+        guard let key = found.ended else {
             toast(hit.kind == "chat" ? "That side chat’s session has ended; its chats are under Past chats." : "Session not found.", error: hit.kind != "chat")
             return
         }
-        let key = local ? ref : "\(hit.host)/\(ref)"
         open(key)
         if let seq { requestFocus(.turn(key, seq)) }
     }
@@ -2089,9 +2112,9 @@ final class SceneModel {
                 let here = visible.contains(row.key)
                 var choices = [PaletteNode(key: "go", label: here ? "Focus its pane" : "Switch to it", icon: "arrow.right.circle", action: .openSession(row.key))]
                 if !narrow && !here { choices.append(PaletteNode(key: "pane", label: "Open as a new pane", icon: "plus.rectangle.on.rectangle", detail: "Beside the focused pane", action: .openAsPane(row.key))) }
-                let host = hub.multiHost ? row.host : nil
+                let host = row.place(multiHost: hub.multiHost)
                 let detail = [row.word.rawValue, row.dto.project, row.dto.branch, host, here ? "on screen" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                return PaletteNode(key: "session:\(row.key)", label: row.title, agent: row.dto.agent, detail: detail, terms: [row.dto.branch, row.host].compactMap { $0 }, action: .openSession(row.key), children: choices)
+                return PaletteNode(key: "session:\(row.key)", label: row.title, agent: row.dto.agent, detail: detail, terms: [row.dto.branch, row.host, row.dto.host?.name].compactMap { $0 }, action: .openSession(row.key), children: choices)
             } + notes.summaries.map { note in
                 let here = visible.contains(note.key)
                 var choices = [PaletteNode(key: "go", label: here ? "Focus its pane" : "Open it", icon: "arrow.right.circle", action: .openSession(note.key))]
@@ -2139,11 +2162,10 @@ final class SceneModel {
                 })
             }
         case .agents:
-            guard let s, s.hasGUI, !s.isShell else { return [] }
-            // The agents on the session's own host, not the account's.
-            let host = SessionKey(s.key)?.host
+            guard let s, s.hasGUI, !s.isShell, s.reach.actions else { return [] }
             let own = s.row?.dto.agent ?? s.history?.dto.harness
-            return hub.presets(host: host).filter { $0.offered && !$0.isShell }.map { p in
+            // The agents on the session's own host and machine, not the account's.
+            return hub.presets(for: s).filter { !$0.isShell }.map { p in
                 PaletteNode(key: "continue:\(p.id)", label: p.id == own ? "\(p.name) (fork or resume)" : p.name, agent: p.id, detail: portable(s) ? "See what carries over to \(p.name), then continue there" : "Start \(p.name) with this conversation’s text as its first message", action: .continueIn(preset: p.id))
             }
         case .settings:
@@ -2282,7 +2304,15 @@ final class SceneModel {
 
     /// The session's host carries conversations between agents itself (`features.portable`).
     func portable(_ session: SessionModel) -> Bool {
-        hub?.state(host: SessionKey(session.key)?.host)?.supports("portable") ?? false
+        session.reach.actions && (hub?.state(host: SessionKey(session.key)?.host)?.supports("portable") ?? false)
+    }
+
+    /// Its work can be reviewed on the hub, whose repositories Review works in: a session there,
+    /// one on another machine (its repository's clone here), or one whose branch is in review there already.
+    func reviewable(_ session: SessionModel) -> Bool {
+        guard !session.isSubagent, session.row?.isLocal ?? session.history?.isLocal ?? false else { return false }
+        let project = session.row?.dto.project ?? session.history?.dto.project
+        return session.reach.reviews || hub?.reviewLink(for: session.ref, branch: session.row?.dto.branch, project: project) != nil
     }
 
     /// The session can go to another machine of the House (`MoveRules`).
@@ -2294,7 +2324,7 @@ final class SceneModel {
 
     /// The session's host reads its agent's usage (`features.usage`), and it runs there now.
     func usage(_ session: SessionModel) -> Bool {
-        !session.isShell && session.row != nil && (hub?.state(host: SessionKey(session.key)?.host)?.supports("usage") ?? false)
+        !session.isShell && session.row != nil && session.reach.actions && (hub?.state(host: SessionKey(session.key)?.host)?.supports("usage") ?? false)
     }
 
     /// A message to this session can wait for a time: its host runs jobs (`features.jobs`) and the session runs there now.
@@ -2303,7 +2333,7 @@ final class SceneModel {
     }
 
     func attachedTerminal(_ session: SessionModel) -> Bool {
-        hub?.state(host: SessionKey(session.key)?.host)?.supports("attachedTerminal") ?? false
+        session.reach.actions && (hub?.state(host: SessionKey(session.key)?.host)?.supports("attachedTerminal") ?? false)
     }
 
     /// Start a session and open it once the host lists it.
@@ -2480,12 +2510,22 @@ enum SettingsSection: String, CaseIterable, Sendable {
 }
 
 extension SceneSnapshot.Panel {
+    /// Whether the host carries this panel for a session where `reach` says it is.
+    func works(_ reach: MachineReach) -> Bool {
+        switch self {
+        case .diff, .queue: return true
+        case .files: return reach.files
+        case .terminal, .chat, .snapshots, .preview: return reach.actions
+        case .stack: return reach.reviews
+        }
+    }
+
     /// Whether this session has this panel: Diff and Stack need a branch, Queue and Snapshots
     /// an agent (a shell has neither).
     @MainActor
     func applies(to session: SessionModel) -> Bool {
         // A subagent works in its parent's folder, branch and queue: its parent's panels show them.
-        guard !session.isSubagent else { return false }
+        guard !session.isSubagent, works(session.reach) else { return false }
         switch self {
         case .diff, .stack: return session.row?.dto.branch != nil
         case .queue, .snapshots: return session.isLive && !session.isShell

@@ -96,10 +96,11 @@ struct InboxProject: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Where a new session in this project starts: the project's folder from a session in it
-    /// (else the newest conversation's in History) and its host (nil for the hub's own).
+    /// (else the newest conversation's in History) and its host (nil for the hub's own). A folder
+    /// on a joined machine only when none is on the host itself: New session starts there then.
     func place(_ rows: [SessionRow], _ history: [HistoryRow]) -> (cwd: String?, host: String?)? {
-        if let row = rows.first(where: { holds($0) }) { return (LaunchState.canonicalProjectPath(row.dto.projectPath), row.isLocal ? nil : row.host) }
-        if let item = history.first(where: { holds($0) }) { return (LaunchState.canonicalProjectPath(item.dto.cwd), item.isLocal ? nil : item.host) }
+        if let row = rows.first(where: { holds($0) && $0.dto.host == nil }) ?? rows.first(where: { holds($0) }) { return (LaunchState.canonicalProjectPath(row.dto.projectPath), row.isLocal ? nil : row.host) }
+        if let item = history.first(where: { holds($0) && $0.dto.host == nil }) ?? history.first(where: { holds($0) }) { return (LaunchState.canonicalProjectPath(item.dto.cwd), item.isLocal ? nil : item.host) }
         return nil
     }
 

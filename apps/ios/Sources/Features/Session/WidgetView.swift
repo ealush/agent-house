@@ -144,7 +144,13 @@ struct WidgetView: View {
                     }
                     .buttonStyle(.plain)
                     .ahHover()
-                    .disabled({ if case .unsupported = link.target { return true } else { return false } }())
+                    .disabled({
+                        switch link.target {
+                        case .web: false
+                        case .hostFile: hostFiles?.open == nil
+                        case .unsupported: true
+                        }
+                    }())
                 }
             }
         case .image(let title, let source, let alt, let caption):

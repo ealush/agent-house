@@ -423,7 +423,8 @@ struct SpaceNotesContent: View {
             ref: chief.uid,
             title: chief.title,
             host: hostParam,
-            live: true
+            live: true,
+            reach: hub.reach(chief)
         )
         let api = hub.client(host: hostParam)
         let keepsNotes = hostState?.supports("notes") == true
@@ -1223,18 +1224,29 @@ struct StartChiefSheet: View {
     @State private var customInstructions = ""
     @State private var busy = false
     @State private var error: String?
+    /// The joined machine it starts on; nil: the host itself.
+    @State private var machine: String?
+    /// The Space's folder there, once it's known, and why nothing can start in it.
+    @State private var there: (folder: String, create: Bool, problem: String?)?
+    @State private var attempt = LaunchAttempt()
     @Environment(\.theme) private var theme
 
     private var hub: HubStore? { scene.hub }
     private var hostParam: String? { hub.flatMap { project.host == $0.hostname ? nil : project.host } }
     private var hostState: HubStateDTO? { hub?.state(host: hostParam) }
     private var space: SpaceDTO? { hub?.spaces.space(project) }
+    private var machines: Machines? { hostParam == nil ? Machines(hub?.shownState, chosen: machine) : nil }
+    private var joined: ExecutionHostDTO? { machines?.joinedMachine(machine) }
+    private var machineProblem: String? {
+        guard machine != nil else { return nil }
+        return joined.map(\.stateLine) ?? "That machine is no longer part of this House"
+    }
     private var spacePath: String {
         guard let hub else { return "~" }
         return SpacePortalLogic.resolveSpacePath(project: project, space: space, rows: hub.rows, history: hub.history, home: hostState?.home) ?? "~"
     }
     private var presets: [PresetDTO] {
-        let all = (hub?.presets(host: hostParam) ?? []).filter { $0.offered && !$0.isShell }
+        let all = MachineChoice.presets(hub?.presets(host: hostParam) ?? [], on: joined).filter { !$0.isShell }
         let recent = scene.app.preferences.recentAgents
         return all.sorted { (recent.firstIndex(of: $0.id) ?? 99) < (recent.firstIndex(of: $1.id) ?? 99) }
     }
@@ -1251,6 +1263,14 @@ struct StartChiefSheet: View {
         NavigationStack {
             Form {
                 if let error { Banner(text: error, tone: .error).formBanner() }
+                if let machines {
+                    Section {
+                        MachineField(machines: machines, selected: machine) { machine = $0 }
+                            .accessibilityIdentifier("chief-machine")
+                    } footer: {
+                        if let line = machineProblem ?? there?.problem { Text(line) }
+                    }
+                }
                 Section {
                     Picker("Agent", selection: $presetID) {
                         ForEach(presets, id: \.id) { preset in
@@ -1262,7 +1282,11 @@ struct StartChiefSheet: View {
                 } header: {
                     Text("Chief of Staff")
                 } footer: {
-                    Text("Starts in \(spacePath) with direct access to the Space’s files, artifacts/, and sessions.")
+                    if let joined {
+                        Text(there.map { $0.create ? "Creates \($0.folder) on \(joined.name) and starts there." : "Starts in \($0.folder) on \(joined.name)." } ?? "Finding its folder on \(joined.name)…")
+                    } else {
+                        Text("Starts in \(spacePath) with direct access to the Space’s files, artifacts/, and sessions.")
+                    }
                 }
 
                 Section {
@@ -1299,16 +1323,36 @@ struct StartChiefSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(busy ? "Starting…" : "Start Chief") { Task { await start() } }
-                        .disabled(busy || presetID.isEmpty)
+                        .disabled(busy || presetID.isEmpty || machineProblem != nil || (machine != nil && (there == nil || there?.problem != nil)))
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("chief-start-confirm")
                 }
             }
+            .task(id: machine) { await findFolder() }
             .onAppear {
                 if presetID.isEmpty, let first = presets.first { presetID = first.id }
                 if name.isEmpty { name = "\(project.name) Chief" }
             }
         }
+    }
+
+    /// The Space's folder on the machine chosen, by New session's rules.
+    private func findFolder() async {
+        there = nil
+        if !presets.contains(where: { $0.id == presetID }) { presetID = presets.first?.id ?? "" }
+        guard let hub, let joined else { return }
+        let api = hub.client(host: nil)
+        let project = try? await api.projectMachines(cwd: spacePath)
+        let folder = MachineChoice.folder(on: joined, from: spacePath, folders: project?.folders ?? [:])
+        var found: (folder: String, create: Bool, problem: String?) = (folder, false, nil)
+        do {
+            let status = try await api.dir(folder, on: joined.id)
+            found.create = status.state == .new
+            found.problem = MachineChoice.folderProblem(status.state, on: joined)
+        } catch {
+            found.problem = APIError.shown(error)
+        }
+        if machine == joined.id, !Task.isCancelled { there = found }
     }
 
     private func start() async {
@@ -1327,15 +1371,20 @@ struct StartChiefSheet: View {
         )
         let req = NewSessionRequest(
             preset: presetID,
-            cwd: spacePath,
-            session: tmuxSession,
+            cwd: machine == nil ? spacePath : there?.folder ?? spacePath,
+            // Another machine's tmux sessions are its own: it picks.
+            session: machine == nil ? tmuxSession : "",
             label: label,
             worktree: false,
+            create: machine != nil && there?.create == true ? true : nil,
             space: project.name,
-            supervision: supervision
+            supervision: supervision,
+            placement: machine.map { .init(hostId: $0) }
         )
 
-        guard let key = await scene.create(req, host: hostParam) else {
+        let created = await scene.create(attempt.name(req), host: hostParam, failed: { attempt.ended($0) })
+        if created != nil { attempt.ended(nil) }
+        guard let key = created else {
             error = "Could not start Chief of Staff."
             return
         }

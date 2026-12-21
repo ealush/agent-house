@@ -212,7 +212,7 @@ final class NotesModel {
         if let asks = voice?.hostDoesVoice { hostDoesVoice = asks }
         let dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: hostDoesVoice, makeCapture: { [weak self] in self?.makeCapture() ?? DictationModel.makeCapture() })
         // Its "@path"s and @ completion: in its Space on its host, else from that host's home (SCR-7).
-        let listing = MentionFiles { [api] dir in try await api.list(path: dir, hidden: true).entries }
+        let listing = MentionFiles { [api] dir in try await api.list(path: dir.path, hidden: true).entries }
         box.mentionLookup = MentionLookup(files: listing, cwd: { [weak self] in self?.filesFolder(id)?.dir })
         box.filesFolder = { [weak self] in self?.filesFolder(id, completing: true) }
         let doc = NoteDocument(id: id, text: note.markdown, preview: note.preview, box: box, dictation: dictation)

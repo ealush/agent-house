@@ -323,6 +323,7 @@ enum CommandCatalog {
         Command("attach-files", .session, "Attach Files…", "Choose files or pictures to send with the next message.", chords: [c("a", meta: true, alt: true)], terms: ["upload", "file", "image", "picture", "photo", "add"]),
         Command("dictate", .session, "Dictate", "Start dictating into the message box; again to stop and write what was heard.", chords: [c("v", ctrl: true, alt: true)], terms: ["voice", "microphone", "speech", "talk"]),
         Command("conversation-lineage", .session, "Conversation lineage", "Every conversation this one came from or went on to, across agents, and how each was carried.", terms: ["lineage", "history", "family", "parent", "origin"]),
+        Command("move-machine", .session, "Move to Another Machine…", "Carry this session on on another machine of your House, in the same conversation.", terms: ["host", "computer", "continue", "migrate", "hand off"]),
         Command("focus-follows-pointer", .workspace, "Focus follows the pointer", "With a trackpad or mouse, hovering over a pane makes it the focused one. Again to turn it off.", terms: ["hover", "mouse", "trackpad", "focus"]),
         // Notes (scratchpads): Markdown of your own, a session with no agent behind it.
         Command("new-note", .navigate, "New note", "A Markdown scratchpad of your own, filed under the Space you're in: write or dictate it, offline too, then hand it to an agent or save it as a file.", chords: [c("n", meta: true, alt: true), c("n", meta: true, alt: true, shift: true)], terms: ["scratchpad", "notes", "markdown", "spec", "idea", "plan"]),
@@ -378,6 +379,7 @@ enum CommandCatalog {
         "interrupt": "stop.circle", "send-now": "paperplane", "clear-queue": "trash", "pick-model": "cpu", "pick-effort": "speedometer",
         "copy-last": "doc.on.doc", "jump-latest": "arrow.down.to.line", "browse-messages": "text.bubble", "switch-branch": "arrow.triangle.branch",
         "continue-in": "arrow.turn.down.right", "conversation-lineage": "point.3.connected.trianglepath.dotted",
+        "move-machine": "desktopcomputer",
         "rename": "pencil", "open-in-review": "square.stack.3d.up", "dictate": "mic", "attach-files": "paperclip", "fork": "arrow.branch", "send-to": "arrowshape.turn.up.right", "pin": "pin", "panel-diff": "plusminus",
         "panel-files": "folder", "panel-chat": "bubble.left.and.bubble.right", "panel-queue": "list.bullet.rectangle", "panel-snapshots": "clock.arrow.circlepath",
         "panel-preview": "safari", "panel-stack": "square.stack.3d.up", "panel-terminal": "terminal", "session-menu": "ellipsis", "scrollback": "scroll",
