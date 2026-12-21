@@ -313,7 +313,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     host: async (a) => {
       const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
       if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
-      return reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+      const res = await reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+      return r.leaves ? { ...res, body: r.leaves(res.body) } : res;
     },
 
     // Whether a scheduled message arrived, and what came of it (jobs/scheduler.ts): the latest of it.

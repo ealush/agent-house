@@ -98,7 +98,7 @@ test('reading the config never loads a service or the database', () => {
   const external = loaded.flatMap((m) => graph.get(m)!.external).filter((e) => !e.startsWith('node:'));
   assert.deepEqual(external, [], 'config.ts pulls in a package');
   // Each context's settings live in a leaf module of its own (usage/settings.ts, …).
-  for (const m of loaded) assert.ok(/(^|\/)settings\.ts$|^errors\.ts$|^uploads\.ts$|^agentgate\.ts$|^choices\.ts$/.test(m), `config.ts loads ${m}`);
+  for (const m of loaded) assert.ok(/(^|\/)settings\.ts$|^errors\.ts$|^uploads\.ts$|^agentgate\.ts$|^choices\.ts$|^program\.ts$/.test(m), `config.ts loads ${m}`);
 });
 
 // The functional core: decisions and transformations that take their facts as arguments

@@ -50,7 +50,7 @@ before(async () => {
         },
         // A conversation that hasn't begun: nothing behind it yet.
         { id: 'fresh', name: 'Fresh', command: `FAKE_TURNS=0 exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
-        // The same, for New session, which offers only what's on the host to launch (an "exec …" command isn't).
+        // The one New session's tests start.
         { id: 'starter', name: 'Starter', command: `${process.execPath} ${agent}`, match: '^node$', feed: 'claude' },
       ],
     });
@@ -1047,6 +1047,7 @@ test('desktop: New session is the stage the conversation will be on: who and whe
   const { ctx, page, errors } = await open(desktop, uid);
   await page.keyboard.press('Control+Shift+Enter');
   const screen = page.getByRole('region', { name: 'New session' });
+  await screen.locator('.ns-tile', { hasText: 'Starter' }).click();
   await screen.getByRole('heading', { name: 'Starter is ready' }).waitFor({ timeout: 15_000 });
   await screen.getByText('Send starts it, with a message or without.').waitFor();
   const box = screen.locator('.ns-dock textarea#ns-prompt');

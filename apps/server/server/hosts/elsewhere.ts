@@ -16,7 +16,8 @@ import { answerOf, fingerprint, NotAsked, type Launches, type LaunchRow } from '
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
-import { ALIAS_BASE, aliasOf, asked, hostRoute, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
+import { lacking } from './offers.ts';
+import { ALIAS_BASE, aliasOf, asked, has, hostRoute, isAlias, windowRoute, type Decided, type Needs, type Operation } from './operations.ts';
 import { deliver, drawn, joinSockets, toResponse } from './pipe.ts';
 import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
@@ -52,6 +53,8 @@ export type ElsewhereDeps = {
   subagentHere: (ref: string) => Promise<boolean>;
   /** Whether that continuation (`lk-…`) was made on this machine. */
   linkHere: (id: string) => Promise<boolean>;
+  /** This ah's own presets, with their models. */
+  presets: () => Promise<Parameters<typeof lacking>[2]>;
   draftOf: (uid: string) => { text: string; at: number } | null;
   /** What this House keeps of a session made from that one (Core.madeFrom). */
   madeFrom: (rec: SessionRecord, how: NonNullable<Operation['makes']>) => Record<string, unknown>;
@@ -361,6 +364,9 @@ export class Elsewhere {
       { requestId: o.requestId, uid, hostId: o.hostId, fingerprint: o.fingerprint },
       async () => {
         const host = this.ready(o.hostId);
+        // By its own word, before anything is written down or asked: not found out on its screen.
+        const no = host.info && lacking({ name: host.name, agents: host.info.agents, presets: host.info.presets }, { ...o.body, preset: String(o.body.preset) }, await this.d.presets());
+        if (no) throw new NotAsked(400, no, 'not_on_host');
         const meta = o.meta(uid);
         if (supervisionOf(meta)?.role === 'chief' && this.d.links.protocol(o.hostId) < 2) throw new NotAsked(501, `${host.name} runs an older ah, where a Chief of Staff can't work: update it`, 'unsupported_on_host');
         const label = typeof o.body.label === 'string' && o.body.label.trim();
@@ -399,6 +405,11 @@ export class Elsewhere {
       },
       (row) => this.settle(row),
     );
+  }
+
+  /** Refuses what a host's ah is too old for, before it's asked. */
+  private able(host: HostRow | undefined, needs: Needs | undefined): void {
+    if (host && needs && !has(host.info?.features, needs)) throw new HttpError(501, `${host.name} runs an older ah that doesn't have ${needs.what} yet. Update it in Settings → Version, or with \`ah update\` there.`, 'unsupported_on_host');
   }
 
   private ready(hostId: string): HostRow {
@@ -666,6 +677,7 @@ export class Elsewhere {
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
     const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, house: this.house(rec.id) };
     this.reachable(rec);
+    this.able(host, op.needs);
     if (op.stream) {
       // Signed out, what it's reading stops, as it does for a session here: while it's being opened too.
       let out = false;
@@ -714,6 +726,7 @@ export class Elsewhere {
     // A session reads and writes files on its own machine.
     if (req.headers['x-ah-session'] !== undefined) throw new HttpError(403, "a session can't use another machine's files", 'upward_control_denied');
     if (!this.d.links.online(id)) throw new HostError(503, `${host.name} is unavailable.`, 'host_unavailable');
+    this.able(host, r.needs);
     const query = new URLSearchParams(url.searchParams);
     query.delete('host');
     const args = { method, path, query: query.toString() };

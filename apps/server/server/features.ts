@@ -77,8 +77,9 @@ export const FEATURES: Record<string, number> = {
    * 9: /api/review/sessions/:uid/* answer for one there, by the clone here of its GitHub repository, and reviews offer and send to it.
    */
   multiHostExecution: 9,
-  /** `executionHosts` (and GET /api/hosts) say each joined host's own `presets`: its models, efforts, modes, defaults and CLI versions, as `presets` says this ah's, without command lines. Absent for a host whose ah is too old to say: its `agents`, by this ah's presets, as before. */
-  hostPresets: 1,
+  /** `executionHosts` (and GET /api/hosts) say each joined host's own `presets`: its models, efforts, modes, defaults and CLI versions, as `presets` says this ah's, without command lines. Absent for a host whose ah is too old to say: its `agents`, by this ah's presets, as before.
+   * 2: POST /api/windows refuses what that host doesn't have (an agent, model, mode or effort) before asking it, 400 `not_on_host`; POST /api/harnesses/check takes `?host=<id>`. */
+  hostPresets: 2,
   /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
   relaunchInterrupt: 1,
   /**

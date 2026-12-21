@@ -2,7 +2,15 @@
 // list, by name. The hub turns a client's request into one of these, decides who may, and sends
 // the name with the session's uid; the runner turns the name back into its own route for its own
 // session. Nothing else crosses: a request that isn't here is refused, on both ends.
+import { programName } from '../program.ts';
 import type { ControlAction } from '../supervision.ts';
+
+/** A feature of the host's ah (features.ts), from a version on, and what it's for, in words. */
+export type Needs = { feature: string; version: number; what: string };
+const there = (version: number, what: string): Needs => ({ feature: 'multiHostExecution', version, what });
+
+/** Whether a host that announces `features` has it. One that announced nothing isn't second-guessed. */
+export const has = (features: Record<string, number> | undefined, needs: Needs | undefined): boolean => !needs || !features || !Object.keys(features).length || (features[needs.feature] ?? 0) >= needs.version;
 
 export type Operation = {
   name: string;
@@ -21,6 +29,8 @@ export type Operation = {
   makes?: 'fork' | 'relaunch' | 'continue';
   /** Its path after `/api/sessions/:uid/`, from its parts. Without it, its name is. */
   at?: (parts: string[]) => string;
+  /** What a host's ah has to announce for it; without it, every joined host has it. */
+  needs?: Needs;
   /** Its whole path there, when it isn't one of a session's. */
   route?: (uid: string, parts: string[]) => string;
 };
@@ -50,40 +60,40 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'capture', method: 'GET', path: /^capture$/, action: null, audit: null, stream: true },
   { name: 'changes', method: 'GET', path: /^changes$/, action: null, audit: null, stream: true },
   { name: 'branches', method: 'GET', path: /^branches$/, action: null, audit: null },
-  { name: 'branches.switch', method: 'POST', path: /^branches$/, action: null, audit: 'session.branch', at: () => 'branches' },
+  { name: 'branches.switch', method: 'POST', path: /^branches$/, action: null, audit: 'session.branch', at: () => 'branches', needs: there(5, 'switching branches') },
   { name: 'pull', method: 'GET', path: /^pull$/, action: null, audit: null },
   { name: 'subagents', method: 'GET', path: /^subagents$/, action: null, audit: null },
   // The folder as it was before each turn: kept in that machine's repository, put back there.
-  { name: 'snapshots', method: 'GET', path: /^snapshots$/, action: null, audit: null },
-  { name: 'snapshots.restore', method: 'POST', path: /^snapshots\/(\d{1,9})\/restore$/, action: 'snapshot', audit: 'snapshot.restore', at: ([turn]) => `snapshots/${turn}/restore` },
-  { name: 'snapshots.toggle', method: 'POST', path: /^snapshots\/toggle$/, action: 'snapshot', audit: 'snapshot.toggle' },
+  { name: 'snapshots', method: 'GET', path: /^snapshots$/, action: null, audit: null, needs: there(5, 'snapshots') },
+  { name: 'snapshots.restore', method: 'POST', path: /^snapshots\/(\d{1,9})\/restore$/, action: 'snapshot', audit: 'snapshot.restore', at: ([turn]) => `snapshots/${turn}/restore`, needs: there(5, 'snapshots') },
+  { name: 'snapshots.toggle', method: 'POST', path: /^snapshots\/toggle$/, action: 'snapshot', audit: 'snapshot.toggle', needs: there(5, 'snapshots') },
   // Its attached shell, beside it on its own machine.
-  { name: 'terminal', method: 'GET', path: /^terminal$/, action: null, audit: null },
-  { name: 'terminal.text', method: 'GET', path: /^terminal\/text$/, action: null, audit: null },
-  { name: 'terminal.open', method: 'POST', path: /^terminal$/, action: 'terminal', audit: 'terminal.open', at: () => 'terminal' },
-  { name: 'terminal.close', method: 'DELETE', path: /^terminal$/, action: 'terminal', audit: 'terminal.close', at: () => 'terminal' },
-  { name: 'recovery', method: 'GET', path: /^recovery$/, action: null, audit: null },
-  { name: 'recovery.control', method: 'POST', path: /^recovery$/, action: 'recovery', audit: 'recovery.control', at: () => 'recovery' },
-  { name: 'restore', method: 'POST', path: /^restore$/, action: 'recovery', audit: 'session.restore' },
-  { name: 'usage', method: 'GET', path: /^usage$/, action: null, audit: null },
-  { name: 'fork-info', method: 'GET', path: /^fork-info$/, action: null, audit: null },
-  { name: 'fork', method: 'POST', path: /^fork$/, action: 'fork', audit: 'session.fork', makes: 'fork' },
-  { name: 'relaunch', method: 'POST', path: /^relaunch$/, action: 'relaunch', audit: 'session.relaunch', makes: 'relaunch' },
+  { name: 'terminal', method: 'GET', path: /^terminal$/, action: null, audit: null, needs: there(5, 'a session’s terminal') },
+  { name: 'terminal.text', method: 'GET', path: /^terminal\/text$/, action: null, audit: null, needs: there(5, 'a session’s terminal') },
+  { name: 'terminal.open', method: 'POST', path: /^terminal$/, action: 'terminal', audit: 'terminal.open', at: () => 'terminal', needs: there(5, 'a session’s terminal') },
+  { name: 'terminal.close', method: 'DELETE', path: /^terminal$/, action: 'terminal', audit: 'terminal.close', at: () => 'terminal', needs: there(5, 'a session’s terminal') },
+  { name: 'recovery', method: 'GET', path: /^recovery$/, action: null, audit: null, needs: there(5, 'recovery') },
+  { name: 'recovery.control', method: 'POST', path: /^recovery$/, action: 'recovery', audit: 'recovery.control', at: () => 'recovery', needs: there(5, 'recovery') },
+  { name: 'restore', method: 'POST', path: /^restore$/, action: 'recovery', audit: 'session.restore', needs: there(5, 'restoring a session') },
+  { name: 'usage', method: 'GET', path: /^usage$/, action: null, audit: null, needs: there(5, 'a session’s usage') },
+  { name: 'fork-info', method: 'GET', path: /^fork-info$/, action: null, audit: null, needs: there(5, 'forking a session') },
+  { name: 'fork', method: 'POST', path: /^fork$/, action: 'fork', audit: 'session.fork', makes: 'fork', needs: there(5, 'forking a session') },
+  { name: 'relaunch', method: 'POST', path: /^relaunch$/, action: 'relaunch', audit: 'session.relaunch', makes: 'relaunch', needs: there(5, 'restarting a session') },
   // `ah conversation` and the Chief's session_read: the whole of it, as text.
   { name: 'conversation', method: 'GET', path: /^conversation$/, action: null, audit: null, stream: true, route: conversation },
   // Going on in another agent, on the machine its conversation is on.
-  { name: 'portable.preview', method: 'POST', path: /^portable\/preview$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/preview` },
-  { name: 'portable.continue', method: 'POST', path: /^portable\/continue$/, action: 'fork', audit: 'portable.continue', makes: 'continue', route: (uid) => `${conversation(uid)}/continue` },
-  { name: 'portable.lineage', method: 'GET', path: /^portable\/lineage$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/lineage` },
-  { name: 'operation', method: 'GET', path: new RegExp(`^operation/${LINK}$`), action: null, audit: null, at: ([id]) => `operation/${id}`, route: (_uid, [id]) => `/api/portable/operations/${id}` },
-  { name: 'operation.retry', method: 'POST', path: new RegExp(`^operation/${LINK}/retry$`), action: 'fork', audit: 'portable.retry', at: ([id]) => `operation/${id}/retry`, route: (_uid, [id]) => `/api/portable/operations/${id}/retry` },
-  { name: 'operation.cancel', method: 'POST', path: new RegExp(`^operation/${LINK}/cancel$`), action: 'fork', audit: 'portable.cancel', at: ([id]) => `operation/${id}/cancel`, route: (_uid, [id]) => `/api/portable/operations/${id}/cancel` },
+  { name: 'portable.preview', method: 'POST', path: /^portable\/preview$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/preview`, needs: there(5, 'going on in another agent') },
+  { name: 'portable.continue', method: 'POST', path: /^portable\/continue$/, action: 'fork', audit: 'portable.continue', makes: 'continue', route: (uid) => `${conversation(uid)}/continue`, needs: there(5, 'going on in another agent') },
+  { name: 'portable.lineage', method: 'GET', path: /^portable\/lineage$/, action: null, audit: null, route: (uid) => `${conversation(uid)}/lineage`, needs: there(5, 'going on in another agent') },
+  { name: 'operation', method: 'GET', path: new RegExp(`^operation/${LINK}$`), action: null, audit: null, at: ([id]) => `operation/${id}`, route: (_uid, [id]) => `/api/portable/operations/${id}`, needs: there(5, 'going on in another agent') },
+  { name: 'operation.retry', method: 'POST', path: new RegExp(`^operation/${LINK}/retry$`), action: 'fork', audit: 'portable.retry', at: ([id]) => `operation/${id}/retry`, route: (_uid, [id]) => `/api/portable/operations/${id}/retry`, needs: there(5, 'going on in another agent') },
+  { name: 'operation.cancel', method: 'POST', path: new RegExp(`^operation/${LINK}/cancel$`), action: 'fork', audit: 'portable.cancel', at: ([id]) => `operation/${id}/cancel`, route: (_uid, [id]) => `/api/portable/operations/${id}/cancel`, needs: there(5, 'going on in another agent') },
   { name: 'feed', method: 'GET', path: /^feed$/, action: null, audit: null, stream: true },
   { name: 'feed.prompts', method: 'GET', path: /^feed\/prompts$/, action: null, audit: null, stream: true },
   { name: 'feed.stream', method: 'GET', path: /^feed\/stream$/, action: null, audit: null, stream: true },
-  { name: 'child.feed', method: 'GET', path: /^child\/feed$/, action: null, audit: null, stream: true, child: true },
-  { name: 'child.feed.prompts', method: 'GET', path: /^child\/feed\/prompts$/, action: null, audit: null, stream: true, child: true },
-  { name: 'child.feed.stream', method: 'GET', path: /^child\/feed\/stream$/, action: null, audit: null, stream: true, child: true },
+  { name: 'child.feed', method: 'GET', path: /^child\/feed$/, action: null, audit: null, stream: true, child: true, needs: there(5, 'subagents’ conversations') },
+  { name: 'child.feed.prompts', method: 'GET', path: /^child\/feed\/prompts$/, action: null, audit: null, stream: true, child: true, needs: there(5, 'subagents’ conversations') },
+  { name: 'child.feed.stream', method: 'GET', path: /^child\/feed\/stream$/, action: null, audit: null, stream: true, child: true, needs: there(5, 'subagents’ conversations') },
 ];
 
 /** What the hub keeps about every session itself, wherever it runs: its own routes answer. */
@@ -116,25 +126,35 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
  * What can be asked of a joined host itself, by you: this ah's own routes, with `?host=<id>`.
  * Its own ah answers, by its own rules (files.roots and the rest of its config).
  */
-export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out'; /** Longer than a minute. */ ms?: number };
+export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out'; /** Longer than a minute. */ ms?: number; /** Its answer as it leaves that machine. */ leaves?: (body: unknown) => unknown; needs: Needs };
 
 const LONG_MS = 10 * 60_000;
+
+/** A machine's agents as its hub is told them: by their program, not the command line, which can hold a key. */
+function agentsAway(body: unknown): unknown {
+  const agents = (body as { agents?: unknown } | null)?.agents;
+  if (!Array.isArray(agents)) return body;
+  return { ...(body as object), agents: agents.map((a: { id: string; command: string }) => ({ ...a, command: programName(a.command, a.id) })) };
+}
+
 const HOST_ROUTES: readonly HostRoute[] = [
-  { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null },
-  { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out' },
-  { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir' },
-  { method: 'POST', path: /^\/api\/(?:fs\/)?upload$/, audit: 'file.upload', stream: 'in' },
+  { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null, needs: there(6, 'its files') },
+  { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out', needs: there(6, 'its files') },
+  { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir', needs: there(6, 'its files') },
+  { method: 'POST', path: /^\/api\/(?:fs\/)?upload$/, audit: 'file.upload', stream: 'in', needs: there(6, 'its files') },
   // What its agents used, which it has, and the folders it made for its sessions.
-  { method: 'GET', path: /^\/api\/usage(?:\/limits)?$/, audit: null },
-  { method: 'POST', path: /^\/api\/usage\/refresh$/, audit: null, ms: LONG_MS },
-  { method: 'GET', path: /^\/api\/harnesses$/, audit: null },
-  { method: 'GET', path: /^\/api\/(?:worktrees|checkouts|checkouts\/ck-[\w-]{1,32})$/, audit: null },
-  { method: 'DELETE', path: /^\/api\/worktrees$/, audit: 'worktree.remove', ms: LONG_MS },
-  { method: 'POST', path: /^\/api\/worktrees\/remove-bulk$/, audit: 'worktree.remove-bulk', ms: LONG_MS },
-  { method: 'POST', path: /^\/api\/checkouts\/gc$/, audit: 'checkouts.gc', ms: LONG_MS },
-  { method: 'POST', path: /^\/api\/checkouts\/ck-[\w-]{1,32}\/(?:pin|check|recreate)$/, audit: 'checkout.change', ms: LONG_MS },
-  { method: 'DELETE', path: /^\/api\/checkouts\/ck-[\w-]{1,32}$/, audit: 'checkout.remove', ms: LONG_MS },
-  { method: 'POST', path: /^\/api\/interruptions\/dismiss$/, audit: 'interruptions.dismiss' },
+  { method: 'GET', path: /^\/api\/usage(?:\/limits)?$/, audit: null, needs: there(7, 'its usage') },
+  { method: 'POST', path: /^\/api\/usage\/refresh$/, audit: null, ms: LONG_MS, needs: there(7, 'its usage') },
+  { method: 'GET', path: /^\/api\/harnesses$/, audit: null, leaves: agentsAway, needs: there(7, 'its agents') },
+  // Its agents' CLIs asked their versions again: each can take a quarter of a minute.
+  { method: 'POST', path: /^\/api\/harnesses\/check$/, audit: 'harnesses.check', ms: LONG_MS, leaves: agentsAway, needs: { feature: 'hostPresets', version: 2, what: 'checking its agents again' } },
+  { method: 'GET', path: /^\/api\/(?:worktrees|checkouts|checkouts\/ck-[\w-]{1,32})$/, audit: null, needs: there(7, 'worktrees and checkouts') },
+  { method: 'DELETE', path: /^\/api\/worktrees$/, audit: 'worktree.remove', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
+  { method: 'POST', path: /^\/api\/worktrees\/remove-bulk$/, audit: 'worktree.remove-bulk', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
+  { method: 'POST', path: /^\/api\/checkouts\/gc$/, audit: 'checkouts.gc', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
+  { method: 'POST', path: /^\/api\/checkouts\/ck-[\w-]{1,32}\/(?:pin|check|recreate)$/, audit: 'checkout.change', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
+  { method: 'DELETE', path: /^\/api\/checkouts\/ck-[\w-]{1,32}$/, audit: 'checkout.remove', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
+  { method: 'POST', path: /^\/api\/interruptions\/dismiss$/, audit: 'interruptions.dismiss', needs: there(7, 'cut-off sessions') },
 ];
 
 /** The route of a host's that a request names; null when hosts aren't asked that. */

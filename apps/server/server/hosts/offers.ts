@@ -3,6 +3,7 @@
 // The shape is a client's preset, less how anything is run: a command line on another machine is
 // that machine's business, and one written by hand can hold a key.
 import type { Preset } from '../config.ts';
+import { resolvePermissionMode } from '../launch.ts';
 import { programName } from '../program.ts';
 
 type Choice = { id: string; name: string; description?: string; dangerous?: boolean };
@@ -83,4 +84,61 @@ export function offersOf(presets: Array<Preset & { available: boolean; hidden?: 
   return parseOffers(
     presets.map((p) => ({ ...p, command: programName(p.command, p.id), resume: p.resume ? programName(p.resume, p.id) : undefined, version: versionOf(p) })),
   )!;
+}
+
+/** What a start asks for, as its request has it. */
+export type StartAsk = { preset: string; mode?: unknown; model?: unknown; effort?: unknown; resume?: unknown };
+/** A host by what it said of itself: `presets` from one new enough to say. */
+export type Offering = { name: string; agents: Array<{ id: string; name: string; available: boolean }>; presets?: HostPreset[] };
+
+const said = (v: unknown) => (typeof v === 'string' && v.trim() && v.trim() !== 'default' ? v.trim() : null);
+const among = (names: string[]) => {
+  const shown = names.slice(0, 8);
+  const more = names.length - shown.length;
+  return more ? `${shown.join(', ')} and ${more} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : (shown[0] ?? '');
+};
+
+/**
+ * Why a host can't start what's asked, naming it, what it lacks and what to do; null when it can,
+ * or when it's too old to say (its own answer says, then). `here`: this ah's own presets. A model
+ * only they list isn't one typed by hand, which any agent that takes one is given as it is.
+ */
+export function lacking(host: Offering, ask: StartAsk, here: ReadonlyArray<Pick<Preset, 'id' | 'name' | 'models'>>): string | null {
+  const known = here.find((p) => p.id === ask.preset);
+  const offer = host.presets?.find((p) => p.id === ask.preset);
+  const agent = host.agents.find((a) => a.id === ask.preset);
+  const elsewhere = 'pick another agent or another machine';
+  if (!offer && !agent) return `${host.name} has no agent called ${known?.name ?? ask.preset}: ${elsewhere}.`;
+  // An ah too old to say its presets took `exec claude` for a program that isn't there: not its word alone.
+  if (offer && !offer.available) return `${offer.name} isn't installed on ${host.name}. Install it there and check that machine's agents again (Settings → Hosts), or ${elsewhere}.`;
+  // Going on with a conversation, a choice that's gone is dropped, not refused (launch.ts).
+  if (!offer || ask.resume === true) return null;
+  const on = `${offer.name} on ${host.name}${offer.version ? ` (${offer.version})` : ''}`;
+  const update = `Update ${offer.name} there, or`;
+  const mode = said(ask.mode);
+  if (mode && !resolvePermissionMode(offer, mode)) {
+    const modes = (offer.modes ?? []).map((m) => m.id);
+    return modes.length ? `${on} has no mode "${mode}": it has ${among(modes)}. ${update} pick one of those.` : `${on} has no modes to choose: leave "${mode}" out.`;
+  }
+  const model = said(ask.model);
+  const models = offer.models ?? [];
+  const found = models.find((m) => m.id === model);
+  if (model && !found && (!offer.modelArgs || known?.models?.some((m) => m.id === model))) {
+    return models.length ? `${on} doesn't have the model ${known?.models?.find((m) => m.id === model)?.name ?? model}: it has ${among(models.map((m) => m.name))}. ${update} pick one of those.` : `${on} takes no choice of model: leave "${model}" out.`;
+  }
+  const effort = said(ask.effort);
+  if (effort) {
+    const runs = found ?? (model ? undefined : models.find((m) => m.isDefault));
+    const levels = runs?.efforts ?? offer.effort?.levels ?? [];
+    if (!offer.effort || !levels.length) return `${on} has no effort setting${runs ? ` for ${runs.name}` : ''}: leave "${effort}" out.`;
+    if (!levels.includes(effort)) return `${on} doesn't take effort "${effort}"${runs ? ` for ${runs.name}` : ''}: it takes ${among(levels)}. ${update} pick one of those.`;
+  }
+  return null;
+}
+
+/** Whether a mode lets an agent act without asking. One nobody here knows could: it's taken for one that does. */
+export function asksNothing(mode: string | undefined, preset: Pick<Preset, 'id' | 'modes'> | undefined): boolean {
+  if (!mode || mode === 'default') return false;
+  const choice = preset && resolvePermissionMode(preset, mode);
+  return choice ? !!choice.dangerous : true;
 }

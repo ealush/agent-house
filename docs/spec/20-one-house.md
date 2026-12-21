@@ -100,6 +100,15 @@ and is described as that.
   agent hidden on the hub (Settings → Agents) is hidden on every machine. A host too old to say
   has no `presets`: clients go by its `agents` and the hub's own presets, as before. A hub too old
   to know the message ignores it.
+- **What a host lacks is refused before it's asked** (`hostPresets` 2). A start whose agent, model,
+  mode or effort isn't there answers `not_on_host`, with the machine, what it lacks, what it has
+  and what to do: update the agent there, or pick what it has. Nothing is started or written down,
+  so the same request works once it's there. A job is checked the same way as it's saved. A model id
+  typed by hand goes as it is, where the agent takes one. So with the hub's requests about a
+  session or a machine: each says the version of ah it needs there, and one an older host doesn't
+  have is refused by name (`unsupported_on_host`), not found out from its answer.
+- A host's agents are checked again from the hub: `POST /api/harnesses/check?host=<id>` asks each
+  CLI there its version, and what changed is said as above.
 
 ## HSE-4 Coordination
 

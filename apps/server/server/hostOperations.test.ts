@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aliasOf, asked, hostRoute, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
+import { FEATURES } from './features.ts';
+import { aliasOf, asked, has, hostRoute, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
 import { negotiate, parseHello, parseInventory } from './hosts/protocol.ts';
 import { within } from './hosts/execute.ts';
 import { fingerprint } from './hosts/launches.ts';
@@ -95,6 +96,23 @@ test('the same request is the same whatever order its fields came in', () => {
 test('what can be asked of another machine itself is the list', () => {
   for (const [m, p] of [['GET', '/api/fs/list'], ['GET', '/api/fs/media'], ['POST', '/api/upload'], ['GET', '/api/usage/limits'], ['DELETE', '/api/worktrees'], ['POST', '/api/checkouts/ck-1/pin'], ['POST', '/api/interruptions/dismiss']] as const) assert.ok(hostRoute(m, p), `${m} ${p}`);
   for (const [m, p] of [['POST', '/api/fs/list'], ['GET', '/api/fs/list/../../env'], ['GET', '/api/env'], ['POST', '/api/windows'], ['POST', '/api/system/restart'], ['GET', '/api/state'], ['POST', '/api/hosts/pair'], ['GET', '/api/checkouts/ck-1/../../env'], ['POST', '/api/interruptions/restore']] as const) assert.equal(hostRoute(m, p), null, `${m} ${p}`);
+});
+
+test('what an older host lacks is known from what it announces', () => {
+  const fork = OPERATIONS.find((o) => o.name === 'fork')!.needs;
+  const send = OPERATIONS.find((o) => o.name === 'answer')!.needs;
+  const check = hostRoute('POST', '/api/harnesses/check')!.needs;
+  assert.deepEqual([has({ multiHostExecution: 4 }, fork), has({ multiHostExecution: 5 }, fork), has({ multiHostExecution: 1 }, send)], [false, true, true]);
+  assert.deepEqual([has({ multiHostExecution: 9 }, check), has({ multiHostExecution: 9, hostPresets: 1 }, check), has({ multiHostExecution: 9, hostPresets: 2 }, check)], [false, false, true]);
+  // A machine's files, sending one there included, came with 6 (features.ts).
+  for (const [m, p] of [['GET', '/api/fs/list'], ['GET', '/api/fs/file'], ['POST', '/api/fs/mkdir'], ['POST', '/api/fs/upload'], ['POST', '/api/upload']] as const) {
+    const { needs } = hostRoute(m, p)!;
+    assert.deepEqual([has({ multiHostExecution: 5 }, needs), has({ multiHostExecution: 6 }, needs)], [false, true], p);
+  }
+  // One that announced nothing answers for itself.
+  assert.deepEqual([has({}, fork), has(undefined, fork)], [true, true]);
+  // This build has all it asks of others.
+  for (const { needs } of [...OPERATIONS, hostRoute('GET', '/api/usage')!, hostRoute('POST', '/api/harnesses/check')!]) assert.ok(has(FEATURES, needs), `${needs?.what}`);
 });
 
 test('what a host says of sessions that ended there is checked', () => {

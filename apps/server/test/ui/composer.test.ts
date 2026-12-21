@@ -29,7 +29,7 @@ before(async () => {
   // Its work runs a command, as an agent's tool does: busy however long a loaded machine
   // leaves its output still (idleAfter is 1 s here), so a message sent then is queued.
   writeFileSync(runner, `import ${JSON.stringify(fixture)};\nimport { spawn } from 'node:child_process';\nlet input = '', working = false;\nprocess.stdin.on('data', (chunk) => {\n  input += chunk.toString();\n  if (!working && input.includes('BEGIN_COMPOSER_WORK')) {\n    working = true;\n    spawn('/bin/sh', ['-c', 'sleep 600'], { stdio: 'ignore' });\n    setInterval(() => console.log('Working', Date.now()), 100);\n  }\n});\n`);
-  // For New session, which offers only what's on the host to launch (an "exec …" command isn't).
+  // For the tests that start a session from New session: it only shows what it's given.
   const idle = join(scratch, 'idle.mjs');
   writeFileSync(idle, 'setInterval(() => {}, 1 << 30);\n');
   // AH_UI_DIST: a page already built (another commit's, to compare), not built again here.
@@ -1104,6 +1104,7 @@ async function startWithFile(page: import('playwright-core').Page, words: string
     await route.continue();
   });
   await page.keyboard.press('Control+Shift+Enter');
+  await page.locator('.ns-tile', { hasText: 'Starter' }).click();
   const dialog = page.locator('.new-session');
   await dialog.locator('#ns-prompt').waitFor();
   await dialog.getByRole('button', { name: 'Attach files', exact: true }).waitFor();
@@ -1166,7 +1167,7 @@ test('desktop: New session goes to the session at once; its first message and it
   await until(() => sends.length === 1, 10_000, 'the first message sent');
   assert.match(sends[0], /^Begin with \/\S*\/ah\/uploads\/\S*notes\.txt please$/);
   releaseSend();
-  // Typed into the new session (New session's default here, Starter, shows what it's given).
+  // Typed into the new session (Starter, which shows what it's given).
   const fresh = (await page.evaluate(() => location.hash)).slice(1);
   const win = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === fresh);
   await until(() => ah.tmux('capture-pane', '-p', '-J', '-t', win.id).includes('Begin with /'), 15_000, 'the message in the new session');
