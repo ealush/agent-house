@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANSWER_HOLD_MS } from '../server/answers.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
-import { startHouse, type House } from './hosts-bed.ts';
+import { identityOf, startHouse, type House } from './hosts-bed.ts';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 const MANIFEST = fileURLToPath(new URL('../../../packages/protocol/wire-shapes.txt', import.meta.url));
@@ -127,8 +127,8 @@ async function ofAHouse(house: House, take: (file: string, path: string, value: 
   take('house-state.json', 'House GET /api/state', await until(async () => {
     const s = await ask('GET', '/api/state');
     const far = s.windows.filter((w: { uid: string; host?: unknown; reply: unknown; status: string }) => w.host && w.reply && w.status !== 'busy').map((w: { uid: string }) => w.uid);
-    return far.includes(stays) && far.includes(goes) && s.history.some((h: { ref: string; host?: unknown }) => h.ref === ended && h.host) ? s : null;
-  }, 20_000, 'two that answered there, and one that ended'));
+    return far.includes(stays) && far.includes(goes) && s.history.some((h: { ref: string; host?: unknown }) => h.ref === ended && h.host) && s.jobs.next.length ? s : null;
+  }, 20_000, 'two that answered there, one that ended, and the job that’s next'));
   take('house-hosts.json', 'House GET /api/hosts', await ask('GET', '/api/hosts'));
   // Settings → Version on a hub: each joined machine and the commit it runs (houseUpdate.ts).
   take('house-version.json', 'House GET /api/system/version', await ask('GET', '/api/system/version'));
@@ -236,7 +236,11 @@ test('the shapes clients read are still all there', async () => {
   const asked = await http(ah, 'POST', '/api/jobs', { cookie, body: { name: 'Storage', action: { kind: 'decide', title: 'Which database?', body: 'Both pass the tests.', options: ['Postgres', 'SQLite'], freeText: true, expiresSeconds: 86_400 }, trigger: { kind: 'manual' } } });
   assert.equal(asked.status, 201, asked.body);
   const question = (await http(ah, 'POST', `/api/jobs/${asked.json().id}/run`, { cookie })).json().id;
-  await until(async () => (await state()).jobs.waiting.some((w: { runId: string }) => w.runId === question), 15000, 'the question waiting');
+  // …and one an agent asked for itself.
+  const own = await http(ah, 'POST', '/api/jobs/ask', { cookie, headers: await identityOf(ah, asking, cookie), body: { question: 'Ship it today?', options: ['Yes', 'Tomorrow'], expiresSeconds: 86_400 } });
+  assert.equal(own.status, 201, own.body);
+  take('ask.json', 'POST /api/jobs/ask', own.json());
+  await until(async () => (await state()).jobs.waiting.filter((w: { runId: string }) => [question, own.json().id].includes(w.runId)).length === 2, 15000, 'both questions waiting');
   take('hello.json', 'GET /api/hello', (await http(ah, 'GET', '/api/hello')).json());
   take('auth-status.json', 'GET /api/auth/status', (await http(ah, 'GET', '/api/auth/status', { cookie })).json());
   take('state.json', 'GET /api/state', await state());
@@ -324,5 +328,5 @@ test('the shapes clients read are still all there', async () => {
   }
   assert.deepEqual(broken, []);
   // What this scenario has to cover, or the manifest pins less than it claims.
-  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId']) assert.ok(seen.has(p), `not covered: ${p}`);
+  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/state.jobs.waiting[].from.uid', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId', 'House GET /api/state.jobs.next[].at']) assert.ok(seen.has(p), `not covered: ${p}`);
 });

@@ -292,6 +292,115 @@ test('scheduler: a decision expires only when it says so, and its follow-up has 
   assert.deepEqual(b.sent.map((s) => s.text), ['go'], 'nothing for the ones that expired');
 });
 
+test('scheduler: a session’s question is told back to it once, and never into a prompt it has up', async () => {
+  const b = await bed({ maxConcurrent: 0, maxLaunchesPerHour: 0, maxRetriesPerMinute: 0 });
+  const s: FakeSession = { uid: 'w1', status: 'busy', queue: [], transcript: [] };
+  b.sessions.set('w1', s);
+  b.setBehave(() => {});
+  const heard: string[] = [];
+  b.deps.asked = (uid, q) => heard.push(`${uid}: ${q.title}`);
+  const ask = { question: 'Which {{answer}} database?', context: 'I lean to {{trigger.reply}}', options: ['Postgres', 'SQLite'], createdBy: 'session:w1' };
+  const { run, existed } = await b.sched.ask(ask);
+  assert.deepEqual([run.state, existed], ['waiting', false]);
+  const [shown] = b.sched.state().waiting;
+  assert.deepEqual([shown.runId, shown.title, shown.body, shown.options, shown.freeText, shown.from?.uid], [run.id, ask.question, ask.context, ask.options, true, 'w1'], 'yours at once, word for word');
+  assert.deepEqual([b.alerts.length, heard], [1, ['w1: Which {{answer}} database?']]);
+  // Asked again (a retry, a compacted agent): the same one.
+  assert.deepEqual(await b.sched.ask(ask).then((r) => [r.run.id, r.existed]), [run.id, true]);
+  assert.equal(b.alerts.length, 1);
+
+  // Your answer waits for its prompt to go; it isn't the prompt's.
+  s.status = 'waiting';
+  await b.sched.decide(run.id, { choice: 'SQLite', note: 'one file' });
+  await assert.rejects(b.sched.decide(run.id, { text: 'no, Postgres' }), { code: 'not_waiting' });
+  await b.settle();
+  assert.deepEqual([b.sent.length, b.sched.state().waiting.length], [0, 0]);
+  // …nor is it when the prompt came up as it was being said.
+  s.status = 'busy';
+  const send = b.deps.send;
+  let refused = 0;
+  b.deps.send = async () => { refused++; throw Object.assign(new Error('a session cannot answer its own waiting prompt'), { status: 403, code: 'self_control_denied' }); };
+  await b.db.jobRun.update({ where: { id: run.id }, data: { scheduledFor: 0 } });
+  await b.settle();
+  assert.deepEqual([refused, (await b.sched.run(run.id)).state], [1, 'eligible']);
+  b.deps.send = send;
+  await b.db.jobRun.update({ where: { id: run.id }, data: { scheduledFor: 0 } });
+  await b.settle();
+  assert.deepEqual(b.sent, [{ uid: 'w1', id: run.id, text: `[ah] The user answered your question ${run.id} ("Which {{answer}} database?"): SQLite\nThey added: one file` }], 'even with nothing else allowed to run');
+  const out = await b.sched.run(run.id);
+  assert.deepEqual([out.state, out.outcome.answer], ['succeeded', 'SQLite'], 'told is done, though the session is still at work');
+  assert.deepEqual([(await b.sched.get(run.jobId)).state, (await b.sched.list()).length], ['done', 0], 'and it isn’t left among the jobs');
+});
+
+test('scheduler: a question nobody answers, one you close, one taken back, and one whose session ended', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00Z') });
+  const b = await bed();
+  for (const uid of ['w1', 'w2']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
+  const over = new Set<string>();
+  b.deps.over = (uid) => over.has(uid);
+  const ask = async (uid: string, question: string, expiresSeconds?: number) => (await b.sched.ask({ question, expiresSeconds, createdBy: `session:${uid}` })).run.id;
+  const late = await ask('w1', 'Late?', 600);
+  const closed = await ask('w1', 'Closed?');
+  await b.sched.decide(closed, { approve: false });
+  await b.settle();
+  t.mock.timers.setTime(Date.parse('2026-12-21T00:10:00Z'));
+  await b.settle();
+  assert.deepEqual(b.sent.map((x) => x.text.split('.')[0].split('\n')[0]), [`[ah] The user closed your question ${closed} ("Closed?") without choosing`, `[ah] No answer to your question ${late} ("Late?"): the time you gave it ran out`]);
+  const back = await ask('w1', 'Back?');
+  assert.equal((await b.sched.withdraw(back)).state, 'cancelled');
+  await assert.rejects(b.sched.withdraw(back), { code: 'not_waiting' });
+  await assert.rejects(b.sched.decide(back, { text: 'x' }), { code: 'not_waiting' });
+  const orphan = await ask('w2', 'Orphan?', 600);
+  over.add('w2');
+  await b.settle();
+  assert.deepEqual([(await b.sched.run(orphan)).state, (await b.sched.run(orphan)).outcome.skippedBecause], ['cancelled', 'the session that asked has ended']);
+  assert.deepEqual([b.sent.length, b.sched.state().waiting.length], [2, 0], 'nobody is told of either');
+  // As many as anyone could answer, and a relaunched session still hears its own.
+  for (let i = 0; i < 10; i++) await ask('w1', `Q${i}?`);
+  await assert.rejects(ask('w1', 'One more?'), { code: 'too_many_questions' });
+  const q0 = b.sched.state().waiting.find((w) => w.title === 'Q0?')!.runId;
+  b.sessions.set('w9', { uid: 'w9', status: 'idle', queue: [], transcript: [] });
+  await b.sched.rekey('w1', 'w9');
+  await b.sched.decide(q0, { text: 'yes' });
+  // ah stopped with the answer given and nothing said yet: the next one says it.
+  await b.db.jobRun.update({ where: { id: q0 }, data: { state: 'running', owner: 'gone' } });
+  await b.settle(new Scheduler(b.db, b.deps));
+  assert.deepEqual([b.sent.at(-1)!.uid, b.sent.at(-1)!.id], ['w9', q0]);
+});
+
+test('scheduler: an answer is never typed into a shell, which would run it', async () => {
+  const b = await bed();
+  b.sessions.set('sh', { uid: 'sh', status: 'idle', queue: [], transcript: [] });
+  b.deps.record = () => ({ id: 'sh', lifecycle: 'live', harness: 'shell' }) as never;
+  await assert.rejects(b.sched.ask({ question: 'Which?', createdBy: 'session:sh' }), { code: 'not_an_agent' });
+  const job = await b.sched.create({ name: 'Q', action: { kind: 'decide', title: 'Which?', freeText: true }, trigger: { kind: 'manual' }, createdBy: 'session:sh' });
+  const run = await b.sched.runNow(job.id);
+  await b.settle();
+  await b.sched.decide(run.id, { text: 'rm -rf .' });
+  await b.settle();
+  assert.deepEqual([(await b.sched.run(run.id)).state, b.sent.length], ['succeeded', 0]);
+});
+
+test('scheduler: a muted session’s question or decision is in the Inbox at once, and held from your devices', async () => {
+  const b = await bed();
+  b.sessions.set('w1', { uid: 'w1', status: 'idle', queue: [], transcript: [] });
+  b.deps.muted = (uid) => uid === 'w1';
+  const { run } = await b.sched.ask({ question: 'Which?', createdBy: 'session:w1' });
+  const job = await b.sched.create({ name: 'Plain', action: { kind: 'decide', title: 'Ship?' }, trigger: { kind: 'manual' }, createdBy: 'session:w1' });
+  await b.sched.runNow(job.id);
+  await b.sched.ask({ question: 'Yours?', createdBy: 'local' });
+  await b.settle();
+  assert.deepEqual([b.sched.state().waiting.length, b.alerts], [3, ['Decide: Yours?']]);
+  // Kept across a restart; answered while held, there's nothing left to say.
+  const later = new Scheduler(b.db, b.deps);
+  const held = await later.heldAlerts();
+  assert.deepEqual(held.map((h) => [h.uid, h.what]), [['w1', 'question'], ['w1', 'question']]);
+  await later.decide(run.id, { text: 'that one' });
+  const [asked, plain] = held[0].alert.title.includes('Which') ? held : [held[1], held[0]];
+  assert.deepEqual([await asked.told(), await plain.told()], [false, true]);
+  assert.equal((await later.heldAlerts()).length, 0);
+});
+
 test('scheduler: after a crash the evidence decides: relaunch what never started, keep watching what arrived, ask about the rest', async () => {
   const b = await bed();
   const mk = async (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' });

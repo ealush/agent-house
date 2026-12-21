@@ -26,6 +26,8 @@ export type AnswerInput = { approve?: boolean; choice?: string; text?: string; n
 export const OPTION_MAX = 60;
 export const ANSWER_MAX = 4000;
 const NOTE_MAX = 2000;
+/** How many a session may have open at once: more is a list to talk through, not questions. */
+export const OPEN_MAX = 10;
 
 /** Whether it's answered with an option or words, rather than go or stop. */
 export const isQuestion = (q: Question): boolean => !!q.options?.length || q.freeText === true;
@@ -68,3 +70,12 @@ export function answerTo(q: Question, said: AnswerInput): Answered {
 
 /** The answer as a follow-up quotes it (`{{answer}}`): what you chose or wrote, and your note. */
 export const answerWords = (a: Partial<Answered>): string | null => (a.answer ? [a.answer, a.note].filter(Boolean).join('\n') : null);
+
+/** What the session that asked is told, by ah: typed into it, or queued behind its turn. */
+export function tellAsker(runId: string, title: string, a: Partial<Answered>): string {
+  const q = `question ${runId} ("${title}")`;
+  const note = a.note ? `\nThey added: ${a.note}` : '';
+  if (a.decision === 'expired') return `[ah] No answer to your ${q}: the time you gave it ran out. Go on with your best judgment, and say what you assumed.`;
+  if (a.decision === 'declined') return `[ah] The user closed your ${q} without choosing.${note}\nGo on with your best judgment, or leave out what depended on it.`;
+  return a.choice ? `[ah] The user answered your ${q}: ${a.choice}${note}` : `[ah] The user answered your ${q}:\n${a.answer ?? ''}${note}`;
+}

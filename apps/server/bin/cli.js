@@ -119,6 +119,9 @@ export const HELP = `usage: ah <command>
                                               answer what a session is asking: approve, deny, pick, dialog, gate or text
   forward <target> [--title "…"] [--note "…"] [--decide [--then-send TARGET TEXT]] [--wait [--timeout SECS]] [--json]
                                               forward a session's prompt or attention request to the user's devices
+  ask "…" [--option "…" --option "…"] [--context "…"] [--expires 2h] [--json] | ask --cancel <id>
+                                              ask the user something from any session: it's in their Inbox at once, and the answer
+                                              comes back to this session as a message (outside a session: --wait [--timeout SECS])
   decide --title "…" [--body "…"] [--option "…" --option "…"] [--free-text] [--expires 2h] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait [--timeout SECS]] [--json]
                                               ask the user for a decision in Inbox + push (optionally wait for their answer);
                                               with 2 to 4 options or --free-text, \`{{answer}}\` in the follow-up is what they said
@@ -1915,6 +1918,33 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (json) return console.log(JSON.stringify(out, null, 2));
       console.log(`forwarded "${live.title || live.name}" to user${out.answerable ? ' (approve/deny available)' : ''}`);
       return;
+    }
+    case 'ask': {
+      const json = flag(args, '--json');
+      const cancel = opt(args, '--cancel', undefined);
+      if (cancel) {
+        const out = await call('POST', `/api/jobs/runs/${encodeURIComponent(cancel)}/withdraw`);
+        return console.log(json ? JSON.stringify(out, null, 2) : `${out.id} taken back`);
+      }
+      const shouldWait = flag(args, '--wait');
+      const timeout = Number(opt(args, '--timeout', '0'));
+      const options = opts(args, '--option');
+      const context = opt(args, '--context', undefined);
+      const expires = opt(args, '--expires', undefined);
+      const expiresSeconds = expires === undefined ? undefined : (parseDuration(expires) ?? fail('--expires takes a time like 30m or 2h'));
+      const question = args.join(' ').trim();
+      if (!question || args.some((a) => a.startsWith('--'))) fail('usage: ah ask "…" [--option "…" --option "…"] [--context "…"] [--expires 2h] [--json] | ah ask --cancel <id>');
+      // The answer comes to a session as a message: one that waited for it here would hear it twice, and do nothing meanwhile.
+      if (shouldWait && currentSessionUid()) fail("the answer comes to this session as a message: carry on without --wait");
+      const out = await call('POST', '/api/jobs/ask', { question, ...(context ? { context } : {}), ...(options.length ? { options } : {}), ...(expiresSeconds ? { expiresSeconds } : {}) });
+      if (shouldWait) {
+        const settled = await waitForDecision(out.id, { timeout });
+        const { decision = null, answer = null, note = null } = settled.outcome ?? {};
+        console.log(json ? JSON.stringify({ ...out, state: settled.state, decision, answer, note }, null, 2) : `${answer ?? decision ?? settled.state}${note ? `: ${note}` : ''}`);
+        process.exit(decision === 'answered' ? 0 : 2);
+      }
+      if (json) return console.log(JSON.stringify(out, null, 2));
+      return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; answer with: ${howToDecide({ runId: out.id, options, freeText: true })}`}`);
     }
     case 'decide': {
       const json = flag(args, '--json');

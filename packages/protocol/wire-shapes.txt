@@ -20,6 +20,7 @@ GET /api/capabilities.checkouts.unmergedRetentionDays: number
 GET /api/capabilities.checkouts: object
 GET /api/capabilities.features.activityPush: number
 GET /api/capabilities.features.answerOnce: number
+GET /api/capabilities.features.askUser: number
 GET /api/capabilities.features.attachedTerminal: number
 GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkouts: number
@@ -108,6 +109,7 @@ GET /api/hello.ah: boolean
 GET /api/hello.auth: boolean
 GET /api/hello.features.activityPush: number
 GET /api/hello.features.answerOnce: number
+GET /api/hello.features.askUser: number
 GET /api/hello.features.attachedTerminal: number
 GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkouts: number
@@ -225,6 +227,7 @@ GET /api/state.checkouts: object
 GET /api/state.defaultSession: string
 GET /api/state.features.activityPush: number
 GET /api/state.features.answerOnce: number
+GET /api/state.features.askUser: number
 GET /api/state.features.attachedTerminal: number
 GET /api/state.features.capabilities: number
 GET /api/state.features.checkouts: number
@@ -290,9 +293,14 @@ GET /api/state.jobs.next: array
 GET /api/state.jobs.running: array
 GET /api/state.jobs.uncertain: array
 GET /api/state.jobs.waiting: array
+GET /api/state.jobs.waiting[].askedAt: number
 GET /api/state.jobs.waiting[].body: string
 GET /api/state.jobs.waiting[].expiresAt: number
 GET /api/state.jobs.waiting[].freeText: boolean
+GET /api/state.jobs.waiting[].from.agent: string
+GET /api/state.jobs.waiting[].from.title: string
+GET /api/state.jobs.waiting[].from.uid: string
+GET /api/state.jobs.waiting[].from: object
 GET /api/state.jobs.waiting[].id: string
 GET /api/state.jobs.waiting[].name: string
 GET /api/state.jobs.waiting[].options: array
@@ -520,6 +528,7 @@ House GET /api/state.executionHosts[].roots[]: string
 House GET /api/state.executionHosts[]: object
 House GET /api/state.features.activityPush: number
 House GET /api/state.features.answerOnce: number
+House GET /api/state.features.askUser: number
 House GET /api/state.features.attachedTerminal: number
 House GET /api/state.features.capabilities: number
 House GET /api/state.features.checkouts: number
@@ -816,6 +825,11 @@ POST /api/fleet/tasks.title: string
 POST /api/fleet/tasks.updatedAt: number
 POST /api/fleet/tasks.verifyCmd: string
 POST /api/fleet/tasks: object
+POST /api/jobs/ask.existed: boolean
+POST /api/jobs/ask.id: string
+POST /api/jobs/ask.jobId: string
+POST /api/jobs/ask.state: string
+POST /api/jobs/ask: object
 POST /api/jobs/runs/:run/decide.attempt: number
 POST /api/jobs/runs/:run/decide.createdAt: number
 POST /api/jobs/runs/:run/decide.delivery.finishedAt: number
@@ -894,6 +908,7 @@ SSE /api/events state.checkouts: object
 SSE /api/events state.defaultSession: string
 SSE /api/events state.features.activityPush: number
 SSE /api/events state.features.answerOnce: number
+SSE /api/events state.features.askUser: number
 SSE /api/events state.features.attachedTerminal: number
 SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkouts: number
@@ -959,6 +974,21 @@ SSE /api/events state.jobs.next: array
 SSE /api/events state.jobs.running: array
 SSE /api/events state.jobs.uncertain: array
 SSE /api/events state.jobs.waiting: array
+SSE /api/events state.jobs.waiting[].askedAt: number
+SSE /api/events state.jobs.waiting[].body: string
+SSE /api/events state.jobs.waiting[].expiresAt: number
+SSE /api/events state.jobs.waiting[].freeText: boolean
+SSE /api/events state.jobs.waiting[].from.agent: string
+SSE /api/events state.jobs.waiting[].from.title: string
+SSE /api/events state.jobs.waiting[].from.uid: string
+SSE /api/events state.jobs.waiting[].from: object
+SSE /api/events state.jobs.waiting[].id: string
+SSE /api/events state.jobs.waiting[].name: string
+SSE /api/events state.jobs.waiting[].options: array
+SSE /api/events state.jobs.waiting[].options[]: string
+SSE /api/events state.jobs.waiting[].runId: string
+SSE /api/events state.jobs.waiting[].title: string
+SSE /api/events state.jobs.waiting[]: object
 SSE /api/events state.jobs: object
 SSE /api/events state.notes.count: number
 SSE /api/events state.notes.cursor: number

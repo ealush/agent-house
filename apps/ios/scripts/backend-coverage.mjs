@@ -37,6 +37,8 @@ const ELSEWHERE = {
   'GET /api/notes/handoffs/([\\w-]{8,40})': 'A hand-off\'s POST answers with its outcome; asking again sends the same id, which the ledger replays.',
   'GET /api/portable/operations': 'The app follows the continuation it started (`GET /api/portable/operations/:id`); Conversation Lineage shows the rest.',
   'GET /api/portable/conversations/([\\w:.-]{1,80})': 'The portable document itself is the host\'s (a download for people); the app shows the preview and the lineage instead.',
+  'POST /api/jobs/ask': 'Asked by agent sessions (`ask_user`, `ah ask`); the app answers it: `jobs.waiting` in the state, `POST /api/jobs/runs/:run/decide`.',
+  'POST /api/jobs/runs/(jr-[0-9a-f]{8})/withdraw': 'The asking session takes its own question back; in the app you close it by answering (`decide`).',
   'GET /api/system/audit': 'Filtered audit log query for the CLI and fleet forensics; the app reads recent activity from `/api/auth/overview`.',
 };
 // Host to host: the host a session moves from calls these on the one it moves to.

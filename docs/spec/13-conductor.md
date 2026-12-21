@@ -349,6 +349,7 @@ one, and records which (`sessionUid`).
     ends without its follow-up (`decision: 'expired'`). Without it a decision waits for as
     long as it takes. `policy.timeoutSeconds` is the follow-up's, and starts at your answer.
   - The first answer is the answer: a second is 409 `not_waiting`.
+  - A question a session made with no `then` is that session's: see *A session asks you*.
 - Texts may name `{{trigger.reply}}`, `{{trigger.session}}` (the run that triggered this
   one) and `{{job:<id>.reply}}`, `{{job:<id>.session}}` (that job's last successful run).
   They are filled in as data, never read as instructions to the scheduler.
@@ -387,6 +388,26 @@ queued messages; `ifLive` skips it when the target session is not currently runn
 periodic heartbeats never resurrect terminated sessions. Harnesses without a transcript
 reader settle once their queue drains and the session settles (or immediately for
 `until: 'delivered'`).
+
+### A session asks you (`askUser` v1)
+
+Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah ask "…"`, both
+`POST /api/jobs/ask`. It's a decision run made waiting at once, always open to an answer in words.
+
+- **It never holds the agent up.** The call returns the question's id (its run, `jr-…`); the agent
+  carries on. The answer comes to it as a message naming the question and what you said, typed
+  when it's idle, queued behind its turn when it's at work, and never typed into a prompt it has
+  up: that would answer the prompt. A relaunched session hears the answers to what it asked before.
+- **It's yours alone to answer** (403 for any session). Closing it (`approve: false`) or letting it
+  expire tells the session there's no answer. The session, its supervisors or you can take it back
+  (`withdraw`, `cancel_question`, `ah ask --cancel`); no other session can. It's withdrawn when the
+  session ends for good, not when it was cut off and will be brought back.
+- **Supervision sets when your devices hear of it, never whether you see it.** It's in the Inbox at
+  once. From a session whose alerts are muted, the push waits as a prompt's does
+  ([03-attention.md](03-attention.md)), and its supervisor gets it as mail straight away. The same
+  goes for a plain decision a muted session makes.
+- The same question asked again while it's open is the one already asked. A session has at most 10
+  open (429 `too_many_questions`). A shell can't ask (409 `not_an_agent`): the answer would run in it. Once over, it isn't listed among the jobs.
 
 ### State machines
 
@@ -440,13 +461,15 @@ A session that ends first fails the run (retryable); so does the timeout.
 | `POST /api/jobs/:id/pause` · `resume` · `cancel` · `run` | | `Job` (`run`: the new `Run`) |
 | `GET /api/jobs/runs/:run` | | `Run` |
 | `POST /api/jobs/runs/:run/decide` | one of `{ approve: boolean }`, `{ choice }`, `{ text }`; `note?` | `Run`; 400 `choice_required` / `unknown_choice` / `invalid_decision`, 409 `not_waiting` |
+| `POST /api/jobs/ask` | `{ question (≤ 500), options?, context?, expiresSeconds? }` | 201 `{ id, jobId, state, existed: false }`; 200 `existed: true` when it's already open |
+| `POST /api/jobs/runs/:run/withdraw` | | `Run`; 409 `not_waiting` |
 | `POST /api/jobs/runs/:run/resolve` | `{ resend: boolean }` | `Run` (only an `uncertain` one) |
 
 ```ts
 Job = { id, name, state, action, trigger, policy, nextRunAt, runCount, createdAt, updatedAt, lastRun: Run | null }
 Run = { id, jobId, seq, state, triggeredBy, scheduledFor, attempt, sessionUid, delivery, outcome: { reply?, body?, decision?: 'approved' | 'declined' | 'answered' | 'expired', choice?, answer?, note?, skippedBecause? }, error, startedAt, endedAt, createdAt }
 JobsState = { next: [{ id, name, at }], running: [{ id, name, runId, sessionUid }],
-              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt? }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
+              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt?, askedAt?, from?: { uid, title, agent } }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
 ```
 
 Decisions and failures notify your devices (Web Push and APNs, as "needs you").

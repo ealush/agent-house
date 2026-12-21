@@ -95,6 +95,15 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   opened from the results comes back to the same search, as iOS's does.
 
 
+### What agents raise themselves
+
+A question an agent asks you (`ask_user`, `ah ask`: [CND-4](13-conductor.md), *A session asks you*)
+is in **Needs you** at once, whoever supervises it. Your devices hear of it at once too, unless the
+session's alerts are muted; then the push waits for its supervisor as a prompt's does
+(`escalateAfterSeconds`, 120 by default). What comes due together is one alert ("11 questions from
+your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
+and nothing is said of what you answered meanwhile.
+
 ## ATT-3 · Sessions (phone) — merged into the Inbox
 
 The phone's Sessions tab was a second list of the same sessions. It is the

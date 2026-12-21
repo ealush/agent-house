@@ -73,6 +73,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts\|chats] [--lineage REF] [-n N] [--json]` | full-text search across transcripts and chats (local or all peers) | Search |
 | `answer <target> (<yes\|no\|N\|KEY> \| --pick I[,I] \| --answers JSON \| --text "…" \| --chat \| --gate-text "…" \| --gate-back \| --gate-callback URL) [--prompt ASK_ID] [--json]` | answer any prompt: approve/deny, picker (digit, hotkey or cursor), question dialog, gate, or free text | the ask's options / dialog / gate |
 | `forward <target> [--title "…"] [--note "…"] [--decide [--then-send TARGET TEXT]] [--wait [--timeout]] [--json]` | forward a session's live prompt to the user's devices (push + lock-screen actions, or Inbox decision card with `--decide`) | Push alert, Inbox |
+| `ask "…" [--option "…" …] [--context "…"] [--expires 2h] [--json]`, `ask --cancel <id>` | ask the user something from any session; the answer comes back to it as a message (outside a session: `--wait [--timeout]`) | Inbox → Needs you |
 | `decide --title "…" [--body "…"] [--option "…" …] [--free-text] [--expires 2h] [--then-send … \| --then-launch …] [--wait [--timeout]] [--json]` | ask the user for a decision in Inbox + push, optionally waiting for their answer | Inbox → Needs you |
 | `stop <target> [--json]` (also `interrupt`) | stop / interrupt the agent's current turn | Stop |
 | `terminate <target> [--json]` (also `kill`) | end the session; the conversation stays in History | Terminate session |

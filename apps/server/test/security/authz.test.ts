@@ -34,6 +34,8 @@ const PROTECTED: Array<[string, string, unknown?]> = [
   ['POST', '/api/jobs', { name: 'x', action: { kind: 'decide', title: 'x' }, trigger: { kind: 'manual' } }],
   ['POST', '/api/jobs/jb-00000000/run', {}],
   ['POST', '/api/jobs/runs/jr-00000000/decide', { approve: true }],
+  ['POST', '/api/jobs/ask', { question: 'x' }],
+  ['POST', '/api/jobs/runs/jr-00000000/withdraw', {}],
   ['GET', '/api/notes'],
   ['GET', '/api/notes/00000000-0000-0000-0000-000000000000'],
   ['PUT', '/api/notes/00000000-0000-0000-0000-000000000000', { baseRevision: 0, writeId: 'w' }],
