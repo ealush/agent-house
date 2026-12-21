@@ -83,3 +83,15 @@ Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`
 | `fetch_failed` | 502 | GitHub couldn't be reached. | Offer to try again. |
 | `not_a_checkout` | 409 | ah isn't running from a git checkout. | Hide the update. |
 | `build_failed` | 500 | The new server didn't build; the checkout went back to what runs. `error` is the build's log. | Show the log; nothing restarted. |
+| `owner_only` | 403 | A House update (`house: true`, feature `houseUpdate`) asked by a session: only you update the House. | Not offered to sessions. |
+
+What a joined host answers its hub's House update with (`server/houseUpdate.ts`), shown on its
+row in Version as `hosts[].update.code`:
+
+| Code | Means |
+|---|---|
+| `updates_refused` | The host's own config says `"updatesFromHub": false`: it's updated there by hand. |
+| `not_on_main` | The hub's commit isn't on `main` as that host fetches it from its own GitHub. |
+| `newer` | That host is already past the hub's commit on `main`: an update never goes back. |
+| `unsupported_on_host` | Its ah is from before House updates: `ah update` there once. |
+| `rolled_back`, `rollback_failed`, `interrupted` | Its new server didn't start and its watchdog went back (or couldn't, or was cut off); `reason` says why. |

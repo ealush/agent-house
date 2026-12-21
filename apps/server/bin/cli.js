@@ -224,6 +224,43 @@ async function call(method, path, body, { throwOnError = false, lost = false } =
   return (res.headers.get('content-type') ?? '').includes('json') ? JSON.parse(text) : text;
 }
 
+/**
+ * How an update this host restarted for went (GET /api/system/version `lastUpdate`): the server
+ * restarts under us, its local token with it, so it's read again until the update's watchdog
+ * says (server/updateWatchdog.ts), for up to 10 minutes.
+ */
+async function updateOutcome(to) {
+  const end = Date.now() + 10 * 60_000;
+  let last = null;
+  while (Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const res = await fetch(BASE + apiPath('/api/system/version'), { headers: { authorization: `Bearer ${localToken()}` } });
+      last = res.ok ? (await res.json()).lastUpdate : last;
+    } catch {} // restarting: not answering yet
+    if (last && last.to === to && !['restarting', 'failed'].includes(last.phase)) break;
+  }
+  return last;
+}
+
+/** The hub's other machines once each has said how its update went (away ones aren't waited for), for up to 20 minutes. */
+async function houseOutcome(to) {
+  const end = Date.now() + 20 * 60_000;
+  let hosts = [];
+  while (Date.now() < end) {
+    try {
+      const res = await fetch(BASE + apiPath('/api/system/version'), { headers: { authorization: `Bearer ${localToken()}` } });
+      if (res.ok) {
+        const v = await res.json();
+        hosts = v.hosts ?? [];
+        if (v.house?.to === to && v.house.hub !== 'updating' && !hosts.some((h) => h.update && (['asked', 'updating'].includes(h.update.phase) || (h.update.phase === 'waiting' && h.online)))) break;
+      }
+    } catch {} // the hub restarting
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  return hosts;
+}
+
 function fail(msg) {
   console.error(`ah: ${msg}`);
   process.exit(1);
@@ -1477,43 +1514,68 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const json = flag(args, '--json');
       const short = (sha) => sha.slice(0, 8);
       const check = await call('POST', '/api/system/update', { check: true });
+      // On a hub, its House: every joined host goes to the commit this one moves to (#763).
+      const house = (await call('GET', '/api/system/version')).hosts ?? [];
       const blocked = check.blocked?.message ?? (check.missing.length ? `GitHub's main doesn't serve this host's API (${check.missing.join(', ')}).` : null);
       // What runs is what the server loaded (an older host doesn't say: then the checkout).
       const running = check.running?.commit ?? check.current.commit;
-      if (args.includes('--check') || blocked || (!check.behind && !check.rebuild)) {
-        if (json) return console.log(JSON.stringify(check, null, 2));
+      const current = !check.behind && !check.rebuild;
+      const goal = current ? running : check.target.commit;
+      const behindHosts = house.filter((h) => h.commit !== goal);
+      const hostLine = (h) => `${h.name}: ${h.commit ? short(h.commit) : (h.version ?? 'unknown')}${h.commit === goal ? '' : ', behind'}${h.online ? '' : ' (away: updated when it is back)'}${h.updates === false ? ' (updated by hand only)' : ''}`;
+      if (args.includes('--check') || blocked || (current && !behindHosts.length)) {
+        if (json) return console.log(JSON.stringify(house.length ? { ...check, hosts: house } : check, null, 2));
         console.log(`${short(check.current.commit)} on ${check.current.branch ?? 'a detached commit'}: ${check.current.subject}`);
         if (running !== check.current.commit) console.log(`The host runs ${short(running)}, from before its checkout moved.`);
+        for (const h of house) console.log(hostLine(h));
         if (blocked) fail(blocked);
         if (check.rebuild) console.log(check.rebuild.message);
         if (check.behind) return console.log(`GitHub's main is ${check.behind} commit${check.behind === 1 ? '' : 's'} ahead: ${short(check.target.commit)} ${check.target.subject}`);
-        if (!check.rebuild) console.log('Up to date with GitHub.');
+        if (!check.rebuild && !behindHosts.length) console.log(house.length ? 'Every machine is up to date with GitHub.' : 'Up to date with GitHub.');
         return;
       }
-      if (!json) {
-        if (check.behind) console.log(`Updating ${short(running)} → ${short(check.target.commit)} (${check.behind} commit${check.behind === 1 ? '' : 's'}): installing and building…`);
-        else console.log(`${check.rebuild.message}\nBuilding ${short(check.current.commit)}…`);
+      const body = house.length ? { house: true } : {};
+      let to = running;
+      if (!current) {
+        if (!json) {
+          if (check.behind) console.log(`Updating ${short(running)} → ${short(check.target.commit)} (${check.behind} commit${check.behind === 1 ? '' : 's'}): installing and building…`);
+          else console.log(`${check.rebuild.message}\nBuilding ${short(check.current.commit)}…`);
+        }
+        const r = await call('POST', '/api/system/update', body);
+        to = r.restarting ? r.to : r.from;
+        if (!r.restarting && !house.length) return console.log(json ? JSON.stringify(r, null, 2) : 'Already up to date; nothing restarted.');
+        if (r.restarting) {
+          if (!json) console.log('Built. Restarting into it, and waiting for the new server to start…');
+          const last = await updateOutcome(r.to);
+          if (json && !house.length) return console.log(JSON.stringify(last, null, 2));
+          if (last?.phase === 'updated') {
+            if (!json) console.log(`Updated to ${short(r.to)}; it's running.`);
+          } else if (last?.phase === 'rolled_back') fail(`the update to ${short(r.to)} didn't start, so ah went back to ${short(r.from)}, which runs again.\nWhy: ${last.reason ?? 'unknown'}${last.log ? `\n\n${last.log}` : ''}${house.length ? '\nNo other machine was asked.' : ''}`);
+          else if (last?.phase === 'rollback_failed') fail(`the update to ${short(r.to)} didn't start, and going back to ${short(r.from)} didn't finish either: ${last.reason ?? 'unknown'}\nSee \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
+          else fail(`no word on the update after 10 minutes${last ? ` (it says ${last.phase})` : ''}: see \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
+        }
+      } else {
+        // This one runs main's newest already: the others are asked to come to it.
+        await call('POST', '/api/system/update', body);
       }
-      const r = await call('POST', '/api/system/update', {});
-      if (!r.restarting) return console.log(json ? JSON.stringify(r, null, 2) : 'Already up to date; nothing restarted.');
-      if (!json) console.log('Built. Restarting into it, and waiting for the new server to start…');
-      // The server restarts under us (its local token with it): read the version until the
-      // update's watchdog says how it went (server/updateWatchdog.ts), or give up after 10 minutes.
-      const end = Date.now() + 10 * 60_000;
-      let last = null;
-      while (Date.now() < end) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        try {
-          const res = await fetch(BASE + apiPath('/api/system/version'), { headers: { authorization: `Bearer ${localToken()}` } });
-          last = res.ok ? (await res.json()).lastUpdate : last;
-        } catch {} // restarting: not answering yet
-        if (last && last.to === r.to && !['restarting', 'failed'].includes(last.phase)) break;
-      }
-      if (json) return console.log(JSON.stringify(last, null, 2));
-      if (last?.phase === 'updated') return console.log(`Updated to ${short(r.to)}; it's running.`);
-      if (last?.phase === 'rolled_back') fail(`the update to ${short(r.to)} didn't start, so ah went back to ${short(r.from)}, which runs again.\nWhy: ${last.reason ?? 'unknown'}${last.log ? `\n\n${last.log}` : ''}`);
-      if (last?.phase === 'rollback_failed') fail(`the update to ${short(r.to)} didn't start, and going back to ${short(r.from)} didn't finish either: ${last.reason ?? 'unknown'}\nSee \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
-      fail(`no word on the update after 10 minutes${last ? ` (it says ${last.phase})` : ''}: see \`journalctl --user -u ah\` and ~/.local/state/ah/update-watchdog.log.`);
+      if (!house.length) return;
+      if (!json) console.log(`Asking ${house.length === 1 ? 'the other machine' : `the ${house.length} other machines`} to update to ${short(to)}…`);
+      const hosts = await houseOutcome(to);
+      if (json) return console.log(JSON.stringify(hosts, null, 2));
+      const said = {
+        updated: () => `updated to ${short(to)}; it's running.`,
+        refused: (u) => `refused: ${u.reason}`,
+        failed: (u) => `its update failed: ${u.reason}`,
+        rolled_back: (u) => `its update to ${short(to)} didn't start, so it went back.\n  Why: ${u.reason ?? 'unknown'}`,
+        by_hand: (u) => u.reason,
+        waiting: () => 'away: it updates when it is back.',
+        asked: () => 'asked, and no answer yet.',
+        updating: () => 'restarting into the update, not back yet.',
+      };
+      for (const h of hosts) console.log(`${h.name}: ${h.update ? said[h.update.phase]?.(h.update) ?? h.update.phase : 'not part of this update.'}`);
+      const bad = hosts.filter((h) => ['refused', 'failed', 'rolled_back'].includes(h.update?.phase));
+      if (bad.length) fail(`${bad.map((h) => h.name).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not on ${short(to)}.`);
+      return;
     }
     case 'migrations': {
       const json = flag(args, '--json');

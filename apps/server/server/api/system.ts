@@ -5,10 +5,11 @@ import { BUNDLE_ENTRIES, clientInfo, devlog } from '../devlog.ts';
 import { desktopStatus, installDesktop, removeDesktop } from '../desktop.ts';
 import { clearUploadDir } from '../files.ts';
 import { hooksStatus, installClaude, installCodex, uninstallClaude, uninstallCodex } from '../hooks.ts';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { actorUid, HttpError, readJson, send, str } from '../http.ts';
+import type { HouseUpdate } from '../houseUpdate.ts';
 import { omarchyTheme } from '../omarchy.ts';
 import { rebuildFailure, rebuildWeb } from '../rebuild.ts';
-import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError, type Requires, type UpdateCheck } from '../update.ts';
+import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError, type Requires, type Running, type UpdateCheck, type UpdateResult } from '../update.ts';
 import { copyDb } from '../db.ts';
 import { execFile, spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
@@ -62,6 +63,8 @@ export type SystemRouteDeps = {
   listening: () => { host: string; port: number };
   /** Its update (updater below), one for the routes and the hub. */
   updater: Updater;
+  /** On a hub, every machine's (houseUpdate.ts); null on a joined host. */
+  houseUpdate: HouseUpdate | null;
 };
 
 /**
@@ -108,11 +111,17 @@ const UPDATE_SETTLE_MS = Number(process.env.AH_UPDATE_SETTLE_MS) || 10_000;
 export type Updated = { ok: true; updated: boolean; from: string; to: string; restarting: boolean } | { error: string; code: 'build_failed' };
 
 export type Updater = {
+  /** What this server loaded as it started (update.ts Running); null outside a checkout. */
+  running: () => Promise<Running | null>;
   /** What this server loaded, and the checkout it runs from (GET /api/system/version). */
   version: () => Promise<Record<string, unknown>>;
   check: (requires: Requires, to?: string) => Promise<UpdateCheck>;
-  /** To GitHub's main, or `to` on it; refused (UpdateError) when it can't, as the route says why. */
-  apply: (requires: Requires, to?: string, started?: () => void) => Promise<Updated>;
+  /**
+   * To GitHub's main, or `to` on it; refused (UpdateError) when it can't, as the route says why.
+   * `started`: past the checks, it's going ahead. `decided`: built (or nothing to do), right
+   * before the watchdog takes over: what must outlast the restart is written then.
+   */
+  apply: (requires: Requires, o?: { to?: string; started?: () => void; decided?: (r: UpdateResult) => void }) => Promise<Updated>;
   /** One build at a time, a rebuild's or an update's: a second while one runs is refused. */
   lock: (what: 'rebuild') => () => void;
 };
@@ -129,10 +138,11 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
     return () => void (building = null);
   };
   return {
+    running: () => running,
     version: async () => ({ api: API_VERSION, ...(await hostVersion(await updateRepo(root))), running: await running, lastUpdate: lastUpdate(stateDir) }),
     check: async (requires, to) => checkUpdate(await updateRepo(root), requires, API_VERSION, await serving(to)),
     lock: take,
-    apply: async (requires, to, started = () => {}) => {
+    apply: async (requires, { to, started = () => {}, decided = () => {} } = {}) => {
       const repo = await updateRepo(root);
       const release = take('update');
       try {
@@ -172,6 +182,7 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
         }
         const restarting = result.updated;
         devlog.event('update', { phase: result.updated ? 'built' : 'current', from: result.from, to: result.to });
+        decided(result);
         if (restarting) {
           const { host, port } = listening();
           // Recorded before answering: a client asking for the version next reads `restarting`.
@@ -186,7 +197,7 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
   };
 }
 
-export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, updater }: SystemRouteDeps): Route[] {
+export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, updater, houseUpdate }: SystemRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/system\/audit$/, ({ res, url }) => {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
@@ -303,7 +314,8 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       return;
     }),
     // The checkout ah runs from: its commit, branch, and the app releases it contains (server/update.ts).
-    route('GET', /^\/api\/system\/version$/, async ({ res }) => send(res, 200, await updater.version())),
+    // With the machines of its House, on a hub: each one's commit and its part in the last House update.
+    route('GET', /^\/api\/system\/version$/, async ({ res }) => send(res, 200, { ...(await updater.version()), ...(houseUpdate ? houseUpdate.view() : {}) })),
     // Update from GitHub: `check: true` fetches and says what an update would do; otherwise the
     // checkout moves to origin's main (when it serves `requires`), builds, and answers; the
     // update's watchdog then restarts ah, and undoes the update if the new server doesn't start.
@@ -311,7 +323,15 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       const body = await readJson(req);
       const requires = parseRequires(body.requires);
       if (body.check === true) return send(res, 200, await updater.check(requires));
-      const out = await updater.apply(requires, undefined, () => audit(req, 'system.update', { requires: Object.keys(requires).length }));
+      // The whole House: this hub first, then every joined host to the commit it moved to (houseUpdate.ts).
+      // Yours to ask: a session can't, here or through a joined host (hosts/asks.ts).
+      const house = body.house === true;
+      if (house && actorUid(req)) throw new HttpError(403, "A session can't update the House: only you can, from Settings → Version or with ah update.", 'owner_only');
+      const out = await updater.apply(requires, {
+        started: () => audit(req, house ? 'system.update.house' : 'system.update', { requires: Object.keys(requires).length }),
+        // Written before the restart: the hub that comes back carries on with it.
+        decided: (r) => house && houseUpdate?.begin(r.updated ? r.to : r.from, r.updated),
+      });
       return 'error' in out ? send(res, 500, out) : send(res, 200, out);
     }),
     route('POST', /^\/api\/system\/uploads\/clear$/, async ({ req, res }) => {

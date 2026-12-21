@@ -16,11 +16,11 @@
 // (mise run protocol:update does that and the routes).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { request } from 'node:http';
-import { homedir, hostname, userInfo } from 'node:os';
-import { dirname } from 'node:path';
+import { homedir, hostname, tmpdir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANSWER_HOLD_MS } from '../server/answers.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
@@ -130,6 +130,8 @@ async function ofAHouse(house: House, take: (file: string, path: string, value: 
     return far.includes(stays) && far.includes(goes) && s.history.some((h: { ref: string; host?: unknown }) => h.ref === ended && h.host) ? s : null;
   }, 20_000, 'two that answered there, and one that ended'));
   take('house-hosts.json', 'House GET /api/hosts', await ask('GET', '/api/hosts'));
+  // Settings → Version on a hub: each joined machine and the commit it runs (houseUpdate.ts).
+  take('house-version.json', 'House GET /api/system/version', await ask('GET', '/api/system/version'));
   take('house-last.json', 'House GET /api/hosts/last', await ask('GET', `/api/hosts/last?cwd=${encodeURIComponent(house.project)}`));
   const home = (await ask('GET', '/api/state')).executionHosts.find((h: { kind: string }) => h.kind === 'local').id;
   take('house-move-plan.json', 'House POST /api/sessions/:uid/move (preview)', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, preview: true }));
@@ -274,9 +276,16 @@ test('the shapes clients read are still all there', async () => {
   take('error-code.json', 'error', again.json());
   take('error.json', 'error', (await http(ah, 'POST', '/api/sessions/nope/send', { cookie, body: { text: 'x', id: 'bad id' } })).json());
 
-  const house = await startHouse();
+  // Each runs from a checkout of GitHub's main, as an installed House does: not this one, which
+  // may be on a branch, detached or changed (its Version says so).
+  const checkout = mkdtempSync(join(tmpdir(), 'ah-contract-checkout-'));
+  const g = (...a: string[]) => execFileSync('git', ['-C', checkout, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a]);
+  g('init', '--quiet', '-b', 'main');
+  g('commit', '--quiet', '--allow-empty', '-m', 'The newest server');
+  const house = await startHouse({ env: { hub: { AH_UPDATE_REPO: checkout }, far: { AH_UPDATE_REPO: checkout } } });
   const { hub, far } = house;
   await ofAHouse(house, take).finally(() => house.close());
+  rmSync(checkout, { recursive: true, force: true });
 
   const now = [...seen].map(([k, v]) => `${k}: ${[...v].sort().join('|')}`).sort();
   if (process.env.AH_UPDATE_CONTRACT === '1') {

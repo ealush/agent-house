@@ -42,6 +42,7 @@ const PINNED: Record<string, string> = {
   'error.json': 'error',
   'house-state.json': 'House GET /api/state',
   'house-hosts.json': 'House GET /api/hosts',
+  'house-version.json': 'House GET /api/system/version',
   'house-last.json': 'House GET /api/hosts/last',
   'house-move-plan.json': 'House POST /api/sessions/:uid/move (preview)',
   'house-moved.json': 'House POST /api/sessions/:uid/move',

@@ -120,7 +120,7 @@ const killTmux = (ah: Ah) => {
 };
 
 /** Starts ah with isolated state. `config` is written to its config.json. */
-export async function startAh(config: Record<string, unknown> = {}, dir = mkdtempSync(join(tmpdir(), 'ah-it-')), o: { tmux?: boolean } = {}): Promise<Ah> {
+export async function startAh(config: Record<string, unknown> = {}, dir = mkdtempSync(join(tmpdir(), 'ah-it-')), o: { tmux?: boolean; /** Where it listens: a restart that comes back where it was, as an update's watchdog waits for. */ port?: number } = {}): Promise<Ah> {
   const files = join(dir, 'files');
   mkdirSync(join(dir, 'config', 'ah'), { recursive: true });
   mkdirSync(files, { recursive: true });
@@ -164,7 +164,7 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
     }
   }
 
-  const proc = spawn(process.execPath, [MAIN, '--port', '0'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, [MAIN, '--port', String(o.port ?? 0)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   proc.stdout!.on('data', (d) => (out += d));
   proc.stderr!.on('data', (d) => (out += d));

@@ -313,7 +313,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       if (typeof a.to !== 'string' || !COMMIT.test(a.to)) throw bad();
       if (!d.update.allowed()) throw new HostError(403, "This host's own config keeps its hub from updating it (updatesFromHub: false): update it there by hand.", 'updates_refused');
       const to = a.to;
-      const out = await d.update.apply({}, to, () => console.log(`update: its hub asked for ${to.slice(0, 8)}`));
+      const out = await d.update.apply({}, { to, started: () => console.log(`update: its hub asked for ${to.slice(0, 8)}`) });
       return 'error' in out ? { status: 500, body: out } : { status: 200, body: out };
     },
 

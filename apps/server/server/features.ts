@@ -122,6 +122,8 @@ export const FEATURES: Record<string, number> = {
   sourceControl: 1,
   /** GET /api/system/version (the checkout's commit, branch, app releases) and POST /api/system/update: move the checkout to GitHub's main when it serves the client's `requires`, build, restart (server/update.ts). 2: the restart is watched, an update that doesn't come up is rolled back, and the version says how the last update went (`lastUpdate`). */
   serverUpdate: 2,
+  /** POST /api/system/update `house: true` on a hub: it first, then every joined host to the very commit it moved to (server/houseUpdate.ts); GET /api/system/version `hosts` (each machine, the commit it runs, its part in the last House update) and `house` (that update). */
+  houseUpdate: 1,
   /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). */
   messageFrom: 1,
 };

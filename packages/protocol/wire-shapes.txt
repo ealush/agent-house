@@ -28,6 +28,7 @@ GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
+GET /api/capabilities.features.houseUpdate: number
 GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
 GET /api/capabilities.features.logging: number
@@ -113,6 +114,7 @@ GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
+GET /api/hello.features.houseUpdate: number
 GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
 GET /api/hello.features.logging: number
@@ -227,6 +229,7 @@ GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
+GET /api/state.features.houseUpdate: number
 GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
 GET /api/state.features.logging: number
@@ -509,6 +512,7 @@ House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
 House GET /api/state.features.fleet: number
 House GET /api/state.features.folderFiles: number
+House GET /api/state.features.houseUpdate: number
 House GET /api/state.features.interruptions: number
 House GET /api/state.features.jobs: number
 House GET /api/state.features.logging: number
@@ -691,6 +695,29 @@ House GET /api/state.windows[].viewers: number
 House GET /api/state.windows[].worktree: boolean
 House GET /api/state.windows[]: object
 House GET /api/state: object
+House GET /api/system/version.api: number
+House GET /api/system/version.appReleases: array
+House GET /api/system/version.branch: string
+House GET /api/system/version.clean: boolean
+House GET /api/system/version.commit: string
+House GET /api/system/version.committedAt: string
+House GET /api/system/version.hosts: array
+House GET /api/system/version.hosts[].commit: string
+House GET /api/system/version.hosts[].id: string
+House GET /api/system/version.hosts[].name: string
+House GET /api/system/version.hosts[].online: boolean
+House GET /api/system/version.hosts[].os: string
+House GET /api/system/version.hosts[].update: null
+House GET /api/system/version.hosts[].updates: boolean
+House GET /api/system/version.hosts[].version: string
+House GET /api/system/version.hosts[]: object
+House GET /api/system/version.house: null
+House GET /api/system/version.lastUpdate: null
+House GET /api/system/version.running.commit: string
+House GET /api/system/version.running.startedAt: string
+House GET /api/system/version.running: object
+House GET /api/system/version.subject: string
+House GET /api/system/version: object
 House POST /api/jobs.action.cwd: string
 House POST /api/jobs.action.hostId: string
 House POST /api/jobs.action.kind: string
@@ -821,6 +848,7 @@ SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
+SSE /api/events state.features.houseUpdate: number
 SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number
 SSE /api/events state.features.logging: number
