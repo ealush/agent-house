@@ -10,7 +10,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { InterruptionsState } from './interruptions.ts';
+import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
@@ -132,7 +132,7 @@ export type CoreViews = {
   /** Undefined: there has only been this one. */
   executionHosts?: () => HostView[] | null | undefined;
   /** Sessions on this House's other hosts (server/hosts/elsewhere.ts). Only what's published has them: `current()` is this machine. */
-  elsewhere?: () => { windows: WindowView[]; history: HistoryItem[] };
+  elsewhere?: () => { windows: WindowView[]; history: HistoryItem[]; interruptions: InterruptionsState };
   /** Which of History's conversations to show this pass: a removed Space's are hidden (server/spaces). */
   historyFilter: (live: Array<{ space?: string | null; createdAt: number }>) => (h: HistoryItem) => boolean;
   /**
@@ -513,7 +513,8 @@ export class Core {
     const there = this.views.elsewhere?.();
     if (!there || (!there.windows.length && !there.history.length)) return state;
     const history = there.history.length ? [...state.history, ...there.history].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at).slice(0, 150) : state.history;
-    return { ...state, windows: [...state.windows, ...there.windows], history };
+    const interruptions = state.interruptions && there.interruptions.count ? withInterruptions(state.interruptions, there.interruptions) : state.interruptions;
+    return { ...state, windows: [...state.windows, ...there.windows], history, interruptions };
   }
 
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */

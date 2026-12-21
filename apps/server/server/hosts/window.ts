@@ -10,10 +10,10 @@ type Check = (v: unknown) => unknown;
 
 const TEXT_MAX = 64 * 1024;
 const ITEMS_MAX = 500;
-const INT32 = 2 ** 31 - 1;
+export const INT32 = 2 ** 31 - 1;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const text: Check = (v) => (typeof v === 'string' ? v.slice(0, TEXT_MAX) : undefined);
+export const text: Check = (v) => (typeof v === 'string' ? v.slice(0, TEXT_MAX) : undefined);
 const num: Check = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 /** Whole, and no larger than the database takes. */
 const count: Check = (v) => (typeof v === 'number' && v >= 0 && v <= INT32 ? Math.floor(v) : undefined);
@@ -46,6 +46,8 @@ const ask = shape(
     gate: shape({ kind: text }, { links: list(web), code: text, input: text, local: bool, callback: text, back: bool }),
   },
 );
+
+export const continuedAs = shape({ linkId: text, fromHarness: text, kind: text }, { fromTitle: text, strategy: text, at: num, fromUid: orNull(text), fromHost: text });
 
 /** What a window is without it, when that isn't null or absent. */
 const PLAIN = { index: 0, panes: 1, viewers: 0, devices: [], queued: 0, unsent: 0, worktree: false, answerable: false, pinned: false, statusSource: 'activity' } as const;
@@ -93,7 +95,7 @@ const FIELDS: { [K in keyof Required<WindowView>]: Check } = {
   launchMode: orNull(text),
   feed: orNull(text),
   fork: orNull(shape({ parentUid: text, parentTitle: text, rootUid: text, forks: count })),
-  continued: orNull(shape({ linkId: text, fromHarness: text, fromTitle: text, kind: text, strategy: text, at: num }, { fromUid: orNull(text), fromHost: text })),
+  continued: orNull(continuedAs),
   recovery: orNull(shape({ state: text, reason: text, evidence: text, attempts: count, maxAttempts: count, auto: bool, updatedAt: num }, { nextAttemptAt: orNull(num), resetsAt: orNull(num) })),
   reply: orNull(shape({ role: oneOf('assistant', 'user'), text, at: num })),
   terminal: orNull(shape({ id: text, cwd: text, command: text, busy: bool })),

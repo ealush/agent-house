@@ -4,6 +4,7 @@ import { hostName } from '../host.ts';
 import { HttpError, readJson, send } from '../http.ts';
 import { peerUrlAllowed, type Peers } from '../peers.ts';
 import { type SearchParams, combineResponses } from '../search.ts';
+import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { PortableService } from '../portable/service.ts';
 import type { SearchIndexer } from '../search.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -35,44 +36,79 @@ export type SearchRouteDeps = {
   portable: PortableService;
   search: SearchIndexer;
   peers: Peers;
+  elsewhere?: Pick<Elsewhere, 'search'>;
 };
 
-export function searchRoutes({ audit, portable, search, peers }: SearchRouteDeps): Route[] {
+type Found = Awaited<ReturnType<SearchIndexer['search']>>;
+type Part = { host: string; body?: Found; error?: string };
+
+/**
+ * The first `needed` results of one source, whatever it gives at once. Every source supplies the
+ * ordered prefix the global page needs: the global offset on each would lose or repeat sessions.
+ */
+async function prefix(needed: number, get: (page: { limit: number; offset: number }) => Promise<Found>): Promise<Found> {
+  let body: Found | undefined;
+  const results: Found['results'] = [];
+  do {
+    body = await get({ limit: Math.min(50, needed - results.length), offset: results.length });
+    results.push(...body.results);
+    if (!body.results.length || results.length >= body.total) break;
+  } while (results.length < needed);
+  return { ...body, results };
+}
+
+const pageOf = (params: SearchParams) => {
+  const limit = Math.min(50, Math.max(1, Math.floor(params.limit ?? 20)));
+  const offset = Math.max(0, Math.floor(params.offset ?? 0));
+  return { limit, offset, needed: offset + limit };
+};
+
+export function searchRoutes({ audit, portable, search, peers, elsewhere }: SearchRouteDeps): Route[] {
+  /** The sessions on this House's other hosts, each host's own answer. Their side chats are kept here. */
+  const there = async (params: SearchParams, needed: number, lineage: string | null): Promise<Part[]> => {
+    if (params.scope === 'chats' || !elsewhere) return [];
+    const first = await elsewhere.search({ ...params, limit: Math.min(50, needed), offset: 0 }, lineage);
+    return Promise.all(
+      first.map(async (part) => {
+        if (!part.body || part.body.results.length >= needed || part.body.results.length >= part.body.total) return part;
+        const rest = await prefix(needed, async (page) => {
+          if (!page.offset) return part.body!;
+          const next = (await elsewhere.search({ ...params, ...page, host: part.host }, lineage)).find((p) => p.host === part.host);
+          return next?.body ?? { ...part.body!, results: [] };
+        });
+        return { host: part.host, body: rest };
+      }),
+    );
+  };
   return [
     route('GET', /^\/api\/search\/status$/, async ({ res }) => send(res, 200, await search.status())),
     route('GET', /^\/api\/search$/, async ({ res, url }) => {
       // ?lineage=<ref>: across every conversation that ref's lineage holds (forks, continuations in other agents).
       const lineage = url.searchParams.get('lineage');
       if (lineage && !/^[\w:.-]{1,80}$/.test(lineage)) throw new HttpError(400, 'invalid lineage');
-      return send(res, 200, await search.search({ ...searchParams(url), ...(lineage ? { refs: await portable.lineageKeys(lineage) } : {}) }));
+      const params = searchParams(url);
+      const refs = lineage ? { refs: await portable.lineageKeys(lineage) } : {};
+      const { limit, offset, needed } = pageOf(params);
+      const far = await there({ ...params, scored: true }, needed, lineage);
+      if (!far.length) return send(res, 200, await search.search({ ...params, ...refs }));
+      const here = await prefix(needed, (page) => search.search({ ...params, ...refs, ...page, scored: true }));
+      return send(res, 200, combineResponses([{ host: hostName(), body: here }, ...far], { offset, limit, order: params.order ?? 'best' }));
     }),
     route('GET', /^\/api\/search\/all$/, async ({ res, url, m }) => {
       // Hub fan-out: our own results plus every peer's, merged. A peer that is
       // offline or errors becomes a note in the response, never a failed search.
       const params = searchParams(url);
-      const limit = Math.min(50, Math.max(1, Math.floor(params.limit ?? 20)));
-      const offset = Math.max(0, Math.floor(params.offset ?? 0));
-      const needed = offset + limit;
+      const { limit, offset, needed } = pageOf(params);
       const selected = (host: string) => !params.host || host.toLowerCase().includes(params.host.toLowerCase());
-      // Every host supplies the ordered prefix needed for this global page.
-      // Applying the global offset on each host would lose or repeat sessions.
-      const prefix = async (get: (p: SearchParams) => Promise<Awaited<ReturnType<typeof search.search>>>) => {
-        let body: Awaited<ReturnType<typeof search.search>> | undefined;
-        const results: NonNullable<typeof body>['results'] = [];
-        do {
-          const next = await get({ ...params, host: undefined, order: 'recent', limit: Math.min(50, needed - results.length), offset: results.length });
-          body = next;
-          results.push(...next.results);
-          if (!next.results.length || results.length >= next.total) break;
-        } while (results.length < needed);
-        return { ...body!, results };
-      };
-      const parts = await Promise.all([
-        ...(selected(hostName()) ? [prefix((p) => search.search(p)).then((body) => ({ host: hostName(), body }))] : []),
+      const recent = (page: { limit: number; offset: number }): SearchParams => ({ ...params, ...page, host: undefined, order: 'recent' });
+      const far = there({ ...params, order: 'recent' }, needed, null);
+      const parts: Part[] = await Promise.all([
+        ...(selected(hostName()) ? [prefix(needed, (page) => search.search(recent(page))).then((body) => ({ host: hostName(), body }))] : []),
         ...peers.list().filter((peer) => selected(peer.name)).map(async (peer) => {
           if (!peer.online || !peerUrlAllowed(peer.url)) return { host: peer.name, error: 'offline' };
           try {
-            const body = await prefix(async (p) => {
+            const body = await prefix(needed, async (page) => {
+              const p = recent(page);
               const qs = new URLSearchParams();
               for (const [k, v] of Object.entries({ q: p.q, in: p.scope, role: p.role, p: p.project, m: p.model, limit: p.limit, offset: p.offset, from: p.from, to: p.to, sort: 'recent' })) {
                 if (v !== undefined && v !== 'all') qs.set(k, String(v));
@@ -89,7 +125,7 @@ export function searchRoutes({ audit, portable, search, peers }: SearchRouteDeps
           } catch { return { host: peer.name, error: 'unreachable' }; }
         }),
       ]);
-      return send(res, 200, combineResponses(parts, { offset, limit }));
+      return send(res, 200, combineResponses([...parts, ...(await far)], { offset, limit }));
     }),
     route('POST', /^\/api\/search\/rebuild$/, async ({ req, res }) => {
       void search.rebuild().catch((err) => console.error('search rebuild failed:', err));

@@ -116,13 +116,25 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
  * What can be asked of a joined host itself, by you: this ah's own routes, with `?host=<id>`.
  * Its own ah answers, by its own rules (files.roots and the rest of its config).
  */
-export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out' };
+export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out'; /** Longer than a minute. */ ms?: number };
 
+const LONG_MS = 10 * 60_000;
 const HOST_ROUTES: readonly HostRoute[] = [
   { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null },
   { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out' },
   { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir' },
   { method: 'POST', path: /^\/api\/(?:fs\/)?upload$/, audit: 'file.upload', stream: 'in' },
+  // What its agents used, which it has, and the folders it made for its sessions.
+  { method: 'GET', path: /^\/api\/usage(?:\/limits)?$/, audit: null },
+  { method: 'POST', path: /^\/api\/usage\/refresh$/, audit: null, ms: LONG_MS },
+  { method: 'GET', path: /^\/api\/harnesses$/, audit: null },
+  { method: 'GET', path: /^\/api\/(?:worktrees|checkouts|checkouts\/ck-[\w-]{1,32})$/, audit: null },
+  { method: 'DELETE', path: /^\/api\/worktrees$/, audit: 'worktree.remove', ms: LONG_MS },
+  { method: 'POST', path: /^\/api\/worktrees\/remove-bulk$/, audit: 'worktree.remove-bulk', ms: LONG_MS },
+  { method: 'POST', path: /^\/api\/checkouts\/gc$/, audit: 'checkouts.gc', ms: LONG_MS },
+  { method: 'POST', path: /^\/api\/checkouts\/ck-[\w-]{1,32}\/(?:pin|check|recreate)$/, audit: 'checkout.change', ms: LONG_MS },
+  { method: 'DELETE', path: /^\/api\/checkouts\/ck-[\w-]{1,32}$/, audit: 'checkout.remove', ms: LONG_MS },
+  { method: 'POST', path: /^\/api\/interruptions\/dismiss$/, audit: 'interruptions.dismiss' },
 ];
 
 /** The route of a host's that a request names; null when hosts aren't asked that. */

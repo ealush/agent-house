@@ -2,7 +2,10 @@
 // Pure: frames, their validation and the version they agree on. The sockets are hub.ts and
 // runner.ts. This is between two servers of ours; clients never see it, and API_VERSION has
 // nothing to do with it.
-import { parseWindow } from './window.ts';
+import { continuedAs, INT32, parseWindow, text as plain } from './window.ts';
+import type { Interrupted } from '../interruptions.ts';
+import { continuedOf } from '../continued.ts';
+import type { HistoryItem } from '../sessions.ts';
 
 /** The runner protocol versions this build speaks. 2: a host passes on what its sessions ask of the hub, and its hub says who a message is from. */
 export const RUNNER_PROTOCOL = { min: 1, max: 2 } as const;
@@ -45,7 +48,10 @@ export type Result = { t: 'result'; id: string; status: number; body: unknown };
  * Everything that runs there now, whole: a later one replaces it, so one that couldn't be sent
  * is simply skipped. `epoch` is its tmux server: window numbers mean something only with it.
  */
-export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[] };
+export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<string, unknown> & { uid: string; id: string }>; starting: string[]; past?: Past[] };
+
+/** What a host says of one that ended there, beyond what the hub keeps of it: only those with something to say. */
+export type Past = Pick<HistoryItem, 'worktree' | 'fork' | 'continued'> & { uid: string; interrupted: (Interrupted & { queued: number; reviving: boolean }) | null };
 
 /** What a session there asks of the hub (asks.ts), and its answer. `stream`: the socket to open for it instead. */
 /** `again`: asked before under this id, this many milliseconds ago, and the answer didn't come. */
@@ -102,13 +108,37 @@ const SESSION = /^[\w-]{1,40}$/;
 /** More than this runs on no one machine; a longer list is cut. */
 const WINDOWS_MAX = 500;
 
+const CAUSES = ['tmux_server', 'host_restart', 'window'] as const;
+const count = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= INT32;
+
+function parsePast(raw: unknown): Past | null {
+  if (!isObject(raw)) return null;
+  const p = raw;
+  if (typeof p.uid !== 'string' || !SESSION.test(p.uid)) return null;
+  const fork = isObject(p.fork) && typeof p.fork.parentTitle === 'string' ? { parentTitle: plain(p.fork.parentTitle) as string } : null;
+  const i = isObject(p.interrupted) ? p.interrupted : null;
+  const cause = CAUSES.find((c) => c === i?.cause);
+  const failed = isObject(i?.failed) && count(i.failed.at) && typeof i.failed.error === 'string' ? { at: Math.floor(i.failed.at), error: i.failed.error.slice(0, 300) } : null;
+  return {
+    uid: p.uid,
+    worktree: (plain(p.worktree) as string | undefined) ?? null,
+    fork,
+    continued: continuedOf({ meta: { 'ah.continued': continuedAs(p.continued) } }),
+    interrupted:
+      i && cause && count(i.at) && count(i.lastSeenAt) && typeof i.incident === 'string' && /^[\w-]{1,40}$/.test(i.incident) && typeof i.lastStatus === 'string'
+        ? { cause, at: Math.floor(i.at), lastSeenAt: Math.floor(i.lastSeenAt), incident: i.incident, lastStatus: i.lastStatus.slice(0, 40), midTurn: i.midTurn === true, queued: count(i.queued) ? Math.floor(i.queued) : 0, reviving: i.reviving === true, ...(failed ? { failed } : {}) }
+        : null,
+  };
+}
+
 /** A host's account of what it runs, checked as far as the hub relies on it; null when it isn't one. */
 export function parseInventory(f: Record<string, unknown> | null): Inventory | null {
   if (!f || f.t !== 'state' || !Array.isArray(f.windows) || !Array.isArray(f.starting) || typeof f.epoch !== 'string') return null;
   // One of each: clients know a session by its uid, and can't read a list that has it twice.
   const seen = new Set<string>();
   const windows = f.windows.slice(0, WINDOWS_MAX).map(parseWindow).filter((w) => w !== null).filter((w) => !seen.has(w.uid) && seen.add(w.uid));
-  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
+  const past = (Array.isArray(f.past) ? f.past : []).slice(0, WINDOWS_MAX).map(parsePast).filter((p) => p !== null);
+  return { t: 'state', epoch: f.epoch.slice(0, 80), windows, ...(past.length ? { past } : {}), starting: f.starting.slice(0, WINDOWS_MAX).filter((u): u is string => typeof u === 'string' && SESSION.test(u)) };
 }
 
 /** The hello of a connecting host, every field checked and bounded; null when it isn't one. */

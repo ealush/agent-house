@@ -22,6 +22,7 @@ import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
 import { drawn, fromResponse } from './pipe.ts';
 import type { Op } from './runner.ts';
+import type { SearchParams, SearchResponse } from '../search.ts';
 import { HostError } from './store.ts';
 
 export type ExecuteDeps = {
@@ -39,6 +40,8 @@ export type ExecuteDeps = {
   shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   /** What its processes listen on there, less this ah's own; null when it isn't running. */
   listensOn: (uid: string) => Promise<Listener[] | null>;
+  /** Through these conversations; with `lineage`, only those of it. */
+  search: (params: SearchParams, lineage: string | null) => Promise<SearchResponse>;
   /** The ref of that session's subagent with this id; null when it has none. */
   subagentOf: (rec: SessionRecord, id: string) => Promise<string | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
@@ -287,6 +290,16 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
       if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
       return reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+    },
+
+    // The hub's sessions here, by what was said in them: it names which are its own.
+    search: async (a) => {
+      const p = (a.params ?? {}) as Record<string, unknown>;
+      const str = (k: string) => (typeof p[k] === 'string' ? (p[k] as string).slice(0, 1000) : undefined);
+      const num = (k: string) => (typeof p[k] === 'number' && Number.isFinite(p[k]) ? (p[k] as number) : undefined);
+      if (!Array.isArray(p.refs) || !p.refs.every((r) => typeof r === 'string')) throw bad();
+      const params: SearchParams = { q: str('q') ?? '', scope: 'transcripts', role: str('role'), project: str('project'), model: str('model'), from: num('from'), to: num('to'), limit: num('limit'), offset: num('offset'), order: p.order === 'recent' ? 'recent' : undefined, scored: p.scored === true, refs: p.refs.slice(0, 2000) as string[] };
+      return { status: 200, body: await d.search(params, typeof a.lineage === 'string' ? a.lineage : null) };
     },
 
     ports: async (a) => {
