@@ -163,3 +163,98 @@ test("a page newer than the server running it (rebuilt, not restarted) says so w
   await banner.getByRole('button', { name: 'Restart' }).waitFor();
   await older.close();
 });
+
+/** A hub's Version (houseUpdate 1): this server's own answer, with joined machines as `change` says. */
+async function asHub(page: Page, change: (v: Record<string, unknown>) => Record<string, unknown>) {
+  await page.route('**/api/system/version', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: change(await res.json()) });
+  });
+}
+
+const machine = (o: Record<string, unknown>) => ({ id: `h-${o.name}`, online: true, os: 'darwin', commit: TO, version: TO.slice(0, 8), updates: true, update: null, ...o });
+const outcome = (phase: string, reason: string | null = null, code: string | null = null) => ({ phase, at: Date.now(), reason, code });
+
+test("a hub's Version: each other machine, the commit it runs, and how its part of the House update went", { skip, timeout: 60_000 }, async () => {
+  record({ phase: 'updated' });
+  for (const [options, theme, name] of [[{ viewport: { width: 1440, height: 1000 } }, 'light', 'desktop-light'], [{ ...devices['iPhone 15 Pro'] }, 'dark', 'phone-dark']] as const) {
+    for (const previous of browser.contexts()) await previous.close();
+    const ctx = await browser.newContext({ ...options, colorScheme: theme });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await asHub(page, (v) => ({
+      ...v,
+      house: { to: TO, startedAt: Date.now(), hub: 'updated' },
+      hosts: [
+        machine({ name: 'studio', update: outcome('updated') }),
+        machine({ name: 'mini', commit: FROM, version: FROM.slice(0, 8), update: outcome('rolled_back', P3018, 'rolled_back') }),
+        machine({ name: 'pi', commit: null, version: 'a1b2c3d', os: 'linux', update: outcome('by_hand', 'Its ah is from before a House could update it: run ah update there once, and Version covers it after that.', 'unsupported_on_host') }),
+        machine({ name: 'laptop', online: false, commit: FROM, version: FROM.slice(0, 8), update: outcome('waiting') }),
+        machine({ name: 'server', commit: FROM, updates: false, update: outcome('refused', "This host's own config keeps its hub from updating it (updatesFromHub: false): update it there by hand.", 'updates_refused') }),
+      ],
+    }));
+    await page.addInitScript((t) => (localStorage.setItem('ah.view', 'gui'), localStorage.setItem('ah.theme', t)), theme);
+    await page.goto(`http://localhost:${ah.port}/#settings/system`, { waitUntil: 'domcontentloaded' });
+    const card = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Version' }) });
+    const row = (n: string) => card.locator('.house-machine', { has: page.locator('.house-machine-name', { hasText: n }) });
+    await row('studio').waitFor();
+    assert.match(await row('studio').innerText(), /16c5e1f8[\s\S]*Updated to 16c5e1f8\./);
+    const mini = await row('mini').innerText();
+    assert.match(mini, /758be3a7[\s\S]*Its new server didn’t start, so it went back to 758be3a7\. Why: the new server: prisma migrate deploy failed: Error: P3018/);
+    assert.doesNotMatch(mini, /no such table/, 'the gist, the rest behind What it said');
+    await row('mini').getByText('What it said').click();
+    const pre = row('mini').locator('pre');
+    await until(() => pre.isVisible(), 3000, 'the details open');
+    assert.match(await pre.innerText(), /no such table: Nowhere/);
+    assert.match(await row('pi').innerText(), /a1b2c3d[\s\S]*run ah update there once/);
+    assert.match(await row('laptop').innerText(), /· away[\s\S]*Away: it updates when it’s back\./);
+    assert.match(await row('server').innerText(), /updated by hand only[\s\S]*Refused: This host's own config keeps its hub from updating it/);
+    // Nothing is still on its way: nothing to wait for, and the next update may go.
+    assert.equal(await card.getByRole('button', { name: 'Check for updates' }).isDisabled(), false);
+    await shot(page, `house-machines-${name}.png`);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(width <= 0, 'no sideways scroll');
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('a hub up to date with machines behind it: Update every machine asks for the House, and the card follows each one', { skip, timeout: 60_000 }, async () => {
+  record({ phase: 'updated' });
+  for (const previous of browser.contexts()) await previous.close();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await ctx.newPage();
+  let stage: 'before' | 'asked' | 'done' = 'before';
+  let runs = '';
+  await asHub(page, (v) => {
+    runs = (v.running as { commit: string }).commit;
+    const studio = stage === 'before' ? machine({ name: 'studio', commit: FROM }) : machine({ name: 'studio', commit: stage === 'done' ? runs : FROM, update: outcome(stage === 'done' ? 'updated' : 'asked') });
+    return { ...v, house: stage === 'before' ? null : { to: runs, startedAt: Date.now(), hub: 'updated' }, hosts: [studio] };
+  });
+  const asked: unknown[] = [];
+  await page.route('**/api/system/update', async (r) => {
+    const body = r.request().postDataJSON();
+    if (body.check) return r.fulfill({ json: { current: {}, running: { commit: runs }, target: { commit: runs, committedAt: '2026-12-21T12:00:00Z', subject: 'x' }, behind: 0, missing: [] } });
+    asked.push(body);
+    stage = 'asked';
+    return r.fulfill({ json: { ok: true, updated: false, from: runs, to: runs, restarting: false } });
+  });
+  await page.addInitScript(() => (localStorage.setItem('ah.view', 'gui'), localStorage.setItem('ah.theme', 'light')));
+  await page.goto(`http://localhost:${ah.port}/#settings/system`, { waitUntil: 'domcontentloaded' });
+  const card = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Version' }) });
+  await card.locator('.house-machine').waitFor();
+  assert.match(await card.locator('.house-machine').innerText(), /Behind\./);
+  await card.getByRole('button', { name: 'Check for updates' }).click();
+  await card.getByText('Up to date with GitHub; one other machine is behind it.').waitFor();
+  await card.getByRole('button', { name: 'Update every machine' }).click();
+  const dialog = page.getByRole('dialog');
+  assert.match(await dialog.innerText(), /the other machine updates to the same commit, each from its own GitHub/);
+  await dialog.getByRole('button', { name: 'Update every machine' }).click();
+  await card.getByText('Asked to update: installing and building…').waitFor();
+  assert.deepEqual(asked, [{ house: true }]);
+  assert.equal(await card.getByRole('button', { name: 'Check for updates' }).isDisabled(), true, 'no second update while one is on its way');
+  stage = 'done';
+  await card.getByText(`Updated to ${runs.slice(0, 8)}.`).waitFor({ timeout: 10_000 });
+  assert.equal(await card.getByRole('button', { name: 'Check for updates' }).isDisabled(), false);
+  await shot(page, 'house-update-followed-desktop-light.png');
+});

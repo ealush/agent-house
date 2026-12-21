@@ -180,7 +180,34 @@ export type LoggingStatus = { server: boolean; dir: string; keepDays: number; da
 /** A device's log bundle as the host keeps it. */
 export type ClientBundle = { client: { app: string; device: string; version: string; build: string; os: string }; note?: string; entries: Array<Record<string, unknown>> };
 /** Settings → System → Version: the checkout this host runs (GET /api/system/version, feature `serverUpdate`). */
-export type HostVersion = { api: number; commit: string; branch: string | null; committedAt: string; subject: string; clean: boolean; appReleases: string[]; lastUpdate?: LastUpdate | null };
+export type HostVersion = {
+  api: number;
+  commit: string;
+  branch: string | null;
+  committedAt: string;
+  subject: string;
+  clean: boolean;
+  appReleases: string[];
+  /** What the server loaded as it started: what runs. */
+  running?: { commit: string; startedAt: string } | null;
+  lastUpdate?: LastUpdate | null;
+  /** On a hub (houseUpdate 1): each joined machine, the commit it runs and its part in the last House update. */
+  hosts?: HouseMachine[];
+  house?: { to: string; startedAt: number; hub: 'updating' | 'updated' | 'failed' } | null;
+};
+/** One joined machine on the hub's Version (server/houseUpdate.ts). */
+export type HouseMachine = {
+  id: string;
+  name: string;
+  online: boolean;
+  os: string;
+  /** What it runs; null from a host before House updates (then `version`, short). */
+  commit: string | null;
+  version: string | null;
+  /** Whether its config lets its hub update it; null when it didn't say. */
+  updates: boolean | null;
+  update: { phase: 'waiting' | 'asked' | 'updating' | 'updated' | 'refused' | 'failed' | 'rolled_back' | 'by_hand'; at: number; reason: string | null; code: string | null } | null;
+};
 /**
  * How the last update went (serverUpdate 2): `restarting` / `failed` while its watchdog still
  * decides, then `updated`, `rolled_back` (the server from before runs again) or
@@ -928,8 +955,11 @@ export function hostApi(base: string, machine = '') {
     hostVersion: () => r<HostVersion>('GET', '/api/system/version'),
     /** Fetch GitHub's main and say what updating to it would do; moves nothing. */
     checkUpdate: () => r<UpdateCheck>('POST', '/api/system/update', { check: true }),
-    /** Move to GitHub's main, build it, then restart (when it moved). The page needs only the API, so it sends no `requires`. */
-    update: () => r<{ ok: true; updated: boolean; from: string; to: string; restarting: boolean }>('POST', '/api/system/update', {}),
+    /**
+     * Move to GitHub's main, build it, then restart (when it moved). The page needs only the API, so it sends no `requires`.
+     * `house`: on a hub, every joined machine goes to the commit it moved to, once it's back (houseUpdate 1).
+     */
+    update: (house = false) => r<{ ok: true; updated: boolean; from: string; to: string; restarting: boolean }>('POST', '/api/system/update', house ? { house: true } : {}),
     /** Settings → System: delete everything in ~/.cache/ah/uploads. */
     clearUploads: () => r<{ ok: true; removed: number }>('POST', '/api/system/uploads/clear', {}),
     hooks: () => r<HooksStatus>('GET', '/api/system/hooks'),

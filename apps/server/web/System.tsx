@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
+import { api, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type HouseMachine, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
 import { asJsonl, clientLog, lastMinutes, type Window } from './clientLog.ts';
 import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
@@ -122,6 +122,51 @@ function LastUpdateNote({ update }: { update: LastUpdate | null | undefined }) {
   );
 }
 
+/** Still on its way: the hub restarting, or a machine asked and not back to say how it went. */
+const houseBusy = (v: HostVersion | null) =>
+  !!v?.house && (v.house.hub === 'updating' || !!v.hosts?.some((h) => h.update && (h.update.phase === 'asked' || h.update.phase === 'updating' || (h.update.phase === 'waiting' && h.online))));
+
+/** One joined machine: the commit it runs, against the hub's, and how its part of the last House update went. */
+function MachineRow({ host, goal, house }: { host: HouseMachine; goal: string; house: HostVersion['house'] }) {
+  const short = (sha: string) => sha.slice(0, 8);
+  const runs = host.commit ? short(host.commit) : (host.version ?? 'an unknown version');
+  const current = host.commit === goal;
+  const u = house ? host.update : null;
+  const hubFailed = house?.hub === 'failed';
+  const said = !u || hubFailed
+    ? current
+      ? 'Up to date.'
+      : `Behind.${host.online ? '' : ' Away: it updates when it’s back.'}`
+    : {
+        waiting: host.online ? 'Waiting for this machine to finish updating.' : 'Away: it updates when it’s back.',
+        asked: 'Asked to update: installing and building…',
+        updating: 'Restarting into the update…',
+        updated: `Updated to ${short(house!.to)}.`,
+        refused: `Refused: ${u.reason ?? 'it said no.'}`,
+        failed: `Its update failed${u.code === 'build_failed' ? ' to build, so it runs what it ran' : ''}.`,
+        rolled_back: `Its new server didn’t start, so it went back to ${runs}.`,
+        by_hand: u.reason ?? 'Update it by hand there once.',
+      }[u.phase];
+  const bad = !!u && !hubFailed && (u.phase === 'failed' || u.phase === 'rolled_back' || u.phase === 'refused');
+  const [gist, ...more] = bad && u!.phase !== 'refused' ? (u!.reason ?? '').split('\n') : [];
+  return (
+    <li className="house-machine" data-host={host.id}>
+      <span className="house-machine-name">{host.name}</span> <span className="mono">{runs}</span>
+      {!host.online && <span className="hint"> · away</span>}
+      {host.updates === false && <span className="hint"> · updated by hand only</span>}
+      <div className={bad ? 'warn' : 'hint'} role={bad ? 'status' : undefined}>
+        {said} {gist && <>Why: {gist}</>}
+      </div>
+      {more.join('').trim() && (
+        <details className="update-why">
+          <summary>What it said</summary>
+          <pre>{more.join('\n').trim()}</pre>
+        </details>
+      )}
+    </li>
+  );
+}
+
 /**
  * The checkout this host runs, and an update from GitHub (server/update.ts): its main, when
  * it still speaks this API, built and restarted into, and undone when it doesn't start
@@ -135,8 +180,9 @@ function VersionCard() {
     api.hostVersion().then(setVersion).catch(() => {});
   }, []);
   // While an update's watchdog decides (this page may have reloaded into the new server, or
-  // the old one again), read the version until it says how it went.
-  const deciding = phase === 'restarting' || watching(version?.lastUpdate);
+  // the old one again), read the version until it says how it went; on a hub, until every
+  // machine here has said too.
+  const deciding = phase === 'restarting' || watching(version?.lastUpdate) || houseBusy(version);
   useEffect(() => {
     if (!deciding) return;
     const id = setInterval(() => {
@@ -144,7 +190,7 @@ function VersionCard() {
         .hostVersion()
         .then((v) => {
           setVersion(v);
-          if (!watching(v.lastUpdate) && v.lastUpdate) {
+          if (!watching(v.lastUpdate) && !houseBusy(v) && (v.lastUpdate || v.house)) {
             setPhase(null);
             setCheck(null);
           }
@@ -166,12 +212,23 @@ function VersionCard() {
     }
   }
 
+  const others = version.hosts ?? [];
   async function update() {
-    if (!(await askConfirm({ title: 'Update from GitHub?', body: "This host's checkout moves to GitHub's main, its dependencies are installed and it's built, then the server restarts. If the build fails, the checkout goes back and nothing restarts; if the new server doesn't start, ah goes back to this version and starts it again. Sessions keep running.", confirm: 'Update and restart', danger: true }))) return;
+    const body = others.length
+      ? `This host updates first: its checkout moves to GitHub's main, it's built, and the server restarts. Once it's back, ${others.length === 1 ? 'the other machine updates' : `the ${others.length} other machines update`} to the same commit, each from its own GitHub, under its own watchdog. A machine whose update doesn't start goes back to what it ran and says why; one that's away updates when it's back. Sessions keep running everywhere.`
+      : "This host's checkout moves to GitHub's main, its dependencies are installed and it's built, then the server restarts. If the build fails, the checkout goes back and nothing restarts; if the new server doesn't start, ah goes back to this version and starts it again. Sessions keep running.";
+    if (!(await askConfirm({ title: others.length ? 'Update every machine from GitHub?' : 'Update from GitHub?', body, confirm: others.length ? 'Update every machine' : 'Update and restart', danger: true }))) return;
     setPhase('updating');
     try {
-      const r = await api.update();
+      const r = await api.update(others.length > 0);
       if (r.restarting) setVersion((v) => v && { ...v, lastUpdate: { phase: 'restarting', from: r.from, to: r.to, startedAt: Date.now(), at: Date.now(), reason: null, log: null } });
+      if (others.length) {
+        // The hub already ran it: the others are asked now. Read how each goes.
+        if (!r.restarting) setVersion(await api.hostVersion());
+        setPhase(r.restarting ? 'restarting' : null);
+        if (!r.restarting) setCheck(null);
+        return;
+      }
       setPhase(r.restarting ? 'restarting' : 'current');
     } catch (e) {
       showError(e, "Couldn't update the server");
@@ -182,6 +239,10 @@ function VersionCard() {
   const short = (sha: string) => sha.slice(0, 8);
   const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   const blocked = check?.blocked?.message ?? (check?.missing.length ? `GitHub's main doesn't speak what this page needs (${check.missing.join(', ')}).` : null);
+  // What every machine goes to: main's newest when this one is behind, else what this one runs.
+  const runs = version.running?.commit ?? version.commit;
+  const goal = check?.behind ? check.target.commit : runs;
+  const behindHere = others.filter((h) => h.commit !== goal).length;
   return (
     <div className="sec-card">
       <h2>Version</h2>
@@ -192,11 +253,26 @@ function VersionCard() {
         </li>
         {version.appReleases.length > 0 && <li>Built with or after the app {version.appReleases.length === 1 ? 'release' : 'releases'} {version.appReleases.join(', ')}</li>}
       </ul>
+      {others.length > 0 && (
+        <>
+          <h3 className="house-machines-title">Other machines</h3>
+          {version.house?.hub === 'failed' && <p className="warn">This machine’s update to {short(version.house.to)} didn’t start, so no other machine was asked.</p>}
+          <ul className="hook-status house-machines">
+            {others.map((h) => (
+              <MachineRow key={h.id} host={h} goal={version.house && version.house.hub !== 'failed' ? version.house.to : goal} house={version.house} />
+            ))}
+          </ul>
+        </>
+      )}
       {check && !blocked && (
         <p className="hint">
           {check.behind
             ? `GitHub's main is ${check.behind} commit${check.behind === 1 ? '' : 's'} ahead: ${short(check.target.commit)}, ${when(check.target.committedAt)}, “${check.target.subject}”.`
-            : 'Up to date with GitHub.'}
+            : behindHere
+              ? `Up to date with GitHub; ${behindHere === 1 ? 'one other machine is' : `${behindHere} other machines are`} behind it.`
+              : others.length
+                ? 'Every machine is up to date with GitHub.'
+                : 'Up to date with GitHub.'}
         </p>
       )}
       {blocked && <p className="hint">{blocked}</p>}
@@ -204,12 +280,12 @@ function VersionCard() {
       {phase !== 'updating' && <LastUpdateNote update={version.lastUpdate} />}
       {phase === 'current' && <p className="panel-msg">Already up to date; nothing restarted.</p>}
       <div className="system-actions">
-        <button className="btn" disabled={phase !== null || watching(version.lastUpdate)} onClick={() => void look()}>
+        <button className="btn" disabled={phase !== null || watching(version.lastUpdate) || houseBusy(version)} onClick={() => void look()}>
           {phase === 'checking' ? 'Checking…' : 'Check for updates'}
         </button>
-        {check && check.behind > 0 && !blocked && (
-          <button className="btn primary" disabled={phase !== null} onClick={() => void update()}>
-            Update and restart
+        {check && (check.behind > 0 || behindHere > 0) && !blocked && (
+          <button className="btn primary" disabled={phase !== null || houseBusy(version)} onClick={() => void update()}>
+            {others.length ? 'Update every machine' : 'Update and restart'}
           </button>
         )}
       </div>
