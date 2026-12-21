@@ -95,6 +95,7 @@ import { decidedBy, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
 import { FRAME_MAX } from './hosts/protocol.ts';
+import { offersOf, type HostPreset } from './hosts/offers.ts';
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
@@ -901,6 +902,7 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
 
 const peers = new Peers(joined ? [] : config.peers, PORT);
 hostLinks.changed = () => core.republish();
+hostLinks.hidden = (agent) => harnesses.hidden(agent);
 // Every context exists now: what sessions report about them, and hand to them.
 // Sessions on this House's other hosts (server/hosts/elsewhere.ts).
 const readers = new Readers();
@@ -1713,6 +1715,7 @@ const runner: Runner | null = joined
         features: features(),
         agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
         roots: joined.roots.map(shortPath),
+        presets: await core.current().then(hostOffers, () => undefined),
         // What runs: the commit this server loaded, as its own Version says (api/system.ts).
         commit: (await thisUpdate.running())?.commit ?? null,
         updates: config.updatesFromHub,
@@ -1804,6 +1807,12 @@ async function tellHubNow(): Promise<void> {
   await telling;
 }
 if (runner) core.afterTick.add((state) => tellHub(state));
+if (runner) core.afterTick.add((state) => runner.tellOffers(hostOffers(state)));
+
+/** What can be started here, as this machine's hub is told it. */
+function hostOffers(state: State): HostPreset[] {
+  return offersOf(state.presets, (p) => harnesses.probe(p.id, p.command)?.version ?? null);
+}
 
 let stopping = false;
 // Graceful shutdown is part of crash persistence: session records are written

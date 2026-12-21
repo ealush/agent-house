@@ -183,12 +183,27 @@ export class HostStore {
   /** It connected: the connection's number, and what it said of itself. Its name here is the hub's to keep. */
   async connected(id: string, info: HostInfo): Promise<number> {
     const h = this.runner(id);
-    h.generation++;
+    // Its own, not whatever it is once this is written: another may connect meanwhile.
+    const generation = ++h.generation;
     h.info = info;
     h.os = info.os || h.os;
     h.lastSeenAt = now();
-    await this.db.host.update({ where: { id }, data: { generation: h.generation, infoJson: JSON.stringify(info), os: h.os, lastSeenAt: h.lastSeenAt } });
-    return h.generation;
+    await this.db.host.update({ where: { id }, data: { generation, infoJson: JSON.stringify(info), os: h.os, lastSeenAt: h.lastSeenAt } });
+    return generation;
+  }
+
+  /**
+   * What it says of itself now, on that connection. False when that's what it had said, or when a
+   * newer connection has said what it is since: this one's word is older than that.
+   */
+  async described(id: string, generation: number, info: HostInfo): Promise<boolean> {
+    const h = this.runner(id);
+    if (h.generation !== generation) return false;
+    const infoJson = JSON.stringify(info);
+    if (infoJson === JSON.stringify(h.info)) return false;
+    h.info = info;
+    await this.db.host.update({ where: { id }, data: { infoJson } });
+    return true;
   }
 
   async seen(id: string): Promise<void> {

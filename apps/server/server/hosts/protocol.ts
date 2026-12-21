@@ -6,6 +6,7 @@ import { continuedAs, INT32, parseWindow, text as plain } from './window.ts';
 import type { Interrupted } from '../interruptions.ts';
 import { continuedOf } from '../continued.ts';
 import type { HistoryItem } from '../sessions.ts';
+import { parseOffers, type HostPreset } from './offers.ts';
 
 /** The runner protocol versions this build speaks. 2: a host passes on what its sessions ask of the hub, and its hub says who a message is from. */
 export const RUNNER_PROTOCOL = { min: 1, max: 2 } as const;
@@ -42,11 +43,15 @@ export type HostInfo = {
   updates?: boolean;
   /** How its last update went, as its Version says (server/update.ts LastUpdate), without the log. */
   lastUpdate?: HostLastUpdate | null;
+  /** What it can start, by its own CLIs and config: models, efforts, modes, defaults, versions. Absent from a host too old to say. */
+  presets?: HostPreset[];
 };
 
 export type HostLastUpdate = { phase: string; from: string; to: string; at: number; reason: string | null };
 
 export type Hello = { t: 'hello'; protocol: Range; info: HostInfo };
+/** What it says of itself has changed since its hello (a CLI installed or updated): all of it again. A hub too old for this ignores it. */
+export type InfoFrame = { t: 'info'; info: HostInfo };
 export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generation: number; pingMs: number };
 /** One operation asked of a host. `args` is the operation's own shape, checked by whoever runs it. */
 export type Call = { t: 'call'; id: string; op: string; args: unknown };
@@ -70,7 +75,7 @@ export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path
 export type Answer = { t: 'answer'; id: string; status: number; body: unknown; stream?: string };
 
 export type ToRunner = Welcome | Call | Answer;
-export type ToHub = Hello | Result | Inventory | AskFrame;
+export type ToHub = Hello | InfoFrame | Result | Inventory | AskFrame;
 
 /** The highest version both speak, or null. */
 export function negotiate(a: Range, b: Range): number | null {
@@ -157,24 +162,26 @@ export function parseHello(frame: Record<string, unknown> | null): Hello | null 
   if (!frame || frame.t !== 'hello' || !isObject(frame.protocol) || !isObject(frame.info)) return null;
   const { min, max } = frame.protocol;
   if (!Number.isInteger(min) || !Number.isInteger(max)) return null;
-  const info = frame.info;
+  return { t: 'hello', protocol: { min: min as number, max: max as number }, info: parseInfo(frame.info) };
+}
+
+/** What a host says of itself, every field checked and bounded. */
+export function parseInfo(info: Record<string, unknown>): HostInfo {
   const features: Record<string, number> = {};
   if (isObject(info.features)) for (const [k, v] of Object.entries(info.features).slice(0, 200)) if (typeof v === 'number') features[k.slice(0, 64)] = v;
   const agents = (Array.isArray(info.agents) ? info.agents : []).slice(0, 100).filter(isObject).map((a) => ({ id: text(a.id, 48), name: text(a.name, 80), available: a.available === true }));
+  const presets = parseOffers(info.presets);
   return {
-    t: 'hello',
-    protocol: { min: min as number, max: max as number },
-    info: {
-      name: hostLabel(info.name),
-      os: text(info.os, 40),
-      version: text(info.version, 40) || null,
-      features,
-      agents: agents.filter((a) => a.id),
-      roots: (Array.isArray(info.roots) ? info.roots : []).slice(0, 50).map((r) => text(r, 1024)).filter(Boolean),
-      ...(typeof info.commit === 'string' && /^[0-9a-f]{40}$/.test(info.commit) ? { commit: info.commit } : {}),
-      ...(typeof info.updates === 'boolean' ? { updates: info.updates } : {}),
-      ...(isObject(info.lastUpdate) ? { lastUpdate: lastUpdateOf(info.lastUpdate) } : {}),
-    },
+    name: hostLabel(info.name),
+    os: text(info.os, 40),
+    version: text(info.version, 40) || null,
+    features,
+    agents: agents.filter((a) => a.id),
+    roots: (Array.isArray(info.roots) ? info.roots : []).slice(0, 50).map((r) => text(r, 1024)).filter(Boolean),
+    ...(typeof info.commit === 'string' && /^[0-9a-f]{40}$/.test(info.commit) ? { commit: info.commit } : {}),
+    ...(typeof info.updates === 'boolean' ? { updates: info.updates } : {}),
+    ...(isObject(info.lastUpdate) ? { lastUpdate: lastUpdateOf(info.lastUpdate) } : {}),
+    ...(presets ? { presets } : {}),
   };
 }
 

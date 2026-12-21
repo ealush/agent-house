@@ -30,6 +30,11 @@ import { execFileSync } from 'node:child_process';
 
 const kind = basename(process.argv[1]) === 'codex' ? 'codex' : 'claude';
 const args = process.argv.slice(2);
+// Asked what it is, as ah asks each CLI (server/harnesses.ts): it says so and starts nothing.
+if (args[0] === '--version' || args[0] === '--help') {
+  console.log(args[0] === '--version' ? `${kind} 1.0.0` : `Usage: ${kind}`);
+  process.exit();
+}
 const cwd = process.cwd();
 
 const tmuxSet = (opts) => {
