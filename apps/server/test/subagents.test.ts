@@ -3,6 +3,8 @@
 // do, and ah shows them under the session that spawned them (server/subagents).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, startBed, windows } from './fake-agents.ts';
 
@@ -11,6 +13,9 @@ const tree = async (ah: any, ref: string) => {
   assert.equal(res.status, 200, res.body);
   return res.json();
 };
+
+/** The stand-in's subagents work until told (SPAWN … HOLD), so what's checked while they run can't come too late. */
+const finish = (ah: any) => writeFileSync(join(ah.dir, 'claude', 'subagents-finish'), '');
 
 /** Every entry a feed page holds, as text. */
 const feedText = async (ah: any, ref: string) => {
@@ -25,7 +30,7 @@ test('claude subagents: live counts, a nested tree, their transcripts, read-only
     assert.equal((await http(ah, 'GET', '/api/hello')).json().features.subagents, 1);
     const w = await launch(ah, 'claude', ah.project);
     assert.deepEqual(w.subagents, { total: 0, active: 0, completed: 0, failed: 0, rev: '0' }, 'a Claude session says it has none yet');
-    assert.equal((await http(ah, 'POST', `/api/sessions/${w.uid}/send`, { body: { text: 'SPAWN 2 3000 NEST' } })).status, 200);
+    assert.equal((await http(ah, 'POST', `/api/sessions/${w.uid}/send`, { body: { text: 'SPAWN 2 HOLD NEST' } })).status, 200);
 
     // While they work: the row counts them (the nested one too), and the tree has them.
     const busy = await until(async () => (await windows(ah)).find((x) => x.uid === w.uid)?.subagents?.active === 3 && (await windows(ah)).find((x) => x.uid === w.uid), 10000, 'three active');
@@ -59,6 +64,7 @@ test('claude subagents: live counts, a nested tree, their transcripts, read-only
     assert.equal((await http(ah, 'POST', `/api/sessions/${first.ref}/resume`)).json().code, 'subagent_read_only');
 
     // They finish; the parent's turn ends after them.
+    finish(ah);
     const done = await until(async () => {
       const t = await tree(ah, w.uid);
       return t.nodes.every((n: any) => n.state === 'completed') && t;
@@ -83,12 +89,13 @@ test('claude background subagents run on after the parent goes idle, and finish 
   const ah = await startBed();
   try {
     const w = await launch(ah, 'claude', ah.project);
-    await http(ah, 'POST', `/api/sessions/${w.uid}/send`, { body: { text: 'SPAWN 2 4000 BG' } });
+    await http(ah, 'POST', `/api/sessions/${w.uid}/send`, { body: { text: 'SPAWN 2 HOLD BG' } });
     const t = await until(async () => {
       const t = await tree(ah, w.uid);
       return t.nodes.length === 2 && t;
     }, 10000, 'two children');
     assert.ok(t.nodes.every((n: any) => n.background && n.state === 'running'), 'the launch acknowledgement is not an ending');
+    finish(ah);
     await until(async () => (await tree(ah, w.uid)).nodes.every((n: any) => n.state === 'completed'), 15000, 'completed by notification');
   } finally {
     await cleanup(ah);

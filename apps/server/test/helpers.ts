@@ -2,6 +2,7 @@
 // its own config, and its own tmux server (TMUX_TMPDIR), so tests can never touch
 // the developer's real sessions, and every test sees exactly what a client would.
 import { atTeardown } from './scratch.ts';
+import { after } from 'node:test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,6 +54,21 @@ atTeardown(() => {
     rmSync(ah.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+// A host a test never stopped (it threw before its try/finally) would keep the file's process
+// up by its child and pipes, so the process never ends and the teardown above never comes: the
+// file runs until the job's timeout. Once the file's tests are done no host holds it up. Its own
+// after hooks still run, after this one, and stop theirs (stop() holds the process for that);
+// what's left the teardown stops as the process ends. Only a host: a timer or a server a test
+// forgot still keeps its file running, as it should. Not in a script outside a test runner,
+// where after() would start one (the app's integration and demo hosts).
+if (process.env.NODE_TEST_CONTEXT)
+  after(() => {
+    for (const ah of live) {
+      ah.proc.unref();
+      (ah.proc.stdout as { unref?: () => void } | null)?.unref?.();
+      (ah.proc.stderr as { unref?: () => void } | null)?.unref?.();
+    }
+  });
 // A killed child stays a zombie until the event loop reaps it, which a synchronous wait
 // never lets happen: dead is gone or Z.
 const alive = (pid: number) => {
@@ -184,6 +200,7 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
     stop: (signal = 'SIGTERM') =>
       new Promise((resolve) => {
         if (proc.exitCode !== null || proc.signalCode) return resolve();
+        proc.ref(); // waited for, even once let go of (the after hook above)
         proc.once('exit', () => resolve());
         proc.kill(signal);
       }),

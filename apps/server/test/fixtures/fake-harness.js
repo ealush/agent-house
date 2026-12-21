@@ -15,7 +15,8 @@
 //                        reads as working however long, not one gone quiet)
 //   SPAWN <n> <ms> [BG] [NEST]  spawns n subagents in the harness's own format (Claude Code:
 //                        subagents/agent-<id>.jsonl + .meta.json; Codex: a rollout per
-//                        thread) that work for ms each; BG starts them in the background
+//                        thread) that work for ms each, or with HOLD until the test makes
+//                        CLAUDE_CONFIG_DIR/subagents-finish; BG starts them in the background
 //                        (Claude: an async acknowledgement, then a task notification),
 //                        NEST has the first one spawn a child of its own
 //   BGTASK <n>           (Claude Code) answers, then starts a background task that wakes it n
@@ -137,6 +138,11 @@ function limitNotice(seconds) {
 // ---------- subagents, as each harness writes them (server/subagents)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A child at work: for `ms`, or ('HOLD') until the test has seen what it came for and says finish. */
+const work = async (ms) => {
+  if (ms !== 'HOLD') return sleep(ms);
+  while (!existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'subagents-finish'))) await sleep(50);
+};
 const agentId = () => 'a' + randomUUID().replace(/-/g, '').slice(0, 16);
 const toolId = () => `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
 
@@ -158,7 +164,7 @@ async function claudeChild(parentFile, n, ms, o) {
   row('user', [{ type: 'tool_result', tool_use_id: `toolu_c${n}`, content: `working on ${n}` }]);
   const done = (async () => {
     if (o.nest) await claudeChild(child, `${n}.1`, ms, { depth: o.depth + 1, parent: aid, description: `Check task ${n}` });
-    await sleep(ms);
+    await work(ms);
     row('assistant', [{ type: 'text', text: `Task ${n} done.` }]);
     if (o.bg) at(parentFile, { type: 'queue-operation', operation: 'enqueue', sessionId: id, content: `<task-notification><task-id>${aid}</task-id><tool-use-id>${call}</tool-use-id><status>completed</status><summary>Agent "${description}" finished</summary></task-notification>` });
     else at(parentFile, { type: 'user', uuid: randomUUID(), sessionId: id, cwd, isSidechain: parentFile !== file, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: [{ type: 'text', text: `Task ${n} done.` }] }] }, toolUseResult: { status: 'completed', agentId: aid, totalDurationMs: ms } });
@@ -182,7 +188,7 @@ async function codexChild(parentId, parentFile, n, ms, depth, nest) {
   at(f, 'response_item', { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['echo', `working on ${n}`] }), call_id: `call_c${n}` });
   at(parentFile, 'response_item', { type: 'function_call_output', call_id: `call_s${n}`, output: JSON.stringify({ agent_id: tid, nickname: `Agent ${n}` }) });
   if (nest) await codexChild(tid, f, `${n}.1`, ms, depth + 1, false);
-  await sleep(ms);
+  await work(ms);
   at(f, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Task ${n} done.` }] });
   at(f, 'event_msg', { type: 'task_complete', turn_id: `t${n}`, last_agent_message: `Task ${n} done.` });
 }
@@ -223,10 +229,10 @@ function submit(text) {
   const slow = first.match(/^SLOW (\d+)/);
   const limit = first.match(/^RATELIMIT (\d+)/);
   const crash = first.match(/^CRASH(?: (\d+))?/);
-  const kids = first.match(/^SPAWN (\d+) (\d+)((?: BG| NEST)*)/);
+  const kids = first.match(/^SPAWN (\d+) (\d+|HOLD)((?: BG| NEST)*)/);
   const bgtask = first.match(/^BGTASK (\d+)/);
   const loud = slow && / LOUD\b/.test(first) ? setInterval(() => process.stdout.write('.'), 1000) : null;
-  const spawning = kids ? spawn(Number(kids[1]), Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
+  const spawning = kids ? spawn(Number(kids[1]), kids[2] === 'HOLD' ? 'HOLD' : Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
   setTimeout(async () => {
     await spawning;
     if (loud) clearInterval(loud);

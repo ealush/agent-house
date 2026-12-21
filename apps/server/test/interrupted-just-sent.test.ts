@@ -11,22 +11,28 @@
 // queue let it go, and failed whenever ah hadn't passed over the window since (2026-12-03).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, say, startBed, windows } from './fake-agents.ts';
 import { startAh, cleanup, http, until, type Ah } from './helpers.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/transcript-agent.js', import.meta.url));
 
-const host = () =>
+/** `go`: the agent shows its screen once this file is there. */
+const host = (go = '') =>
   startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
     interruptions: { autoRestore: false },
-    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture}`, match: '^node$', feed: 'claude' }],
+    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${fixture}${go && ` --up-when=${go}`}`, match: '^node$', feed: 'claude' }],
   });
 
+// Said by the pass after the one that was typing as the window closed: on a busy machine the two
+// took up to 12 s (116 runs, none lost).
 const interrupted = async (ah: Ah, uid: string) => {
-  const item = await until(async () => (await http(ah, 'GET', '/api/state')).json().history.find((h: any) => h.ref === uid && h.interrupted), 10000, 'interrupted');
+  const item = await until(async () => (await http(ah, 'GET', '/api/state')).json().history.find((h: any) => h.ref === uid && h.interrupted), 30000, 'interrupted');
   assert.equal(item.interrupted.cause, 'window');
   assert.equal(item.interrupted.midTurn, true);
 };
@@ -101,7 +107,9 @@ test('a window whose agent a pass no longer finds, well into its turn, is cut of
 });
 
 test('a window closed as its queue lets a message go, before ah reads the window again, is cut off mid-turn', { timeout: 60_000 }, async () => {
-  const ah = await host();
+  // The agent is up once the message is queued: on a busy machine it could be up before it.
+  const go = join(mkdtempSync(join(tmpdir(), 'ah-it-')), 'go');
+  const ah = await host(go);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
     assert.equal(created.status, 201, created.body);
@@ -109,6 +117,7 @@ test('a window closed as its queue lets a message go, before ah reads the window
     // Its screen isn't up yet: the message waits in its queue, and goes in once it is.
     const sent = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'HUSH think it over' } })).json();
     assert.equal(sent.outcome, 'queued');
+    writeFileSync(go, '');
     await until(async () => !(await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().some((q: any) => q.id === sent.queueId), 20000, 'taken from the queue');
     ah.tmux('kill-window', '-t', id);
     await interrupted(ah, uid);

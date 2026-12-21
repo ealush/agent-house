@@ -54,11 +54,18 @@ jobs:
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
 
+  # Three shards in parallel, each file in exactly one (node's --test-shard, by its place in the
+  # list): the whole suite came to 19 of one job's 20 minutes. ci-ok fails if any shard does.
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: server (${{ matrix.shard }}/3)
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -69,14 +76,19 @@ jobs:
           node-version: 26
           cache: pnpm
       # tmux for the lifecycle tests; build tools for node-pty.
+      # Only Ubuntu's own packages: one of the image's other sources (Microsoft's) answering 403
+      # failed the whole job, here or in playwright's own install, for nothing we use from it.
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/azure-cli.*
       - run: sudo apt-get update && sudo apt-get install -y tmux build-essential python3
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm prisma:check
       # Unit, API, lifecycle, security, and the contract's server side (routes, wire shapes
-      # against a disposable host, fixtures, versions).
+      # against a disposable host, fixtures, versions): this shard's third of them.
       - run: pnpm test
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/3
 
   # The real page in Playwright's matching browser, against a throwaway ah. Three shards in
   # parallel, each file in exactly one, balanced by what each file took here
@@ -101,6 +113,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/azure-cli.*
       - run: sudo apt-get update && sudo apt-get install -y tmux build-essential python3
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/server exec playwright-core install --with-deps chromium
@@ -136,6 +149,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/azure-cli.*
       - run: sudo apt-get update && sudo apt-get install -y tmux build-essential python3
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:security
