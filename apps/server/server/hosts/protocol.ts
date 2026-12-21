@@ -36,7 +36,15 @@ export type HostInfo = {
   agents: HostAgent[];
   /** The folders sessions may start in there (`ah join --root`), as it shows paths. */
   roots: string[];
+  /** Its whole commit: what its hub compares with the one a House update moves to. Absent from a host before #763. */
+  commit?: string | null;
+  /** Whether its own config lets its hub update it (`updatesFromHub`). */
+  updates?: boolean;
+  /** How its last update went, as its Version says (server/update.ts LastUpdate), without the log. */
+  lastUpdate?: HostLastUpdate | null;
 };
+
+export type HostLastUpdate = { phase: string; from: string; to: string; at: number; reason: string | null };
 
 export type Hello = { t: 'hello'; protocol: Range; info: HostInfo };
 export type Welcome = { t: 'welcome'; protocol: number; hostId: string; generation: number; pingMs: number };
@@ -163,6 +171,18 @@ export function parseHello(frame: Record<string, unknown> | null): Hello | null 
       features,
       agents: agents.filter((a) => a.id),
       roots: (Array.isArray(info.roots) ? info.roots : []).slice(0, 50).map((r) => text(r, 1024)).filter(Boolean),
+      ...(typeof info.commit === 'string' && /^[0-9a-f]{40}$/.test(info.commit) ? { commit: info.commit } : {}),
+      ...(typeof info.updates === 'boolean' ? { updates: info.updates } : {}),
+      ...(isObject(info.lastUpdate) ? { lastUpdate: lastUpdateOf(info.lastUpdate) } : {}),
     },
   };
+}
+
+const sha = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : '');
+
+/** A host's last update as it said it: what a Version row shows, bounded. */
+function lastUpdateOf(v: Record<string, unknown>): HostLastUpdate | null {
+  const at = typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0;
+  const out = { phase: text(v.phase, 40), from: sha(v.from), to: sha(v.to), at, reason: typeof v.reason === 'string' ? v.reason.replace(/[\x00-\x09\x0b-\x1f\x7f]/g, '').slice(0, 4000) : null };
+  return out.phase && out.from && out.to ? out : null;
 }

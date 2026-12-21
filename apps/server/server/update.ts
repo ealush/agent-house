@@ -340,6 +340,12 @@ export function lastUpdate(stateDir: string): LastUpdate | null {
   };
 }
 
+/** How the last update went, as a joined host tells its hub (hosts/protocol.ts HostInfo): without the log. */
+export function hostLastUpdate(stateDir: string): { phase: string; from: string; to: string; at: number; reason: string | null } | null {
+  const last = lastUpdate(stateDir);
+  return last && { phase: last.phase, from: last.from, to: last.to, at: last.at, reason: last.reason };
+}
+
 /** Is an update's watchdog still deciding? Then another update waits. */
 export function updateInProgress(stateDir: string): boolean {
   const last = lastUpdate(stateDir);

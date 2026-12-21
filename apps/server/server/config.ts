@@ -255,6 +255,12 @@ export type Config = {
    * stops waiting quietly: you're told, and it goes in anyway where that's safe. 0 waits for ever.
    */
   queue: QueueConfig;
+  /**
+   * On a joined host: whether its hub may update it, to the commit the hub moved to (Settings →
+   * Version there, #763). It still fetches from its own GitHub and builds itself. `false`: only
+   * `ah update` here moves it.
+   */
+  updatesFromHub: boolean;
   presets: Preset[];
 };
 
@@ -823,6 +829,7 @@ export function loadConfig(): Config {
     spaces: spacesConfig(user.spaces),
     checkouts: checkoutsConfig(user.checkouts),
     sourceControl: user.sourceControl !== false,
+    updatesFromHub: user.updatesFromHub !== false,
     queue: { maxWait: typeof user.queue?.maxWait === 'number' && Number.isFinite(user.queue.maxWait) && user.queue.maxWait >= 0 ? Math.floor(user.queue.maxWait) : 600 },
     migration: { pathMap: Array.isArray(user.migration?.pathMap) ? user.migration.pathMap.filter((r) => typeof r?.from === 'string' && typeof r?.to === 'string' && r.from.startsWith('/') && r.to.startsWith('/')) : [] },
     presets: keepCodexRoots(user.presets ?? DEFAULT_PRESETS, codexWritableRoots()),

@@ -52,6 +52,18 @@ test('what the other side says is checked: versions, a hello, what it runs', () 
   assert.deepEqual([said.windows.length, said.starting], [1, ['u1']]);
 });
 
+test('a host says its whole commit, whether its hub may update it, and how its last update went', () => {
+  const sha = 'b'.repeat(40);
+  const hello = (info: object) => parseHello({ t: 'hello', protocol: { min: 1, max: 2 }, info: { name: 'm', os: 'linux', ...info } })!.info;
+  const said = hello({ commit: sha, updates: false, lastUpdate: { phase: 'rolled_back', from: 'a'.repeat(40), to: sha, at: 5, reason: 'it didn\'t start\n\x1b[31mexit 1', log: 'never sent on' } });
+  assert.deepEqual([said.commit, said.updates, said.lastUpdate], [sha, false, { phase: 'rolled_back', from: 'a'.repeat(40), to: sha, at: 5, reason: "it didn't start\n[31mexit 1" }]);
+  // A host from before says none of it; what isn't a whole commit isn't one.
+  const old = hello({ version: 'abc1234' });
+  assert.deepEqual([old.commit, old.updates, old.lastUpdate], [undefined, undefined, undefined]);
+  assert.equal(hello({ commit: 'abc1234' }).commit, undefined);
+  assert.equal(hello({ lastUpdate: { phase: 'updated', from: 'x', to: sha } }).lastUpdate, null);
+});
+
 test('a session starts inside the folders given, links followed', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-roots-'));
   try {
