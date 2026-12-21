@@ -14,9 +14,10 @@ import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
-import { aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
+import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
 import { joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
+import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
 import type { Readers } from './reading.ts';
@@ -44,6 +45,9 @@ export type ElsewhereDeps = {
   /** Something here changed: the clients are told. */
   changed: () => void;
 };
+
+/** Its attached shell's number, beside its own among a host's aliases. */
+const shellKey = (uid: string) => `${uid}/terminal`;
 
 /** As much of it as a close frame holds: 123 bytes, not characters. */
 const reason = (s: string) => new TextDecoder().decode(Buffer.from(s).subarray(0, 120)).replace(/\uFFFD+$/, '');
@@ -97,6 +101,8 @@ export class Elsewhere {
     for (const w of said.windows) {
       const was = before?.epoch === said.epoch && before.windows.find((x) => x.uid === w.uid)?.id === w.id ? before.aliases.get(w.uid) : undefined;
       out.set(w.uid, was ?? (await this.alias(hostId, said.epoch, w.id, w.uid)));
+      const shell = (w.terminal as { id?: unknown } | null | undefined)?.id;
+      if (typeof shell === 'string' && /^@\d{1,9}$/.test(shell)) out.set(shellKey(w.uid), await this.alias(hostId, said.epoch, shell, w.uid));
     }
     return out;
   }
@@ -214,7 +220,8 @@ export class Elsewhere {
       for (const w of known.windows as unknown as WindowView[]) {
         const rec = this.d.registry.get(w.uid);
         if (rec?.hostId !== hostId || rec.lifecycle !== 'live') continue;
-        const { space: _space, supervision: _sup, terminal: _term, recovery: _rec, ...own } = w;
+        const { space: _space, supervision: _sup, terminal, ...own } = w;
+        const shell = known.aliases.get(shellKey(w.uid));
         const space = this.d.spaceOf(w.uid);
         const supervision = rec.meta['ah.supervision'] as WindowView['supervision'];
         const order = rec.meta['ah.order'];
@@ -223,6 +230,7 @@ export class Elsewhere {
           id: known.aliases.get(w.uid)!,
           order: typeof order === 'number' ? order : null,
           pinned: rec.meta['ah.pinned'] === true,
+          terminal: terminal && shell ? { ...terminal, id: shell } : null,
           ...(space ? { space } : {}),
           ...(supervision ? { supervision } : {}),
           draft: this.d.draftOf(w.uid),
@@ -343,6 +351,7 @@ export class Elsewhere {
       if (typeof v !== 'string' || !/^@\d+$/.test(v)) continue;
       out[k] = await this.alias(hostId, this.known.get(hostId)?.epoch ?? '', v, uid);
     }
+    if (out.terminal && typeof out.terminal === 'object') out.terminal = await this.named(hostId, uid, out.terminal as Record<string, unknown>);
     return out;
   }
 
@@ -435,8 +444,26 @@ export class Elsewhere {
     return rec && !this.d.registry.isLocal(rec) ? { rec, rest: uid ? (m![2] ?? '') : `child/${m![2] ?? ''}`, window: false, ...(uid ? {} : { child: m![1] }) } : null;
   }
 
+  /** Subagents named by themselves alone (`codex:<thread>`), and whose they are: as their trees said. */
+  private children = new Map<string, string>();
+
+  private remember(uid: string, tree: unknown): void {
+    const { nodes } = (tree ?? {}) as { nodes?: unknown };
+    for (const n of Array.isArray(nodes) ? nodes : []) {
+      if (typeof n?.ref !== 'string' || !/^[\w-]+:[\w-]+$/.test(n.ref)) continue;
+      this.children.delete(n.ref);
+      this.children.set(n.ref, uid);
+    }
+    for (const old of this.children.keys()) {
+      if (this.children.size <= 5000) break;
+      this.children.delete(old);
+    }
+  }
+
   /** The session there whose subagent `harness:conversation:agent` names, when no conversation here is its parent. */
   private childOf(ref: string): SessionRecord | undefined {
+    const whose = this.children.get(ref);
+    if (whose) return this.d.registry.get(whose);
     const parent = ref.match(/^([\w-]+:[\w-]+):[\w-]+$/)?.[1];
     if (!parent || this.d.registry.uidOf(parent)) return undefined;
     return this.d.registry.everywhere().find((r) => !this.d.registry.isLocal(r) && r.lifecycle !== 'unavailable' && `${r.harness}:${r.harnessId}` === parent);
@@ -463,7 +490,8 @@ export class Elsewhere {
     if (what.kind === 'hub') return false;
     const host = this.d.hosts.get(rec.hostId!);
     if (what.kind === 'unsupported') throw new HttpError(501, `that isn't available yet for a session on ${host?.name ?? 'another host'}`, 'unsupported_on_host');
-    const { op, parts } = what;
+    const { op } = what;
+    const parts = found.child ? [found.child.split(':').pop()!] : what.parts;
     const actor = this.actor(req);
     const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
@@ -493,12 +521,13 @@ export class Elsewhere {
     const reply = await this.d.links.call(rec.hostId!, 'session', args, 60_000);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
+    if (op.name === 'subagents') this.remember(rec.id, b);
     send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
   }
 
   /** One of its operations, asked by the hub itself (moving it). */
-  async ask(uid: string, op: 'terminate' | 'resume'): Promise<Record<string, unknown>> {
+  async ask(uid: string, op: 'terminate' | 'resume' | 'terminal.close'): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
     const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: '{}', actor: null, mode: 'control', house: this.house(uid) }, START_MS);
@@ -530,14 +559,45 @@ export class Elsewhere {
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }
 
+  /** Its repository, for the side chat held here: the change, and how the rest of it is asked about. */
+  async repo(uid: string): Promise<{ branch: string | null; pr: number | null; diff: string; tools: RepoTools | null }> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const ask = async (args: Record<string, unknown>) => {
+      const reply = await this.d.links.call(rec.hostId!, 'repo', { uid, ...args }, 60_000);
+      if (reply.status !== 200) throw refusal(reply);
+      return (reply.body ?? {}) as Record<string, unknown>;
+    };
+    const about = await ask({});
+    const branch = typeof about.branch === 'string' ? about.branch : null;
+    const pr = typeof about.pr === 'number' ? about.pr : null;
+    // As here, a question that fails is a note to the model, not the end of its answer.
+    const tools: RepoTools = (tool, args) => ask({ tool, args, pr, branch }).then((r) => String(r.text ?? ''), (err) => (err as Error).message);
+    return { branch, pr, diff: typeof about.diff === 'string' ? about.diff : '', tools: about.tools === true ? tools : null };
+  }
+
+  /** Whose attached shell a number is, and its window there. It can outlive its agent, so it's read from what the number was made for. */
+  private async shell(id: string): Promise<{ rec: SessionRecord; epoch: string; window: string } | null> {
+    const row = await this.d.db.remoteWindow.findUnique({ where: { n: Number(id.slice(1)) - ALIAS_BASE } });
+    const rec = row ? this.d.registry.get(row.uid) : undefined;
+    const [, epoch, window] = row?.key.split('/') ?? [];
+    return rec && rec.hostId === row!.hostId && window ? { rec, epoch, window } : null;
+  }
+
   /** A client's terminal onto a window there. The host checks the session still has it. */
   async terminal(client: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }): Promise<void> {
-    const rec = this.byWindow(windowId);
-    if (!rec) return client.close(4404, 'window not found');
     client.pause();
     try {
+      const own = this.byWindow(windowId);
+      const known = own && this.known.get(own.hostId!);
+      const at = own ? { rec: own, epoch: known?.epoch ?? '', window: known?.windows.find((w) => w.uid === own.id)?.id ?? '' } : await this.shell(windowId);
+      if (!at) {
+        client.resume();
+        return client.close(4404, 'window not found');
+      }
+      const { rec, epoch, window } = at;
       this.reachable(rec);
-      const far = await this.d.links.stream(rec.hostId!, { kind: 'terminal', uid: rec.id, window: this.known.get(rec.hostId!)?.windows.find((w) => w.uid === rec.id)?.id ?? '', epoch: this.known.get(rec.hostId!)?.epoch ?? '', cols: Number.isFinite(o.cols) ? o.cols : null, rows: Number.isFinite(o.rows) ? o.rows : null, device: o.device, client: o.client });
+      const far = await this.d.links.stream(rec.hostId!, { kind: 'terminal', uid: rec.id, window, epoch, cols: Number.isFinite(o.cols) ? o.cols : null, rows: Number.isFinite(o.rows) ? o.rows : null, device: o.device, client: o.client });
       if ('refused' in far) {
         client.resume();
         return client.close(far.refused.status === 404 ? 4404 : 1011, 'window not found');

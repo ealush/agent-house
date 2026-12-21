@@ -1044,7 +1044,8 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     const [, uid, what] = bySession;
     const verb = what === 'name' ? 'PUT' : what === 'terminate' ? 'POST' : null;
     if (verb && method !== verb) throw new HttpError(405, 'method not allowed');
-    const win = (await core.current()).windows.find((w) => w.uid === uid);
+    // Side chat is kept here for a session on any host.
+    const win = (await (what.startsWith('chat') ? core.published() : core.current())).windows.find((w) => w.uid === uid);
     if (!win) throw new HttpError(404, "the session isn't running");
     path = `/api/windows/${win.id}${verb ? '' : `/${what}`}`;
     if (what === 'name') method = 'PATCH';
@@ -1372,8 +1373,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
       core.verifyActorToken(wsActor, actorToken(req));
       const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
       if (rec) core.assertControl(wsActor, rec.id, 'terminal');
-      // One on another machine that's no session's own window: the shell beside one.
-      else if (isAlias(windowId)) throw new HttpError(403, 'not a session of this ah');
+      // One of another host's is a session's there, or nobody's.
+      else if (isAlias(windowId)) return reject('403 Forbidden');
     } catch {
       return reject('403 Forbidden');
     }
@@ -1531,7 +1532,16 @@ const runner: Runner | null = joined
         say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
-          return w ? { id: w.id, epoch: await tmuxEpoch() } : null;
+          return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;
+        },
+        shellOf: async (uid) => {
+          const shell = await terminals.get(uid);
+          return shell ? { id: shell.id, epoch: await tmuxEpoch() } : null;
+        },
+        subagentOf: async (rec, id) => {
+          const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;
+          const root = await core.rootOfSubagent(ref);
+          return root && root === rec.harnessId ? ref : null;
         },
         attach: (ws, id, o) => attach(ws, id, o.cols, o.rows, o.device.replace(/[^\w .-]/g, '') || 'browser', clientId(o.client)),
         move: joinedEnd,
@@ -1563,8 +1573,9 @@ function tellHub(state: State): void {
     const listed = new Set(windows.map((w) => w.uid));
     // As of that pass: one that came up since is still on its way, not gone.
     const starting = core.registry.all().filter((r) => r.lifecycle === 'starting' || (r.lifecycle === 'live' && !listed.has(r.id))).map((r) => r.id);
-    // With no tmux server there are no windows, and no numbers to tell apart.
-    const epoch = windows.length ? await tmuxEpoch() : '';
+    // With no tmux server there are no windows, and no numbers to tell apart. One can hold only shells
+    // of sessions that ended (attachedTerminal.ts), which aren't listed.
+    const epoch = await tmuxEpoch().catch(() => '');
     runner.tellState({ epoch, windows, starting });
   }).catch((err) => console.error('hub:', err));
 }

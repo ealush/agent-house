@@ -942,6 +942,11 @@ export class Core {
    * any session ref (a live uid, an ended record, `harness:id`) or a child's own, which
    * answers its whole tree with `self` naming it.
    */
+  /** The conversation a subagent works for; null when that ref is no subagent here. */
+  async rootOfSubagent(ref: string): Promise<string | null> {
+    return (await this.subagents.rootOf(ref))?.harnessId ?? null;
+  }
+
   async subagentTree(ref: string): Promise<SubagentTree & { self: string | null }> {
     const state = await this.current();
     let harness: SubagentHarness | null;

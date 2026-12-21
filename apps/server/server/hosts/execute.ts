@@ -7,8 +7,10 @@ import { WebSocket } from 'ws';
 import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
 import type { MessageFrom } from '../envelope.ts';
-import type { Registry } from '../registry.ts';
+import { pullRequest } from '../git.ts';
+import type { Registry, SessionRecord } from '../registry.ts';
 import { shortPath } from '../sessions.ts';
+import { changeContext, repoToolEnv, runRepoTool } from '../sidechat.ts';
 import { houseRole } from '../supervision.ts';
 import { decision } from './decision.ts';
 import type { End } from './move.ts';
@@ -29,7 +31,11 @@ export type ExecuteDeps = {
   settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
   say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null; said: MessageFrom | null }) => Promise<unknown>;
   /** Its window now, if it still runs, and the tmux server that's in. */
-  windowOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
+  windowOf: (uid: string) => Promise<{ id: string; epoch: string; cwd: string } | null>;
+  /** Its attached shell's window (attachedTerminal.ts), and the tmux server that's in. */
+  shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
+  /** The ref of that session's subagent with this id; null when it has none. */
+  subagentOf: (rec: SessionRecord, id: string) => Promise<string | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
   /** This host's end of a move (move.ts). */
   move: End;
@@ -199,6 +205,21 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
 
     move: moveOp(d.move, (cwd) => within(cwd, d.roots)),
 
+    // Its repository, for the side chat the hub holds: the change, then read-only questions about it.
+    repo: async (a) => {
+      const now = await d.windowOf(known(a.uid).id);
+      if (!now) throw new HostError(404, "the session isn't running", 'not_running');
+      const pr = typeof a.pr === 'number' && Number.isSafeInteger(a.pr) ? a.pr : null;
+      const branch = typeof a.branch === 'string' ? a.branch.slice(0, 200) : null;
+      if (a.tool !== undefined) {
+        const env = typeof a.tool === 'string' ? await repoToolEnv(now.cwd, pr, branch) : null;
+        if (!env) throw bad();
+        return { status: 200, body: { text: await runRepoTool(env, a.tool as string, a.args) } };
+      }
+      const [change, pull] = await Promise.all([changeContext(now.cwd).catch(() => null), pullRequest(now.cwd).catch(() => null)]);
+      return { status: 200, body: { branch: change?.branch ?? null, pr: pull?.number ?? null, diff: change?.diff ?? '', tools: !!change } };
+    },
+
     session: async (a) => {
       const args = opArgs(a);
       const route = args && routeOf(String(a.op), args);
@@ -213,17 +234,17 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       if (a.kind === 'move') return stream(a.stream, (ws) => moveFile(d.move, a, ws));
       if (a.kind === 'terminal') {
         const rec = known(a.uid);
-        const now = await d.windowOf(rec.id);
-        // The window the hub means, in the tmux it means, still this session's: or none.
-        if (!now || now.id !== a.window || now.epoch !== a.epoch) throw new HostError(404, 'window not found', 'not_running');
+        const now = [await d.windowOf(rec.id), await d.shellOf(rec.id)].find((w) => w && w.id === a.window);
+        // The window the hub means, in the tmux it means, still this session's or its shell's: or none.
+        if (!now || now.epoch !== a.epoch) throw new HostError(404, 'window not found', 'not_running');
         const cell = (v: unknown) => (typeof v === 'number' ? v : NaN);
         return stream(a.stream, (ws) => d.attach(ws, now.id, { cols: cell(a.cols), rows: cell(a.rows), device: String(a.device ?? '').slice(0, 24), client: typeof a.client === 'string' ? a.client : null }));
       }
       const args = opArgs(a);
       const op = OPERATIONS.find((o) => o.name === a.op);
-      const route = args && op?.stream ? routeOf(op.name, args) : null;
+      const rec = args && known(args.uid);
+      const route = args && op?.stream ? routeOf(op.name, args, op.child && rec ? await d.subagentOf(rec, args.parts[0] ?? '') : null) : null;
       if (!args || !route) throw bad();
-      known(args.uid);
       return stream(a.stream, async (ws, gone) => fromResponse(await ask(route.method, route.path, args.body, args, gone), ws));
     },
   };

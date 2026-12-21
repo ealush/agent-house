@@ -14,7 +14,7 @@ import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
 import { Readers } from './hosts/reading.ts';
 import type { Inventory } from './hosts/protocol.ts';
-import { HostStore, HostError } from './hosts/store.ts';
+import { HostError, HostStore } from './hosts/store.ts';
 import { Registry } from './registry.ts';
 
 const gate = <T = void>() => {
@@ -307,7 +307,8 @@ test('a subagent of a conversation here is this machine’s, whatever a host cal
   const { req, res, url } = request(path);
   assert.equal(await e.handle(req, res, url, path, () => () => {}), false);
   here = false;
-  await assert.rejects(e.handle(req, res, url, path, () => () => {}), { code: 'unsupported_on_host' });
+  h.link.stream = () => Promise.reject(new HostError(504, 'asked there', 'host_lost'));
+  await assert.rejects(e.handle(req, res, url, path, () => () => {}), { code: 'host_lost' });
   // Its host let go: what it said it ran names nothing any more.
   e.letGo(h.host.id);
   assert.equal(await e.handle(req, res, url, path, () => () => {}), false);

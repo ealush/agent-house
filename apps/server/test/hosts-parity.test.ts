@@ -1,0 +1,148 @@
+// What a session on another machine of the House can do is what one here can
+// (docs/spec/20-one-house.md, HSE-9): two real hosts, asked through the hub alone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { http, until, type Ah } from './helpers.ts';
+import { startHouse, started, state, terminal, windowOf } from './hosts-bed.ts';
+
+type House = Awaited<ReturnType<typeof startHouse>>;
+
+/** An agent on the far host, started from the hub, with its conversation. */
+async function farAgent({ hub, farId, farProject }: House, preset = 'claude', body: Record<string, unknown> = {}) {
+  const r = await http(hub, 'POST', '/api/windows', { body: { preset, cwd: farProject, placement: { hostId: farId }, worktree: false, ...body } });
+  assert.equal(r.status, 201, r.body);
+  const uid: string = r.json().uid;
+  return { uid, up: await until(async () => { const w = await windowOf(hub, uid); return w?.harnessId && w.status !== 'busy' && w; }, 20_000, 'the agent up on the far host') };
+}
+const say = (hub: Ah, uid: string, text: string) => http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text } });
+const feedHas = (hub: Ah, ref: string, text: string) => until(async () => (await http(hub, 'GET', `/api/sessions/${ref}/feed`)).body.includes(text), 20_000, `"${text}" in its conversation`);
+const git = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
+
+test('rollback, branches, usage and subagents of a session there, as of one here', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farProject, project } = house;
+    const { uid } = await farAgent(house);
+    const get = async (what: string) => { const r = await http(hub, 'GET', `/api/sessions/${uid}/${what}`); assert.equal(r.status, 200, `${what}: ${r.body}`); return r.json(); };
+
+    await say(hub, uid, 'first');
+    await feedHas(hub, uid, 'Got: first');
+    const shot = await until(async () => (await get('snapshots')).snapshots[0], 10_000, 'the folder before its turn');
+    writeFileSync(join(farProject, 'README.md'), 'changed by the agent\n');
+    await until(async () => (await windowOf(hub, uid))?.status !== 'busy', 10_000, 'done');
+    const back = await http(hub, 'POST', `/api/sessions/${uid}/snapshots/${shot.turn}/restore`, { body: {} });
+    assert.equal(back.status, 200, back.body);
+    assert.equal(readFileSync(join(farProject, 'README.md'), 'utf8'), 'hi\n', 'put back on its own machine');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/snapshots/toggle`, { body: { enabled: false } })).status, 200);
+    assert.equal((await get('snapshots')).enabled, false);
+
+    git(farProject, 'branch', 'other');
+    const sw = await http(hub, 'POST', `/api/sessions/${uid}/branches`, { body: { branch: 'other' } });
+    assert.deepEqual([sw.status, git(farProject, 'branch', '--show-current'), git(project, 'branch', '--show-current')], [200, 'other', 'main'], sw.body);
+
+    assert.ok(Array.isArray((await get('usage')).models), 'what it used');
+    assert.equal((await get('recovery')).recovery, null);
+
+    // A subagent's transcript is beside its parent's, there. Codex names its own by themselves alone.
+    const codex = await farAgent(house, 'codex');
+    for (const parent of [uid, codex.uid]) {
+      await say(hub, parent, 'SPAWN 1 200');
+      const child = await until(async () => (await http(hub, 'GET', `/api/sessions/${parent}/subagents`)).json().nodes?.[0], 15_000, 'its subagent');
+      const r = await http(hub, 'GET', `/api/sessions/${child.ref}/feed`);
+      assert.ok(r.status === 200 && r.json().entries.length, `${child.ref}: ${r.body.slice(0, 300)}`);
+    }
+  } finally {
+    await house.close();
+  }
+});
+
+test('the shell beside a session there: opened, typed in, read, and there after the agent ends', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farProject } = house;
+    const { uid } = await farAgent(house);
+    const at = `/api/sessions/${uid}/terminal`;
+    assert.equal((await http(hub, 'GET', at)).json().terminal, null);
+    const opened = await http(hub, 'POST', at, { body: { command: 'echo in-$((40+2))-$PWD' } });
+    assert.equal(opened.status, 200, opened.body);
+    const id: string = opened.json().terminal.id;
+    assert.match(id, /^@1\d{9}$/, 'a number of the hub’s');
+    await until(async () => (await http(hub, 'GET', `${at}/text`)).json().last?.output?.includes(`in-42-${farProject}`), 10_000, 'what it printed, there');
+    const t = terminal(hub, id);
+    await until(() => t.out().includes('in-42'), 10_000, 'its screen');
+    t.type('echo typed-$((1+1))\r');
+    await until(() => t.out().includes('typed-2'), 10_000, 'what was typed');
+    await until(async () => (await windowOf(hub, uid))?.terminal?.id === id, 10_000, 'in the state, under the same number');
+    assert.equal((await started(hub)).length, 0, 'nothing of it runs on the hub');
+
+    // It outlives its agent, as here, and is closed from here.
+    house.far.tmux('kill-window', '-t', (await windowOf(far, uid)).id);
+    await until(async () => (await state(hub)).history.some((h: any) => h.ref === uid), 10_000, 'in History');
+    const again = (await http(hub, 'GET', at)).json().terminal;
+    const t2 = terminal(hub, again.id);
+    await until(() => t2.out().includes('typed-2'), 10_000, 'opened after its agent ended');
+    assert.equal((await http(hub, 'DELETE', at)).status, 200);
+    await until(() => t2.closed() !== null, 10_000, 'closed for who was looking');
+    assert.equal((await http(hub, 'GET', at)).json().terminal, null);
+    assert.ok(!far.tmux('list-sessions', '-F', '#{session_name}').includes(uid), 'gone from its machine');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a side chat about a session there reads that machine’s repository', async () => {
+  const asked: any[] = [];
+  const provider = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d));
+    req.on('end', () => {
+      const m = JSON.parse(body || '{}');
+      asked.push(m);
+      const first = asked.length === 1;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: first ? { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"only-there.txt"}' } }] } : { role: 'assistant', content: '{"content":"It says so.","followups":[]}' } }] }));
+    });
+  });
+  await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+  const house = await startHouse();
+  try {
+    const { hub, farProject } = house;
+    writeFileSync(join(farProject, 'only-there.txt'), 'the far file\n');
+    const { uid } = await farAgent(house);
+    const sub = await http(hub, 'POST', '/api/subscriptions', { body: { name: 'Stand-in', baseUrl: `http://127.0.0.1:${(provider.address() as AddressInfo).port}`, model: 'm', apiKey: 'k' } });
+    assert.equal(sub.status, 200, sub.body);
+    const r = await http(hub, 'POST', `/api/sessions/${uid}/chat`, { body: { text: 'what is in it?' } });
+    assert.equal(r.status, 200, r.body);
+    assert.equal(r.json().message.text, 'It says so.');
+    assert.ok(JSON.stringify(asked[0].messages).includes('only-there.txt'), 'told of the change there');
+    assert.ok(asked[1].messages.some((m: any) => m.role === 'tool' && m.content.includes('the far file')), 'read there');
+    assert.equal((await http(hub, 'GET', `/api/sessions/${uid}/chat`)).json().messages.length, 2);
+    assert.equal((await http(hub, 'DELETE', `/api/sessions/${uid}/chat`)).status, 200);
+    assert.equal((await http(hub, 'GET', `/api/sessions/${uid}/chat`)).json().messages.length, 0);
+  } finally {
+    await house.close();
+    provider.close();
+  }
+});
+
+test('a session there waits out its provider’s limit, and is seen and steered from the hub', async () => {
+  const house = await startHouse({ config: { recovery: { auto: true, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 } } });
+  try {
+    const { hub } = house;
+    const { uid } = await farAgent(house);
+    await say(hub, uid, 'RATELIMIT 60');
+    const rec = await until(async () => (await windowOf(hub, uid))?.recovery, 15_000, 'recovery in the state');
+    assert.deepEqual([rec.reason, rec.state], ['rate_limit', 'scheduled']);
+    const paused = await http(hub, 'POST', `/api/sessions/${uid}/recovery`, { body: { action: 'pause' } });
+    assert.equal(paused.status, 200, paused.body);
+    await until(async () => (await windowOf(hub, uid))?.recovery?.nextAttemptAt === null, 10_000, 'paused');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/recovery`, { body: { auto: false } })).json().auto, false);
+  } finally {
+    await house.close();
+  }
+});

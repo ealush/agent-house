@@ -16,15 +16,19 @@ test('what can be asked of a session elsewhere is the list, and the rest is refu
   assert.equal(op('GET', 'feed/stream'), 'feed.stream');
   assert.equal(op('POST', 'queue/q1/send-now'), 'queue.send-now');
   for (const [m, r] of [['POST', 'pin'], ['PUT', 'space'], ['PUT', 'draft'], ['POST', 'send'], ['DELETE', '']]) assert.equal(op(m, r), 'hub', r);
-  for (const [m, r] of [['POST', 'fork'], ['POST', 'branches'], ['GET', 'answer'], ['GET', 'feed/../../env'], ['POST', 'exec'], ['GET', '']]) assert.equal(op(m, r), 'unsupported', `${m} ${r}`);
+  for (const [m, r, name] of [['POST', 'branches', 'branches.switch']] as const) assert.equal(op(m, r), name);
+  for (const [m, r] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'answer'], ['GET', 'feed/../../env'], ['POST', 'exec'], ['GET', '']]) assert.equal(op(m, r), 'unsupported', `${m} ${r}`);
   assert.deepEqual(windowRoute('DELETE', ''), { method: 'POST', rest: 'terminate' });
 });
 
 test('a name becomes the host’s own route for that session, and nothing else', () => {
   for (const o of OPERATIONS) {
-    const parts = o.name.startsWith('queue.') ? ['q-1'] : [];
-    const r = routeOf(o.name, { uid: 'abcd1234', parts, query: '' })!;
-    assert.ok(r && r.method === o.method && r.path.includes('/abcd1234'), o.name);
+    const parts = o.name.startsWith('queue.') ? ['q-1'] : o.name === 'snapshots.restore' ? ['3'] : o.name.startsWith('operation') ? ['lk-0123abcd'] : [];
+    const r = routeOf(o.name, { uid: 'abcd1234', parts, query: '' }, o.child ? 'claude:conv:agent' : null)!;
+    // A subagent by its own name there, a handover by its link: each looked up as that session's first.
+    const about = o.child ? '/claude:conv:agent/' : o.name.startsWith('operation') ? '/lk-0123abcd' : '/abcd1234';
+    assert.ok(r && r.method === o.method && r.path.includes(about), `${o.name}: ${r?.path}`);
+    assert.ok(!o.child || routeOf(o.name, { uid: 'abcd1234', parts, query: '' }) === null, `${o.name}: only with its subagent`);
   }
   assert.deepEqual(routeOf('queue.clear', { uid: 'u', parts: [''], query: '' }), { method: 'DELETE', path: '/api/sessions/u/queue' });
   assert.equal(routeOf('../../env', { uid: 'u', parts: [], query: '' }), null);

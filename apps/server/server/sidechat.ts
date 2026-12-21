@@ -38,7 +38,11 @@ export type ChatContext = {
   diff: string;
   /** Session cwd: when set and inside a repo, the model gets read-only repo tools. */
   dir?: string | null;
+  /** Those tools for a repository on another host; null when it's in none. In place of `dir`. */
+  tools?: RepoTools | null;
 };
+/** One read-only question about the session's repository, answered as text. */
+export type RepoTools = (name: string, args: unknown) => Promise<string>;
 
 /**
  * Premade next step under an answer: `session` sends its text to the live
@@ -910,13 +914,14 @@ export class SideChatStore {
     if (subscriptionId) await this.pick(uid, subscriptionId);
     const prior = (await this.history(uid)).slice(-HISTORY_LIMIT);
     // Repo tools when the session lives in a checkout; otherwise the legacy one-shot.
-    const env = await repoToolEnv(ctx.dir, ctx.pr, ctx.branch);
+    const here = ctx.tools === undefined ? await repoToolEnv(ctx.dir, ctx.pr, ctx.branch) : null;
+    const env: RepoTools | null = here ? (name, args) => runRepoTool(here, name, args) : (ctx.tools ?? null);
     const messages: Record<string, unknown>[] = [
       { role: 'system', content: `${systemPrompt(!!env)}\n\n${contextBlock(ctx, !!env)}` },
       ...prior.map((m) => ({ role: m.role, content: m.text })),
       { role: 'user', content: text },
     ];
-    const content = await this.converse(sub, messages, env ? REPO_TOOLS : null, (name, args) => runRepoTool(env!, name, args));
+    const content = await this.converse(sub, messages, env ? REPO_TOOLS : null, (name, args) => env!(name, args));
     // Follow-ups and tool chatter are ephemeral UI; history keeps the answer text only.
     const { content: answer, followups } = parseStructured(content);
     const at = Math.floor(Date.now() / 1000);
