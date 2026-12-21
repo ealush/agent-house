@@ -11,6 +11,9 @@ import { type Registry, type SessionRecord } from '../registry.ts';
 import type { HistoryItem, WindowView } from '../sessions.ts';
 import type { ControlAction } from '../supervision.ts';
 import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts';
+import { wrapMessage, type MessageFrom } from '../envelope.ts';
+import { supervisionOf, type HouseRole } from '../supervision.ts';
+import { vouched } from './asks.ts';
 import { aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
 import { joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
@@ -34,6 +37,8 @@ export type ElsewhereDeps = {
   /** Whether that subagent's transcript is on this machine. */
   subagentHere: (ref: string) => Promise<boolean>;
   draftOf: (uid: string) => { text: string; at: number } | null;
+  /** A Chief of Staff runs there now: what wakes it is set up. */
+  chiefUp: (uid: string, space: string | null) => void;
   /** Something here changed: the clients are told. */
   changed: () => void;
 };
@@ -119,6 +124,7 @@ export class Elsewhere {
     if (host.revokedAt || !current()) return;
     this.known.set(hostId, { ...mine, aliases });
     for (const w of windows as unknown as WindowView[]) {
+      const before = this.d.registry.get(w.uid)?.lifecycle;
       this.d.registry.elsewhere(hostId, w.uid, {
         host: host.name,
         harness: w.agent ?? this.d.registry.get(w.uid)?.harness ?? 'shell',
@@ -134,6 +140,8 @@ export class Elsewhere {
         // Not one this ah asked for: shown, and given nothing it could ask for here (asks.ts).
         ...(this.d.registry.get(w.uid) ? {} : { meta: { 'ah.stranger': true } }),
       });
+      const sup = supervisionOf(this.d.registry.get(w.uid)?.meta);
+      if (sup?.role === 'chief' && before !== 'live') this.d.chiefUp(w.uid, sup.space ?? this.d.spaceOf(w.uid));
     }
     this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
     await this.keep(hostId, mine);
@@ -179,6 +187,13 @@ export class Elsewhere {
   async settled(): Promise<void> {
     for (const [id, k] of this.kept) if (k.later || !k.which) void this.write(id).catch(() => {});
     await Promise.allSettled(this.writing.values());
+  }
+
+  /** What its host is told a session is: its role, whom it reports to, its Space. */
+  private house(uid: string): HouseRole | null {
+    const s = supervisionOf(this.d.registry.get(uid)?.meta);
+    const space = s?.space ?? this.d.spaceOf(uid);
+    return s?.role || s?.managedBy || space ? { ...(s?.role ? { role: s.role } : {}), ...(s?.managedBy ? { managedBy: s.managedBy } : {}), ...(space ? { space } : {}) } : null;
   }
 
   private hostView(hostId: string | undefined) {
@@ -256,6 +271,7 @@ export class Elsewhere {
       async () => {
         const host = this.ready(o.hostId);
         const meta = o.meta(uid);
+        if (supervisionOf(meta)?.role === 'chief' && this.d.links.protocol(o.hostId) < 2) throw new NotAsked(501, `${host.name} runs an older ah, where a Chief of Staff can't work: update it`, 'unsupported_on_host');
         const label = typeof o.body.label === 'string' && o.body.label.trim();
         this.asking.add(uid);
         let reply: Reply;
@@ -267,7 +283,7 @@ export class Elsewhere {
           });
           // Again: it may have been drained or let go while that was written.
           this.ready(o.hostId);
-          reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body }, START_MS);
+          reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body, house: this.house(uid) }, START_MS);
         } catch (err) {
           if (err instanceof HostError && err.code === 'host_lost') throw this.unknown(o.hostId, `${host.name} stopped answering while starting this. ah will find out whether it did when it's back, and won't start it again.`);
           this.d.registry.remove(uid);
@@ -449,7 +465,7 @@ export class Elsewhere {
     const actor = this.actor(req);
     const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
-    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode };
+    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, house: this.house(rec.id) };
     this.reachable(rec);
     if (op.stream) {
       // Signed out, what it's reading stops, as it does for a session here: while it's being opened too.
@@ -482,20 +498,20 @@ export class Elsewhere {
     if (!this.d.links.online(host.id)) throw new HostError(503, `${host.name} is unavailable. Nothing was sent.`, 'host_unavailable');
   }
 
-  /** A session asking has to be one ah knows, on this machine: elsewhere it can't prove it is (HSE-4). */
+  /** A session asking has to be one ah knows: on this machine, or vouched for by the host it runs on (asks.ts). */
   private actor(req: IncomingMessage): string | null {
     if (req.headers['x-ah-session'] === undefined) return null;
     const uid = actorUid(req);
     const rec = uid ? this.d.registry.get(uid) : undefined;
-    if (!rec || !this.d.registry.isLocal(rec)) throw new HttpError(403, 'unknown session', 'invalid_session_token');
+    if (!rec || !(this.d.registry.isLocal(rec) || vouched.has(req))) throw new HttpError(403, 'unknown session', 'invalid_session_token');
     return uid;
   }
 
-  /** A message for one (Core.send): already decided, signed and remembered here. */
-  async say(uid: string, m: { text: string; enter: boolean; id?: string } & Decided): Promise<Record<string, unknown>> {
+  /** A message for one (Core.send): already decided and remembered here. Its host writes on it who it's from. */
+  async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string } & Decided): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
-    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, text: m.text, enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
+    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, actor: m.actor, mode: m.mode }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }

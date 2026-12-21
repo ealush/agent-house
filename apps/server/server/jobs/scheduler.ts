@@ -122,6 +122,9 @@ export type SchedulerDeps = {
 };
 
 const now = () => Math.floor(Date.now() / 1000);
+
+/** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
+export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
 const id = (prefix: string) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
 const parse = <T>(s: string | null | undefined, d: T): T => {
   try {
@@ -557,7 +560,7 @@ export class Scheduler {
       if (!uid) throw new JobError(404, 'unknown_target', `no session ${target}`);
       const before = await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null);
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), dispatchingAt: now(), mark: before?.size ?? 0, text: needle(text) }) });
-      const jobActor = job.createdBy.startsWith('session:') ? job.createdBy.slice('session:'.length) : null;
+      const jobActor = jobSession(job.createdBy);
       // Who it's about, when the run can still say (a retry may not carry its trigger): without
       // it the message still goes, as the host's plain text.
       const about = action.about && (job.createdBy.startsWith('system:') || jobActor === uid) ? await this.fill(action.about, run).then((ref) => this.deps.resolveTarget(ref)).catch(() => null) : null;

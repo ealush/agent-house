@@ -2,9 +2,9 @@
 // joined it, each the real server with its own home, project folder, database, runtime state and
 // tmux server. They share nothing but the connection, which goes through a relay the test can
 // cut or freeze: a cut is a network that's gone, frozen is a laptop that's asleep.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { connect, createServer, type Socket } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
@@ -15,12 +15,47 @@ import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const run = promisify(execFile);
 
-export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; mend: () => void; close: () => Promise<void> };
+export type Relay = { port: number; to: (port: number) => void; cut: () => void; freeze: () => void; /** What the host says is held back; what it's asked still arrives. */ mute: () => void; /** How many asks the host has made that mute held back (a busy host makes one later than it's told to). */ held: () => number; /** The other way round: the hub hears the host, and its answers don't come. */ deafen: () => void; mend: () => void; close: () => Promise<void> };
+
+/**
+ * The text frames a WebSocket client sends, from the first byte of its connection (the upgrade
+ * request, then frames). A client masks them with a key it sends alongside, so the relay can read them.
+ */
+function hostFrames(): (chunk: Buffer) => string[] {
+  let buf = Buffer.alloc(0);
+  let upgraded = false;
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    if (!upgraded) {
+      const end = buf.indexOf('\r\n\r\n');
+      if (end < 0) return [];
+      upgraded = true;
+      buf = buf.subarray(end + 4);
+    }
+    const texts: string[] = [];
+    for (;;) {
+      if (buf.length < 2) break;
+      let len = buf[1] & 0x7f;
+      let at = 2;
+      if (len === 126) (len = buf.length >= 4 ? buf.readUInt16BE(2) : -1), (at = 4);
+      else if (len === 127) (len = buf.length >= 10 ? Number(buf.readBigUInt64BE(2)) : -1), (at = 10);
+      const masked = (buf[1] & 0x80) !== 0;
+      if (len < 0 || buf.length < at + (masked ? 4 : 0) + len) break;
+      const key = masked ? buf.subarray(at, at + 4) : null;
+      const body = Buffer.from(buf.subarray(at + (masked ? 4 : 0), at + (masked ? 4 : 0) + len));
+      if (key) for (let i = 0; i < body.length; i++) body[i] ^= key[i & 3];
+      if ((buf[0] & 0x0f) === 1) texts.push(body.toString());
+      buf = buf.subarray(at + (masked ? 4 : 0) + len);
+    }
+    return texts;
+  };
+}
 
 /** A fixed address for a hub whose port changes as it restarts. */
 export async function relay(target: number): Promise<Relay> {
-  let state: 'open' | 'cut' | 'frozen' | 'muted' = 'open';
+  let state: 'open' | 'cut' | 'frozen' | 'muted' | 'deaf' = 'open';
   const pairs = new Set<[Socket, Socket]>();
+  let held = 0;
   const server = createServer((a) => {
     if (state === 'cut') return void a.destroy();
     const b = connect(target, '127.0.0.1');
@@ -29,10 +64,17 @@ export async function relay(target: number): Promise<Relay> {
     for (const [from, to] of [[a, b], [b, a]] as const) {
       from.on('error', () => {});
       from.on('close', () => (pairs.delete(pair), to.destroy()));
-      from.pipe(to);
     }
+    b.pipe(a);
+    // What the host says is read as it says it, so what mute holds back can be told apart.
+    const frames = hostFrames();
+    a.on('data', (chunk: Buffer) => {
+      const asks = frames(chunk).filter((text) => /^\{"t":"ask"/.test(text)).length;
+      if (state === 'muted') return void (held += asks);
+      b.write(chunk);
+    });
+    a.on('end', () => b.end());
     if (state === 'frozen') for (const s of pair) s.pause();
-    if (state === 'muted') a.pause();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
@@ -48,11 +90,16 @@ export async function relay(target: number): Promise<Relay> {
     },
     mute: () => {
       state = 'muted';
-      for (const [a] of pairs) a.pause();
+      held = 0;
+    },
+    held: () => held,
+    deafen: () => {
+      state = 'deaf';
+      for (const [, b] of pairs) b.pause();
     },
     mend: () => {
       // What was held while frozen is dropped with its connection, as a network does.
-      if (state === 'frozen' || state === 'muted') for (const [a, b] of pairs) (a.destroy(), b.destroy());
+      if (state !== 'open' && state !== 'cut') for (const [a, b] of pairs) (a.destroy(), b.destroy());
       state = 'open';
     },
     close: () =>
@@ -160,4 +207,46 @@ export function terminal(ah: Ah, id: string) {
   ws.on('close', (c) => (code = c));
   const send = (m: unknown) => ws.send(JSON.stringify(m));
   return { ws, out: () => out, closed: () => code, type: (d: string) => send({ t: 'i', d }), resize: (c: number, r: number) => send({ t: 'r', c, r }) };
+}
+
+/**
+ * The secret ah gave a session, as its own processes have it. macOS hides its own shells'
+ * environment (System Integrity Protection), so there it's read from what the shell started.
+ */
+export const sessionToken = (pid: string) => {
+  const tokenIn = (env: string[]) => env.find((v) => v.startsWith('AH_SESSION_TOKEN='))?.split('=')[1].trim();
+  if (existsSync('/proc')) return tokenIn(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0'))!;
+  const procs = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/));
+  const tree = [pid];
+  for (const at of tree) tree.push(...procs.filter(([, parent]) => parent === at).map(([p]) => p));
+  for (const p of tree) {
+    const token = tokenIn(execFileSync('ps', ['eww', '-o', 'command=', '-p', p], { encoding: 'utf8' }).split(' '));
+    if (token) return token;
+  }
+  throw new Error(`no session token under process ${pid}`);
+};
+
+/** What a session proves it is with: read from its own process, on the machine it runs on. */
+export async function identityOf(ah: Ah, uid: string): Promise<Record<string, string>> {
+  const w = (await state(ah)).windows.find((x: any) => x.uid === uid);
+  return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim()) };
+}
+
+/** `ah` as the session `uid` runs it on its own machine: its environment, its own machine's ah and nothing of the hub's. */
+export async function ahAs(ah: Ah, uid: string, args: string[], input?: string) {
+  const id = await identityOf(ah, uid);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(ah.dir, 'home'), XDG_CONFIG_HOME: join(ah.dir, 'config'), XDG_STATE_HOME: join(ah.dir, 'state') };
+  for (const k of Object.keys(env)) if (/^(AH_|TMUX)/.test(k)) delete env[k];
+  Object.assign(env, { AH_PORT: String(ah.port), AH_SESSION_UID: uid, AH_SESSION_TOKEN: id['x-ah-session-token'], AH_ROLE: 'chief' });
+  const p = run(process.execPath, [CLI, ...args], { env, timeout: 30_000 });
+  if (input !== undefined) p.child.stdin!.end(input);
+  return p.then((r) => ({ ok: true, out: r.stdout, err: r.stderr }), (e) => ({ ok: false, out: String(e.stdout), err: String(e.stderr) }));
+}
+
+/** An MCP tool as the session `uid` calls it. */
+export async function tool(ah: Ah, uid: string, name: string, args: Record<string, unknown>) {
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } };
+  const r = await ahAs(ah, uid, ['mcp'], `${JSON.stringify(call)}\n`);
+  const result = JSON.parse(r.out.split('\n').find((l) => l.includes('"id":1'))!).result;
+  return { error: result.isError === true, text: result.content[0].text as string };
 }

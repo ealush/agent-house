@@ -60,6 +60,8 @@ import {
   spaceOwners,
   supervisionGraph,
   supervisionOf,
+  houseRole,
+  toldRole,
   type ControlAction,
   type Supervision,
 } from './supervision.ts';
@@ -188,7 +190,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate' }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate' }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -392,6 +394,12 @@ export class Core {
       ahBinPath: AH_BIN_PATH,
       allowTools: true,
     };
+  }
+
+  /** On a joined host: the Space its hub put a session in. The Space's files are on the hub, so it's read through `ah`. */
+  housePointer(meta: Record<string, unknown> | undefined): string | null {
+    const space = houseRole(meta?.['ah.house'])?.space;
+    return space ? `# Agent House Space: ${space}\n\nThis session is in the Space "${space}", kept on another machine (this House's hub). Read its preferences, shared memory and artifacts with the \`space_context\` tool or \`ah space context ${space}\` before you start; its files aren't on this machine.` : null;
   }
 
   /** Combines Space context pointer with role-scoped playbook (Chief vs worker) for prompt injection. */
@@ -860,6 +868,8 @@ export class Core {
         meta = { ...meta, 'ah.supervision': sup };
       }
     }
+    const told = toldRole(meta);
+    const space = explicitSpace || houseRole(meta?.['ah.house'])?.space;
     const listenPort = this.portFn?.() ?? this.config.port;
     const env = {
       ...baseEnv,
@@ -867,9 +877,9 @@ export class Core {
       AH_PORT: String(listenPort),
       AH_SESSION_UID: uid,
       AH_SESSION_TOKEN: sessionToken,
-      ...(explicitSpace ? { AH_SPACE: explicitSpace } : {}),
-      ...(sup?.role ? { AH_ROLE: sup.role } : {}),
-      ...(sup?.managedBy ? { AH_MANAGED_BY: sup.managedBy } : {}),
+      ...(space ? { AH_SPACE: space } : {}),
+      ...(told?.role ? { AH_ROLE: told.role } : {}),
+      ...(told?.managedBy ? { AH_MANAGED_BY: told.managedBy } : {}),
     };
     // tmux has the window before ah knows which it is: until then it's kept out by its uid.
     this.launching.add(uid);
@@ -1079,8 +1089,8 @@ export class Core {
     const prevSel = rec ? resumeSelection((rec.meta ?? {}) as Record<string, unknown>) : {};
     const resumeSup = rec ? supervisionOf(rec.meta as Record<string, unknown>) : null;
     const resumePointer = this.composeLaunchPointer({
-      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
-      supervision: resumeSup,
+      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer(rec?.meta),
+      supervision: toldRole(rec?.meta),
       spaceName: spaceLookup,
       hasMcp: !!preset.mcp,
     });
@@ -1127,6 +1137,7 @@ export class Core {
           // has an id, it must still never take them back.
           ...(letGo || hadKnown.length ? { 'ah.knownTranscripts': [...new Set([...hadKnown, ...(letGo ? [letGo] : [])])] } : {}),
           ...(resumeSup ? { 'ah.supervision': resumeSup } : {}),
+          ...(rec?.meta['ah.house'] ? { 'ah.house': rec.meta['ah.house'] } : {}),
           ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
           ...(acquired?.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
         },
@@ -1378,7 +1389,7 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub, which already said who it's from. */ signed?: boolean } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null } = {}): Promise<SendResult> {
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
@@ -1421,7 +1432,7 @@ export class Core {
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
     const toAgent = !!shown?.agent || this.launchedAgent(target.uid);
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
-    const from = toAgent && enter && !o.signed ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
+    const from = toAgent && enter && o.said !== undefined ? o.said : toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state) : null;
     if (o.remember !== false && !from) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
     if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
@@ -1683,9 +1694,9 @@ export class Core {
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
   private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender }): Promise<SendResult> {
-    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.current()) : null;
-    // No `ah` commands for reading or answering the sender: from there they don't reach it (HSE-4).
-    const out = await this.sayElsewhere!(rec.id, { text: from ? wrapMessage(from, text) : text, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode });
+    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published()) : null;
+    // Signed there: only its own host can tell a message ah wrapped from words that look like one.
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode });
     if (o.remember !== false && !from) this.remember(text);
     return out;
   }
@@ -1790,12 +1801,13 @@ export class Core {
    * wakes and a later resume follow it, and shown on this pass's windows.
    */
   private claimForChiefs(windows: WindowView[], placeDir: (chosen: string | null | undefined, cwd: string) => string | null) {
+    const there = this.views.elsewhere?.().windows ?? [];
     const owners = spaceOwners(
-      windows.filter((w) => w.supervision?.role === 'chief').map((w) => ({ uid: w.uid, space: w.supervision?.space ?? w.space ?? null, createdAt: w.createdAt })),
+      [...windows, ...there].filter((w) => w.supervision?.role === 'chief').map((w) => ({ uid: w.uid, space: w.supervision?.space ?? w.space ?? null, createdAt: w.createdAt })),
     );
     if (!owners.size) return;
     const sessions = [
-      ...[...windows, ...(this.views.elsewhere?.().windows ?? [])].filter((w) => w.agent).map((w) => ({ uid: w.uid, space: w.space ?? null })),
+      ...[...windows, ...there].filter((w) => w.agent).map((w) => ({ uid: w.uid, space: w.space ?? null })),
       ...this.registry
         .everywhere()
         .filter((r) => r.lifecycle === 'ended' && r.harness !== 'shell')
@@ -1818,7 +1830,7 @@ export class Core {
   /** The Chief a session starting in `space` belongs to (claimForChiefs), from the last pass's windows. */
   chiefOwning(space: string | null): string | null {
     if (!space) return null;
-    const chiefs = (this.state?.windows ?? []).filter((w) => w.supervision?.role === 'chief');
+    const chiefs = [...(this.state?.windows ?? []), ...(this.views.elsewhere?.().windows ?? [])].filter((w) => w.supervision?.role === 'chief');
     return spaceOwners(chiefs.map((w) => ({ uid: w.uid, space: w.supervision?.space ?? w.space ?? null, createdAt: w.createdAt }))).get(space) ?? null;
   }
 
@@ -1864,6 +1876,25 @@ export class Core {
     }
   }
 
+  /** Whether a request that says it's from a session here proves it: a session ah started, with its own secret. */
+  proves(actor: string, token: string | null): boolean {
+    const rec = this.registry.get(actor);
+    if (!rec || !this.registry.isLocal(rec) || typeof rec.meta['ah.sessionToken'] !== 'string' || !token) return false;
+    this.verifyActorToken(actor, token);
+    return true;
+  }
+
+  /**
+   * A shell is a command line. A session starts and uses them on its own machine only: one that
+   * took over a machine of the House must not reach the others through it, nor the hub's reach them.
+   */
+  assertShellAt(actorUid: string, hostId: string | null): void {
+    const here = this.registry.hostId ?? null;
+    const rec = this.registry.get(actorUid);
+    const from = !rec || this.registry.isLocal(rec) ? here : (rec.hostId ?? null);
+    if (from !== (hostId ?? here)) throw new CoreError(403, "a session can't use a shell on another machine", 'unsupported_on_host');
+  }
+
   /**
    * Enforces strict unidirectional control (`CoS > session`) and self-control guardrails
    * when `actorUid` is set. Returns `'upward_communicate'` when a child sends upward.
@@ -1875,6 +1906,9 @@ export class Core {
       if (action !== 'send') throw new CoreError(403, `session ${actorUid} may only message ${targetUid}`, 'upward_control_denied');
       return 'upward_communicate';
     }
+    // Its terminal is a command line too, whatever runs in it.
+    const target = actorUid && !hub ? this.registry.get(targetUid) : undefined;
+    if (target && (target.harness === 'shell' || action === 'terminal')) this.assertShellAt(actorUid!, target.hostId ?? null);
     const verdict = checkSessionControl({
       actorUid,
       targetUid,
@@ -1934,7 +1968,6 @@ export class Core {
     if (!check.ok) throw new CoreError(check.status, check.message, check.code);
     const current = supervisionOf(rec.meta as Record<string, unknown>);
     const next = mergeSupervision(current, patch, uid, graph);
-    if (next?.role === 'chief' && !this.registry.isLocal(rec)) throw new CoreError(501, "a Chief of Staff can't run on another host yet", 'unsupported_on_host');
     this.registry.setMeta(uid, 'ah.supervision', next ?? undefined);
     if (next?.role === 'chief' && (current?.role !== 'chief' || current?.space !== next.space)) {
       void Promise.resolve(this.onChiefActive?.({ uid, space: next.space ?? this.spaceOf(uid) })).catch(() => {});
@@ -2531,10 +2564,9 @@ export class Core {
     const preparedSpace = relaunchSpaceLookup && this.prepareSpaceContext
       ? await this.prepareSpaceContext(relaunchSpaceLookup, relaunchDir, { explicit: true }).catch(() => null)
       : null;
-    const relaunchSup = rec ? supervisionOf(rec.meta as Record<string, unknown>) : null;
     const relaunchPointer = this.composeLaunchPointer({
-      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
-      supervision: relaunchSup,
+      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer(rec?.meta),
+      supervision: toldRole(rec?.meta),
       spaceName: relaunchSpaceLookup,
       hasMcp: !!preset.mcp,
     });
@@ -2733,8 +2765,8 @@ export class Core {
    */
   async forwardPrompt(uid: string, opts: { title?: string; note?: string; actorUid?: string | null } = {}) {
     this.assertControl(opts.actorUid, uid, 'forward');
-    const state = await this.tick();
-    const w = state.windows.find((x) => x.uid === uid);
+    await this.tick();
+    const w = await this.windowAnywhere(uid);
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     const sessionTitle = w.title || w.name;
     const title = opts.title?.trim() || `${sessionTitle} needs you`;

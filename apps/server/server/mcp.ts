@@ -217,8 +217,8 @@ const ALL_TOOLS: readonly McpToolDef[] = [
       properties: {
         preset: { type: 'string', description: 'Harness preset id (e.g. claude, codex, gemini, grok, shell).' },
         name: { type: 'string', description: 'Session label/title.' },
-        cwd: { type: 'string', description: 'Working folder (defaults to Space path). With host, a folder on that host (required).' },
-        host: { type: 'string', description: 'Another host of this House to run it on, by name (`ah hosts`). Never moved: unavailable is an error.' },
+        cwd: { type: 'string', description: 'Working folder (defaults to the Space path, or to your own folder on another host than the Space). With another host, a folder there (required).' },
+        host: { type: 'string', description: 'The machine of this House to run it on, by name (`ah hosts`); yours by default. Never moved: unavailable is an error.' },
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         role: { type: 'string', enum: ['worker', 'reviewer'], description: 'Supervision role (default: worker).' },
         mode: { type: 'string', description: 'Permission mode (e.g. default, edits, auto, plan).' },
@@ -451,6 +451,13 @@ async function resolveWindowId(api: McpApi, target: string): Promise<{ windowId:
   return { windowId: found.id, uid: String(found.uid ?? target), window: found };
 }
 
+/** This session's folder when it runs on a host other than the one that answers; null on that one. */
+async function hostOfSelf(ctx: McpContext): Promise<{ cwd: string } | null> {
+  if (!ctx.sessionUid) return null;
+  const me = (await resolveWindowId(ctx.api, ctx.sessionUid))?.window;
+  return me?.host && typeof me.cwd === 'string' ? { cwd: me.cwd } : null;
+}
+
 async function resolveSpaceInfo(api: McpApi, spaceName: string): Promise<Record<string, unknown> | null> {
   const res = await api.request('GET', '/api/spaces');
   if (res.status >= 400) return null;
@@ -670,8 +677,11 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         const { hosts } = res.data as { hosts: Array<{ id: string; name: string; kind: string; roots: string[] }> };
         const h = hosts.find((x) => x.id === host || x.name.toLowerCase() === host.toLowerCase());
         if (!h) return errText(`no host called ${host} (${hosts.map((x) => x.name).join(', ')})`);
-        if (h.kind !== 'local') hostId = h.id;
-        if (hostId && !cwd) return errText(`cwd is required with host: a folder on ${h.name} (${h.roots.join(', ')})`);
+        hostId = h.id;
+        if (!cwd && (h.kind !== 'local' || (await hostOfSelf(ctx)))) return errText(`cwd is required with host: a folder on ${h.name}${h.roots.length ? ` (${h.roots.join(', ')})` : ''}`);
+      } else if (!cwd) {
+        // On another host than the Space's files, its own folder: where it is, a Space's path means nothing.
+        cwd = (await hostOfSelf(ctx))?.cwd;
       }
       if (!cwd && space) {
         const sp = await resolveSpaceInfo(ctx.api, space);

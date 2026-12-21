@@ -50,6 +50,20 @@ export function supervisionOf(meta: Record<string, unknown> | undefined): Superv
   return Object.keys(out).length ? out : null;
 }
 
+/**
+ * On a joined host: what its hub says a session is (`ah.house`), so its agent is told its role
+ * and whom it reports to. It decides nothing here: who may do what is the hub's.
+ */
+export type HouseRole = Pick<Supervision, 'role' | 'managedBy' | 'space'>;
+
+export function houseRole(v: unknown): HouseRole | null {
+  const s = supervisionOf({ 'ah.supervision': v });
+  return s && (s.role || s.managedBy || s.space) ? { ...(s.role ? { role: s.role } : {}), ...(s.managedBy ? { managedBy: s.managedBy } : {}), ...(s.space ? { space: s.space } : {}) } : null;
+}
+
+/** What a session's agent is told it is. */
+export const toldRole = (meta: Record<string, unknown> | undefined): Supervision | null => houseRole(meta?.['ah.house']) ?? supervisionOf(meta);
+
 /** Builds a SupervisionGraph from any iterable of `{ id, meta }` records. */
 export function supervisionGraph(records: Iterable<{ id: string; meta?: Record<string, unknown> }>): Map<string, Supervision> {
   const g = new Map<string, Supervision>();

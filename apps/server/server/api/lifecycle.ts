@@ -11,7 +11,7 @@ import type { CheckoutsService } from '../checkouts/service.ts';
 import { actorUid, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
 import { buildLaunch, resolvePermissionMode } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
-import { resolveSpawnSupervision } from '../supervision.ts';
+import { houseRole, resolveSpawnSupervision } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import type { Config, Preset } from '../config.ts';
@@ -106,7 +106,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
     const effort = body.effort === undefined ? undefined : str(body.effort, 'effort', 20);
     const extraArgs = body.extraArgs === undefined ? undefined : str(body.extraArgs, 'extraArgs', 2048);
     const actor = actorUid(req);
-    if (actor) refuseForAgent(actor, preset, body);
+    if (actor) refuseForAgent(actor, preset, body, core.registry.hostId);
     const resumingInPlace = !!(body.resume && preset.resume);
     // Automatic isolation & atomic exclusive writer ownership (docs/spec/18-checkouts.md).
     const explicitSpace =
@@ -150,9 +150,11 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
       : assignedSpace
         ? { AH_SPACE: assignedSpace }
         : {};
+    // Asked by the hub: what it says this session is, for its agent to know.
+    const house = decision.getStore() ? houseRole(body.house) : null;
     const launchPointer = core.composeLaunchPointer({
-      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : null,
-      supervision,
+      spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : core.housePointer({ 'ah.house': house }),
+      supervision: house ?? supervision,
       spaceName: spaceLookup,
       hasMcp: !!preset.mcp,
     });
@@ -193,6 +195,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
           ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
           ...(body.trust === true && preset.trust ? { 'ah.launch.trust': true } : {}),
           ...(supervision ? { 'ah.supervision': supervision } : {}),
+          ...(house ? { 'ah.house': house } : {}),
           ...(assignedSpace ? { 'ah.space': assignedSpace } : noSpace ? { 'ah.space': '' } : {}),
           'ah.order': order,
         },
@@ -221,9 +224,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
     const actor = actorUid(req);
     const presetId = str(body.preset, 'preset', 40);
     const requested = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision) ? (body.supervision as Record<string, unknown>) : null;
-    // A Chief works through `ah` on the hub, which a session there can't reach yet (HSE-4).
-    if (requested?.role === 'chief') throw new HttpError(501, "a Chief of Staff can't run on another host yet", 'unsupported_on_host');
-    if (actor) refuseForAgent(actor, config.presets.find((p) => p.id === presetId) ?? null, body);
+    if (actor) refuseForAgent(actor, config.presets.find((p) => p.id === presetId) ?? null, body, hostId);
     const space = typeof body.space === 'string' && body.space.trim() ? spaces.nameNow(spaceName(body.space.trim())) : null;
     if (space && !(await spaces.has(space))) throw new HttpError(404, `no Space called ${space} on this host`, 'space_not_found');
     return elsewhere.start({
@@ -245,7 +246,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
   };
 
   /** What a session may not give one it starts: permissions only you decide. */
-  const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>) => {
+  const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>, hostId: string | null) => {
+    if (body.preset === 'shell' && !decision.getStore()) core.assertShellAt(actor, hostId);
     const mode = typeof body.mode === 'string' ? body.mode : undefined;
     const extraArgs = typeof body.extraArgs === 'string' ? body.extraArgs : undefined;
     const resolvedMode = preset && resolvePermissionMode(preset, mode);
@@ -285,7 +287,13 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, lau
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
-      const hostId = placementOf(body);
+      let hostId = placementOf(body);
+      // A session that names no host means its own machine, wherever this is answered.
+      const by = hostId ? undefined : core.registry.get(actorUid(req) ?? '');
+      if (by && !core.registry.isLocal(by)) {
+        hostId = by.hostId!;
+        body.cwd ??= by.cwd;
+      }
       const requestId = body.requestId === undefined ? null : str(body.requestId, 'requestId', 64);
       if (requestId !== null && !/^[\w-]{8,64}$/.test(requestId)) throw new HttpError(400, 'invalid requestId');
       // From this host's hub: it named the session, and has decided about its Space and supervision.

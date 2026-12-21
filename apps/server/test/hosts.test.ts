@@ -1,7 +1,6 @@
 // Two real hosts, one House (docs/spec/20-one-house.md): see hosts-bed.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -9,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
-import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
+import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, sessionToken, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -23,22 +22,6 @@ const dial = (ah: Ah, headers: Record<string, string>, hello?: unknown) =>
     ws.on('message', (m) => resolve({ welcome: JSON.parse(m.toString()), ws }));
     ws.on('close', (code) => resolve({ code, ws }));
   });
-/**
- * The secret ah gave a session, as its own processes have it. macOS hides its own shells'
- * environment (System Integrity Protection), so there it's read from what the shell started.
- */
-const sessionToken = (pid: string) => {
-  const tokenIn = (env: string[]) => env.find((v) => v.startsWith('AH_SESSION_TOKEN='))?.split('=')[1].trim();
-  if (existsSync('/proc')) return tokenIn(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0'))!;
-  const procs = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/));
-  const tree = [pid];
-  for (const at of tree) tree.push(...procs.filter(([, parent]) => parent === at).map(([p]) => p));
-  for (const p of tree) {
-    const token = tokenIn(execFileSync('ps', ['eww', '-o', 'command=', '-p', p], { encoding: 'utf8' }).split(' '));
-    if (token) return token;
-  }
-  throw new Error(`no session token under process ${pid}`);
-};
 const hello = (protocol = { min: 1, max: 1 }) => ({ t: 'hello', protocol, info: { name: 'x', os: 'linux', version: null, features: {}, agents: [], roots: [] } });
 
 test('one House: a machine joins with a code, comes and goes, and is revoked', async () => {
@@ -253,7 +236,7 @@ test('Run on: a session on the other host is opened, typed in, messaged and ende
     await until(async () => (await windowOf(hub, uid))?.pinned, 5000, 'pinned, which the hub keeps');
 
     // What isn't there yet says so, and never runs here instead.
-    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'snapshots'], ['POST', 'terminal'], ['GET', 'chat'], ['POST', 'forward'], ['GET', 'anything']] as const) {
+    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'snapshots'], ['POST', 'terminal'], ['GET', 'chat'], ['GET', 'anything']] as const) {
       const r = await http(hub, method, `/api/sessions/${uid}/${path}`, { body: method === 'POST' ? {} : undefined });
       assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
     }
@@ -424,7 +407,6 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
       const r = await http(hub, 'POST', `/api/sessions/${worker}/interrupt`, { headers: { 'x-ah-session': uid } });
       assert.deepEqual([r.status, r.json().code], [403, 'invalid_session_token'], uid);
     }
-    assert.equal((await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId }, supervision: { role: 'chief' } } })).json().code, 'unsupported_on_host');
 
     // Revoked: it can't be reached, and nothing claims it was stopped.
     await http(hub, 'DELETE', `/api/hosts/${farId}`);
@@ -523,19 +505,25 @@ test('Run on: what’s decided on the hub can’t be got around, there or here',
     const other = (await launch({ preset: 'claude', label: 'other', worktree: false })).json().uid as string;
     const up = await until(async () => { const w = await windowOf(hub, worker); return w?.harnessId && w; }, 15_000, 'the worker up');
 
-    // The far ah doesn't know who supervises whom: a session there can't make it act.
+    // The far ah doesn't know who supervises whom: what a session there asks is the hub's to answer, as for any.
     const there = (await state(house.far)).windows.find((w: any) => w.uid === worker);
     const pid = house.far.tmux('display-message', '-p', '-t', there.id, '#{pane_pid}').trim();
     const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': sessionToken(pid) };
-    for (const [path, body] of [['/api/auth/signout-all', {}], [`/api/sessions/${other}/send`, { text: 'psst' }], ['/api/windows', { preset: 'claude', cwd: '/tmp', trust: true }]] as const) {
+    for (const [path, body, refused] of [
+      ['/api/auth/signout-all', {}, [501, 'unsupported_on_host']],
+      [`/api/sessions/${other}/terminate`, {}, [403, 'not_managed_by_caller']],
+      ['/api/windows', { preset: 'claude', cwd: '/tmp', trust: true }, [403, 'outside_roots']],
+    ] as const) {
       const r = await http(house.far, 'POST', path, { body, headers: asWorker });
-      assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
+      assert.deepEqual([r.status, r.json().code], refused, path);
     }
     assert.equal((await startedOn(house.far)).length, 2);
-    // Nor can one there be made a Chief, at its start or after.
-    const chief = await http(hub, 'PUT', `/api/sessions/${worker}/supervision`, { body: { role: 'chief' } });
-    assert.deepEqual([chief.status, chief.json().code], [501, 'unsupported_on_host']);
-    assert.notEqual((await windowOf(hub, worker)).supervision?.role, 'chief');
+    // Made a Chief there, it's woken by what happens in its Space; unmade, it isn't.
+    const wakes = async () => (await http(hub, 'GET', '/api/jobs')).json().jobs.filter((j: any) => j.createdBy === `system:chief:${worker}` && ['scheduled', 'waiting'].includes(j.state)).length;
+    assert.equal((await http(hub, 'PUT', `/api/sessions/${worker}/supervision`, { body: { role: 'chief' } })).status, 200);
+    await until(async () => (await wakes()) === 2, 10_000, 'its wakes');
+    assert.equal((await http(hub, 'PUT', `/api/sessions/${worker}/supervision`, { body: { role: 'worker' } })).status, 200);
+    await until(async () => (await wakes()) === 0, 10_000, 'its wakes gone');
     // Nowhere in particular isn't here.
     const before = (await startedOn(hub)).length;
     assert.equal((await launch({ preset: 'shell', cwd: project, placement: { hostId: '' } })).status, 400);

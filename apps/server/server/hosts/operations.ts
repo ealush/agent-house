@@ -53,6 +53,8 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
   ['POST', /^order$/],
   ['PUT', /^space$/],
   ['PUT', /^supervision$/],
+  // To your devices, from here.
+  ['POST', /^forward$/],
   ['GET', /^draft$/],
   ['PUT', /^draft$/],
   ['DELETE', /^$/],
