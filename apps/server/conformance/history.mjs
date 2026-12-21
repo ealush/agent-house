@@ -610,6 +610,38 @@ sc("question dialog: at phone width, Claude's multiple choice is a question, and
   }
 });
 
+// ah sends the next key only once agy's screen shows it took the last (choices.ts agyTook): an agy
+// that draws a step another way would have its answers refused.
+for (const [where, cols, rows] of [['wide', 120, 45], ['at phone width', 49, 37]]) {
+  sc(`question dialog: agy's multiple choice, ${where}, gets every pick and the typed answer`, '', ['gemini'], async (agent) => {
+    const s = await start(agent, ASKS[agent]);
+    try {
+      const w0 = await ready(s.uid);
+      tmux('resize-window', '-t', w0.id, '-x', String(cols), '-y', String(rows));
+      const t = tag(), typed = `Teal ${t}`;
+      await send(s.uid, `Use your ask_question tool to ask me exactly one question that allows several answers (is_multi_select true): "Which of these colors should we paint the fence ${t}?", with the options Red, Green, Blue and Amber. After I answer, reply with one line: CHOSEN, then every answer I gave, separated by commas.`);
+      const w = await until(async () => {
+        const x = await view(s.uid);
+        return x?.status === 'waiting' && x.ask?.kind === 'choice' && x.ask.dialog && x;
+      }, 180_000, 'the question, waiting');
+      const q = w.ask.dialog;
+      check(q.multiSelect, `several answers: ${JSON.stringify(q).slice(0, 300)}`);
+      const picked = ['Red', 'Blue'].map((l) => q.options.findIndex((o) => o.label.startsWith(l)));
+      check(picked.every((i) => i >= 0), `its options: ${JSON.stringify(q.options)}`);
+      const t0 = Date.now();
+      const a = await api('POST', `/api/sessions/${s.uid}/questions`, { current: { question: q.question, answer: { picked, text: typed } } });
+      const took = Date.now() - t0;
+      log({ scenario: 'agy question', where, status: a.status, took, screen: a.status === 200 ? undefined : await screen(s.uid) });
+      check(a.status === 200, `the answer: ${a.status} ${a.text}`);
+      const line = await until(async () => texts(await feed(s.uid), 'assistant').find((x) => /CHOSEN/.test(x)), 180_000, 'its reply');
+      check(line.includes(typed) && /Red/.test(line) && /Blue/.test(line) && !/Green|Amber/.test(line), `what reached agy: ${line}`);
+      return `${line.trim().slice(0, 80)} (typed in ${took} ms)`;
+    } finally {
+      await close(s.uid);
+    }
+  });
+}
+
 sc("question dialog: two of Claude's questions, a typed answer among the picks, all reach Claude through the review", '', ['claude'], async (agent) => {
   const s = await start(agent, { mode: 'default' });
   try {

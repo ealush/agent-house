@@ -3,10 +3,11 @@
 // drink?"). A digit puts the cursor on its row and ticks it (multiple) or answers (single);
 // Enter answers a multiple choice with what's ticked; Write-in's digit opens a line for text,
 // and Enter answers with it; Esc skips the question. Then "ANSWERED fruits=…; drink=…".
-// Every key is logged as one KEY:<json> line in the log file. Drawn to fit the pane, as agy is.
+// Every key is logged as one KEY:<json> line in the log file. With a second argument it is busy
+// that many ms after each key: keys sent meanwhile are read as one, which is none of them. Drawn to fit the pane, as agy is.
 import { appendFileSync } from 'node:fs';
 
-const [log] = process.argv.slice(2);
+const [log, busy] = process.argv.slice(2);
 const QUESTIONS = [
   { question: 'Which fruits?', multi: true, options: ['Apple', 'Pear', 'Plum'] },
   { question: 'Which drink?', multi: false, options: ['Tea', 'Coffee'] },
@@ -44,6 +45,7 @@ process.stdout.on('resize', () => draw(screen()));
 process.stdin.on('data', (buf) => {
   const s = buf.toString();
   if (log) appendFileSync(log, `KEY:${JSON.stringify(s)}\n`);
+  if (busy) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(busy));
   if (q >= QUESTIONS.length) return;
   const { multi, options } = QUESTIONS[q];
   const picked = () => options.filter((_, i) => ticked.has(i));

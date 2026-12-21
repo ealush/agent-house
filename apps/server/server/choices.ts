@@ -700,6 +700,10 @@ const AGY_HEADER = /^Question (\d+)\/(\d+): (.*)$/;
 const AGY_ROW = /^(>|\s)\s(\d{1,2})\.\s(?:\[([ x])\]\s)?(.*?)\s*$/;
 const AGY_FOOTER = /^\s*↑\/↓ Navigate\b/;
 const AGY_WRITE_IN = /^Write-in\.\.\.$/;
+/** The footer while Write-in's line is open for text. */
+const AGY_WRITING = /^\s*enter Submit\b/;
+/** That line, with what's typed so far. */
+const AGY_ANSWER = /^\s*Your answer:/;
 
 /** A question as agy's ask_question call carries it (its conversation: server/feed/adapters/agy.ts). */
 export type AgyAsked = { question: string; multiSelect: boolean; options: string[] };
@@ -813,6 +817,30 @@ export function agyDialogSteps(q: ScreenQuestion, a: Answer): Step[] {
   if (text) steps.push({ keys: [String(q.options.length + 1)] }, { text });
   steps.push({ keys: ['Enter'] });
   return steps;
+}
+
+/**
+ * Whether the screen shows agy took the first `done` of an answer's keys (agyDialogSteps of `q`):
+ * the boxes ticked so far, the line for text open, the text in it. The next key waits for it: agy
+ * can read keys sent while it was busy as one, take none of them, and Enter would then send an
+ * answer nobody picked.
+ */
+export function agyTook(q: ScreenQuestion, steps: Step[], done: number, lines: string[], asked?: AgyAsked[] | null): boolean {
+  const last = steps[done - 1];
+  if (last && 'text' in last) {
+    // In the line for it and under it, never above: the question or a row can hold the same words.
+    // Only its end is looked for: a long text's start, and that line, may have scrolled away.
+    const bare = (s: string) => s.replace(/\s+/g, '');
+    const footer = lines.findLastIndex((l) => AGY_WRITING.test(l));
+    if (footer < 0) return false;
+    const line = lines.findLastIndex((l, i) => i < footer && AGY_ANSWER.test(l));
+    const typed = line < 0 ? lines.slice(0, footer) : [lines[line].replace(AGY_ANSWER, ''), ...lines.slice(line + 1, footer)];
+    return bare(typed.join('')).includes(bare(last.text).slice(-12));
+  }
+  const pressed = steps.slice(0, done).flatMap((s) => ('keys' in s ? s.keys : []));
+  if (pressed.includes(String(q.options.length + 1))) return lines.some((l) => AGY_WRITING.test(l));
+  const now = parseAgyQuestion(lines, asked);
+  return now?.question === q.question && now.options.length === q.options.length && q.options.every((o, i) => !!now.options[i].checked === (!!o.checked !== pressed.includes(String(i + 1))));
 }
 
 /**

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyDialogSteps, parseAgyQuestion, parseQuestionDialog, type AgyAsked } from './choices.ts';
+import { agyDialogSteps, agyTook, parseAgyQuestion, parseQuestionDialog, type AgyAsked } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { isQuestionDialog } from './sessions.ts';
 import { agyAskQuestionStep, agyMetaBlob, agyReplyStep, agyUserStep, writeAgyConversation } from '../test/agy.ts';
@@ -67,6 +67,33 @@ test("Claude's reader doesn't take agy's dialog, nor agy's Claude's", () => {
   assert.equal(parseAgyQuestion(claude), null);
   // agy's trust prompt shares the footer's start, but is no question.
   assert.equal(parseAgyQuestion(['Do you trust the contents of this project?', '> Yes, I trust this folder', '  No, exit', '  ↑/↓ Navigate · enter Confirm']), null);
+});
+
+test('each key of an answer is seen taken: the boxes, the line open for text, the text in it', () => {
+  const q = { question: 'Which pets?', multiSelect: true, options: [{ label: 'Cat', checked: false }, { label: 'Dog', checked: false }], cursor: 1, total: 1, answered: 0 };
+  const steps = agyDialogSteps(q, { picked: [0], text: 'Fish' });
+  const drawn = (cat: string, dog: string) => ['Question 1/1: Which pets?', `> 1. [${cat}] Cat`, `  2. [${dog}] Dog`, '  3. Write-in...', '  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip'];
+  assert.equal(agyTook(q, steps, 1, drawn(' ', ' ')), false, 'not ticked yet');
+  assert.equal(agyTook(q, steps, 1, drawn('x', 'x')), false, 'not as picked');
+  assert.equal(agyTook(q, steps, 1, drawn('x', ' ')), true);
+  assert.equal(agyTook(q, steps, 1, drawn('x', ' ').map((l) => l.replace('pets', 'cars'))), false, 'another question');
+  assert.equal(agyTook(q, steps, 2, drawn('x', ' ')), false, 'no line for text yet');
+  const open = screen('write-in-100x45');
+  assert.equal(agyTook(q, steps, 2, open), true);
+  assert.equal(agyTook(q, steps, 3, open), false, 'no text yet');
+  assert.equal(agyTook(q, steps, 3, open.map((l) => (l.trim() === 'Your answer:' ? '  Your answer: Fish' : l))), true);
+  // Words the screen shows already aren't the text: an option's, the question's, the line's own.
+  for (const text of ['Cat', 'a', 'Which pets?', 'answer', '1']) {
+    const again = agyDialogSteps(q, { picked: [0], text });
+    const typed = (t: string) => open.map((l) => (l.trim() === 'Your answer:' ? `  Your answer: ${t}` : l));
+    assert.equal(agyTook(q, again, 3, open), false, `${text}: not typed yet`);
+    assert.equal(agyTook(q, again, 3, typed(text)), true, `${text}: typed`);
+  }
+  // Wrapped, and in a pane so short that only its last rows show.
+  const long = agyDialogSteps(q, { picked: [0], text: 'A fish that nobody has to walk in the rain' });
+  const wrapped = open.flatMap((l) => (l.trim() === 'Your answer:' ? ['  Your answer: A fish that nobody', '  has to walk in the rain'] : [l]));
+  assert.equal(agyTook(q, long, 3, wrapped), true);
+  assert.equal(agyTook(q, long, 3, wrapped.slice(wrapped.findIndex((l) => l.includes('has to walk')))), true);
 });
 
 test('keys: a single choice is its digit; a multiple one toggles what differs, then Enter', () => {
