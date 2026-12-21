@@ -63,3 +63,81 @@ test('a crashed agent’s window that still looks busy isn’t the agent working
   await engine.tick(w(null, 'idle'));
   assert.deepEqual([restarted, engine.view('claude:c1')?.state], [['u1'], 'resuming']);
 });
+
+test('a limit that’s over while the window only looks busy is still continued; one really at work is left alone', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
+  await ensureMigrated(path);
+  const sent: string[] = [];
+  const limit = JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'Claude AI usage limit reached|1' }] } });
+  const lines: string[] = [];
+  const engine = new RecoveryEngine(getDb(path), {
+    config: () => ({ auto: true, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 10 }) as never,
+    record: () => ({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} }) as never,
+    transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
+    readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+    fresh: async () => true,
+    send: async (_uid, text) => (sent.push(text), { outcome: 'sent' }),
+    resume: async () => {},
+    restartInPlace: async () => true,
+    queueIds: () => [],
+    alert: () => {},
+    changed: () => {},
+  });
+  const w = (status: string) => [{ uid: 'u1', agent: 'claude', status, harnessId: 'c1' } as unknown as WindowView];
+  const state = () => engine.view('claude:c1')?.state;
+  await engine.tick(w('busy'));
+  lines.push(limit);
+  for (let i = 0; i < 3; i++) await engine.tick(w('busy'));
+  assert.deepEqual([sent, state()], [[], 'scheduled'], 'neither given up on nor spoken over');
+  await engine.tick(w('idle'));
+  assert.deepEqual([sent, state()], [['Go on'], 'resuming']);
+  // Again, and this time it goes on by itself: its conversation says so, however busy it looks.
+  lines.push(limit);
+  await engine.tick(w('busy'));
+  assert.equal(state(), 'scheduled');
+  lines.push(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'On with it' }] } }));
+  await engine.tick(w('busy'));
+  assert.notEqual(state(), 'scheduled');
+  assert.equal(sent.length, 1);
+});
+
+test('an attempt that comes due while ah is down gets the same half minute, from when it’s first looked at', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const seconds = () => Math.floor(Date.now() / 1000);
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  for (const settles of [true, false]) {
+    const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
+    await ensureMigrated(path);
+    const sent: string[] = [];
+    const lines: string[] = [];
+    const start = () =>
+      new RecoveryEngine(getDb(path), {
+        config: () => ({ auto: true, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 10 }) as never,
+        record: () => ({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} }) as never,
+        transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
+        readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+        fresh: async () => true,
+        send: async (_uid, text) => (sent.push(text), { outcome: 'sent' }),
+        resume: async () => {},
+        restartInPlace: async () => true,
+        queueIds: () => [],
+        alert: () => {},
+        changed: () => {},
+      });
+    const w = (status: string) => [{ uid: 'u1', agent: 'claude', status, harnessId: 'c1' } as unknown as WindowView];
+    const before = start();
+    await before.tick(w('idle'));
+    lines.push(JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: `Claude AI usage limit reached|${seconds() + 60}` }] } }));
+    await before.tick(w('idle'));
+    assert.equal(before.view('claude:c1')?.state, 'scheduled');
+    later(600);
+    const engine = start();
+    await engine.tick(w('busy'));
+    later(20);
+    await engine.tick(w('busy'));
+    assert.deepEqual([sent, engine.view('claude:c1')?.state], [[], 'scheduled'], 'looked at again');
+    later(settles ? 5 : 11);
+    await engine.tick(w(settles ? 'idle' : 'busy'));
+    assert.deepEqual([sent, engine.view('claude:c1')?.state], settles ? [['Go on'], 'resuming'] : [[], undefined], settles ? 'continued once it’s quiet' : 'half a minute at work is work');
+  }
+});
