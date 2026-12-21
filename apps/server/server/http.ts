@@ -156,6 +156,9 @@ export function pinging(stream: EventStream): () => void {
   return () => clearInterval(t);
 }
 
+/** It names a session (`X-AH-Session`), but not in a way that can be read: garbled, empty or said twice. */
+export const unreadableActor = (req: { headers: Record<string, string | string[] | undefined> }): boolean => req.headers['x-ah-session'] !== undefined && actorUid(req) === null;
+
 /** Extracts the acting session uid from `X-AH-Session` when a CLI/session calls the daemon. */
 export function actorUid(req: { headers: Record<string, string | string[] | undefined> }): string | null {
   const raw = req.headers['x-ah-session'];

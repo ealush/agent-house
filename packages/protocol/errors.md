@@ -46,6 +46,18 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in `13-conductor.m
 | `invalid_space_name` | 400 | Space name is empty, too long, or contains path separators (`/` or `..`). | Use a plain Space name (1–64 chars, no `/`). |
 | `space_not_found` | 404 | A session was put in (or started in) a Space this host doesn't have (`docs/spec/17-spaces.md`). | Refresh the Spaces list; offer the ones there are. |
 
+Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
+
+| Code | Status | Means | A client should |
+|---|---|---|---|
+| `host_not_found` | 404 | No host by that id (or it was revoked). | Refresh the hosts. |
+| `host_is_hub` | 400 | The hub itself can't be renamed, drained or revoked here. | Don't offer it. |
+| `host_not_hub` | 409 | This machine is itself a host of another House. | Do it on its hub. |
+| `host_name_taken` | 409 | Another host has that name. | Ask for another. |
+| `host_unavailable` | 503 | It isn't connected, and wasn't asked. What runs there may still be running. | Show it as unavailable; try again once it's back. |
+| `host_lost` | 504 | It was asked and the answer never came: it may have done it. | Refresh once it's back; don't repeat blindly. |
+| `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
+
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):
 

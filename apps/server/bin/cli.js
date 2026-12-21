@@ -139,6 +139,10 @@ export const HELP = `usage: ah <command>
   auth status                                 passkeys, signed-in devices, recent activity
   peers trust <peer> <token>                  use a token issued by <peer> (on the hub)
   hosts [--json]                              this host and online/offline tailnet peers
+  hosts house | pair | rename <host> <name> | drain|undrain|test|revoke <host>
+                                              the machines sessions run on: details, a code to add one, changes
+  join <hub address> <code> [--name N] [--root DIR]…
+                                              make this machine a host of another ah: it runs sessions for it
   diff <target> [--stat] [--json]             git changes and diff in a session's checkout (also: changes)
   branches <target> [branch] [--json]         list or switch git branches in a session's checkout
   pr <target> [--json]                        open pull request for a session's branch, if any
@@ -514,11 +518,60 @@ export async function run(cmd, args) {
   }
   switch (cmd) {
     case 'hosts': {
+      const sub = args[0] && !args[0].startsWith('--') ? args.shift() : null;
       const json = flag(args, '--json');
-      const { hosts } = await call('GET', '/api/state');
-      if (json) return console.log(JSON.stringify(hosts, null, 2));
-      table([['HOST', 'SELF', 'ONLINE'], ...(hosts ?? []).map((h) => [h.name, h.self ? 'yes' : '', h.online ? 'yes' : 'no'])]);
+      if (!sub) {
+        const { hosts, executionHosts } = await call('GET', '/api/state');
+        if (json) return console.log(JSON.stringify(hosts, null, 2));
+        table([['HOST', 'SELF', 'ONLINE'], ...(hosts ?? []).map((h) => [h.name, h.self ? 'yes' : '', h.online ? 'yes' : 'no'])]);
+        // The machines of this House, once another joined it (docs/spec/20-one-house.md).
+        if (executionHosts) {
+          console.log('\nSessions run on:');
+          table([['HOST', 'OS', 'STATE', 'ID'], ...executionHosts.map((h) => [h.name, h.os, `${h.online ? 'available' : `unavailable${h.lastSeenAt ? ` since ${new Date(h.lastSeenAt * 1000).toLocaleString()}` : ''}${h.problem ? `: ${h.problem}` : ''}`}${h.draining ? ', draining' : ''}${h.kind === 'local' ? ' (this hub)' : ''}`, h.id])]);
+        }
+        return;
+      }
+      if (sub === 'house') {
+        const { hosts } = await call('GET', '/api/hosts');
+        return console.log(JSON.stringify(hosts, null, 2));
+      }
+      if (sub === 'pair') {
+        const { code, ttlMinutes } = await call('POST', '/api/hosts/pair');
+        if (json) return console.log(JSON.stringify({ code, ttlMinutes }, null, 2));
+        return console.log(`\n  ${code}\n\n  On the other machine, within ${ttlMinutes} minutes:  ah join <this ah's https address> ${code}\n  It works once.\n`);
+      }
+      const usage = 'usage: ah hosts [--json] | house | pair | rename <host> <name> | drain <host> | undrain <host> | test <host> | revoke <host>';
+      const ref = args.shift() ?? fail(usage);
+      const { hosts } = await call('GET', '/api/hosts');
+      const h = hosts.find((x) => x.id === ref) ?? hosts.find((x) => x.name.toLowerCase() === ref.toLowerCase()) ?? fail(`no host called ${ref}`);
+      if (sub === 'rename') {
+        const { name } = await call('PATCH', `/api/hosts/${h.id}`, { name: args[0] ?? fail(usage) });
+        return console.log(`${h.name} is now ${name}`);
+      }
+      if (sub === 'drain' || sub === 'undrain') {
+        await call('PATCH', `/api/hosts/${h.id}`, { draining: sub === 'drain' });
+        return console.log(sub === 'drain' ? `${h.name} takes no new sessions; the ones there go on` : `${h.name} takes new sessions again`);
+      }
+      if (sub === 'test') {
+        const { ms } = await call('POST', `/api/hosts/${h.id}/test`, {});
+        return console.log(`${h.name} answered in ${ms} ms`);
+      }
+      if (sub === 'revoke') {
+        await call('DELETE', `/api/hosts/${h.id}`);
+        return console.log(`${h.name} can't connect any more. What it was running wasn't stopped: end it on that machine.`);
+      }
+      fail(usage);
       return;
+    }
+    case 'join': {
+      // This machine runs sessions for another ah from now on (server/hosts/joined.ts).
+      const name = opt(args, '--name', undefined) ?? hostnameGuess();
+      const roots = opts(args, '--root').map((r) => resolve(expandHome(r)));
+      const [hub, code] = args;
+      if (!hub || !code) fail('usage: ah join <hub address> <pairing code> [--name N] [--root DIR]…');
+      const { joinHouse } = await import('../server/hosts/joined.ts');
+      const joined = await joinHouse({ hub, code, name, roots: roots.length ? roots : config.projectRoots.map((r) => resolve(expandHome(r))), stateDir: STATE }).catch((e) => fail(e.message));
+      return console.log(`joined ${joined.hub} as ${joined.name}. Sessions from it may start in:\n${joined.roots.map((r) => `  ${r}`).join('\n')}\nStart it with \`ah serve\` (or restart it).`);
     }
     case 'whoami': {
       const json = flag(args, '--json');

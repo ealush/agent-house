@@ -127,6 +127,7 @@ delivered-id ledger, the dispatch row).
 | Review | Stacked PRs, reviewer chats, merges | `review/` (`view.ts`, `owners.ts`, `stack.ts` pure) | `ReviewService` deps |
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |
 | Hosts | Peers, proxying `/h/<host>/…` | `peers.ts` | `Peers` |
+| Hosts of this House | Machines that joined this ah: pairing, their connection, the operations on it | `hosts/` (`protocol.ts` pure; `hub.ts` here, `runner.ts` there), `api/hosts.ts` | `HostStore` (`Host`), `HostLinks` (memory) |
 | Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
 | Attention | Web Push, APNs, Live Activities | `push.ts`, `apns.ts` | `Push.alert` |

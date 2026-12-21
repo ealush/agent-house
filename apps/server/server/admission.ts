@@ -19,10 +19,15 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/auth/native/enroll/verify',
   'POST /api/auth/native/login/options',
   'POST /api/auth/native/login/verify',
+  // A machine joining this House (server/hosts): needs a host-issued pairing code inside.
+  'POST /api/auth/host/join',
 ]);
 
 /** Native sign-in routes: writes before there is a caller, so they can't carry a bearer yet. */
 const NATIVE_SIGN_IN = /^(?:\/h\/[\w.-]{1,64})?\/api\/auth\/native\/(?:enroll|login)\/(?:options|verify)$/;
+
+/** A machine joining (server/hosts): a write before it has a credential, from no page at all. Never through a peer. */
+const HOST_JOIN = '/api/auth/host/join';
 
 /** `/h/<host>/…` addresses a host by name: this one, or a peer. */
 const HOST_PREFIX = /^\/h\/([\w.-]{1,64})(\/.*)$/;
@@ -62,7 +67,7 @@ export type Admission =
  */
 function nativeWithoutOrigin(f: Pick<RequestFacts, 'origin' | 'cookie' | 'native' | 'path'>): boolean {
   if (f.origin || f.cookie) return false;
-  return f.native || NATIVE_SIGN_IN.test(f.path);
+  return f.native || NATIVE_SIGN_IN.test(f.path) || f.path === HOST_JOIN;
 }
 
 const isRead = (method: string) => method === 'GET' || method === 'HEAD';
@@ -91,17 +96,28 @@ export function admitRequest(f: RequestFacts): Admission {
 }
 
 /** `path`: null when the request line's URL doesn't parse. */
-export type UpgradeFacts = Omit<RequestFacts, 'method' | 'csrfHeader' | 'path'> & { path: string | null };
+export type UpgradeFacts = Omit<RequestFacts, 'method' | 'csrfHeader' | 'path'> & { path: string | null; /** Carries a joined host's credential, which still holds (HostStore.byToken). */ runner: boolean };
 
 export type UpgradeAdmission =
   | { kind: 'reject'; status: '400 Bad Request' | '401 Unauthorized' | '403 Forbidden' | '404 Not Found' }
   /** `host`: a peer to proxy to, or null for this host. */
-  | { kind: 'terminal'; host: string | null; windowId: string };
+  | { kind: 'terminal'; host: string | null; windowId: string }
+  /** A joined host's own connection (server/hosts). */
+  | { kind: 'runner' };
+
+/** Where a joined host connects. Its credential opens this and nothing else. */
+const RUNNER = '/ws/host';
 
 const TERMINAL = /^(?:\/h\/([\w.-]{1,64}))?\/ws\/(@\d+)$/;
 
 /** A WebSocket that passed the gate: a terminal here, one on a peer, or refused. */
 export function admitUpgrade(f: UpgradeFacts): UpgradeAdmission {
+  // A joined host isn't a page: an Origin or a cookie means a browser, whatever it carries.
+  // Being signed in doesn't help, nor does being a host anywhere else.
+  if (f.path === RUNNER) {
+    if (f.origin || f.cookie) return { kind: 'reject', status: '403 Forbidden' };
+    return f.runner ? { kind: 'runner' } : { kind: 'reject', status: '401 Unauthorized' };
+  }
   // A WebSocket has no preflight: a browser's needs ah's exact Origin. The native app's
   // carries its bearer sign-in and no Origin or cookie at all.
   const native = !f.origin && !f.cookie && f.native;

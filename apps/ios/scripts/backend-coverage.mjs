@@ -43,6 +43,8 @@ const ELSEWHERE = {
 for (const r of ['POST /api/migrations/incoming/preflight', 'POST /api/migrations/incoming', 'PUT /api/migrations/incoming/(mg-[0-9a-f]{8})/files/(transcript|doc|att-\\d{1,3}|ldoc-lk-[0-9a-f]{8})', 'POST /api/migrations/incoming/(mg-[0-9a-f]{8})/commit', 'POST /api/migrations/incoming/(mg-[0-9a-f]{8})/verify', 'DELETE /api/migrations/incoming/(mg-[0-9a-f]{8})'])
   ELSEWHERE[r] = 'Host to host: the host a session moves from calls this on the host it moves to (`server/migrate`); no client does.';
 
+ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (`ah join`); no client does.';
+
 // Routes the app has no path to yet, each named with what it waits for. They're listed in the
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
@@ -56,6 +58,11 @@ const PENDING = {
   'POST /api/migrations': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/retry': 'Move a session to another host.',
   'POST /api/migrations/(mg-[0-9a-f]{8})/cancel': 'Move a session to another host.',
+  'GET /api/hosts': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
+  'POST /api/hosts/pair': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
+  'PATCH /api/hosts/([\\w-]{1,40})': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
+  'POST /api/hosts/([\\w-]{1,40})/test': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
+  'DELETE /api/hosts/([\\w-]{1,40})': 'Settings → Hosts (docs/spec/20-one-house.md, HSE-7).',
 };
 
 // ---------- routes

@@ -64,7 +64,10 @@ async function hello(url: string): Promise<boolean> {
   try {
     // Never follow redirects: a peer must answer as itself.
     const res = await fetch(`${url}/api/hello`, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
-    return res.ok && (await res.json()).ah === true;
+    if (!res.ok) return false;
+    // A joined host (server/hosts) runs sessions for its hub: never a House of its own.
+    const said = (await res.json()) as { ah?: boolean; joined?: boolean };
+    return said.ah === true && !said.joined;
   } catch {
     return false;
   }
