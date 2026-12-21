@@ -201,9 +201,11 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   password or a host key; only an origin that names a repository elsewhere, never a path on the
   machine it leaves); in it, or in the checkout it has, the session's own worktree if it had one,
   on its branch at its commit; for a folder that isn't a repository, the same folder under that
-  project folder as it was under home (home itself: the project folder). A commit the origin
-  doesn't have, as the machine it leaves last fetched, is a warning: push it first, or the agent
-  works on the branch as the origin has it. It's made before the session stops, inside the folders
+  project folder as it was under home (home itself: the project folder). Its commits the origin
+  doesn't have, as the machine it leaves last fetched, go with it as a git bundle, carried by the
+  hub like its conversation, into a checkout the move made (`commits_travel`, a warning to accept);
+  nothing is pushed, there or anywhere. A checkout that was there already gets none of them: that's
+  a warning to push them first (`commit_missing`), or the agent works on the branch as it is there. It's made before the session stops, inside the folders
   sessions may start in there, and what was made is taken back if the move doesn't happen;
   nothing that was there before is changed.
 - A session that's working, waiting for an answer, or has messages queued isn't moved

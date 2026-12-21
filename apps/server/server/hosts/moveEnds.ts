@@ -21,7 +21,7 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
   return {
     name,
     atRest,
-    manifest: (uid, id, running) => s.offer(uid, id, running),
+    manifest: (uid, id, running, commits) => s.offer(uid, id, running, commits),
     read: async (id, file) => createReadStream(s.offered(id, file)),
     preflight: (m, cwd, uid, prepare) => s.preflightFor(m, cwd, uid, prepare),
     prepare: (m) => s.prepare(m),
@@ -32,7 +32,10 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     verify: async (id) => (await s.verify(id)).resumable,
     arrive,
     undo: async (id) => void (await s.rollback(id)),
-    leave: (_uid, harness, harnessId, copy) => s.putAway(harness, harnessId, copy),
+    leave: async (uid, harness, harnessId, copy) => {
+      await s.dropBundle(uid);
+      await s.putAway(harness, harnessId, copy);
+    },
   };
 }
 
@@ -55,7 +58,7 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
   return {
     name,
     atRest: async (uid) => void (await ask('atRest', { uid })),
-    manifest: (uid, id, running) => ask<Manifest>('manifest', { uid, id, running }),
+    manifest: (uid, id, running, commits) => ask<Manifest>('manifest', { uid, id, running, ...(commits ? { commits: true } : {}) }),
     read: async (id, file) => drawn(await socket({ dir: 'out', id, file })),
     preflight: (m, cwd, uid, prepare) => ask<Preflight>('preflight', { manifest: m, cwd, uid, ...(prepare ? { prepare: true } : {}) }),
     // Making a clone can take as long as the network does.
@@ -95,7 +98,7 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
   return async (a) => {
     switch (a.step) {
       case 'atRest': return ok(await end.atRest(text(a.uid)));
-      case 'manifest': return ok(await end.manifest(text(a.uid), text(a.id), a.running === true));
+      case 'manifest': return ok(await end.manifest(text(a.uid), text(a.id), a.running === true, a.commits === true));
       case 'preflight': return ok(await end.preflight(a.manifest as Manifest, await folder(a.cwd), text(a.uid), a.prepare === true));
       case 'prepare': {
         const made = await end.prepare(a.manifest as Manifest);

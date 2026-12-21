@@ -9,7 +9,8 @@ export const MANIFEST_VERSION = 1;
 export type ManifestFile = {
   /** transcript | doc | att-<n> | ldoc-<linkId>: the destination decides where each goes. */
   name: string;
-  role: 'transcript' | 'doc' | 'attachment' | 'lineage-doc';
+  /** `commits`: a git bundle of the session's commits its origin doesn't have, for a folder the move made (#780). */
+  role: 'transcript' | 'doc' | 'attachment' | 'lineage-doc' | 'commits';
   bytes: number;
   sha256: string;
   /** For an attachment: the path the conversation names it by on the source (rewritten on arrival). */
@@ -53,8 +54,8 @@ export type Manifest = {
     /** Between hosts of one House: what it knows of its messages, so one asked for again after the move isn't typed twice, and one it never took still shows. */
     kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
-  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). */
-  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null };
+  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). `bundles`: the source sends the commits that aren't, for a folder the move makes. */
+  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null; bundles?: boolean };
   /** The source transcript's file name (Codex names rollouts by time). */
   transcriptName: string;
   files: ManifestFile[];
@@ -79,7 +80,7 @@ export type Preflight = {
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const FILE_NAME = /^(transcript|doc|att-\d{1,3}|ldoc-lk-[0-9a-f]{8})$/;
+const FILE_NAME = /^(transcript|doc|commits|att-\d{1,3}|ldoc-lk-[0-9a-f]{8})$/;
 const ID = /^mg-[0-9a-f]{8}$/;
 const HARNESS_ID = /^[\w.-]{1,80}$/;
 
@@ -108,6 +109,7 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
     if (k.recover !== undefined && typeof k.recover !== 'boolean') fail('session.kept.recover');
   }
   if (v.project?.pushed !== undefined && v.project.pushed !== null && typeof v.project.pushed !== 'boolean') fail('project.pushed');
+  if (v.project?.bundles !== undefined && typeof v.project.bundles !== 'boolean') fail('project.bundles');
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {

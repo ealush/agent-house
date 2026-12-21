@@ -20,7 +20,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
 import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
-import { hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
+import { bundleUnpushed, hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
 import { streamToFile, type UploadLimits } from '../uploads.ts';
 import { conversationId } from '../portable/extract.ts';
@@ -29,7 +29,7 @@ import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
-import { described, make, propose, real, unmake, type Made, type Prepare } from './prepare.ts';
+import { applyCommits, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -68,6 +68,8 @@ export type MigrateDeps = {
 };
 
 const now = () => Math.floor(Date.now() / 1000);
+/** How long what a move made counts as the move's (prepare.ts): longer than any move takes. */
+const MADE_MS = 3 * 60 * 60_000;
 const MOVABLE = new Set(Object.keys(REHOME));
 
 async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
@@ -139,7 +141,7 @@ export class MigrationService {
   private db: PrismaClient;
   private deps: MigrateDeps;
   /** What prepare made for moves still under way, by token: taken back if the move doesn't happen. */
-  private made = new Map<string, Made>();
+  private made = new Map<string, Made & { at: number; applied?: boolean }>();
   /** Outgoing migrations being driven now (one driver each). */
   private running = new Map<string, Promise<void>>();
 
@@ -176,7 +178,8 @@ export class MigrationService {
   }
 
   /** What moves, and what it needs. Reads only. */
-  private async manifest(ref: string, id: string, running = false): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
+  /** `commits`: with its commits the origin doesn't have, as a git bundle, when there are any (a folder the move makes, #780). */
+  private async manifest(ref: string, id: string, running = false, commits = false): Promise<{ manifest: Manifest; paths: Map<string, string>; r: Resolved }> {
     const r = await this.deps.resolve(ref);
     if (!r) throw new MigrateError(404, 'not_found', 'session not found');
     if (r.harness === 'shell' || !r.harnessId) throw new MigrateError(422, 'no_conversation', 'only an agent session with a conversation can move');
@@ -234,12 +237,21 @@ export class MigrationService {
         dirty: head?.dirty ?? 0,
         worktree: !!rec?.meta['ah.worktree'],
         pushed: root && head?.head ? await onRemote(root, head.head) : null,
+        bundles: true,
       },
       transcriptName: basename(r.file),
       files,
       lineage,
       env: await this.deps.envNames().catch(() => []),
     };
+    // Its commits the origin doesn't have go with it as a bundle; one too large to send stays, and the plan said so.
+    if (commits && root && manifest.project.pushed === false) {
+      const out = join(this.deps.stateDir, 'outgoing', `${id}.bundle`);
+      await mkdir(join(this.deps.stateDir, 'outgoing'), { recursive: true, mode: 0o700 });
+      const made = await bundleUnpushed(root, out).then(() => true, (err) => (console.warn(`its commits can't go with it: ${(err as Error).message}`), false));
+      if (made && (await stat(out)).size <= this.deps.limits().maxBytes) await add('commits', 'commits', out);
+      else await rm(out, { force: true });
+    }
     return { manifest, paths, r };
   }
 
@@ -247,10 +259,18 @@ export class MigrationService {
 
   /** The files of the manifests made last, by manifest: what `offered` may read, and nothing else. */
   private offers = new Map<string, Map<string, string>>();
+  /** The bundle of its commits offered last, by session (#780): gone once it's moved, or offered again. */
+  private bundles = new Map<string, string>();
+
+  async dropBundle(uid: string): Promise<void> {
+    const path = this.bundles.get(uid);
+    this.bundles.delete(uid);
+    if (path) await rm(path, { force: true }).catch(() => {});
+  }
 
   /** What would move, read now. `running`: only to say what it needs; it's read again once stopped. */
-  async offer(uid: string, id: string, running: boolean): Promise<Manifest> {
-    const { manifest, paths } = await this.manifest(uid, id, running);
+  async offer(uid: string, id: string, running: boolean, commits = false): Promise<Manifest> {
+    const { manifest, paths } = await this.manifest(uid, id, running, commits);
     const meta = this.deps.record(uid)?.meta ?? {};
     const [delivered, unsent, recover] = [meta['ah.delivered'], meta['ah.unsent'], meta['ah.recovery.auto']];
     manifest.session.kept = {
@@ -259,7 +279,16 @@ export class MigrationService {
       ...(typeof recover === 'boolean' ? { recover } : {}),
     };
     this.offers.set(id, paths);
-    for (const old of [...this.offers.keys()].slice(0, -20)) this.offers.delete(old);
+    // One bundle of its commits at a time: the one read last is the one sent.
+    const bundle = paths.get('commits');
+    if (bundle) {
+      await this.dropBundle(uid);
+      this.bundles.set(uid, bundle);
+    }
+    for (const old of [...this.offers.keys()].slice(0, -20)) {
+      if (this.offers.get(old)?.has('commits')) await rm(this.offers.get(old)!.get('commits')!, { force: true }).catch(() => {});
+      this.offers.delete(old);
+    }
     return manifest;
   }
 
@@ -487,12 +516,14 @@ export class MigrationService {
     const dest = await resolveDestination(m, null, { home: this.deps.home(), roots: this.deps.roots(), rules: this.deps.rules(), remoteOf: (d) => remoteUrl(d) });
     const offer = await this.proposal(m, dest);
     if (!offer) throw new MigrateError(409, 'nothing_to_prepare', `nothing needs to be made on ${this.deps.host()} for it`);
-    const roots = await Promise.all(this.deps.roots().map((r) => real(expandHome(r))));
+    const roots = await Promise.all(this.deps.roots().map((r) => realPath(expandHome(r))));
     const made = await make(offer, async (p) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')))).catch((err) => {
       throw new MigrateError(502, 'prepare_failed', `${this.deps.host()} couldn't make it a folder: ${(err as Error).message}`);
     });
     const token = randomUUID();
-    this.made.set(token, made);
+    // A move takes minutes; what one made long ago is the person's now.
+    for (const [k, x] of this.made) if (x.at < Date.now() - MADE_MS) this.made.delete(k);
+    this.made.set(token, { ...made, at: Date.now() });
     return { cwd: made.cwd, token };
   }
 
@@ -518,7 +549,11 @@ export class MigrationService {
     if (offer && preparing) {
       reqs.push({ code: 'will_prepare', blocking: false, message: described(offer, this.deps.host()) });
       const has = offer.kind === 'worktree' ? !!m.project.head && (await hasCommit(offer.repo, m.project.head)) : m.project.pushed !== false;
-      if (offer.kind !== 'folder' && m.project.head && !has) reqs.push({ code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files` });
+      // Its commits go with it into a checkout this makes (a clone, or a worktree on a branch it makes), from a source that sends them.
+      const travel = m.project.bundles === true && m.project.pushed === false && (offer.kind === 'clone' || (offer.kind === 'worktree' && !(await hasBranch(offer.repo, offer.worktree.branch))));
+      if (offer.kind !== 'folder' && m.project.head && !has) reqs.push(travel
+        ? { code: 'commits_travel', blocking: false, message: `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed` }
+        : { code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files` });
     } else if (!dest.cwd) {
       reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `no folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
     } else if (m.project.head || m.project.branch) {
@@ -622,6 +657,17 @@ export class MigrationService {
       if ((await sha256File(p).catch(() => null))?.sha256 !== f.sha256) throw new MigrateError(409, 'incomplete', `${f.name} hasn't arrived whole yet`);
     }
     const cwd = row.destCwd!;
+    // Its commits the origin doesn't have, in the checkout this move made for it (#780); never in one that was here.
+    if (m.files.some((f) => f.name === 'commits') && m.project.head) {
+      const here = await realPath(cwd);
+      const made = (await Promise.all([...this.made.values()].map(async (x) => (!x.applied && x.at > Date.now() - MADE_MS && (await realPath(x.cwd)) === here ? x : null)))).find((x) => !!x);
+      if (made) {
+        await applyCommits(made, join(this.staging(id), 'commits'), m.project.head).catch((err) => {
+          throw new MigrateError(409, 'commits_failed', `its commits couldn't go with it: ${(err as Error).message}`);
+        });
+        made.applied = true;
+      }
+    }
     // Attachments the conversation names by their source path land in this host's uploads.
     const moved: string[] = [];
     let text = await readFile(join(this.staging(id), 'transcript'), 'utf8');
