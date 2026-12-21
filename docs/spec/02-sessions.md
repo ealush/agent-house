@@ -268,3 +268,9 @@ The session's Commits chip and list say the same about each branch. The host
 reads it in the background (`git status` per checkout every 10 s, one `gh pr
 list` per repository a minute) into windows' `scm` (feature `sourceControl`).
 `"sourceControl": false` in the config reads none and shows none.
+
+Refused by GitHub for its rate limit (the hourly one, or the one on bursts), the host
+reads nothing more from GitHub by itself until the time GitHub named, or a minute that
+doubles while it goes on, an hour at most (`server/githubLimit.ts`: one `gh` sign-in is
+one budget, for these lists and for Review alike). Every row keeps the pull request it
+last showed. What you ask for by hand (a merge, a review sent) is still asked.

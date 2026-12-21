@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { DomainError } from './errors.ts';
+import { githubLimit, refusedForLimit } from './githubLimit.ts';
 
 const exec = promisify(execFile);
 
@@ -461,17 +462,23 @@ export async function pullRequest(dir: string): Promise<PullRequest> {
   const key = `${root}\0${current}`;
   const hit = prCache.get(key);
   if (hit && Date.now() - hit.at < (hit.pr ? 60_000 : 15_000)) return hit.value;
-  const value = lookupPr(root, current);
+  // GitHub asked this host to slow down (server/githubLimit.ts): what was last known stays, and nothing is asked.
+  if (githubLimit.waiting()) return hit?.value ?? null;
+  const asked = lookupPr(root, current);
+  // Refused for a limit: what was known of the branch, as it was.
+  const value = asked.catch(() => hit?.value ?? null);
   prCache.set(key, { at: Date.now(), pr: true, value });
-  void value.then(
+  void asked.then(
     (pr) => prCache.get(key)?.value === value && prCache.set(key, { at: Date.now(), pr: !!pr, value }),
-    () => prCache.delete(key),
+    () => prCache.get(key)?.value === value && (hit ? prCache.set(key, hit) : prCache.delete(key)),
   );
   if (prCache.size > 200) prCache.delete(prCache.keys().next().value!);
   return value;
 }
 
 const prCache = new Map<string, { at: number; pr: boolean; value: Promise<PullRequest> }>();
+/** What a failed `gh` said of its failing (never its stdout: `gh pr checks` fails red, with the checks' own names there). */
+const ghSaid = (err: unknown): string => String((err as { stderr?: unknown }).stderr ?? '');
 
 async function lookupPr(root: string, current: string): Promise<PullRequest> {
   let out: string;
@@ -482,7 +489,13 @@ async function lookupPr(root: string, current: string): Promise<PullRequest> {
       timeout: 15_000,
     });
     out = res.stdout;
-  } catch {
+    githubLimit.answered();
+  } catch (err) {
+    // Refused for a limit says nothing of the branch: what was known of it stays known.
+    if (refusedForLimit(ghSaid(err))) {
+      githubLimit.refused();
+      throw err;
+    }
     return null;
   }
   let parsed: unknown;
@@ -545,9 +558,11 @@ const GH_TIMEOUT_MS = 15_000;
 
 /** `gh` JSON that also arrives on a nonzero exit (`gh pr checks` fails red). */
 async function ghJson(root: string, args: string[]): Promise<unknown | null> {
+  if (githubLimit.waiting()) return null;
   try {
     return JSON.parse((await exec('gh', args, { cwd: root, maxBuffer: 8 * 1024 * 1024, timeout: GH_TIMEOUT_MS })).stdout);
   } catch (err) {
+    if (refusedForLimit(ghSaid(err))) githubLimit.refused();
     const out = (err as { stdout?: unknown }).stdout;
     if (typeof out === 'string' && out.trim()) {
       try {
@@ -566,10 +581,15 @@ function validSha(s: string): boolean {
 
 /** Full `gh pr diff` output for the branch's PR, capped. Throws when gh fails. */
 export async function prPatch(root: string, pr: number): Promise<string> {
+  if (githubLimit.waiting()) throw new Error(githubLimit.words()!);
   const { stdout } = await exec('gh', ['pr', 'diff', String(pr)], {
     cwd: root,
     maxBuffer: 64 * 1024 * 1024,
     timeout: GH_TIMEOUT_MS,
+  }).catch((err) => {
+    if (!refusedForLimit(ghSaid(err))) throw err;
+    githubLimit.refused();
+    throw new Error(githubLimit.words()!);
   });
   return stdout.length > TOOL_FETCH_LIMIT ? stdout.slice(0, TOOL_FETCH_LIMIT) : stdout;
 }

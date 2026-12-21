@@ -51,6 +51,13 @@ without a plan. A layer built on the open one under it says *On O14: targets lat
 merges* and *H0 merges first*, not a bare branch name: that's how a stack is built, not a
 fault. → A-31
 
+GitHub's own trouble (a 5xx) on a read is tried once more. Refused for its rate limit, a sync
+isn't tried again until GitHub may be asked (SES-24): the stack stays as it was last read and
+says so in plain words, "GitHub asked this host to slow down (its rate limit); what's here is
+as it was last read, and it's asked again at 14:32", and its findings, diffs already read and
+drafts are all still there to work with. A merge is still sent when you ask for one, and
+checked against the head you read first, as always.
+
 ## REV-4 · A layer — shipped
 
 Header: breadcrumb (with the PR's number, a link to GitHub), previous / next, ···,

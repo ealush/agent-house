@@ -14,6 +14,7 @@ import {
   createPr,
   failedRunLog,
   GhError,
+  GhSlowed,
   ghImage,
   hasGhStack,
   inMergeQueue,
@@ -64,6 +65,7 @@ import {
 import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
 import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, verdictOf } from './view.ts';
+import { githubLimit } from '../githubLimit.ts';
 export { linkPlan } from './view.ts';
 import { DomainError } from '../errors.ts';
 import type { BranchCommit } from './git.ts';
@@ -2109,7 +2111,15 @@ export class ReviewService {
    * merge --match-head-commit` with the head you reviewed, then the layers that
    * sat on it are pointed at the trunk. Returns the next layer in order.
    */
-  async merge(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = {}): Promise<MergeOutcome> {
+  /**
+   * Yours to ask for, so asked of GitHub even while it has this host slowed down (server/githubLimit.ts):
+   * the fresh read of the head it merges, the merge, and the look at whether it landed.
+   */
+  merge(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = {}): Promise<MergeOutcome> {
+    return githubLimit.byHand(() => this.mergeNow(id, pr, opts));
+  }
+
+  private async mergeNow(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = {}): Promise<MergeOutcome> {
     await this.sync(id, true);
     const s = await this.stack(id);
     let v = await this.view(id, { autoSync: false });
@@ -2279,7 +2289,8 @@ export class ReviewService {
       try {
         r = await mergeStatus(m.root, m.repo, m.pr, m.uuid);
       } catch (err) {
-        if (!(err instanceof GhError)) continue;
+        // Not asked (GitHub has this host slowed down) says nothing of the merge: looked at again once it may.
+        if (!(err instanceof GhError) || err instanceof GhSlowed) continue;
         r = null;
         failed = err.message;
       }

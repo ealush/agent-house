@@ -37,6 +37,12 @@ const land = (n) => {
 };
 const CRLF = String.fromCharCode(13, 10);
 const http = (code, body) => { process.stdout.write('HTTP/2.0 ' + code + ' X' + CRLF + 'Content-Type: application/json' + CRLF + CRLF + JSON.stringify(body)); process.exit(code >= 400 ? 1 : 0); };
+// st.limited: GitHub refuses everything for its rate limit, as gh prints it: with the answer's
+// headers under --include (the reset time in st.limitedReset, epoch seconds), in words otherwise.
+if (st.limited) {
+  if (a[0] === 'api' && a.includes('--include')) { process.stdout.write('HTTP/2.0 403 Forbidden' + CRLF + 'X-Ratelimit-Remaining: 0' + CRLF + 'X-Ratelimit-Reset: ' + (st.limitedReset || 0) + CRLF + CRLF + JSON.stringify({ message: 'API rate limit exceeded for user ID 583231.' })); process.exit(1); }
+  console.error('HTTP 403: API rate limit exceeded for user ID 583231. If you reach out to GitHub Support for help, please include the request ID 9B2C:1F0A (https://api.github.com/graphql)'); process.exit(1);
+}
 // st.trouble: GitHub's own trouble (a 504) for the next that many reads of the PR list.
 if (a[0] === 'pr' && a[1] === 'list' && st.trouble > 0) { st.trouble--; save(); console.error('HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)'); process.exit(1); }
 if (a[0] === 'repo' && a[1] === 'view') out({ nameWithOwner: 'me/proj', defaultBranchRef: { name: 'main' }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
@@ -155,9 +161,9 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
   else if (q.includes('timelineItems')) { const n = Number(a.find((x) => x.startsWith('n=')).slice(2)); const c = (st.context || {})[n]; if (!c) { out({ data: { repository: { pullRequest: null } } }); process.exit(0); } out({ data: { repository: { pullRequest: { number: n, title: pr(n).title, url: pr(n).url, body: pr(n).body, isDraft: pr(n).isDraft, state: pr(n).state, labels: { nodes: [] }, closingIssuesReferences: { nodes: [] }, latestReviews: { nodes: [] }, commits: { totalCount: 1 }, comments: { totalCount: 0 }, ...c, reviewThreads: { totalCount: (st.threads || []).length, nodes: st.threads || [] }, timelineItems: { totalCount: (c.timeline || []).length + (c.earlier || 0), nodes: c.timeline || [] } } } } }); }
   // Which numbers are pull requests (k<n> aliases), as GitHub answers: a number that's neither is
   // null with a NOT_FOUND error beside the rest, and gh exits 1 with that on stdout.
-  // st.githubDown: GitHub can't say at all.
+  // st.githubDown: GitHub can't say at all (its own fault; refused for its rate limit is st.limited, and stops every read).
   else if (/k\\d+:issueOrPullRequest/.test(q)) {
-    if (st.githubDown) { out({ data: null, errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }); process.exit(1); }
+    if (st.githubDown) { out({ data: null, errors: [{ type: 'INTERNAL', message: 'Something went wrong while executing your query.' }] }); process.exit(1); }
     const r = {}; const errors = [];
     for (const m of q.matchAll(/k(\\d+):issueOrPullRequest/g)) {
       const n = Number(m[1]);

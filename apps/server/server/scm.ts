@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { rollup } from './review/gh.ts';
+import { githubLimit, refusedForLimit } from './githubLimit.ts';
 
 const exec = promisify(execFile);
 
@@ -68,6 +69,8 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
   // installer, a version manager's shim) can cost far more than the answer.
   const remotes = await exec('git', ['remote'], { cwd: main, timeout: 5000 }).then((r) => r.stdout.trim(), () => '');
   if (!remotes) return [];
+  // GitHub asked this host to slow down: what was last read stays (server/githubLimit.ts).
+  if (githubLimit.waiting()) return null;
   try {
     const { stdout } = await exec('gh', ['pr', 'list', '--state', 'all', '--limit', '100', '--json', 'number,url,state,isDraft,headRefName,isCrossRepository,statusCheckRollup'], {
       cwd: main,
@@ -75,6 +78,7 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
       timeout: 30_000,
       env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' },
     });
+    githubLimit.answered();
     const raw = JSON.parse(stdout) as unknown;
     if (!Array.isArray(raw)) return null;
     return raw.flatMap((v): RepoPull[] => {
@@ -82,7 +86,8 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
       const s = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
       return [{ number: v.number, url: s('url'), state: s('state').toUpperCase(), draft: v.isDraft === true, head: s('headRefName'), crossRepo: v.isCrossRepository === true, checks: checksWord(rollup(v.statusCheckRollup)) }];
     });
-  } catch {
+  } catch (err) {
+    if (refusedForLimit(String((err as { stderr?: unknown }).stderr ?? ''))) githubLimit.refused();
     return null;
   }
 }
