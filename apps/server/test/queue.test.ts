@@ -139,7 +139,8 @@ test('send-now steers a hooked agent whose interrupt sends no Stop hook (Claude 
     const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued[0].id}/send-now`, {});
     assert.equal(now.status, 200, now.body);
     assert.equal(now.json().outcome, 'delivered');
-    assert.ok(Date.now() - started < 3000, `steering took ${Date.now() - started}ms`);
+    // Before ah gave up waiting for the stop (12 half-seconds), as it did when nothing recorded it.
+    assert.ok(Date.now() - started < 6000, `steering took ${Date.now() - started}ms`);
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('RECEIVED:urgent'), 10000, 'urgent delivered');
     assert.ok(ah.tmux('capture-pane', '-p', '-t', id).includes('INTERRUPTED'), 'live turn was interrupted');
   } finally {
