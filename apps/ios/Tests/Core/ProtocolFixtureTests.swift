@@ -211,4 +211,9 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(try decode(MovedSessionDTO.self, "house-moved.json").resumed)
     guard case .launch(let start) = try decode(JobDTO.self, "house-job.json").action else { Issue.record("not a start"); return }
     #expect(start.hostId == far.id)
+    // Settings → Version on the hub (`houseUpdate`): the other machine, and the commit it runs.
+    let version = try decode(HostVersion.self, "house-version.json")
+    let other = try #require(version.hosts?.first)
+    #expect(version.hosts?.count == 1 && version.house == nil && version.branch == "main")
+    #expect(other.id == far.id && other.online && other.commit?.count == 40 && other.updates == true && other.update == nil)
 }

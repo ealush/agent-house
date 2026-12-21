@@ -37,6 +37,8 @@ struct HostBehindBanner: View {
             Banner(text: "Updating your host from GitHub… it restarts when the build finishes.", symbol: "arrow.triangle.2.circlepath")
         case .restarting:
             Banner(text: "Updated. Your host is restarting; this reconnects in a moment.", symbol: "arrow.triangle.2.circlepath")
+        case .followingHouse:
+            Banner(text: "Updated. The other machines of your House are updating to the same version.", symbol: "arrow.triangle.2.circlepath")
         case .idle, .checking:
             if updater.buildLog != nil {
                 Banner(text: "Your host’s update didn’t build, so it kept running what it had. Settings → System has the build’s output.", tone: .error, action: ("Try Again", { confirming = true }))

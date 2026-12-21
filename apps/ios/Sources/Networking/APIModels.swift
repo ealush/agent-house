@@ -495,8 +495,53 @@ struct HostVersion: Codable, Equatable, Sendable {
     /// What the server runs: the commit it started from, which a checkout moved on by hand
     /// (without a build and a restart) isn't. Nil from a host that doesn't say (then: `commit`).
     var running: HostRunning?
+    /// On a hub (`houseUpdate` 1): each joined machine, the commit it runs, and its part in the
+    /// last House update. Nil from a host before it, or from an update check's `current`.
+    var hosts: [HouseMachine]?
+    /// That House update; nil when there was none.
+    var house: HouseUpdateState?
 
     var short: String { String(commit.prefix(8)) }
+    /// What runs here: the commit the server loaded, else the checkout's.
+    var runs: String { running?.commit ?? commit }
+}
+
+/// A House update (`apps/server/server/houseUpdate.ts`): the commit every machine goes to, and
+/// the hub's own part (`updating`, `updated`, or `failed`: then no other machine was asked).
+struct HouseUpdateState: Codable, Equatable, Sendable {
+    let to: String
+    let startedAt: Double
+    let hub: String
+}
+
+/// One joined machine, as the hub's Version lists it.
+struct HouseMachine: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let online: Bool
+    let os: String?
+    /// What it runs; nil from a host before House updates (then `version`, short).
+    let commit: String?
+    let version: String?
+    /// Whether its config lets its hub update it; nil when it didn't say.
+    let updates: Bool?
+    let update: HouseMachineUpdate?
+
+    var short: String { commit.map { String($0.prefix(8)) } ?? version ?? "unknown" }
+}
+
+/// Its part in the House update: `waiting`, `asked`, `updating`, `updated`, `refused`, `failed`,
+/// `rolled_back` or `by_hand`, and why, in its own words, when it didn't take.
+struct HouseMachineUpdate: Codable, Equatable, Sendable {
+    let phase: String
+    let at: Double
+    let reason: String?
+    let code: String?
+
+    /// Asked and not back yet to say how it went.
+    var onItsWay: Bool { phase == "asked" || phase == "updating" }
+    /// It didn't take there.
+    var failed: Bool { phase == "refused" || phase == "failed" || phase == "rolled_back" }
 }
 
 /// What a host's server loaded (`running`): its checkout's commit when it started.
