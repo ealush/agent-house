@@ -22,6 +22,7 @@ private final class House: HTTPTransport, @unchecked Sendable {
          "agents": [["id": "shell", "name": "Shell", "available": true], ["id": "claude", "name": "Claude Code", "available": true], ["id": "codex", "name": "Codex", "available": false]], "roots": ["~/code"]],
     ]
     var refuse: (status: Int, body: [String: Any])?
+    var summary: [String: Any]?
 
     var lines: [String] { lock.withLock { seen.map(\.line) } }
     var bodies: [[String: Any]] { lock.withLock { seen.map(\.body) } }
@@ -35,7 +36,8 @@ private final class House: HTTPTransport, @unchecked Sendable {
         }
         if let refuse { return answer(refuse.body, status: refuse.status) }
         switch (method, path) {
-        case ("GET", "/api/hosts"): return answer(["hosts": machines])
+        case ("GET", "/api/hosts"): return answer(["hosts": machines].merging(summary.map { ["summary": $0] } ?? [:]) { _, new in new })
+        case ("POST", "/api/harnesses/check"): return answer(["agents": [], "suggestions": []])
         case ("POST", "/api/hosts/pair"): return answer(["code": "4821-7730", "ttlMinutes": 10])
         case ("POST", _): return answer(["ok": true, "ms": 12])
         case ("DELETE", _): return answer(["ok": true, "processesStopped": false])
@@ -84,6 +86,31 @@ private func row(_ uid: String, host: String? = nil, isLocal: Bool = true) throw
     let mac = try #require(model.machine("h-mac"))
     #expect(HouseRules.agents(mac).map(\.name) == ["Claude Code"], "what it can run, shells aside")
     #expect(HouseRules.system(mac.os) == "macOS" && HouseRules.status(mac) == "Online" && HouseRules.lastSeen(mac) == nil)
+}
+
+@MainActor
+@Test func whatKeepsAMachineOutOfStepIsShownAndItsAgentsAreCheckedAgain() async throws {
+    let house = House()
+    let model = HostsModel(api: client(house))
+    await model.load(endpoint: nil)
+    #expect(model.summary == nil && model.machine("h-mac")?.attention == nil, "an older hub says nothing of it")
+    house.machines[1]["attention"] = [["kind": "agent", "text": "Codex isn’t installed there."]]
+    house.summary = ["attention": 1, "text": "mac needs attention."]
+    await model.load(endpoint: nil)
+    #expect(model.summary?.text == "mac needs attention." && model.machine("h-mac")?.attention?.map(\.text) == ["Codex isn’t installed there."])
+
+    let hub = { (version: Int) in try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":[],"history":[],"features":{"hostPresets":\#(version)}}"#.utf8)) }
+    #expect(!HouseRules.checksAgents(try #require(model.machine("h-mac")), state: try hub(3)), "its ah is too old")
+    house.machines[1]["features"] = ["hostPresets": 2]
+    house.machines[1]["attention"] = [[String: Any]]()
+    house.summary = ["attention": 0, "text": "All in step."]
+    let mac = try #require(model.machine("h-mac"))
+    await model.checkAgents(mac)
+    #expect(Array(house.lines.suffix(2)) == ["POST /api/harnesses/check?host=h-mac", "GET /api/hosts"])
+    #expect(model.summary?.attention == 0 && model.machine("h-mac")?.attention?.isEmpty == true && model.checking == nil)
+    #expect(HouseRules.checksAgents(try #require(model.machine("h-mac")), state: try hub(2)))
+    #expect(!HouseRules.checksAgents(try #require(model.machine("h-mac")), state: try hub(1)))
+    #expect(!HouseRules.checksAgents(try #require(model.machine("h-box")), state: try hub(3)), "the hub's are in Settings → Agents")
 }
 
 @Test func aMachineAwaySaysWhenItWasLastThere() {
@@ -147,6 +174,11 @@ private func row(_ uid: String, host: String? = nil, isLocal: Bool = true) throw
     let two = HouseRules.changes(try listed(#"[{"id":"a","name":"box","kind":"local","online":true},{"id":"b","name":"mac","kind":"runner","online":true}]"#))
     let away = HouseRules.changes(try listed(#"[{"id":"a","name":"box","kind":"local","online":true},{"id":"b","name":"mac","kind":"runner","online":false,"lastSeenAt":5}]"#))
     #expect(alone == "" && two != alone && away != two)
+    // Updated and connected again before it was ever seen to be away.
+    func connected(_ n: Int) throws -> String {
+        HouseRules.changes(try listed(#"[{"id":"b","name":"mac","kind":"runner","online":true,"connection":\#(n)}]"#))
+    }
+    #expect(try connected(3) != connected(4))
 }
 
 @MainActor

@@ -169,7 +169,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - Another machine's folder is the one sessions on the project used there, else the same path
   where that host allows it, else the first folder it was given. Suggestions, the check, browsing
   and `@` are that machine's (`/api/hosts/:id/…`), and only the agents it has are offered.
-- So are its agents' models, efforts and modes (web, `hostPresets` 1): in New session, a job, Start
+- So are its agents' models, efforts and modes (`hostPresets` 1): in New session, a job, Start
   Chief of Staff, Fork, Continue in, and changing a session that runs there. What you chose goes along
   to the machine picked where it has it; what it doesn't have is named, and its own default is used.
   A host too old to say has this ah's, as before, and refuses for itself what it lacks.
@@ -204,8 +204,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   change it) and what to know first, agree to that, and it's moved. It's the same session, with
   its link, its Space and its place in lists. A running one goes on there; an ended one stays
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
-- **Settings → Hosts says what's out of step** (web, `hostPresets` 3): the summary at the top, and on
-  each machine what needs attention, or that it's in step with this one. **Check agents** asks that
+- **Settings → Hosts says what's out of step** (`hostPresets` 3): the summary (at the top on the web,
+  under the machines in the app), and on
+  each machine what needs attention, or that it's in step with this one. **Check agents** (the app's
+  Check Agents Again) asks that
   machine's CLIs their versions again (`hostPresets` 2, on both).
 - **Settings → Hosts** (`multiHostExecution` 2, on every hub: it's where the first machine is
   added) lists this machine and each joined one: online or when last seen, its OS, its ah, its

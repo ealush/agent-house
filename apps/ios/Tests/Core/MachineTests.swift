@@ -164,6 +164,44 @@ private func preset(_ id: String, available: Bool = true, hidden: Bool = false) 
     #expect(MachineChoice.presets(all, on: try machines().hub).map(\.id) == ["shell", "claude", "gemini"])
 }
 
+private func read(_ json: String) throws -> PresetDTO { try JSONDecoder().decode(PresetDTO.self, from: Data(json.utf8)) }
+private let hubClaude = #"{"id":"claude","name":"Claude Code","command":"claude","available":true,"switchModel":"/model {model}","modelArgs":["--model"],"defaultModel":"opus","models":[{"id":"opus","name":"Opus","isDefault":true},{"id":"fable","name":"Fable"}],"effort":{"levels":["low","high","max"]},"modes":[{"id":"default","name":"Ask"},{"id":"yolo","name":"Skip Permissions","dangerous":true}]}"#
+private let macClaude = #"{"id":"claude","name":"Claude Code","command":"claude","version":"2.0.0","available":true,"modelArgs":[],"defaultModel":"sonnet","models":[{"id":"sonnet","name":"Sonnet","isDefault":true},{"id":"opus","name":"Opus","efforts":["low"]}],"effort":{"levels":["low","high"]},"modes":[{"id":"default","name":"Ask"}]}"#
+
+@Test func aMachineOffersItsOwnModelsAndModes() throws {
+    let listed = #"[{"id":"h-box","name":"box","kind":"local","online":true},{"id":"h-mac","name":"mac","kind":"runner","online":true,"agents":["claude","pi","odd"],"roots":[],"presets":[\#(macClaude),{"id":"pi","name":"Pi","command":"pi","available":true,"hidden":true},{"id":"odd"},{"id":"codex","name":"Codex","command":"codex","available":false}]}]"#
+    let state = try state(listed)
+    let mac = try #require(state.executionHosts?.last)
+    #expect(mac.presets?.list.map(\.id) == ["claude", "pi", "codex"], "one that can't be read is left out alone")
+    let offered = MachineChoice.presets([try read(hubClaude), try preset("muse")], on: mac)
+    #expect(offered.map(\.id) == ["claude"], "not one hidden, nor one that isn't installed")
+    let claude = try #require(offered.first)
+    #expect(claude.models?.map(\.id) == ["sonnet", "opus"] && claude.modes?.count == 1 && claude.defaultModel == "sonnet" && claude.version == "2.0.0")
+    #expect(claude.switchModel == "/model {model}", "switched as the hub switches it")
+    #expect(try JSONDecoder().decode(HubStateDTO.self, from: JSONEncoder().encode(state)) == state, "kept in the sealed list")
+}
+
+@Test func whatWasChosenGoesAlongToAMachineThatHasIt() throws {
+    let here = try read(hubClaude), there = try read(macClaude)
+    func fit(_ mode: String, _ model: String?, _ effort: String?) -> (mode: String, model: String?, effort: String?, lacks: [String]) {
+        LaunchState.fitting(mode: mode, model: model, effort: effort, before: here, preset: there, hub: here)
+    }
+    let gone = fit("yolo", "fable", "max")
+    #expect(gone.mode == "default" && gone.model == "sonnet" && gone.effort == nil && gone.lacks == ["Skip Permissions", "Fable", "max effort"])
+    let ours = fit("default", "opus", nil)
+    #expect(ours.model == "sonnet" && ours.lacks.isEmpty, "the hub's own default gives way to the one there")
+    let typed = fit("default", "claude-opus-9-exact", "high")
+    #expect(typed.model == "claude-opus-9-exact" && typed.effort == "high" && typed.lacks.isEmpty)
+    let back = LaunchState.fitting(mode: "default", model: "opus", effort: "low", before: there, preset: here, hub: here)
+    #expect(back.model == "opus" && back.effort == "low" && back.lacks.isEmpty)
+    #expect(MachineChoice.lackingNote("Claude Code", on: "mac", lacks: gone.lacks) == "Claude Code on mac doesn’t have Skip Permissions or Fable or max effort: its own default is used.")
+    #expect(MachineChoice.lackingNote("Claude Code", on: "mac", lacks: []) == nil)
+    // Remembered from the hub's list, it isn't a model typed by hand there.
+    let memory = LaunchState.remembering(nil, mode: "default", model: "fable", effort: nil, trust: nil)
+    #expect(LaunchState.remembered(memory, preset: there, hub: here).model == "sonnet")
+    #expect(LaunchState.remembered(memory, preset: here).model == "fable")
+}
+
 // MARK: Starting once
 
 @Test func aStartOnAMachineIsNamedAndAskedAgainByTheSameName() throws {

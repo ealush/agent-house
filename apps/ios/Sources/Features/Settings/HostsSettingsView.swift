@@ -41,7 +41,13 @@ struct HostsSection: View {
             } header: {
                 Text("Machines")
             } footer: {
-                Text("Sessions on any of these are in your lists like the rest. Choose the machine when you start one.")
+                // One view: a footer of several shows only the first.
+                VStack(alignment: .leading, spacing: 6) {
+                    if let summary = model.summary {
+                        Text(summary.text).foregroundStyle(summary.attention > 0 ? theme.accent : theme.text2).accessibilityIdentifier("house-summary")
+                    }
+                    Text("Sessions on any of these are in your lists like the rest. Choose the machine when you start one.")
+                }
             }
             Section {
                 Button("Add a Machine…", systemImage: "plus") { adding = true }
@@ -75,6 +81,9 @@ private struct MachineRow: View {
                     .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
+            if machine.attention?.isEmpty == false {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(theme.accent).accessibilityLabel("Needs attention")
+            }
             Text(HouseRules.status(machine)).font(.ah(.callout)).foregroundStyle(theme.muted)
         }
         // A Mac's rows have no height of their own beyond their words.
@@ -125,6 +134,13 @@ private struct MachineSettings: View {
                 if let version = machine.version { LabeledContent("ah version") { Text(version).font(.ahMono(.callout)).textSelection(.enabled) } }
             } footer: {
                 if machine.isHub { Text("The host this app talks to. It keeps the list of sessions on every machine here.") }
+            }
+            if let attention = machine.attention, machine.online || !attention.isEmpty {
+                Section(attention.isEmpty ? "In Step" : "Needs Attention") {
+                    if attention.isEmpty { Text("All in step with this host.").foregroundStyle(theme.muted) }
+                    ForEach(attention, id: \.self) { Label($0.text, systemImage: "exclamationmark.circle").foregroundStyle(theme.text) }
+                }
+                .accessibilityIdentifier("machine-attention")
             }
             agents(machine)
             if !machine.isHub {
@@ -192,6 +208,17 @@ private struct MachineSettings: View {
                     AgentMark(agent: agent.id, size: 22)
                     Text(agent.name)
                 }
+            }
+            if HouseRules.checksAgents(machine, state: account.hub.state(host: nil)) {
+                Button { Task { await model.checkAgents(machine) } } label: {
+                    HStack {
+                        Label("Check Agents Again", systemImage: "arrow.clockwise")
+                        Spacer(minLength: 8)
+                        if model.checking == machine.id { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(model.checking != nil)
+                .accessibilityIdentifier("machine-check-agents")
             }
         }
     }

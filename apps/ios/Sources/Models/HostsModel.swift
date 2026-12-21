@@ -14,6 +14,8 @@ final class HostsModel {
 
     let api: APIClient
     private(set) var machines: [HouseHostDTO] = []
+    /// The House in one line; nil while no machine joined, and from a hub too old to say.
+    private(set) var summary: HouseDTO.Summary?
     private(set) var loaded = false
     private(set) var error: String?
     /// Where another machine reaches this ah; nil when only this one can.
@@ -28,7 +30,9 @@ final class HostsModel {
     /// `endpoint`: how this app reaches the hub, for the address it doesn't report itself.
     func load(endpoint: HostEndpoint?) async {
         do {
-            machines = HouseRules.ordered(try await settled { [api] in try await api.machines() })
+            let house = try await settled { [api] in try await api.machines() }
+            machines = HouseRules.ordered(house.hosts)
+            summary = house.summary
             error = nil
             loaded = true
         } catch {
@@ -61,6 +65,25 @@ final class HostsModel {
         }
     }
 
+    /// The machine whose agents are being asked their versions.
+    private(set) var checking: String?
+
+    /// Its agents asked again, then what the hub makes of them.
+    func checkAgents(_ machine: HouseHostDTO) async {
+        guard checking == nil else { return }
+        checking = machine.id
+        defer { checking = nil }
+        do {
+            try await api.checkAgents(on: machine.id)
+            let house = try await api.machines()
+            machines = HouseRules.ordered(house.hosts)
+            summary = house.summary
+            error = nil
+        } catch {
+            self.error = APIError.wrap(error).message
+        }
+    }
+
     func test(_ machine: HouseHostDTO) async {
         guard answers[machine.id] != .asking else { return }
         answers[machine.id] = .asking
@@ -80,7 +103,11 @@ final class HostsModel {
         do {
             let now = try await body()
             if let at = machines.firstIndex(where: { $0.id == machine.id }) {
-                if let now { machines[at] = now } else { machines.remove(at: at) }
+                if var now {
+                    // A change's answer doesn't say it; the list does.
+                    now.attention = now.attention ?? machines[at].attention
+                    machines[at] = now
+                } else { machines.remove(at: at) }
             }
             error = nil
             return true
@@ -206,6 +233,11 @@ enum HouseRules {
     /// The agents it can run, by name.
     static func agents(_ machine: HouseHostDTO) -> [HouseHostDTO.Agent] { (machine.agents ?? []).filter { $0.available && $0.id != "shell" } }
 
+    /// Whether its agents can be checked again from here: the hub and the machine both have it.
+    static func checksAgents(_ machine: HouseHostDTO, state: HubStateDTO?) -> Bool {
+        !machine.isHub && machine.online && state?.supports("hostPresets", version: 2) == true && (machine.features?["hostPresets"] ?? 0) >= 2
+    }
+
     /// What removing it does, before it's confirmed.
     static func removal(_ machine: HouseHostDTO, sessions: Int) -> String {
         let running = sessions == 0 ? "Anything that runs on it keeps running" : sessions == 1 ? "Its running session keeps running there" : "Its \(sessions) running sessions keep running there"
@@ -213,9 +245,9 @@ enum HouseRules {
     }
 
     /// Changes when the host's live list does, so the page is read again: a machine joined, left,
-    /// came back, was renamed or drained.
+    /// came back, connected again (maybe as another version), was renamed or drained.
     static func changes(_ state: HubStateDTO?) -> String {
-        (state?.executionHosts ?? []).map { "\($0.id)|\($0.name)|\($0.online)|\($0.draining == true)|\($0.problem ?? "")" }.joined(separator: "\n")
+        (state?.executionHosts ?? []).map { "\($0.id)|\($0.name)|\($0.online)|\($0.draining == true)|\($0.problem ?? "")|\($0.connection ?? 0)|\(($0.presets?.list ?? []).map { "\($0.id) \($0.available) \($0.version ?? "")" }.joined(separator: ","))" }.joined(separator: "\n")
     }
 }
 

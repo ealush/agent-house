@@ -623,6 +623,8 @@ struct PresetDTO: Codable, Equatable, Sendable {
     let hidden: Bool?
     /// The agent opens on a folder-trust prompt in a new folder, which the host can accept for you.
     var trust: Trust? = nil
+    /// What its CLI says its version is, on a joined machine (`ExecutionHostDTO.presets`).
+    var version: String? = nil
 
     struct Trust: Codable, Equatable, Sendable { let pattern: String; let accept: String }
 
