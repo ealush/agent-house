@@ -266,6 +266,10 @@ test('the shapes clients read are still all there', async () => {
   const mailRes = await http(ah, 'POST', '/api/fleet/mailbox', { cookie, body: { toUid: uid, kind: 'report', subject: 'Ready', body: 'All checks green' } });
   assert.equal(mailRes.status, 201, mailRes.body);
   take('fleet-mail.json', 'POST /api/fleet/mailbox', mailRes.json());
+  const notice = await http(ah, 'POST', '/api/notices', { cookie, headers: await identityOf(ah, asking, cookie), body: { text: 'The nightly build is red.', level: 'info' } });
+  assert.equal(notice.status, 201, notice.body);
+  take('notice.json', 'POST /api/notices', notice.json());
+  take('notices.json', 'GET /api/notices', (await http(ah, 'GET', '/api/notices', { cookie })).json());
   take('fleet-mailbox.json', 'GET /api/fleet/mailbox', (await http(ah, 'GET', `/api/fleet/mailbox?to=${uid}`, { cookie })).json());
   const first = await firstEvent(ah, '/api/events', cookie);
   assert.equal(first.event, 'state');

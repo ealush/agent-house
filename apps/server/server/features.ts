@@ -27,6 +27,8 @@ export const FEATURES: Record<string, number> = {
   jobs: 3,
   /** POST /api/jobs/ask: a session of any role asks you something, told the answer as a message; POST /api/jobs/runs/:run/withdraw takes it back. State's `jobs.waiting[].from` and `askedAt`. */
   askUser: 1,
+  /** What agents want you to know: state's `notices` ({ count, open }), POST /api/notices (from any session), POST /api/notices/dismiss { ids } (server/notices). */
+  notices: 1,
   /** Recovery from rate limits, provider errors and crashes: windows' `recovery`, /api/sessions/:uid/recovery (server/recovery). */
   recovery: 1,
   /** POST /api/review/sessions/:uid/pulls: open a pull request for a branch the session committed on, and the review of it. */

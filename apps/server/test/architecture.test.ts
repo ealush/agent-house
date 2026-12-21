@@ -117,6 +117,8 @@ const CORE = [
   'supervision.ts',
   'hosts/protocol.ts',
   'hosts/operations.ts',
+  'notices/store.ts',
+  'heldAlerts.ts',
   'fleet/mailbox.ts',
   'fleet/tasks.ts',
   'agentgate.ts',

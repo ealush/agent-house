@@ -82,6 +82,19 @@ const ALL_TOOLS: readonly McpToolDef[] = [
     },
   },
   {
+    name: 'notify_user',
+    description:
+      'Tell the user (the person, not your supervisor) something they should know and need not answer: it stays in their Inbox until they dismiss it. `info` (the default) is only there to be read; `attention` also reaches their devices, so keep it for what they would want to be interrupted for: something broke, a deadline moved, the thing they are waiting for is ready. Not for progress, and not for what your last message already says. To ask something, use ask_user.',
+    inputSchema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: { type: 'string', description: 'What to tell them, complete on its own (at most 2000 characters).' },
+        level: { type: 'string', enum: ['info', 'attention'], description: 'Default: info.' },
+      },
+    },
+  },
+  {
     name: 'space_context',
     description:
       'Fetch the Space context bundle: preferences (AGENTS.md), shared memory index and entries, Space notes, and artifacts inventory.',
@@ -396,7 +409,7 @@ export function toolsForRole(role: McpRole, managedBy?: string | null): McpToolD
 
 /** How any session reaches the person, whatever its role. */
 const ASK_NOTE =
-  '- A question only the user can settle goes to them with `ask_user` (`question`, and `options: ["A", "B"]` when there are some; without the tool, `ah ask "…" --option A --option B`), not into your transcript nor a question dialog of your own, which stops you until it is answered: it reaches their Inbox, and the answer comes back as a message here. Carry on with what does not depend on it.';
+  '- A question only the user can settle goes to them with `ask_user` (`question`, and `options: ["A", "B"]` when there are some; without the tool, `ah ask "…" --option A --option B`), not into your transcript nor a question dialog of your own, which stops you until it is answered: it reaches their Inbox, and the answer comes back as a message here. Carry on with what does not depend on it. What they should know and need not answer goes with `notify_user` (`text`, `level`; without the tool, `ah notify "…"`).';
 
 /** How a session tells another session's message, or the host's, from its user's (server/envelope.ts). */
 const ENVELOPE_NOTE =
@@ -415,8 +428,8 @@ export function renderRolePlaybook(o: {
   const spaceLabel = o.space ? `Space "${o.space}"` : 'Agent House';
   if (o.role === 'chief') {
     const tools = o.hasMcp !== false
-      ? 'Prefer your native `mcp__ah__*` tools (`space_context`, `space_sessions`, `session_spawn`, `session_read`, `session_send`, `session_answer`, `session_forward`, `session_supervise`, `task_create`, `task_list`, `note_create`, `space_artifacts`, `space_promote_knowledge`, `mail_inbox`, `mail_send`, `wake_subscribe`, `ask_user`). CLI fallback: `ah ...`.'
-      : 'Use `ah` CLI commands (`ah list`, `ah new`, `ah send`, `ah answer`, `ah forward`, `ah space context`, `ah tasks`, `ah mail`, `ah ask`).';
+      ? 'Prefer your native `mcp__ah__*` tools (`space_context`, `space_sessions`, `session_spawn`, `session_read`, `session_send`, `session_answer`, `session_forward`, `session_supervise`, `task_create`, `task_list`, `note_create`, `space_artifacts`, `space_promote_knowledge`, `mail_inbox`, `mail_send`, `wake_subscribe`, `ask_user`, `notify_user`). CLI fallback: `ah ...`.'
+      : 'Use `ah` CLI commands (`ah list`, `ah new`, `ah send`, `ah answer`, `ah forward`, `ah space context`, `ah tasks`, `ah mail`, `ah ask`, `ah notify`).';
     return [
       `## Agent House Chief of Staff Playbook (${spaceLabel})`,
       `- Role: Chief of Staff (\`AH_ROLE=chief\`). You coordinate sessions in ${spaceLabel}; control is strictly unidirectional (Chief > worker).`,
@@ -430,8 +443,8 @@ export function renderRolePlaybook(o: {
   if (o.role === 'worker' || o.role === 'reviewer') {
     const sup = o.managedBy ? ` (supervised by ${o.managedBy})` : '';
     const tools = o.hasMcp !== false
-      ? 'Use `mcp__ah__*` tools (`space_context`, `space_artifacts`, `note_list`, `note_create`, `task_list`, `task_update`, `mail_inbox`, `mail_report_up`, `mail_broadcast_siblings`, `ask_user`) or `ah` CLI.'
-      : 'Use `ah space context`, `ah space artifacts`, `ah mail send` (upward), `ah mail broadcast` (siblings), and `ah ask` (the user).';
+      ? 'Use `mcp__ah__*` tools (`space_context`, `space_artifacts`, `note_list`, `note_create`, `task_list`, `task_update`, `mail_inbox`, `mail_report_up`, `mail_broadcast_siblings`, `ask_user`, `notify_user`) or `ah` CLI.'
+      : 'Use `ah space context`, `ah space artifacts`, `ah mail send` (upward), `ah mail broadcast` (siblings), and `ah ask` / `ah notify` (the user).';
     return [
       `## Agent House ${o.role === 'reviewer' ? 'Reviewer' : 'Worker'} Playbook (${spaceLabel})${sup}`,
       `- Tools: ${tools}`,
@@ -539,6 +552,17 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       const res = await ctx.api.request('POST', `/api/jobs/runs/${encodeURIComponent(id)}/withdraw`, {});
       if (res.status >= 400) return errText(apiError(res));
       return okText(`Question ${id} taken back.`);
+    }
+
+    case 'notify_user': {
+      const odd = unknownArgs(name, args);
+      if (odd) return errText(odd);
+      const text = asStr(args.text);
+      if (!text) return errText('text is required.');
+      const res = await ctx.api.request('POST', '/api/notices', { text, ...(args.level !== undefined ? { level: args.level } : {}) });
+      if (res.status >= 400) return errText(apiError(res));
+      const { id, existed } = res.data as { id: string; existed: boolean };
+      return okText(existed ? `The user already has that one (${id}).` : `In the user's Inbox (${id}).`);
     }
 
     case 'space_context': {

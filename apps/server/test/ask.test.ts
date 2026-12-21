@@ -165,10 +165,49 @@ test('a session on another machine asks, and hears back there', async () => {
     assert.deepEqual((await waits(hub, 1)).map((w) => [w.runId, w.from.uid]), [[id, uid]]);
     assert.equal((await http(hub, 'POST', `/api/jobs/runs/${id}/decide`, { body: { text: 'loud and clear' } })).status, 200);
     await until(async () => (await state(hub)).windows.find((w: any) => w.uid === uid)?.reply?.text?.includes(`answered your question ${id}`), 20_000, 'heard there');
+    assert.equal((await tool(far, uid, 'notify_user', { text: 'All well here' })).error, false);
+    const told = (await until(async () => { const n = (await state(hub)).notices; return n.count === 1 && n; }, 10_000, 'its notice on the hub')) as any;
+    assert.deepEqual([told.open[0].text, told.open[0].from.uid, told.open[0].from.agent], ['All well here', uid, 'claude']);
     const second = idIn((await tool(far, uid, 'ask_user', { question: 'And this?' })).text);
     assert.equal((await tool(far, uid, 'cancel_question', { id: second })).error, false);
     await waits(hub, 0);
   } finally {
     await house.close();
+  }
+});
+
+test('a session tells you something: there until you dismiss it, through a restart, and yours alone to dismiss', async () => {
+  const ah = await startBed();
+  try {
+    const chief = await launch(ah, 'claude', ah.project, 'chief');
+    const worker = await launch(ah, 'claude', ah.project, 'worker');
+    for (const [uid, body] of [[chief.uid, { role: 'chief' }], [worker.uid, { role: 'worker', managedBy: chief.uid, escalateAfterSeconds: 600 }]] as const) assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/supervision`, { body })).status, 200);
+    const shown = (n: number) => until(async () => { const s = (await state(ah)).notices; return s.count === n && s; }, 10_000, `${n} notices`) as Promise<any>;
+    assert.equal((await tool(ah, worker.uid, 'notify_user', { text: 'Reading the logs' })).error, false);
+    assert.equal((await ahAs(ah, worker.uid, ['notify', 'The', 'build', 'is', 'red', '--attention'])).ok, true);
+    assert.match((await ahAs(ah, worker.uid, ['notify', 'The build is red', '--attention'])).out, /already/);
+    assert.equal((await http(ah, 'POST', '/api/notices', { body: { text: 'From you' } })).status, 201);
+    const { open } = await shown(3);
+    assert.deepEqual(open.map((n: any) => [n.text, n.level, n.from?.uid]).sort(), [['From you', 'info', undefined], ['Reading the logs', 'info', worker.uid], ['The build is red', 'attention', worker.uid]]);
+    const row = (text: string) => {
+      const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+      try { return db.prepare('SELECT held FROM Notice WHERE text = ?').get(text) as { held: number }; } finally { db.close(); }
+    };
+    assert.deepEqual([row('The build is red').held, row('Reading the logs').held], [1, 0], 'its supervisor has it before your phone does');
+    await until(async () => (await transcriptOf(ah, chief.uid))?.includes('I told the user (attention): The build is red'), 20_000, 'its Chief told');
+    assert.equal((await transcriptOf(ah, chief.uid))!.includes('Reading the logs'), false, 'not woken for the rest');
+    const mail = (await http(ah, 'GET', `/api/fleet/mailbox?to=${chief.uid}`)).json().messages.map((m: any) => m.subject);
+    assert.ok(mail.includes('Told the user: Reading the logs'), 'in its mail all the same');
+
+    const red = open.find((n: any) => n.level === 'attention').id;
+    assert.equal((await http(ah, 'POST', '/api/notices/dismiss', { body: { ids: [red] }, headers: await identityOf(ah, worker.uid) })).status, 403);
+    assert.deepEqual((await http(ah, 'POST', '/api/notices/dismiss', { body: { ids: [red] } })).json(), { dismissed: 1 });
+    assert.deepEqual((await http(ah, 'POST', '/api/notices/dismiss', { body: { ids: [red] } })).json(), { dismissed: 0 });
+    await shown(2);
+    await http(ah, 'POST', `/api/sessions/${worker.uid}/terminate`);
+    await until(async () => !(await state(ah)).windows.some((w: any) => w.uid === worker.uid), 15_000, 'the session gone');
+    assert.equal((await shown(2)).open.find((n: any) => n.text === 'Reading the logs').from.title !== '', true, 'and what it said still says who');
+  } finally {
+    await cleanup(ah);
   }
 });

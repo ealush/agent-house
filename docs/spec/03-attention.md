@@ -104,6 +104,23 @@ session's alerts are muted; then the push waits for its supervisor as a prompt's
 your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
 and nothing is said of what you answered meanwhile.
 
+A **notice** (`notify_user`, `ah notify "…"`; `notices` v1) is something to know, not to answer. Any
+session raises one, whatever its role.
+
+- It stays until **you** dismiss it, on every device at once; no session can dismiss one (403). It
+  outlives the session that raised it and still says who that was.
+- `info` is only in the Inbox. `attention` also reaches your devices, held as above when the
+  session's alerts are muted. A supervisor has both as mail, and is woken only for `attention`.
+- The same words while you still have them are the same notice. A session may raise 20 an hour (429
+  `too_many_notices`), of at most 2000 characters each.
+- The state carries the newest 50 and how many there are. One you dismissed is kept 30 days.
+
+| Call | Body | Answer |
+|---|---|---|
+| `GET /api/notices` | | `{ count, open: [{ id, level, text, at, from?: { uid, title, agent } }] }`, as `notices` in the state |
+| `POST /api/notices` | `{ text, level?: 'info' \| 'attention' }` | 201 `{ id, level, existed: false }`; 200 `existed: true` when you still have it |
+| `POST /api/notices/dismiss` | `{ ids: [...] }` | `{ dismissed }`: how many were still open |
+
 ## ATT-3 · Sessions (phone) — merged into the Inbox
 
 The phone's Sessions tab was a second list of the same sessions. It is the

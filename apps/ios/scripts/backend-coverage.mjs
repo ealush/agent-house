@@ -39,6 +39,8 @@ const ELSEWHERE = {
   'GET /api/portable/conversations/([\\w:.-]{1,80})': 'The portable document itself is the host\'s (a download for people); the app shows the preview and the lineage instead.',
   'POST /api/jobs/ask': 'Asked by agent sessions (`ask_user`, `ah ask`); the app answers it: `jobs.waiting` in the state, `POST /api/jobs/runs/:run/decide`.',
   'POST /api/jobs/runs/(jr-[0-9a-f]{8})/withdraw': 'The asking session takes its own question back; in the app you close it by answering (`decide`).',
+  'GET /api/notices': 'The same as `notices` in the state, for the CLI and tools.',
+  'POST /api/notices': 'Raised by agent sessions (`notify_user`, `ah notify`).',
   'GET /api/system/audit': 'Filtered audit log query for the CLI and fleet forensics; the app reads recent activity from `/api/auth/overview`.',
 };
 // Host to host: the host a session moves from calls these on the one it moves to.
@@ -52,6 +54,7 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
 const PENDING = {
+  'POST /api/notices/dismiss': 'Notices in the app’s Inbox (`features.notices`).',
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',

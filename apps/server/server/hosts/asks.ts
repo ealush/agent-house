@@ -32,6 +32,8 @@ const CALLS: ReadonlyArray<[string, RegExp]> = [
   ['POST', new RegExp(`^/api/jobs(?:/${ID}/(?:cancel|pause|resume|run))?$`)],
   ['PATCH', new RegExp(`^/api/jobs/${ID}$`)],
   ['POST', new RegExp(`^/api/jobs/(?:ask|runs/${ID}/withdraw)$`)],
+  ['GET', /^\/api\/notices$/],
+  ['POST', /^\/api\/notices$/],
   ['POST', /^\/api\/windows$/],
   ['GET', new RegExp(`^${SESSION}/(?:queue|commands|branches|pull)$`)],
   ['POST', new RegExp(`^${SESSION}/(?:send|answer|choose|gate|questions|interrupt|switch|mode|settings|resume|terminate|forward|pin|move)$`)],

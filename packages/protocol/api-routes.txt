@@ -164,6 +164,9 @@ PUT    ^\/api\/push\/apns\/activity$
 DELETE ^\/api\/push\/apns\/activity\/([^/]+)$
 DELETE ^\/api\/push\/apns$
 POST   ^\/api\/push\/status$
+GET    ^\/api\/notices$
+POST   ^\/api\/notices$
+POST   ^\/api\/notices\/dismiss$
 GET    ^\/api\/env$
 POST   ^\/api\/env$
 DELETE ^\/api\/env\/([A-Za-z_][A-Za-z0-9_]{0,127})$
