@@ -53,9 +53,11 @@ test('answers a question dialog from outside the terminal, one question at a tim
 
     const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers: [{ picked: [1] }, { picked: [2, 0], text: 'Fox' }] } });
     assert.equal(ok.status, 200, ok.body);
+    // The answer returns once tmux has every key, not once the dialog has read the last: the
+    // dialog logs each key before it redraws, so what was typed is read once it shows them sent.
     // Green, Cheese, Basil, down to "Type something", Fox, Tab to Submit, Enter, then submit the review.
-    assert.match(keys(log), /^213(\x1b\[B|\x1bOB){3}Fox\t\r1$/);
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'the dialog took every answer');
+    assert.match(keys(log), /^213(\x1b\[B|\x1bOB){3}Fox\t\r1$/);
   } finally {
     await cleanup(ah);
   }
@@ -127,8 +129,8 @@ test("Claude Code 2.1.346's dialog is a question, answered whole with its own ke
     const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers: [{ picked: [1] }, { picked: [2, 0] }] } });
     assert.equal(ok.status, 200, ok.body);
     // Green; Cheese, Basil; down past "Type something else" to Next, Enter; then submit the review.
-    assert.match(keys(log), /^213(\x1b\[B|\x1bOB){4}\r1$/);
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'the dialog took every answer');
+    assert.match(keys(log), /^213(\x1b\[B|\x1bOB){4}\r1$/);
   } finally {
     await cleanup(ah);
   }
@@ -143,8 +145,9 @@ test("2.1.346's one multi-select question is sent from its Submit row: there's n
     }, 10000, 'question surfaces as waiting');
     const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers: [{ picked: [0, 2] }] } });
     assert.equal(ok.status, 200, ok.body);
-    assert.match(keys(log), /^13(\x1b\[B|\x1bOB){4}\r$/, 'nothing after Submit: a "1" would tick Cheese again');
     await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'sent');
+    await sleep(200); // a key after Submit would be right behind it
+    assert.match(keys(log), /^13(\x1b\[B|\x1bOB){4}\r$/, 'nothing after Submit: a "1" would tick Cheese again');
   } finally {
     await cleanup(ah);
   }
