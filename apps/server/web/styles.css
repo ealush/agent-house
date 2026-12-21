@@ -8706,6 +8706,31 @@ ul.queue-items {
   white-space: pre-wrap;
 }
 
+/* Version on a hub: each other machine, its commit, and how its part of the House update went. */
+.house-machines-title {
+  margin: 4px 0 6px;
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+
+.house-machines {
+  gap: 12px;
+}
+
+.house-machine {
+  gap: 2px 8px;
+}
+
+.house-machine-name {
+  font-weight: 600;
+}
+
+.house-machine > div,
+.house-machine > details {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 /* ---------- command palette as a tree (palette.ts) */
 
 .commands.palette-tree {
