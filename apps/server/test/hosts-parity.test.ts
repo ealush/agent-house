@@ -286,10 +286,13 @@ test('a session started again whose answer is lost, and which ended since, still
 const browse = (port: number, path: string) =>
   new Promise<{ status: number; body: string }>((resolve, reject) => {
     const fail = (why: string) => (req.destroy(), reject(new Error(`the preview's answer to ${path}: ${why}`)));
-    const timer = setTimeout(() => fail('none in 20 s'), 20_000);
+    // How far it got: no head at all, or a body that stopped partway (and where).
+    let got = 'no head';
+    const timer = setTimeout(() => fail(`not whole in 20 s (${got})`), 20_000);
     const req = request({ host: '127.0.0.1', port, path, headers: { host: `localhost:${port}`, connection: 'keep-alive' } }, (res) => {
       let body = '';
-      res.on('data', (d) => (body += d));
+      got = `${res.statusCode}, 0 of ${res.headers['content-length'] ?? '?'} bytes`;
+      res.on('data', (d) => ((body += d), (got = `${res.statusCode}, ${body.length} of ${res.headers['content-length'] ?? '?'} bytes`)));
       res.on('error', (e) => (clearTimeout(timer), fail(`cut off (${e.message})`)));
       res.on('end', () => (clearTimeout(timer), resolve({ status: res.statusCode!, body })));
     });
