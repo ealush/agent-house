@@ -66,7 +66,7 @@ export type UpdateCheck = {
   current: HostVersion;
   /** What the server runs: the commit it started from. */
   running: Running;
-  /** origin/main as just fetched. */
+  /** origin/main as just fetched, or the commit of it asked for (`to`). */
   target: { commit: string; committedAt: string; subject: string };
   /** Commits what runs is behind it. 0: up to date. */
   behind: number;
@@ -121,6 +121,11 @@ async function movedAt(repo: string): Promise<number> {
 /** When the page was last built (its index.html), ms; null when there's none to compare. */
 async function builtAt(dist: string | undefined): Promise<number | null> {
   return dist ? ((await stat(`${dist}/index.html`).catch(() => null))?.mtimeMs ?? null) : null;
+}
+
+/** Is `commit` on GitHub's main as last fetched (`remote` descends from it)? */
+async function onMain(repo: string, commit: string, remote: string): Promise<boolean> {
+  return git(repo, ['merge-base', '--is-ancestor', commit, remote]).then(() => true, () => false);
 }
 
 /** Does the checkout hold `commit` (HEAD descends from it)? */
@@ -190,8 +195,15 @@ function localBlock(current: HostVersion): { code: string; message: string } | u
   return undefined;
 }
 
-/** What runs, and the page the host serves (its built `dist`), as the server knows them. */
-export type Serving = { running?: Running | null; dist?: string };
+/**
+ * What runs, and the page the host serves (its built `dist`), as the server knows them. `to`:
+ * the commit of GitHub's main to go to instead of its newest: its hub's, in a House, so every
+ * machine runs one commit however far main has moved since.
+ */
+export type Serving = { running?: Running | null; dist?: string; to?: string };
+
+/** A whole commit id, as a hub names one. */
+export const COMMIT = /^[0-9a-f]{40}$/;
 
 /** Fetch origin's main and say whether the checkout can move to it, and whether it serves `requires`. Moves nothing. */
 export async function checkUpdate(repo: string, requires: Requires, api: number, serving: Serving = {}): Promise<UpdateCheck> {
@@ -202,10 +214,15 @@ export async function checkUpdate(repo: string, requires: Requires, api: number,
     throw new UpdateError(502, `Couldn't reach GitHub to look for a newer server: ${why}`, 'fetch_failed');
   }
   const remote = `origin/${UPDATE_BRANCH}`;
+  // Only a commit GitHub's main has: one this checkout's own origin holds, never one the asker brings.
+  if (serving.to !== undefined && !(COMMIT.test(serving.to) && (await onMain(repo, serving.to, remote)))) {
+    throw new UpdateError(409, `${String(serving.to).slice(0, 12) || 'That commit'} isn't on GitHub's ${UPDATE_BRANCH} as this host fetches it.`, 'not_on_main');
+  }
+  const target = serving.to ?? remote;
   const current = await hostVersion(repo);
   const [targetLine, versionsText] = await Promise.all([
-    git(repo, ['log', '-1', '--format=%H%n%cI%n%s', remote]),
-    git(repo, ['show', `${remote}:packages/protocol/versions.json`]).catch(() => ''),
+    git(repo, ['log', '-1', '--format=%H%n%cI%n%s', target]),
+    git(repo, ['show', `${target}:packages/protocol/versions.json`]).catch(() => ''),
   ]);
   const [commit, committedAt, subject] = targetLine.split('\n');
   let announced: { api?: number; features?: Record<string, number> } = {};
@@ -219,17 +236,24 @@ export async function checkUpdate(repo: string, requires: Requires, api: number,
   // What runs, when the checkout still holds it (else, as before the server knew, the checkout).
   const known = serving.running && (serving.running.commit === current.commit || (await contains(repo, serving.running.commit)));
   const running: Running = known ? serving.running! : { commit: current.commit, startedAt: serving.running?.startedAt ?? new Date().toISOString() };
-  const behind = Number(await git(repo, ['rev-list', '--count', `${running.commit}..${remote}`]));
-  const ahead = Number(await git(repo, ['rev-list', '--count', `${remote}..HEAD`]));
+  const behind = Number(await git(repo, ['rev-list', '--count', `${running.commit}..${target}`]));
+  const ahead = Number(await git(repo, ['rev-list', '--count', `${target}..HEAD`]));
+  const plural = (n: number) => `${n} commit${n === 1 ? '' : 's'}`;
+  // Past the commit asked for, on main itself: going back is never an update.
+  const newer = serving.to !== undefined && ahead > 0 && (await onMain(repo, 'HEAD', remote));
   const blocked =
     localBlock(current) ??
-    (ahead > 0 ? { code: 'diverged', message: `The host's checkout has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub's ${UPDATE_BRANCH} doesn't: push or drop them to update.` } : undefined);
+    (newer
+      ? { code: 'newer', message: `The host's checkout is ${plural(ahead)} past ${commit.slice(0, 8)} on GitHub's ${UPDATE_BRANCH} already: an update never goes back.` }
+      : ahead > 0
+        ? { code: 'diverged', message: `The host's checkout has ${plural(ahead)} GitHub's ${UPDATE_BRANCH} doesn't: push or drop them to update.` }
+        : undefined);
   const rebuild = await rebuildOf(repo, current, running, serving.dist);
   return { current, running, target: { commit, committedAt, subject: subject ?? '' }, behind, missing, ...(rebuild ? { rebuild } : {}), ...(blocked ? { blocked } : {}) };
 }
 
 /**
- * Move the checkout to origin's main and build it, when that serves `requires`; or build the
+ * Move the checkout to origin's main (or `serving.to`, a commit on it) and build it, when that serves `requires`; or build the
  * checkout as it is when what runs isn't it (`rebuild`). Already there and running it: nothing
  * moves (`updated: false`). The caller restarts ah after an update. `from` is what runs: a
  * failed build is undone, the checkout back on it and that built again.
