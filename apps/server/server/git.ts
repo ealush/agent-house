@@ -113,22 +113,58 @@ export async function createWorktree(dir: string, name: string, fromRef?: string
   return { path, branch, repo: main };
 }
 
+const origin = async (dir: string) => (await git(dir, 'remote', 'get-url', 'origin').catch(() => '')).trim();
+
 /**
- * The checkout's `origin` URL with any credentials taken out (`https://user:token@…`
+ * The checkout's `origin` URL with any credentials taken out (`https://user:token@…?token=…`
  * keeps only the host and path): a record that names the repository must not carry a key.
  */
 export async function remoteUrl(dir: string): Promise<string | null> {
-  const raw = (await git(dir, 'remote', 'get-url', 'origin').catch(() => '')).trim();
+  const raw = await origin(dir);
   if (!raw) return null;
   try {
     const u = new URL(raw);
     u.username = '';
     u.password = '';
+    u.search = '';
+    u.hash = '';
     return u.toString().replace(/\/$/, '');
   } catch {
     // scp-like (git@github.com:owner/repo.git): no secret in that form.
     return raw.replace(/^[^@/]+:[^@/]+@/, '');
   }
+}
+
+const LOOPBACK = /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/;
+
+/**
+ * The repository an origin names, spelled one way whether it's reached over https, ssh or
+ * `git@host:path`: where it is and its path, and nothing else that was in the address. Null for one
+ * that says something only on this machine: a path, or an address of the machine itself.
+ */
+function repositoryOf(raw: string): string | null {
+  // `host:path`, as ssh takes it; `c:/path` is a disk. A "path" with an @ before its first / hides a key.
+  const scp = raw.includes('://') ? null : raw.match(/^(?:[^/@:]+@)?([^/@:]{2,}):(?!:)([^@/]*(?:\/.*)?)$/);
+  const url = scp ? `ssh://${scp[1]}/${scp[2]}` : raw;
+  if (!/^(https?|ssh|git|git\+ssh|ssh\+git):\/\//i.test(url) || !URL.canParse(url)) return null;
+  const u = new URL(url);
+  // Forges that also take ssh on 443 do it under another name.
+  const host = u.hostname.toLowerCase().replace(/^(?:alt)?ssh\.(?=(github\.com|gitlab\.com|bitbucket\.org)$)/, '');
+  const path = u.pathname.replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '').replace(/\.git$/i, '').toLowerCase();
+  if (!host || !path || LOOPBACK.test(host)) return null;
+  // Another web port is another server; which one its ssh listens on says nothing.
+  return `https://${host}${/^https?:$/.test(u.protocol) && u.port ? `:${u.port}` : ''}/${path}`;
+}
+
+/**
+ * Which project `dir` is, said the same on every machine: its repository's `origin`, and where in
+ * it. Null without one: a folder's name, or an origin that's a path on this disk, says nothing elsewhere.
+ */
+export async function projectId(dir: string): Promise<string | null> {
+  const repo = repositoryOf(await origin(dir));
+  if (!repo) return null;
+  const inside = (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).trim().replace(/\/$/, '');
+  return repo + (inside ? `#${inside}` : '');
 }
 
 /** Whether `dir`'s repository has commit `sha` (it was pushed and fetched, or made here). */

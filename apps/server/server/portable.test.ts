@@ -205,6 +205,8 @@ test("a repository's remote is recorded without the credentials in its URL", asy
   execFileSync('git', ['init', '-q', d]);
   execFileSync('git', ['-C', d, 'remote', 'add', 'origin', 'https://someone:ghp_SECRET@github.com/o/r.git']);
   assert.equal(await remoteUrl(d), 'https://github.com/o/r.git');
+  execFileSync('git', ['-C', d, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git?access_token=ghp_SECRET#ghp_SECRET']);
+  assert.equal(await remoteUrl(d), 'https://github.com/o/r.git');
 });
 
 function portableFixture(opts: {

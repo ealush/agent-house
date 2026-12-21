@@ -1,13 +1,14 @@
 // What a joined host does for its hub (docs/spec/20-one-house.md, HSE-3), by name. Most of it
 // is this ah's own routes, asked over loopback for one of its own sessions: the same code, the
 // same checks and the same guardrails as a request made here. The hub has no other way in.
-import { realpath } from 'node:fs/promises';
+import { readdir, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { WebSocket } from 'ws';
 import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
 import type { MessageFrom } from '../envelope.ts';
 import type { Registry } from '../registry.ts';
+import { shortPath } from '../sessions.ts';
 import { houseRole } from '../supervision.ts';
 import { decision } from './decision.ts';
 import type { Launches, LaunchRow } from './launches.ts';
@@ -163,6 +164,28 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       told(rec.id, a.house);
       const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor, said: saidBy(a.from) }));
       return { status: 200, body: out };
+    },
+
+    // Its folders, for the new-session form: those sessions may start in, and what's inside them.
+    look: async (a) => {
+      const q = new URLSearchParams(typeof a.query === 'string' ? a.query : '');
+      const owner: Decided = { actor: null, mode: 'control' };
+      const roots = d.roots.map((r) => shortPath(resolve(expandHome(r))));
+      if (a.what === 'projects') {
+        const found = await Promise.all(d.roots.map(async (r) => {
+          const dir = resolve(expandHome(r));
+          const inside = await readdir(dir, { withFileTypes: true }).catch(() => []);
+          return inside.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => shortPath(join(dir, e.name)));
+        }));
+        return { status: 200, body: [...new Set(found.flat())] };
+      }
+      const what = a.what === 'dir' ? { key: 'path', path: '/api/dir' } : a.what === 'list' ? { key: 'path', path: '/api/fs/list' } : a.what === 'complete' ? { key: 'dir', path: '/api/fs/complete' } : null;
+      if (!what) throw bad();
+      if (!q.get(what.key)) q.set(what.key, roots[0]);
+      if (!(await within(q.get(what.key)!, d.roots))) throw new HostError(403, `sessions on this host start in ${roots.join(', ')}`, 'outside_roots');
+      const out = await reply(await ask('GET', `${what.path}?${q}`, null, owner));
+      const told = out.status !== 200 ? {} : a.what === 'dir' ? { root: roots[0] } : a.what === 'list' ? { roots } : {};
+      return Array.isArray(out.body) ? out : { ...out, body: { ...(out.body as object), ...told } };
     },
 
     session: async (a) => {
