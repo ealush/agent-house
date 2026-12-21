@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, notUp, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { loadConfig } from './config.ts';
 import { parsePicker } from './choices.ts';
@@ -591,4 +591,20 @@ test('a screen tmux did not answer for is asked for again', async () => {
   assert.deepEqual(await read('@1', 100), []);
   up = true;
   assert.deepEqual(await read('@1', 100), ['Pick a color']);
+});
+
+test("a new agent isn't up while it hasn't taken the terminal, or while the line that started it is still the last on its screen", () => {
+  const launched = "codex -c 'model=\"gpt\"'";
+  // tmux says (3.6 on): not yet, whatever the screen shows; yes, once the screen has moved on.
+  assert.equal(notUp(['$ ' + launched], false, launched), true);
+  assert.equal(notUp(['› Ask Codex to do anything'], false, launched), true);
+  assert.equal(notUp(['› Ask Codex to do anything'], true, launched), false);
+  // tmux can't say: by the screen. The line may be there twice (typed before the shell drew its prompt).
+  assert.equal(notUp(['~/proj', '$ ' + launched], null, launched), true);
+  assert.equal(notUp([`${launched}$ ${launched}`], null, launched), true);
+  assert.equal(notUp(['$ ' + launched, '  ✨ Update available! 0.162.1 -> 0.163.0'], null, launched), false);
+  assert.equal(notUp(['› Ask Codex to do anything', '  gpt · ~/proj'], null, launched), false);
+  // Nothing known of how it was started: as before.
+  assert.equal(notUp(['$ codex'], null), false);
+  assert.equal(notUp([], null, launched), false);
 });

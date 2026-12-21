@@ -10,6 +10,9 @@ import { appendFileSync } from 'node:fs';
 
 const [log] = process.argv.slice(2);
 process.stdin.setRawMode(true);
+// As Codex does before it draws anything, its sign-in included (0.179, seen in tmux 2026-12-22):
+// pastes in brackets, which is how ah knows a new Codex has the terminal.
+process.stdout.write('\x1b[?2004h');
 let at = 'pick';
 let typed = '';
 

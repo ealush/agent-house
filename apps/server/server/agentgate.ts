@@ -259,6 +259,21 @@ export function pickerAtBottom(tail: string[]): boolean {
   return !!p && lines.length - 1 - p.end <= 6 && PICKER_FOOT.test(foot) && !/\binterrupt\b/i.test(foot);
 }
 
+/**
+ * A picker is the last thing on the screen, whatever its footer says: its rows counted up to a
+ * cursor, at most a line or two of keys under them, and no input box (a "›" or "❯" row of its own)
+ * below. For the moment before typing, where a wrong "no" loses the message to the picker (its
+ * Enter takes the highlighted row) and a wrong "yes" only makes it wait: an agent's next version
+ * words its footer anew ("Press enter to continue" one release, a row of key names the next).
+ */
+export function pickerLast(tail: string[]): boolean {
+  const lines = tail.filter((l) => l.trim());
+  const p = parsePicker(lines);
+  if (!p || p.cursor === undefined) return false;
+  const under = lines.slice(p.end + 1);
+  return under.length <= 2 && !under.some((l) => /^\s*[›❯>]\s|\binterrupt\b/i.test(l));
+}
+
 /** Links on the screen, whole. */
 export function readLinks(lines: string[]): string[] {
   return [...new Set(linkSpans(lines).map((s) => s.url))];

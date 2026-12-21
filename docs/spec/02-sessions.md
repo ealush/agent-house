@@ -94,6 +94,13 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   typed nothing is requeued.
 - Delivered at the next idle, never into a waiting session (typed text would
   answer its prompt), except replies sent while waiting, which deliver at once.
+- For an agent whose hook doesn't say it asks (Codex), the screen is read once
+  more right before typing, and nothing is typed while the agent hasn't taken
+  the terminal yet (a slow start, waited for up to two minutes, told by tmux's
+  paste flag or by the line that started it still being the last on screen:
+  the terminal would keep the message for whatever it draws first) or while a picker is the last thing on its screen,
+  whatever its footer says (its update offer takes Enter as "Update now"). The
+  message stays queued and goes in once the agent is at its prompt.
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`,
   `starting`, `agent-gone`, `confirming`) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. Held past
