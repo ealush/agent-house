@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { statusCounts, statusWord, unseen } from '../web/status.ts';
+import { statusCounts, statusParts, statusWord, unseen } from '../web/status.ts';
+import { statusTones } from '../web/statusColors.ts';
 
 test('one word per status, shells and agents alike', () => {
   assert.equal(statusWord({ status: 'busy', agent: null }), 'working');
@@ -22,6 +23,15 @@ test('counts read as one sentence per status', () => {
     'the tagline uses the same words as the sections below it',
   );
   assert.equal(statusCounts([{ status: 'waiting' }, { status: 'waiting' }]), '2 sessions need you.');
+});
+
+test('the counts sentence is its parts, each with the state it is colored by', () => {
+  const windows = [{ status: 'waiting' as const }, { status: 'busy' as const }, { status: 'busy' as const }, { status: 'idle' as const }];
+  const parts = statusParts(windows);
+  assert.deepEqual(parts.map((p) => p.text), ['1 session needs you.', '2 working.', '1 idle.']);
+  assert.equal(parts.map((p) => p.text).join(' '), statusCounts(windows), 'the page and a screen reader read one sentence');
+  assert.deepEqual(parts.map((p) => statusTones[p.word as keyof typeof statusTones]), ['request', 'run', 'quiet'], 'every part has a tone in the shared table');
+  assert.deepEqual(statusParts([]), []);
 });
 
 test('unseen is a turn that ended, or a question asked, while nobody looked', () => {

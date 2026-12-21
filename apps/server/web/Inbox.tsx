@@ -1,6 +1,6 @@
 import { inboxTeams, workingSince } from './activity.ts';
 import { WorkingTime } from './WorkingTime.tsx';
-import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { DecisionCard } from './DecisionCard.tsx';
@@ -22,7 +22,8 @@ import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusPill } from './states.tsx';
-import { statusCounts, unseen } from './status.ts';
+import { statusCounts, statusParts, unseen } from './status.ts';
+import { statusTones, type StatusLabel } from './statusColors.ts';
 import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
@@ -204,6 +205,24 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   const counts = hosts + (cutCount && !state.windows.length ? cutWord : [statusCounts(state.windows), queued ? `${queued} queued.` : '', cutWord].filter(Boolean).join(' '));
   // The title names the project; with several hosts the tagline says which host's it is.
   const subtitle = chosen && multiHost ? `On ${chosen.host} · ${counts}` : counts;
+  // The same sentence, each part in its state's color (the mock's "5 working 1 queued 1 limited").
+  const parts = [
+    ...statusParts(state.windows),
+    ...(queued ? [{ text: `${queued} queued.`, word: 'queued' }] : []),
+    ...(cutWord ? [{ text: cutWord, word: 'error' }] : []),
+  ];
+  const summary = !(cutCount && !state.windows.length) && parts.length > 0 && (
+    <>
+      {hosts}
+      {chosen && multiHost ? `On ${chosen.host} · ` : ''}
+      {parts.map((p, k) => (
+        <Fragment key={p.word}>
+          {k > 0 ? ' ' : ''}
+          <span className="count-chip" data-tone={statusTones[p.word as StatusLabel] ?? 'quiet'}>{p.text}</span>
+        </Fragment>
+      ))}
+    </>
+  );
 
   const empty = state.windows.length === 0 && (
     <div className="empty-state">
@@ -335,7 +354,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
           </h1>
           )}
           {/* While searching, the app's line says what it searches (SearchPage.swift): the counts are the Inbox's. */}
-          <p className="tagline">{narrow && searching ? (chosen ? `In ${chosenLabel}.` : 'Sessions, History and what was said, on every host.') : subtitle}</p>
+          <p className="tagline">{narrow && searching ? (chosen ? `In ${chosenLabel}.` : 'Sessions, History and what was said, on every host.') : summary || subtitle}</p>
         </div>
         {narrow ? (
           <>
