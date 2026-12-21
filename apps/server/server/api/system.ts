@@ -8,7 +8,7 @@ import { hooksStatus, installClaude, installCodex, uninstallClaude, uninstallCod
 import { HttpError, readJson, send, str } from '../http.ts';
 import { omarchyTheme } from '../omarchy.ts';
 import { rebuildFailure, rebuildWeb } from '../rebuild.ts';
-import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError } from '../update.ts';
+import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError, type Requires, type UpdateCheck } from '../update.ts';
 import { copyDb } from '../db.ts';
 import { execFile, spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
@@ -60,6 +60,8 @@ export type SystemRouteDeps = {
   dbPath: string;
   /** Where this server listens: where the server an update restarts into must answer. */
   listening: () => { host: string; port: number };
+  /** Its update (updater below), one for the routes and the hub. */
+  updater: Updater;
 };
 
 /**
@@ -102,12 +104,89 @@ function watchdogCommands() {
 const UPDATE_DEADLINE_MS = Number(process.env.AH_UPDATE_DEADLINE_MS) || 180_000;
 const UPDATE_SETTLE_MS = Number(process.env.AH_UPDATE_SETTLE_MS) || 10_000;
 
-export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, stateDir, dbPath, listening }: SystemRouteDeps): Route[] {
-  /** One build at a time, a rebuild's or an update's. A second click while one runs is refused. */
+/** What an update answers: it moved and builds and restarts, or there was nothing to do. A build that failed says why. */
+export type Updated = { ok: true; updated: boolean; from: string; to: string; restarting: boolean } | { error: string; code: 'build_failed' };
+
+export type Updater = {
+  /** What this server loaded, and the checkout it runs from (GET /api/system/version). */
+  version: () => Promise<Record<string, unknown>>;
+  check: (requires: Requires, to?: string) => Promise<UpdateCheck>;
+  /** To GitHub's main, or `to` on it; refused (UpdateError) when it can't, as the route says why. */
+  apply: (requires: Requires, to?: string, started?: () => void) => Promise<Updated>;
+  /** One build at a time, a rebuild's or an update's: a second while one runs is refused. */
+  lock: (what: 'rebuild') => () => void;
+};
+
+/** This server's own update, for its routes and, on a joined host, for its hub (hosts/execute.ts). */
+export function updater({ root, dist, stateDir, dbPath, listening }: Pick<SystemRouteDeps, 'root' | 'dist' | 'stateDir' | 'dbPath' | 'listening'>): Updater {
   let building: 'rebuild' | 'update' | null = null;
   /** What this server loaded: its checkout's commit as it starts (server/update.ts `Running`). */
   const running = updateRepo(root).then(startedFrom, () => null);
-  const serving = async () => ({ running: await running, dist });
+  const serving = async (to?: string) => ({ running: await running, dist, ...(to === undefined ? {} : { to }) });
+  const take = (what: 'rebuild' | 'update') => {
+    if (building) throw new HttpError(409, `${building === 'rebuild' ? 'a rebuild' : 'an update'} is already running`);
+    building = what;
+    return () => void (building = null);
+  };
+  return {
+    version: async () => ({ api: API_VERSION, ...(await hostVersion(await updateRepo(root))), running: await running, lastUpdate: lastUpdate(stateDir) }),
+    check: async (requires, to) => checkUpdate(await updateRepo(root), requires, API_VERSION, await serving(to)),
+    lock: take,
+    apply: async (requires, to, started = () => {}) => {
+      const repo = await updateRepo(root);
+      const release = take('update');
+      try {
+        if (updateInProgress(stateDir)) throw new UpdateError(409, 'The last update is still being checked: try again once it says how it went.', 'update_in_progress');
+        // An update that brings migrations copies the database first, for its watchdog to put
+        // back if the server it restarts into never answers.
+        let backup: string | null = null;
+        const copyBefore = async (from: string, to: string) => {
+          const migrations = relative(await repoRoot(root), join(root, 'prisma', 'migrations'));
+          if (!(await migratesBetween(repo, from, to, migrations))) return;
+          // One copy, the newest: kept after the update too, as what the migrations started from.
+          const dir = join(stateDir, 'backups', 'update');
+          const dest = join(dir, `ah-before-${from.slice(0, 12)}.db`);
+          try {
+            await rm(dir, { recursive: true, force: true });
+            await copyDb(dbPath, dest);
+          } catch (err) {
+            throw new UpdateError(500, `Couldn't copy the database before updating: ${(err as Error).message}`, 'backup_failed');
+          }
+          backup = dest;
+        };
+        started();
+        devlog.event('update', { phase: 'started', ...(to ? { to } : {}) });
+        let result;
+        try {
+          result = await applyUpdate(repo, requires, API_VERSION, updateBuild, copyBefore, await serving(to));
+        } catch (err) {
+          if (err instanceof UpdateError) {
+            devlog.event('update', { phase: 'refused', code: err.code ?? null });
+            throw err;
+          }
+          const msg = rebuildFailure(err);
+          console.error(`update failed: ${msg}`);
+          devlog.event('update', { phase: 'failed', message: msg.slice(-4000) });
+          // As the rebuild's: answered with the build's log, so it reaches the client.
+          return { error: msg, code: 'build_failed' };
+        }
+        const restarting = result.updated;
+        devlog.event('update', { phase: result.updated ? 'built' : 'current', from: result.from, to: result.to });
+        if (restarting) {
+          const { host, port } = listening();
+          // Recorded before answering: a client asking for the version next reads `restarting`.
+          handOver(stateDir, { repo, from: result.from, to: result.to, db: dbPath, backup, host, port, deadlineMs: UPDATE_DEADLINE_MS, settleMs: UPDATE_SETTLE_MS, ...watchdogCommands() });
+          console.log(`update: ${result.from.slice(0, 8)} → ${result.to.slice(0, 8)} built; its watchdog restarts ah`);
+        }
+        return { ok: true, ...result, restarting };
+      } finally {
+        release();
+      }
+    },
+  };
+}
+
+export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, updater }: SystemRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/system\/audit$/, ({ res, url }) => {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
@@ -194,10 +273,9 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       return;
     }),
     route('POST', /^\/api\/system\/rebuild$/, async ({ req, res }) => {
-      if (building) throw new HttpError(409, `${building === 'rebuild' ? 'a rebuild' : 'an update'} is already running`);
+      const release = updater.lock('rebuild');
       audit(req, 'system.rebuild');
       devlog.event('rebuild', { phase: 'started' });
-      building = 'rebuild';
       // Tests stub the whole side effect. The real path clears dist, builds, answers, then restarts.
       const override = process.env.AH_REBUILD_CMD?.trim();
       try {
@@ -214,7 +292,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
         // Sent here so the build log reaches the page. A thrown 500 is replaced with "internal error".
         return send(res, 500, { error: msg });
       } finally {
-        building = null;
+        release();
       }
       send(res, 200, { ok: true });
       devlog.event('rebuild', { phase: 'built', restarting: !override });
@@ -225,64 +303,16 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
       return;
     }),
     // The checkout ah runs from: its commit, branch, and the app releases it contains (server/update.ts).
-    route('GET', /^\/api\/system\/version$/, async ({ res }) =>
-      send(res, 200, { api: API_VERSION, ...(await hostVersion(await updateRepo(root))), running: await running, lastUpdate: lastUpdate(stateDir) }),
-    ),
+    route('GET', /^\/api\/system\/version$/, async ({ res }) => send(res, 200, await updater.version())),
     // Update from GitHub: `check: true` fetches and says what an update would do; otherwise the
     // checkout moves to origin's main (when it serves `requires`), builds, and answers; the
     // update's watchdog then restarts ah, and undoes the update if the new server doesn't start.
     route('POST', /^\/api\/system\/update$/, async ({ req, res }) => {
       const body = await readJson(req);
       const requires = parseRequires(body.requires);
-      const repo = await updateRepo(root);
-      if (body.check === true) return send(res, 200, await checkUpdate(repo, requires, API_VERSION, await serving()));
-      if (building) throw new HttpError(409, `${building === 'rebuild' ? 'a rebuild' : 'an update'} is already running`);
-      if (updateInProgress(stateDir)) throw new UpdateError(409, 'The last update is still being checked: try again once it says how it went.', 'update_in_progress');
-      building = 'update';
-      // An update that brings migrations copies the database first, for its watchdog to put
-      // back if the server it restarts into never answers.
-      let backup: string | null = null;
-      const copyBefore = async (from: string, to: string) => {
-        const migrations = relative(await repoRoot(root), join(root, 'prisma', 'migrations'));
-        if (!(await migratesBetween(repo, from, to, migrations))) return;
-        // One copy, the newest: kept after the update too, as what the migrations started from.
-        const dir = join(stateDir, 'backups', 'update');
-        const dest = join(dir, `ah-before-${from.slice(0, 12)}.db`);
-        try {
-          await rm(dir, { recursive: true, force: true });
-          await copyDb(dbPath, dest);
-        } catch (err) {
-          throw new UpdateError(500, `Couldn't copy the database before updating: ${(err as Error).message}`, 'backup_failed');
-        }
-        backup = dest;
-      };
-      audit(req, 'system.update', { requires: Object.keys(requires).length });
-      devlog.event('update', { phase: 'started' });
-      let result;
-      try {
-        result = await applyUpdate(repo, requires, API_VERSION, updateBuild, copyBefore, await serving());
-      } catch (err) {
-        if (err instanceof UpdateError) {
-          devlog.event('update', { phase: 'refused', code: err.code ?? null });
-          throw err;
-        }
-        const msg = rebuildFailure(err);
-        console.error(`update failed: ${msg}`);
-        devlog.event('update', { phase: 'failed', message: msg.slice(-4000) });
-        // As the rebuild's: sent here so the build's log reaches the client.
-        return send(res, 500, { error: msg, code: 'build_failed' });
-      } finally {
-        building = null;
-      }
-      const restarting = result.updated;
-      devlog.event('update', { phase: result.updated ? 'built' : 'current', from: result.from, to: result.to });
-      if (restarting) {
-        const { host, port } = listening();
-        // Recorded before answering: a client asking for the version next reads `restarting`.
-        handOver(stateDir, { repo, from: result.from, to: result.to, db: dbPath, backup, host, port, deadlineMs: UPDATE_DEADLINE_MS, settleMs: UPDATE_SETTLE_MS, ...watchdogCommands() });
-        console.log(`update: ${result.from.slice(0, 8)} → ${result.to.slice(0, 8)} built; its watchdog restarts ah`);
-      }
-      return send(res, 200, { ok: true, ...result, restarting });
+      if (body.check === true) return send(res, 200, await updater.check(requires));
+      const out = await updater.apply(requires, undefined, () => audit(req, 'system.update', { requires: Object.keys(requires).length }));
+      return 'error' in out ? send(res, 500, out) : send(res, 200, out);
     }),
     route('POST', /^\/api\/system\/uploads\/clear$/, async ({ req, res }) => {
       try {

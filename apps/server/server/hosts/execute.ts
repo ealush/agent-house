@@ -28,6 +28,9 @@ import type { Said } from './protocol.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { HostError } from './store.ts';
+import type { Updater } from '../api/system.ts';
+import { COMMIT } from '../update.ts';
+import type { HostLastUpdate } from './protocol.ts';
 
 /** Characters of a conversation in one answer: well inside a frame (protocol.ts FRAME_MAX), whatever they take as bytes. */
 const TRANSCRIPT_MAX = 600_000;
@@ -62,6 +65,11 @@ export type ExecuteDeps = {
   move: End;
   /** A socket to the hub for one stream it asked for. */
   open: (stream: string) => WebSocket;
+  /**
+   * This machine's own update (api/system.ts), whether its config lets its hub ask for one, and
+   * what it runs and how its last update went now (its hello says so only as it connects).
+   */
+  update: { apply: Updater['apply']; allowed: () => boolean; now: () => Promise<{ commit: string | null; lastUpdate: HostLastUpdate | null }> };
 };
 
 /** The fields of a start that cross: what the new-session form has, and nothing this ah would take from its own clients only. */
@@ -297,6 +305,20 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         arriving.delete(as);
       }
     },
+
+    // Its own update, to the commit its hub moved to (#763): fetched from this machine's own
+    // GitHub, built here, restarted under its own watchdog. A request, never code: the commit
+    // has to be on main as this host fetches it, and its config can refuse the hub.
+    update: async (a) => {
+      if (typeof a.to !== 'string' || !COMMIT.test(a.to)) throw bad();
+      if (!d.update.allowed()) throw new HostError(403, "This host's own config keeps its hub from updating it (updatesFromHub: false): update it there by hand.", 'updates_refused');
+      const to = a.to;
+      const out = await d.update.apply({}, to, () => console.log(`update: its hub asked for ${to.slice(0, 8)}`));
+      return 'error' in out ? { status: 500, body: out } : { status: 200, body: out };
+    },
+
+    // What it runs and how its last update went, now: its watchdog decides after it reconnected.
+    lastUpdate: async () => ({ status: 200, body: await d.update.now() }),
 
     // This machine's own routes, asked by you through the hub (HOST_ROUTES).
     host: async (a) => {

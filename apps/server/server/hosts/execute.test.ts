@@ -45,3 +45,24 @@ test('the latest of a long conversation is what fits in one answer', async () =>
   assert.equal(body.prompts.length, 1);
   assert.deepEqual(body.entries.map((e) => e.at), [15, 16, 17, 18, 19]);
 });
+
+test('a host updates itself to the commit its hub names, unless its own config says no', async () => {
+  const asked: Array<string | undefined> = [];
+  let allowed = true;
+  let answer: unknown = { ok: true, updated: true, from: 'a'.repeat(40), to: 'b'.repeat(40), restarting: true };
+  const last = { phase: 'rolled_back', from: 'a'.repeat(40), to: 'b'.repeat(40), at: 2, reason: "the new server: it didn't answer within 180s" };
+  const ops = operations({ roots: [], update: { allowed: () => allowed, apply: async (_r: unknown, to?: string) => (asked.push(to), answer), now: async () => ({ commit: 'a'.repeat(40), lastUpdate: last }) } } as unknown as ExecuteDeps);
+  const to = 'b'.repeat(40);
+  assert.deepEqual(await ops.update({ to }), { status: 200, body: answer });
+  assert.deepEqual(asked, [to]);
+  // A build that failed says why; the update put the checkout back (update.ts).
+  answer = { error: 'pnpm build: broke', code: 'build_failed' };
+  assert.deepEqual(await ops.update({ to }), { status: 500, body: answer });
+  // Only a whole commit id: never a branch, a range or a command.
+  for (const bad of ['main', 'b'.repeat(12), `${to};rm -rf ~`, 7, undefined]) await assert.rejects(ops.update({ to: bad }), (e: { status: number }) => e.status === 400, String(bad));
+  allowed = false;
+  await assert.rejects(ops.update({ to }), (e: { status: number; code: string }) => e.status === 403 && e.code === 'updates_refused');
+  assert.equal(asked.length, 2, 'refused before anything is asked of its update');
+  // How it went, asked after it reconnected: its watchdog decides once its server kept answering.
+  assert.deepEqual(await ops.lastUpdate({}), { status: 200, body: { commit: 'a'.repeat(40), lastUpdate: last } });
+});

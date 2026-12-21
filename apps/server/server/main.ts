@@ -38,7 +38,7 @@ import { createWorktree, changes, projectId } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
-import { updateFailedAtStartup } from './update.ts';
+import { hostLastUpdate, updateFailedAtStartup } from './update.ts';
 import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
@@ -51,6 +51,7 @@ import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
+import { updater } from './api/system.ts';
 import { MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
@@ -1028,6 +1029,9 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // ---------- API (reached only after the gate in handle())
 
+/** This server's own update: Settings → Version's, and on a joined host its hub's (hosts/execute.ts). */
+const thisUpdate = updater({ root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(), listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }) });
+
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
@@ -1050,6 +1054,7 @@ const { auth: authTable, routes } = apiRoutes({
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
+  updater: thisUpdate,
 });
 
 /** Said to be a session, and not readable as one: never taken for you instead. */
@@ -1632,6 +1637,9 @@ const runner: Runner | null = joined
         features: features(),
         agents: core.presets().map((p) => ({ id: p.id, name: p.name, available: core.presetAvailable(p.id) })),
         roots: joined.roots.map(shortPath),
+        commit: await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: ROOT, timeout: 3000 }).then((r) => r.stdout.trim(), () => null),
+        updates: config.updatesFromHub,
+        lastUpdate: hostLastUpdate(STATE_DIR),
       }),
       connected: () => void tellHubNow().catch((err) => console.error('hub:', err)),
       sayState: tellHubNow,
@@ -1666,6 +1674,7 @@ const runner: Runner | null = joined
         attach: (ws, id, o) => attach(ws, id, o.cols, o.rows, o.device.replace(/[^\w .-]/g, '') || 'browser', clientId(o.client)),
         move: joinedEnd,
         open: (stream) => runner!.open(stream),
+        update: { apply: thisUpdate.apply, allowed: () => config.updatesFromHub, now: async () => ({ commit: await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: ROOT, timeout: 3000 }).then((r) => r.stdout.trim(), () => null), lastUpdate: hostLastUpdate(STATE_DIR) }) },
       }),
     })
   : null;
