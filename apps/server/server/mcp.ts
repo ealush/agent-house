@@ -897,8 +897,10 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       const res = await ctx.api.request('POST', '/api/jobs', {
         name: `Chief watch ${on}${space ? ` (${space})` : ''}`,
         action: { kind: 'send', target: ctx.sessionUid, text: asStr(args.text) ?? defaultText, about: '{{trigger.session}}', event: on },
-        trigger: { kind: 'session', uid: '*', ...(space ? { space } : {}), on, repeat: true, exclude: [ctx.sessionUid], excludeRoles: ['chief'] },
-        policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
+        // Its own workers: another Chief's in the same Space are that Chief's to hear of and to answer.
+        trigger: { kind: 'session', uid: '*', ...(space ? { space } : {}), managedBy: ctx.sessionUid, on, repeat: true, exclude: [ctx.sessionUid], excludeRoles: ['chief'] },
+        // Kept for when this session can take it, never dropped for its being at work.
+        policy: { ifLive: true, waitIfBusy: true, until: 'delivered' },
       });
       if (res.status >= 400) return errText(apiError(res));
       return okText(JSON.stringify(res.data, null, 2));

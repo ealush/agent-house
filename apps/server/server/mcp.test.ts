@@ -156,11 +156,12 @@ test('chief MCP calls hit the right API routes with Space defaults, priority map
   assert.equal((wakeRes?.result as { isError?: boolean }).isError, undefined);
   const jobCall = calls.find((c) => c.method === 'POST' && c.path === '/api/jobs');
   assert.ok(jobCall);
-  const jobBody = jobCall.body as { trigger: { space: string; on: string; excludeRoles?: string[] }; policy: { skipIfBusy?: boolean } };
+  const jobBody = jobCall.body as { trigger: { space: string; on: string; excludeRoles?: string[]; managedBy?: string }; policy: { skipIfBusy?: boolean; waitIfBusy?: boolean } };
   assert.equal(jobBody.trigger.space, 'Launch');
   assert.equal(jobBody.trigger.on, 'waiting');
   assert.deepEqual(jobBody.trigger.excludeRoles, ['chief']);
-  assert.equal(jobBody.policy.skipIfBusy, true);
+  assert.equal(jobBody.trigger.managedBy, chiefCtx.sessionUid, 'its own workers, not another Chief\'s');
+  assert.deepEqual([jobBody.policy.waitIfBusy, jobBody.policy.skipIfBusy], [true, undefined], 'an event waits for a busy Chief: it is never dropped');
 
   // task_create maps urgent -> 0 (P0), high -> 1, normal -> 2, low -> 3.
   const taskRes = await handleMcpRequest(
