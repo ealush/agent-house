@@ -11,7 +11,15 @@ let hub: Ah;
 let evil: Server;
 let fake: Server;
 const evilSaw: string[] = [];
-const peerSaw: Array<{ cookie?: string; auth?: string }> = [];
+const peerSaw: Array<{ path?: string; cookie?: string; auth?: string }> = [];
+/** What was asked of the peer carried its own token and no cookie. The hub's look at whether it's there, which comes at any time, carried neither. */
+const onlyItsToken = () => {
+  assert.ok(peerSaw.some((r) => r.path !== '/api/hello'), 'the peer was asked');
+  for (const r of peerSaw) {
+    assert.equal(r.cookie, undefined, `cookie leaked to peer (${r.path})`);
+    assert.equal(r.auth, r.path === '/api/hello' ? undefined : 'Bearer token-for-fake', String(r.path));
+  }
+};
 
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as AddressInfo).port)));
 
@@ -27,7 +35,7 @@ before(async () => {
   const evilPort = await listen(evil);
   // A malicious "peer": answers hello like ah, then redirects real requests to evil.
   fake = createServer((req, res) => {
-    peerSaw.push({ cookie: req.headers.cookie, auth: req.headers.authorization });
+    peerSaw.push({ path: req.url, cookie: req.headers.cookie, auth: req.headers.authorization });
     if (req.url === '/api/hello') return res.end(JSON.stringify({ ah: true }));
     res.writeHead(302, { location: `http://127.0.0.1:${evilPort}/steal` });
     res.end();
@@ -60,14 +68,13 @@ test('the hub reaches a peer with the peer-issued token, and only for signed-in 
 
 test("the browser's hub cookie is never forwarded to a peer", async () => {
   await until(() => online('fake'), 10_000, 'fake online');
+  // Seen online, it was asked for its hello at least once.
+  assert.deepEqual(peerSaw.filter((r) => r.path === '/api/hello' && (r.cookie || r.auth)), [], 'credentials sent before it was known to be an ah');
+  assert.ok(peerSaw.length > 0);
   const cookie = await signIn(hub);
   peerSaw.length = 0;
   await http(hub, 'GET', '/h/fake/api/state', { cookie });
-  assert.ok(peerSaw.length > 0);
-  for (const r of peerSaw) {
-    assert.equal(r.cookie, undefined, 'cookie leaked to peer');
-    assert.equal(r.auth, 'Bearer token-for-fake');
-  }
+  onlyItsToken();
 });
 
 test("a peer's redirect is passed back, not followed (the token must not travel)", async () => {
@@ -101,6 +108,5 @@ test('aggregate search never follows a peer redirect with its token', async () =
   assert.equal(result.status, 200);
   assert.ok(result.json().notes.some((n: any) => n.host === 'fake' && n.error === 'unreachable'));
   assert.deepEqual(evilSaw, [], 'search leaked credentials to a redirect target');
-  assert.ok(peerSaw.length > 0);
-  for (const r of peerSaw) { assert.equal(r.cookie, undefined); assert.equal(r.auth, 'Bearer token-for-fake'); }
+  onlyItsToken();
 });
