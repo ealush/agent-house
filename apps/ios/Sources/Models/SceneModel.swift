@@ -892,7 +892,7 @@ final class SceneModel {
     /// The sidebar's blocks, in the order this device keeps.
     var sidebarSections: [SessionOrdering.Section] {
         guard let hub else { return [] }
-        return SessionOrdering.sections(hub.rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort)
+        return SessionOrdering.sections(hub.rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
     }
 
     /// A block dragged onto another (or moved up or down a step): saved on this device.

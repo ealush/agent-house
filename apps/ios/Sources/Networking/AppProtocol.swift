@@ -27,6 +27,7 @@ enum AppProtocol {
         "notes": 2,
         "portable": 1,
         "relaunchInterrupt": 1,
+        "replyUserAt": 1,
         "resumeInPlace": 1,
         "reviewChecks": 1,
         "reviewContext": 1,

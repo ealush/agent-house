@@ -363,6 +363,9 @@ final class HubStore {
     /// A host's state says it works out the Space each session is in (`spaces` 3).
     nonisolated static func placesSpaces(_ state: HubStateDTO?) -> Bool { state?.supports("spaces", version: 3) == true }
 
+    /// A host's state says it sends when you last wrote to each session (`replyUserAt`).
+    nonisolated static func sendsUserAt(_ state: HubStateDTO?) -> Bool { state?.supports("replyUserAt") == true }
+
     /// Whether `host` (nil or the hub's own name: the hub) works out each session's Space.
     func placesSpaces(host: String?) -> Bool { Self.placesSpaces(state(host: host)) }
 
@@ -568,12 +571,12 @@ final class HubStore {
         let local = shownState, peers = peers
         if let kept = derived.all { return kept }
         guard let local else { return [] }
-        let localPlaces = Self.placesSpaces(local)
-        var rows = local.windows.map { SessionRow(key: $0.uid, host: local.hostname, isLocal: true, dto: $0, hostPlacesSpaces: localPlaces) }
+        let localPlaces = Self.placesSpaces(local), localSends = Self.sendsUserAt(local)
+        var rows = local.windows.map { SessionRow(key: $0.uid, host: local.hostname, isLocal: true, dto: $0, hostPlacesSpaces: localPlaces, hostSendsUserAt: localSends) }
         for host in local.hosts where !host.isSelf {
             guard let state = peers[host.name]?.state else { continue }
-            let places = Self.placesSpaces(state)
-            rows += state.windows.map { SessionRow(key: "\(host.name)/\($0.uid)", host: host.name, isLocal: false, dto: $0, hostPlacesSpaces: places) }
+            let places = Self.placesSpaces(state), sends = Self.sendsUserAt(state)
+            rows += state.windows.map { SessionRow(key: "\(host.name)/\($0.uid)", host: host.name, isLocal: false, dto: $0, hostPlacesSpaces: places, hostSendsUserAt: sends) }
         }
         derived.all = rows
         return rows

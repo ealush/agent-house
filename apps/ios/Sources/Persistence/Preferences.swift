@@ -79,6 +79,13 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         case project, recent
     }
 
+    /// What orders the rows inside a block, or the one list (Settings → Sessions; the web's
+    /// `SessionOrder`): when each last had a message (the default), when you last wrote to it,
+    /// or the order you dragged them into (never-arranged ones in opening order).
+    enum SessionOrder: String, Codable, Sendable, CaseIterable {
+        case message, yours, manual
+    }
+
     /// How several pictures in a message sit in the conversation: in a pile, the first on top
     /// (it says there are more under it), or side by side as tiles.
     enum PictureLook: String, Codable, Sendable, CaseIterable {
@@ -123,6 +130,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var terminalFontSize: Double = TerminalTextSize.standard
     var inboxGrouping: InboxGrouping = .status
     var sessionSort: SessionSort = .project
+    var sessionOrder: SessionOrder = .message
     var pictureLook: PictureLook = .stack
     /// The queue above the box folded to its one line (what's next), on this device.
     var queueFolded = false
@@ -217,7 +225,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible }
 
@@ -245,6 +253,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         groupOrder = (try? c.decode(GroupOrder.self, forKey: .groupOrder)) ?? GroupOrder()
         collapsedGroups = (try? c.decode([String].self, forKey: .collapsedGroups)) ?? []
         sessionSort = (try? c.decode(SessionSort.self, forKey: .sessionSort)) ?? .project
+        sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? .message
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true
         readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()

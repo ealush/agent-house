@@ -885,7 +885,7 @@ struct SessionRowView: View, Equatable {
             if row.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
             // Bold for what you haven't seen, plain once read: what to open next reads from the
             // names alone, without pinning a session to keep track of it.
-            Text(row.title).font(Font.ah(.body).weight(row.dto.status.unseen ? (dense ? .semibold : .bold) : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            Text(row.title).font(Font.ah(.body).weight(row.dto.status.unseen ? (dense ? .semibold : .bold) : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : (dense ? 2 : 1))
             // The one session that reaches down to others: a small crown by its name, and no
             // more. Its workers are sessions like any other.
             if row.dto.supervision?.role == .chief {
@@ -1206,8 +1206,8 @@ struct SessionBlocks: View {
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow(!sidebar)
                     }
-                    // Latest active first is its own order: no dragging a row elsewhere.
-                    .onMove(perform: recent ? nil : { (from: IndexSet, to: Int) in move(section: section, shown: rows, from: from, to: to) })
+                    // Only the arranged order is the one you move rows in; the others are the clock's.
+                    .onMove(perform: recent || scene.app.preferences.sessionOrder != .manual ? nil : { (from: IndexSet, to: Int) in move(section: section, shown: rows, from: from, to: to) })
                     // The project's notes, under its sessions, as if they were in its folder.
                     ForEach(notes.inSections[section.id] ?? []) { note in noteRow(note, showsProject: hub.multiHost) }
                 }

@@ -414,3 +414,52 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     #expect(!idle.interrupt, "nothing to stop")
     #expect(plain == "Relaunch with YOLO mode?")
 }
+
+@Test func theSidebarGoesByTheLatestMessageByDefaultAndYourLatestOrAsArrangedOnRequest() throws {
+    func row(_ uid: String, said: Double?, role: String = "assistant", yours: Double? = nil, created: Double, order: Double? = nil, pinned: Bool = false, sends: Bool = true) throws -> SessionRow {
+        var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try session(uid, title: uid, project: "web").dto)) as! [String: Any]
+        object["activity"] = 1
+        object["createdAt"] = created
+        object["pinned"] = pinned
+        if let order { object["order"] = order }
+        if let said {
+            var reply: [String: Any] = ["role": role, "text": "x", "at": said * 1000]
+            if let yours { reply["userAt"] = yours * 1000 }
+            object["reply"] = reply
+        }
+        return SessionRow(key: uid, host: "desk", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)), hostSendsUserAt: sends)
+    }
+    let rows = [
+        try row("old-but-yours", said: 500, yours: 400, created: 1, order: 1),
+        try row("newest-answer", said: 900, yours: 100, created: 2, order: 2),
+        try row("silent", said: nil, created: 600, order: 3),
+        try row("pinned-quiet", said: 50, yours: 40, created: 3, order: 4, pinned: true),
+        try row("said-last-by-you", said: 700, role: "user", created: 4, order: 5),
+    ]
+    func keys(_ order: DevicePreferences.SessionOrder, _ sort: DevicePreferences.SessionSort = .project) -> [String] {
+        SessionOrdering.sections(rows, multiHost: false, sort: sort, order: order).flatMap(\.rows).map(\.key)
+    }
+    #expect(keys(.message) == ["pinned-quiet", "newest-answer", "said-last-by-you", "silent", "old-but-yours"], "the newest message first, pins on top; one that never spoke goes by its opening")
+    #expect(keys(.yours) == ["pinned-quiet", "said-last-by-you", "silent", "old-but-yours", "newest-answer"], "when you last wrote: the host's userAt, else your message when it was the last, else its opening")
+    #expect(keys(.manual) == ["pinned-quiet", "old-but-yours", "newest-answer", "silent", "said-last-by-you"], "as dragged")
+    #expect(keys(.manual, .recent) == keys(.message, .recent), "one list has nothing to arrange: it goes by the latest message")
+    #expect(keys(.yours, .recent) == keys(.yours))
+    #expect(SessionOrdering.sections(rows, multiHost: false).flatMap(\.rows).map(\.key) == keys(.manual), "without an order asked for, as before")
+
+    // A host that doesn't send userAt is read without it, whatever an answer carries.
+    let older = try row("older-host", said: 900, yours: 800, created: 5, sends: false)
+    #expect(older.yourLatest == 5, "its answer was the last thing said, so there is nothing of yours to read: its opening")
+    #expect(try row("sends", said: 900, yours: 800, created: 5).yourLatest == 800)
+}
+
+@Test func yourLatestMessageIsReadWhenAHostSendsItAndNothingBreaksWhenItDoesNot() throws {
+    let both = try JSONDecoder().decode(SessionDTO.Reply.self, from: Data(#"{"role":"assistant","text":"done","at":9000,"userAt":4000}"#.utf8))
+    #expect(both.userAt == 4000)
+    let older = try JSONDecoder().decode(SessionDTO.Reply.self, from: Data(#"{"role":"assistant","text":"done","at":9000}"#.utf8))
+    #expect(older.userAt == nil, "a host that predates it sends none")
+    #expect(HubStore.sendsUserAt(nil) == false)
+    #expect(DevicePreferences().sessionOrder == .message, "the newest message first until chosen otherwise")
+    let saved = try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"sessionOrder":"yours","sessionSort":"recent"}"#.utf8))
+    #expect(saved.sessionOrder == .yours && saved.sessionSort == .recent)
+    #expect(try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"sessionOrder":"nonsense"}"#.utf8)).sessionOrder == .message, "one this build can't read falls back to the default")
+}
