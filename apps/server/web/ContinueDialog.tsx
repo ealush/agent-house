@@ -6,9 +6,10 @@ import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { look } from './agents.ts';
 import { Icon } from './icons.tsx';
-import { ModelPicker, Popover, effectiveModel, effortsFor, usePreset, type Pick } from './ModelPicker.tsx';
+import { ModelPicker, Popover, usePreset, type Pick } from './ModelPicker.tsx';
+import { effectiveModel, effortsFor } from './presets.ts';
 
-export type ContinueTarget = { ref: string; host: string; harness: string | null; title: string };
+export type ContinueTarget = { ref: string; host: string; /** The machine it runs on, joined to that host. */ runsOn?: { id: string } | null; harness: string | null; title: string };
 
 type Props = {
   client: HostApi;
@@ -35,7 +36,7 @@ export function ContinueDialog({ client, target, to, onClose, onUnsupported, onC
   const [worktree, setWorktree] = useState(false);
   /** The destination's model and effort, from its catalog (its defaults when unset). */
   const [pick, setPick] = useState<Pick>({});
-  const preset = usePreset(target.host, to);
+  const preset = usePreset(target.host, to, target.runsOn);
   const models = preset?.models ?? [];
   const chosen = preset ? effectiveModel(preset, pick.model) : undefined;
   const levels = preset ? effortsFor(preset, chosen) : [];

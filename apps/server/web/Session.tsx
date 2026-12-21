@@ -782,7 +782,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
 
   // Continue in…: the same conversation, handed to another agent in a new session here.
   const agentsThere = actions?.agentsOn(w);
-  const otherAgents = useContext(HostPresetsContext)(w.host).filter((p) => there && (!agentsThere || agentsThere.includes(p.id)) && p.available && !p.hidden && p.command && p.id !== 'shell' && p.id !== w.agent);
+  const otherAgents = useContext(HostPresetsContext)(w.host, w.runsOn).filter((p) => there && (!agentsThere || agentsThere.includes(p.id)) && p.available && !p.hidden && p.command && p.id !== 'shell' && p.id !== w.agent);
   // The host carries it over itself (preview, lineage, a native copy where it can); a host
   // without portable conversations gets the earlier way: a new session primed by this page.
   function continueIn(preset: string) {
@@ -1448,12 +1448,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       {branching && w.branch && <BranchSheet client={client} uid={w.uid} branch={w.branch} onSwitched={refresh} onClose={() => setBranching(false)} />}
       <Suspense fallback={null}>
       {forking && (
-        <ForkDialog client={client} target={{ ref: w.uid, host: w.host, harness: w.agent, title: w.title }} onClose={() => setForking(false)} onForked={forked} />
+        <ForkDialog client={client} target={{ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title }} onClose={() => setForking(false)} onForked={forked} />
       )}
       {continuing && (
         <ContinueDialog
           client={client}
-          target={{ ref: w.uid, host: w.host, harness: w.agent, title: w.title }}
+          target={{ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title }}
           to={continuing}
           onClose={() => setContinuing(null)}
           onUnsupported={() => {

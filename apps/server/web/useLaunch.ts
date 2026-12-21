@@ -1,7 +1,8 @@
 import { useContext, useMemo, useRef } from 'react';
 import type { HostApi, SendResult, Win } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
-import { effectiveModel, effortsFor, HostFeaturesContext, usePreset } from './ModelPicker.tsx';
+import { HostFeaturesContext, usePreset } from './ModelPicker.tsx';
+import { effectiveModel, effortsFor } from './presets.ts';
 import { SESSION_THERE, liveOnly } from './machines.ts';
 import { useWorks } from './useMachine.ts';
 import { runningModel, shortModel } from './agents.ts';
@@ -28,7 +29,7 @@ type Opts = {
 };
 
 export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched }: Opts) {
-  const agentPreset = usePreset(w?.host ?? '', agent);
+  const agentPreset = usePreset(w?.host ?? '', agent, w?.runsOn);
   // An ah too old to restart a session on a joined host: only what the agent takes as it runs.
   const restarts = useWorks(w)(SESSION_THERE);
   const preset = useMemo(() => (agentPreset && !restarts ? liveOnly(agentPreset) : agentPreset), [agentPreset, restarts]);

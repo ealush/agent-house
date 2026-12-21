@@ -38,6 +38,7 @@ import {
 } from './spacePortal.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
+import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
@@ -1130,7 +1131,7 @@ function StartChiefDialog({
   const hub = machines.find((m) => m.kind === 'local');
   const [machine, setMachine] = useState('');
   const on = machines.find((m) => m.id === machine && m.kind !== 'local');
-  const presets = state.presets.filter((p) => (on ? on.agents?.includes(p.id) : p.available) && !p.hidden && p.command);
+  const presets = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
   const front = frontAgents(presets, state.windows.map((w) => w.agent), {}, 3);
   const [picked, setPresetId] = useState('');
   const presetId = presets.some((p) => p.id === picked) ? picked : (front[0]?.id ?? presets[0]?.id ?? '');
