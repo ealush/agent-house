@@ -6,7 +6,7 @@ import type { Win } from './api.ts';
  * printing is "working" like an agent; one that finished a command while
  * you were away has "new output" (an agent there is "done").
  */
-export function statusWord(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>): string {
+export function statusWord(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>) {
   // Its machine can't be asked: what it was doing when last seen isn't what it's doing now.
   if (w.runsOn?.online === false) return 'unavailable';
   // Stopped on the plan's usage limit is neither done nor idle: it can't go on yet.

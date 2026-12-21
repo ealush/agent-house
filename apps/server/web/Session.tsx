@@ -8,7 +8,6 @@ import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
-import { statusClass, statusWord } from './status.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
@@ -65,7 +64,7 @@ import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
-import { StatusDot } from './states.tsx';
+import { QueueCount, StatusDot, StatusPill } from './states.tsx';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -638,15 +637,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
 
   useShortcutRevision();
   const diffTab = w.branch ? 'Diff' : null;
-  // The header's status settles in when it changes here, not when the session opens.
-  // Sticky for as long as that status lasts, so a re-render can't cut the animation short.
-  const lastStatus = useRef<{ key: string; status: string } | null>(null);
-  const popped = useRef<{ key: string; status: string } | null>(null);
-  if (lastStatus.current?.key === w.key && lastStatus.current.status !== statusClass(w)) popped.current = { key: w.key, status: statusClass(w) };
-  const changed = popped.current?.key === w.key && popped.current.status === statusClass(w);
-  useEffect(() => {
-    lastStatus.current = { key: w.key, status: statusClass(w) };
-  });
   // Desktop only: a phone would pop the software keyboard every time a session opens.
   // The keyboard belongs here once a session opens, so it is claimed every frame until it
   // lands: the surfaces are lazy (their ref is empty at first), and during the view
@@ -1164,7 +1154,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           {narrow && (
             <span className="eyebrow">
               {/* The status leads the second line, so the title keeps the first line's width. */}
-              <span className={`pill ${statusClass(w)}`}>{statusWord(w)}</span>
+              <StatusPill w={w} />
               {/* A phone's header has room for two things: another device viewing it leads, then
                   where the session works (its machine when it's another, its project and branch), then which agent it is. */}
               {[elsewhere ? `On ${elsewhere} too` : null, w.runsOn?.name, place, elsewhere ? null : w.agent ? agentName : 'Shell', w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ')}
@@ -1212,9 +1202,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↳ {chiefManager.title || chiefManager.name}
                 </button>
               )}
-              <span key={statusClass(w)} className={`pill ${statusClass(w)} ${changed ? 'pill-change' : ''}`}>
-                {statusClass(w) === 'waiting' && <span className="dot waiting" />} {statusWord(w)}
-              </span>
+              <StatusPill w={w} />
               {machineName(w, multiHost) && (
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
                   {machineName(w, multiHost)}
@@ -1237,8 +1225,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               )}
               {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
               {w.queued > 0 && (
-                <button className="pill waiting" onClick={() => openPanel('queue')} title="Review queued messages">
-                  ⇥ {w.queued} queued
+                <button className="pill queue-link" onClick={() => openPanel('queue')} title="Review queued messages">
+                  <QueueCount count={w.queued} />
                 </button>
               )}
               {w.fork?.parentTitle && (

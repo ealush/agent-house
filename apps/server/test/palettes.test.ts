@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
+import { contrast, statusTones, statusVars } from '../web/statusColors.ts';
 
 const repo = new URL('../../../', import.meta.url);
 const source = JSON.parse(readFileSync(new URL('packages/design/palettes.json', repo), 'utf8')) as { palettes: Array<OmarchyPalette & { id: string }> };
@@ -65,4 +66,39 @@ test("a palette's colours come out the same on the web as in the app: the same c
       assert.equal(web[WEB_VAR[colour]], app, `${colour} (${WEB_VAR[colour]})${missing ? ` without ${missing}` : ''}`);
     }
   }
+});
+
+test('default themes match the native token values and bundled typefaces', () => {
+  const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+  const swift = readFileSync(new URL('apps/ios/Sources/Domain/Theme.swift', repo), 'utf8');
+  const style = readFileSync(new URL('apps/ios/Sources/Platform/Style.swift', repo), 'utf8');
+  for (const font of ['Rubik', 'JetBrains Mono']) {
+    assert.ok(css.includes(font) && style.includes('= "' + font + '"'), font);
+  }
+  const web: Record<string, string> = {};
+  for (const mode of ['dark', 'light']) {
+    const block = css.split(mode === 'dark' ? ':root {' : ":root[data-theme='light'] {")[1].split('}')[0];
+    for (const m of block.matchAll(/(--[\w-]+): (#[\da-f]{6});/g)) web[m[1]] = m[2];
+    const native = swift.split('static let ' + mode + ' = ThemePalette(')[1].split('terminal:')[0];
+    for (const [role, token] of Object.entries(WEB_VAR)) {
+      const hex = new RegExp(role + ': "(#[a-f0-9]{6})"').exec(native)?.[1];
+      assert.ok(hex, role);
+      assert.equal(web[token], hex, mode + ' ' + token);
+    }
+    verifyStatusContrast(mode, web);
+  }
+});
+
+
+function verifyStatusContrast(name: string, tokens: Record<string, string>) {
+  const vars = statusVars(tokens);
+  for (const tone of new Set(Object.values(statusTones))) {
+    const ratio = contrast(vars['--status-' + tone + '-ink'], vars['--status-' + tone + '-base']);
+    assert.ok(ratio >= 4.5, name + ' ' + tone + ' contrast ' + ratio.toFixed(2));
+  }
+}
+
+test('status labels stay legible on all built-in palettes without changing their source tokens', () => {
+  for (const p of source.palettes) verifyStatusContrast(p.id, Object.freeze(omarchyVars(p)));
+  assert.deepEqual(Object.keys(statusTones).filter((s) => statusTones[s as keyof typeof statusTones] === 'request'), ['needs you']);
 });

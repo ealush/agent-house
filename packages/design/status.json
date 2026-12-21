@@ -1,0 +1,17 @@
+{
+  "needs you": "request",
+  "working": "run",
+  "done": "done",
+  "new output": "done",
+  "limited": "limited",
+  "idle": "quiet",
+  "queued": "neutral",
+  "sending": "neutral",
+  "checking delivery": "neutral",
+  "delivered": "done",
+  "failed": "danger",
+  "error": "danger",
+  "ended": "quiet",
+  "offline": "quiet",
+  "unavailable": "quiet"
+}
