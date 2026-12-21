@@ -41,6 +41,18 @@ async function remoteNamed(root: string, repo: string): Promise<string | null> {
   return null;
 }
 
+/**
+ * What its remotes name on GitHub (`owner/name`), origin's first: that's the repository it's a clone
+ * of, which another machine knows it by. The others it only takes from (a fork's upstream).
+ */
+export async function githubNames(dir: string): Promise<string[]> {
+  const remotes = (await git(dir, ['remote', '-v']).catch(() => '')).split('\n').map((l) => l.split(/\s+/));
+  const names = remotes
+    .sort((a, b) => Number(b[0] === 'origin') - Number(a[0] === 'origin'))
+    .flatMap(([, url]) => url?.match(/^(?:[a-z+]+:\/\/)?(?:[^/@]*@)?(?:(?:www|ssh)\.)?github\.com(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i)?.[1].toLowerCase() ?? []);
+  return [...new Set(names)].slice(0, 20);
+}
+
 /** The remote that points at `owner/name` on GitHub; `origin` when none says so. */
 export async function remoteFor(root: string, repo: string): Promise<string> {
   return (await remoteNamed(root, repo)) ?? 'origin';

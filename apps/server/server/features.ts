@@ -70,8 +70,9 @@ export const FEATURES: Record<string, number> = {
    * 7: `?host=<id>` on /api/usage (and /limits, /refresh), GET /api/harnesses, /api/worktrees (and /remove-bulk) and /api/checkouts;
    * /api/search and /api/search/all find its sessions' conversations (`uid`, `hostId`); history and `interruptions` say of them what they say of ones here.
    * 8: a job's launch action takes `hostId`.
+   * 9: /api/review/sessions/:uid/* answer for one there, by the clone here of its GitHub repository, and reviews offer and send to it.
    */
-  multiHostExecution: 8,
+  multiHostExecution: 9,
   /** POST /api/sessions/:uid/relaunch takes `interrupt: true`: a working or waiting session restarts too (not one behind a sign-in or trust screen, 409 `gate_first`); its turn is stopped, and the agent is asked to carry on, first in its queue. For a mode only a relaunch reaches (agy's YOLO) mid-turn. */
   relaunchInterrupt: 1,
   /**

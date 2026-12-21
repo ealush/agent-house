@@ -11,6 +11,8 @@ import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
 import type { MessageFrom } from '../envelope.ts';
 import { pullRequest } from '../git.ts';
+import { githubNames } from '../review/git.ts';
+import type { Transcript } from '../review/service.ts';
 import type { Registry, SessionRecord } from '../registry.ts';
 import { dial, type Listener } from '../procs.ts';
 import { shortPath } from '../sessions.ts';
@@ -27,6 +29,9 @@ import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
 import { HostError } from './store.ts';
 
+/** Characters of a conversation in one answer: well inside a frame (protocol.ts FRAME_MAX), whatever they take as bytes. */
+const TRANSCRIPT_MAX = 600_000;
+
 export type ExecuteDeps = {
   /** This ah's own address, and what makes a request count as its hub's (main.ts). */
   local: () => { origin: string; headers: Record<string, string> };
@@ -42,6 +47,8 @@ export type ExecuteDeps = {
   shellOf: (uid: string) => Promise<{ id: string; epoch: string } | null>;
   /** What its processes listen on there, less this ah's own; null when it isn't running. */
   listensOn: (uid: string) => Promise<Listener[] | null>;
+  /** Its conversation as text (review/service.ts). */
+  transcript: (uid: string) => Promise<Transcript | null>;
   /** What was said in its conversation after that byte; null when it has none. */
   said: (uid: string, from: number) => Promise<Said | null>;
   /** A file a session here is giving the hub, by the name it was offered under. */
@@ -321,9 +328,23 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       return { status: 200, body: { ports: (all ?? []).map((l) => l.port), live: !!all } };
     },
 
+    // The conversation as text, for the hub's reviewer: the latest of it, as much as one answer carries.
+    transcript: async (a) => {
+      const t = await d.transcript(known(a.uid).id);
+      let room = TRANSCRIPT_MAX;
+      const last = <T extends { text: string }>(all: T[]) => {
+        let i = all.length;
+        while (i > 0 && (room -= all[i - 1].text.length + 60) > 0) i--;
+        return all.slice(i);
+      };
+      return { status: 200, body: t && { prompts: last(t.prompts), entries: last(t.entries) } };
+    },
+
     // Its repository, for the side chat the hub holds: the change, then read-only questions about it.
     repo: async (a) => {
-      const now = await d.windowOf(known(a.uid).id);
+      const rec = known(a.uid);
+      const now = await d.windowOf(rec.id);
+      if (a.names === true) return { status: 200, body: { names: await githubNames(now?.cwd ?? expandHome(rec.cwd)) } };
       if (!now) throw new HostError(404, "the session isn't running", 'not_running');
       const pr = typeof a.pr === 'number' && Number.isSafeInteger(a.pr) ? a.pr : null;
       const branch = typeof a.branch === 'string' ? a.branch.slice(0, 200) : null;

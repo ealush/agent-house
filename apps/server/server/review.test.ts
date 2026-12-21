@@ -1878,6 +1878,62 @@ test('review: a session in another clone of the repository is offered to take th
   });
 });
 
+test('review: a session on another machine is known by what its checkout is a clone of: offered, owned, its stack found', async () => {
+  const t = await setup();
+  execFileSync('git', ['-C', t.w.local, 'remote', 'add', 'github', 'git@github.com:Me/Proj.git']);
+  const far = (uid: string, branch: string | null, ...names: string[]) => ({ uid, key: `claude:${uid}`, title: uid, agent: 'claude', status: 'idle', cwd: '', remotes: async () => names, branch, live: true });
+  t.sessions.length = 0;
+  t.sessions.push(far('u-mac', 'fix', 'me/proj'), far('u-other', 'fix', 'me/unrelated'), { ...far('u-away', 'fix'), remotes: async () => { throw new Error('its machine is away'); } });
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal(v.owner, null, 'not guessed: it works in another clone');
+    assert.deepEqual((await t.svc.ownerSuggestions(v.id)).map((x) => [x.uid, x.reason]), [['u-mac', 'branch']]);
+    const at = await t.svc.sessionStack('u-mac');
+    assert.deepEqual([at.repo, at.root, at.branch, at.review?.id], ['me/proj', v.repoRoot, 'fix', v.id], 'its pull request and review, by the clone here');
+    assert.equal((await t.svc.sessionStack('u-other')).repo, null);
+    assert.equal((await t.svc.sessionStack('u-away')).repo, null, 'nothing is guessed of one that can’t be asked');
+    await t.svc.refreshState();
+    assert.ok(t.svc.state().sessions?.some((l) => l.uid === 'u-mac' && l.stackId === v.id), 'and its row says so');
+  });
+});
+
+test('review: a fork on another machine isn’t its upstream here, and takes the findings of a review of either', async () => {
+  const t = await setup();
+  execFileSync('git', ['-C', t.w.local, 'remote', 'add', 'github', 'https://github.com/me/proj.git']);
+  const far = (uid: string, ...names: string[]) => ({ uid, key: `claude:${uid}`, title: uid, agent: 'claude', status: 'idle', cwd: '', remotes: async () => names, branch: 'fix', live: true });
+  t.sessions.length = 0;
+  t.sessions.push(far('u-fork', 'someone/proj', 'me/proj'), far('u-same', 'me/proj', 'org/proj'));
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    assert.equal((await t.svc.sessionStack('u-fork')).repo, null, 'its branch isn’t a branch of this one');
+    assert.equal((await t.svc.sessionStack('u-same')).repo, 'me/proj');
+    assert.deepEqual((await t.svc.ownerSuggestions(v.id)).map((x) => x.uid).sort(), ['u-fork', 'u-same']);
+  });
+});
+
+test('review: a session here isn’t picked for you when one on another machine could as well be it', async () => {
+  const t = await setup();
+  execFileSync('git', ['-C', t.w.local, 'remote', 'add', 'github', 'git@github.com:me/proj.git']);
+  const here = (branch: string) => ({ uid: 'u-here', key: 'claude:here', title: 'Here', agent: 'claude', status: 'idle', cwd: t.w.local, branch, live: true });
+  const far = (branch: string | null, live = true) => ({ uid: 'u-mac', key: 'claude:mac', title: 'Mac', agent: 'claude', status: 'idle', cwd: '', remotes: async () => ['me/proj'], branch, live });
+  await withGh(t.w, async () => {
+    for (const [sessions, owner] of [
+      [[here('main'), far('fix')], null], // it's on the branch, and the one here is only in the repository
+      [[here('fix'), far('fix')], null],
+      [[here('main'), far('main')], null],
+      [[here('fix'), far('main')], 'u-here'],
+      [[here('main'), far('main', false)], 'u-here'],
+      [[here('main'), { ...far('fix'), remotes: async () => ['me/else'] }], 'u-here'],
+    ] as const) {
+      t.sessions.length = 0;
+      t.sessions.push(...sessions);
+      const v = await t.svc.create(t.w.local, { pr: 1 });
+      assert.equal(v.owner?.uid ?? null, owner, sessions.map((x) => `${x.uid} ${x.branch}`).join(', '));
+      await t.svc.remove(v.id);
+    }
+  });
+});
+
 test("review: a re-check's reason is kept whole, and where it's too long it ends in an ellipsis, not mid-word", () => {
   const long = 'The docs carry the same outermost-call and wrapped-runtime-only wording. '.repeat(10).trim();
   const v = parseVerdict(JSON.stringify({ items: [{ id: 17, verdict: 'not', evidence: long }], summary: 'One stays open.' }), [17])!;

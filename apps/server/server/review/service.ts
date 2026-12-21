@@ -47,7 +47,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -90,11 +90,15 @@ export type SessionLite = {
   agent: string | null;
   status: string;
   cwd: string;
+  /** It works on another machine of the House, in a clone of the first of these GitHub repositories, which also has the others' (no `cwd`: that folder isn't here). */
+  remotes?: () => Promise<string[]>;
   branch: string | null;
   live: boolean;
   /** When it started (unix seconds): its Commits list counts what was committed since. */
   startedAt?: number;
 };
+
+export type Transcript = { prompts: { at: number; text: string }[]; entries: { role: string; at: number; text: string }[] };
 
 export type ReviewDeps = {
   sessions: () => Promise<SessionLite[]>;
@@ -112,7 +116,7 @@ export type ReviewDeps = {
    */
   launch: (p: { preset: string; root: string; label: string; fromRef: string }) => Promise<SessionLite>;
   /** A session's transcript as text: the human's messages, and the latest entries. null when there's none to read. */
-  transcript: (uid: string) => Promise<{ prompts: { at: number; text: string }[]; entries: { role: string; at: number; text: string }[] } | null>;
+  transcript: (uid: string) => Promise<Transcript | null>;
   /** Configured project / Space git roots to offer even when no agent session runs in them yet. */
   roots?: () => Promise<string[]>;
 };
@@ -498,23 +502,42 @@ export class ReviewService {
     return root;
   }
 
-  /** GitHub repos your sessions work in, plus configured project/Space repos and those with stacks. */
-  async repos(): Promise<{ root: string; repo: string; trunk: string }[]> {
-    const sessions = await this.deps.sessions();
+  /** The repository here a session works in. Of one on another machine: the clone here of its repository. */
+  private async repoFor(sess: SessionLite): Promise<string | null> {
+    if (!sess.remotes) return sess.cwd ? this.mainOf(sess.cwd) : null;
+    const [name] = await sess.remotes().catch(() => []);
+    if (!name) return null;
+    for (const root of await this.roots()) if ((await this.nameOf(root)) === name) return root;
+    return null;
+  }
+
+  /** The GitHub repository a checkout here is a clone of, as `githubNames` says it first: a fork isn't its upstream. */
+  private names = new Map<string, string>();
+  private async nameOf(root: string): Promise<string | null> {
+    const name = this.names.get(root) ?? (await githubNames(root))[0];
+    if (name) this.names.set(root, name);
+    return name ?? null;
+  }
+
+  /** Repositories here: those under review first, then your sessions', your projects' and Spaces'. */
+  private async roots(): Promise<Set<string>> {
     const roots = new Set<string>();
-    for (const s of sessions) {
+    for (const s of await this.db.reviewStack.findMany({ select: { repoRoot: true } })) roots.add(s.repoRoot);
+    for (const s of await this.deps.sessions()) {
       const r = s.cwd ? await this.mainOf(expandHome(s.cwd)) : null;
       if (r) roots.add(r);
     }
-    if (this.deps.roots) {
-      for (const dir of await this.deps.roots().catch(() => [])) {
-        const r = dir ? await this.mainOf(expandHome(dir)) : null;
-        if (r) roots.add(r);
-      }
+    for (const dir of (await this.deps.roots?.().catch(() => [])) ?? []) {
+      const r = dir ? await this.mainOf(expandHome(dir)) : null;
+      if (r) roots.add(r);
     }
-    for (const s of await this.db.reviewStack.findMany({ select: { repoRoot: true } })) roots.add(s.repoRoot);
+    return roots;
+  }
+
+  /** GitHub repos your sessions work in, plus configured project/Space repos and those with stacks. */
+  async repos(): Promise<{ root: string; repo: string; trunk: string }[]> {
     const out: { root: string; repo: string; trunk: string }[] = [];
-    for (const root of roots) {
+    for (const root of await this.roots()) {
       const { repo, trunk } = await this.repoOf(root);
       if (repo) out.push({ root, repo, trunk });
     }
@@ -562,14 +585,14 @@ export class ReviewService {
     const sess = (await this.deps.sessions()).find((x) => x.uid === uid);
     if (!sess) throw new ReviewError(404, 'session not found');
     const empty: SessionStack = { repo: null, root: '', trunk: 'main', source: null, branch: sess.branch, ghStack: null, branches: [], review: null, start: null };
-    const root = sess.cwd ? await this.mainOf(sess.cwd) : null;
+    const root = await this.repoFor(sess);
     if (!root) return empty;
     const { repo, trunk } = await this.repoOf(root);
     if (!repo) return empty;
     const prs = await this.recentPrs(root);
     const prOf = (branch: string) => prs.filter((p) => p.headRefName === branch && !p.crossRepo).sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.number - a.number)[0] ?? null;
     let found: { trunk: string; branches: string[]; source: 'gh-stack' | 'chain' } | null = null;
-    const local = (await localStacks(sess.cwd)).find((st) => sess.branch && st.branches.includes(sess.branch));
+    const local = (await localStacks(sess.cwd || root)).find((st) => sess.branch && st.branches.includes(sess.branch));
     if (local) found = { trunk: local.trunk || trunk, branches: local.branches, source: 'gh-stack' };
     else if (sess.branch && prOf(sess.branch)?.state === 'OPEN') {
       // PRs based on each other (including a single open PR): walk down to the base, then up through the session's branch.
@@ -819,7 +842,7 @@ export class ReviewService {
     if (held) return { stack: await this.view(held.id), pr, created: false };
     // The checkout: the session's, else one a review of this repository uses, else any that's a clone of it.
     const sess = from ? (await this.deps.sessions()).find((x) => x.uid === from) : undefined;
-    const own = sess?.cwd ? await this.mainOf(sess.cwd) : null;
+    const own = sess ? await this.repoFor(sess) : null;
     const clones = (await this.repos()).filter((r) => r.repo.toLowerCase() === want).map((r) => r.root);
     const root = own && clones.includes(own) ? own : (clones.find((r) => stacks.some((s) => s.repoRoot === r)) ?? clones[0] ?? null);
     if (!root) throw new ReviewError(404, `${repo} is not a repository on this host`);
@@ -1004,6 +1027,7 @@ export class ReviewService {
     const maker = from ? (await this.deps.sessions()).find((x) => x.uid === from) : undefined;
     if (from && !maker) throw new ReviewError(404, 'session not found');
     // Only this checkout's sessions are picked for you; one in another clone is offered, never assumed.
+    // One on another machine that could as well be it leaves it to you.
     const sugg = await this.ownerSuggestions(id, { clones: false });
     const onBranch = sugg.filter((s) => s.reason === 'branch');
     // A session already fixing another open review is busy with that one: a PR that isn't on its
@@ -1011,7 +1035,7 @@ export class ReviewService {
     const owning = new Set((await this.db.reviewStack.findMany({ where: { state: 'open', NOT: { id } }, select: { ownerUid: true } })).flatMap((x) => x.ownerUid ?? []));
     const liveInRepo = sugg.filter((s) => s.live && !owning.has(s.uid));
     const only = onBranch.length === 1 ? onBranch[0] : onBranch.length === 0 && liveInRepo.length === 1 ? liveInRepo[0] : null;
-    const who = maker ?? only;
+    const who = maker ?? (only?.remotes ? null : only);
     if (who) await this.db.reviewStack.update({ where: { id }, data: { ownerUid: who.uid, ownerKey: who.key, originUid: who.uid, originKey: who.key } });
     await this.refreshState();
     // The first fetch of every layer can take a while on a big stack: the page opens now and fills in.
@@ -1723,8 +1747,8 @@ export class ReviewService {
 
   /** Sessions that could own the stack, best first: on one of its branches (or detached at a layer's head), then in its repo. */
   /**
-   * Sessions that can take a stack's findings: in its checkout, or (with `clones`) in another
-   * clone of the same GitHub repository, where a fixer may well work.
+   * Sessions that can take a stack's findings: in its checkout, or in another clone of the same
+   * GitHub repository, where a fixer may well work: on this machine (with `clones`), or on another.
    */
   async ownerSuggestions(id: string, { clones = true } = {}): Promise<(SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[]> {
     const s = await this.stack(id);
@@ -1735,9 +1759,10 @@ export class ReviewService {
     const out: (SessionLite & { reason: 'branch' | 'repo'; origin: boolean })[] = [];
     for (const sess of await this.deps.sessions()) {
       if (!sess.agent) continue;
-      const root = sess.cwd ? await this.mainOf(sess.cwd) : null;
+      const root = await this.repoFor(sess);
       // The session that made the stack counts even after it ended, or when it works elsewhere now.
-      if (root !== s.repoRoot && !made(sess) && !(clones && root && (await this.clones(root, s.repo)))) continue;
+      const another = sess.remotes ? (await sess.remotes().catch((): string[] => [])).includes(s.repo.toLowerCase()) : clones && root && (await this.clones(root, s.repo));
+      if (root !== s.repoRoot && !made(sess) && !another) continue;
       let onBranch = !!(sess.branch && heads.has(sess.branch));
       if (!onBranch && !sess.branch && sess.cwd && shas.size) {
         const head = await resolve(sess.cwd, 'HEAD');
@@ -2787,7 +2812,7 @@ export class ReviewService {
       ]);
       const sessionRoots = new Map<string, string | null>();
       for (const sess of sessions) {
-        if (sess.cwd) sessionRoots.set(sess.uid, await this.mainOf(sess.cwd));
+        if (sess.cwd || sess.remotes) sessionRoots.set(sess.uid, await this.repoFor(sess));
       }
       const next: ReviewState = { alerts: [], fixing: [], branches: [], sessions: [] };
       const rank: Record<SessionReviewLink['relation'], number> = { fixing: 0, branch: 1, owner: 2, origin: 3 };

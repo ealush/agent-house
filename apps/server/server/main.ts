@@ -55,7 +55,7 @@ import { MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDeco
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
-import { ReviewService, readTextFile, type SessionLite } from './review/service.ts';
+import { ReviewService, readTextFile, type SessionLite, type Transcript } from './review/service.ts';
 import { reviewApi } from './review/api.ts';
 import { conversationKey } from './registry.ts';
 import { PortableService } from './portable/service.ts';
@@ -229,6 +229,15 @@ const voice = new VoiceService(sidechat);
 const envStore = new EnvStore();
 const terminals = new AttachedTerminals(core.registry, () => envStore.forLaunch());
 const search = new SearchIndexer(getDb(), () => core.searchSources());
+/** A conversation of this machine as text (latest 1000 entries): the reviewer's origin tool. */
+async function transcriptHere(uid: string): Promise<Transcript | null> {
+  const resolve = () => core.feedSource(uid);
+  const [prompts, page] = await Promise.all([feedPrompts(resolve), feedPage(resolve, Infinity, 1000)]);
+  if (!prompts || !page) return null;
+  const text = (p: Part) => (p.type === 'text' || p.type === 'reasoning' ? p.text : p.type === 'tool_call' ? `${p.call.name} ${JSON.stringify(p.call.args).slice(0, 400)}` : p.type === 'tool_result' ? p.result.text.slice(0, 800) : '');
+  return { prompts, entries: page.entries.map((e) => ({ role: e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
+}
+
 // Stack review (docs/stack-review.md): sessions it can send findings to are the live
 // windows plus ended conversations that resume.
 const review = new ReviewService(getDb(), sidechat, {
@@ -239,6 +248,16 @@ const review = new ReviewService(getDb(), sidechat, {
     for (const r of core.registry.all()) {
       if (live.has(r.id) || !r.harnessId || r.harness === 'shell') continue;
       out.push({ uid: r.id, key: conversationKey(r.harness, r.harnessId, r.id), title: r.title || r.harness, agent: r.harness, status: 'ended', cwd: expandHome(r.cwd), branch: null, live: false, startedAt: r.createdAt });
+    }
+    // Those on other machines: their folders aren't here, so they're known by what their checkouts are clones of.
+    const far = new Map((await core.published()).windows.filter((w) => w.host).map((w) => [w.uid, w]));
+    for (const r of core.registry.everywhere()) {
+      // A shell there is never sent to: what a review sends, a session can ask for.
+      if (core.registry.isLocal(r) || r.harness === 'shell') continue;
+      const w = far.get(r.id);
+      if (!w && !r.harnessId) continue;
+      const harnessId = w?.harnessId ?? r.harnessId;
+      out.push({ uid: r.id, key: sidechat.chatKey(w?.agent ?? r.harness, harnessId ?? null, r.id), title: w?.title || r.title || r.harness, agent: w?.agent ?? r.harness, status: w?.status ?? 'ended', cwd: '', remotes: () => elsewhere.githubNames(r.id), branch: w?.branch ?? null, live: !!w, startedAt: r.createdAt });
     }
     return out;
   },
@@ -254,11 +273,8 @@ const review = new ReviewService(getDb(), sidechat, {
   },
   // The reviewer's origin tool: the session's own transcript, as text (latest 1000 entries).
   transcript: async (uid) => {
-    const resolve = () => core.feedSource(uid);
-    const [prompts, page] = await Promise.all([feedPrompts(resolve), feedPage(resolve, Infinity, 1000)]);
-    if (!prompts || !page) return null;
-    const text = (p: Part) => (p.type === 'text' || p.type === 'reasoning' ? p.text : p.type === 'tool_call' ? `${p.call.name} ${JSON.stringify(p.call.args).slice(0, 400)}` : p.type === 'tool_result' ? p.result.text.slice(0, 800) : '');
-    return { prompts, entries: page.entries.map((e) => ({ role: e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
+    const rec = core.registry.get(uid);
+    return rec && !core.registry.isLocal(rec) ? elsewhere.transcript(uid) : transcriptHere(uid);
   },
   roots: async () => {
     const dirs = new Set<string>();
@@ -1640,6 +1656,7 @@ const runner: Runner | null = joined
           return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
         },
         said: saidHere,
+        transcript: transcriptHere,
         offered: (offer) => offers.get(offer) ?? null,
         subagentOf: async (rec, id) => {
           const ref = rec.harness === 'claude' ? `claude:${rec.harnessId}:${id}` : `${rec.harness}:${id}`;
