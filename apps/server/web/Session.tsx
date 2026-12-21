@@ -1215,6 +1215,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                 </button>
               )}
               <StatusPill w={w} />{since ? <WorkingTime since={since} /> : null}
+              {w.status === 'busy' && there && (
+                <button type="button" className="btn ghost small stop-btn" onClick={() => runCommand('interrupt')} title="Stop this turn (Esc)">
+                  <Icon name="stop" size={12} />Stop
+                </button>
+              )}
               {machineName(w, multiHost) && (
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
                   {machineName(w, multiHost)}

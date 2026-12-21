@@ -92,11 +92,18 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const row = page.locator('.session-entry-link', { hasText: 'Payments' });
     assert.equal(await row.locator('.queue-count').innerText(), '1 queued');
     assert.match(await row.locator('.working-time').innerText(), /^8:/);
+    const chips = await page.locator('.tagline .count-chip').allTextContents();
+    assert.ok(chips.some((c) => /working\.$/.test(c)) && chips.includes('1 queued.'), `counts as colored parts: ${chips}`);
+    const tone = (t: string) => page.locator(`.tagline .count-chip[data-tone="${t}"]`).first().evaluate((e) => getComputedStyle(e).color);
+    assert.notEqual(await tone('run'), await tone('request'), 'working and needs-you counts are not the same color');
     await row.click();
     await page.locator('.tool-head', { hasText: 'Testing' }).click();
     await page.locator('.tool-body', { hasText: 'pnpm test payments' }).waitFor();
     await page.locator('.tool-head').click();
     await page.locator('.queue-text').waitFor();
+    if (width > 500) {
+      await page.locator('.stop-btn').waitFor();
+    }
     if (width > 500) {
       await page.locator('.queue-link').click();
       await page.locator('.queue-dock .queue-text').waitFor();

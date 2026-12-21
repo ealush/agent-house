@@ -822,3 +822,17 @@ button.pill {
   padding-bottom: 10px;
 }
 .queue-tray .queue-steer { justify-content: center; }
+
+/* The inbox's counts, each part in its badge's color: the word is still the sentence. */
+.tagline .count-chip { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tagline .count-chip[data-tone='run'] { color: var(--status-run-ink, var(--run)); }
+.tagline .count-chip[data-tone='done'] { color: var(--status-done-ink, var(--done)); }
+.tagline .count-chip[data-tone='limited'] { color: var(--status-limited-ink, var(--limited)); }
+.tagline .count-chip[data-tone='danger'] { color: var(--status-danger-ink, var(--danger)); }
+.tagline .count-chip[data-tone='request'] { color: var(--accent); }
+.tagline .count-chip[data-tone='neutral'] { color: var(--text); }
+.tagline .count-chip[data-tone='quiet'] { color: var(--muted); font-weight: 500; }
+
+/* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
+.stop-btn { gap: 5px; align-items: center; }
+.stop-btn .icon { flex: none; }
