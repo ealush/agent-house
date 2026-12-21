@@ -69,6 +69,7 @@ private struct HubStatePatchDTO: Decodable {
     let fleet: PatchField<FleetStateDTO>
     let checkouts: PatchField<CheckoutsStateDTO>
     let interruptions: PatchField<InterruptionsStateDTO>
+    let executionHosts: PatchField<[ExecutionHostDTO]>
     let windowsDelta: PatchField<WindowsDelta>
 
     struct WindowsDelta: Decodable {
@@ -84,7 +85,7 @@ private struct HubStatePatchDTO: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, fleet, checkouts, interruptions, windowsDelta
+        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, fleet, checkouts, interruptions, executionHosts, windowsDelta
     }
 
     init(from decoder: any Decoder) throws {
@@ -109,6 +110,7 @@ private struct HubStatePatchDTO: Decodable {
         fleet = (try? container.patch(.fleet)) ?? .unchanged
         checkouts = (try? container.patch(.checkouts)) ?? .unchanged
         interruptions = (try? container.patch(.interruptions)) ?? .unchanged
+        executionHosts = (try? container.patch(.executionHosts)) ?? .unchanged
         windowsDelta = try container.patch(.windowsDelta)
     }
 
@@ -134,6 +136,7 @@ private struct HubStatePatchDTO: Decodable {
         next.fleet = fleet.optional(previous.fleet)
         next.checkouts = checkouts.optional(previous.checkouts)
         next.interruptions = interruptions.optional(previous.interruptions)
+        next.executionHosts = executionHosts.optional(previous.executionHosts)
         return next
     }
 }

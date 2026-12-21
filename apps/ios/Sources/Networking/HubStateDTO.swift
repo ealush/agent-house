@@ -33,6 +33,9 @@ struct HubStateDTO: Codable, Equatable, Sendable {
     var fleet: FleetStateDTO?
     /// Sessions cut off together, waiting to be restored (`interruptions`): nil from an older host.
     var interruptions: InterruptionsStateDTO?
+    /// The machines sessions run on (`multiHostExecution`): the hub and those that joined it. Nil
+    /// when there's only the hub, or from an older host.
+    var executionHosts: [ExecutionHostDTO]?
 
     /// The host offers `name` at `version` or later.
     func supports(_ name: String, version: Int = 1) -> Bool { (features?[name] ?? 0) >= version }
@@ -66,7 +69,7 @@ struct HubStateDTO: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, checkouts, fleet, interruptions
+        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, checkouts, fleet, interruptions, executionHosts
     }
 
     init(from decoder: any Decoder) throws {
@@ -90,6 +93,7 @@ struct HubStateDTO: Codable, Equatable, Sendable {
         checkouts = try? c.decodeIfPresent(CheckoutsStateDTO.self, forKey: .checkouts)
         fleet = try? c.decodeIfPresent(FleetStateDTO.self, forKey: .fleet)
         interruptions = try? c.decodeIfPresent(InterruptionsStateDTO.self, forKey: .interruptions)
+        executionHosts = try? c.decodeIfPresent([ExecutionHostDTO].self, forKey: .executionHosts)
     }
 
     func validate() throws {
@@ -244,6 +248,8 @@ struct SessionDTO: Codable, Equatable, Sendable {
     /// and its branch's pull request. Nil outside a repository, with the host's `sourceControl`
     /// off, or from a host that predates it.
     let scm: ScmDTO?
+    /// The joined machine it runs on (`multiHostExecution`); nil: the host itself.
+    let host: SessionHostDTO?
 
     // Unknown values fail decoding, rather than inventing an idle/safe state.
     enum Status: String, Codable, Sendable {
@@ -291,7 +297,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm
+        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, supervision, scm, host
     }
 
     init(from decoder: any Decoder) throws {
@@ -345,6 +351,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         supervision = try? c.decodeIfPresent(SupervisionDTO.self, forKey: .supervision)
         // A state this build doesn't know leaves the glyph out, never the session.
         scm = try? c.decodeIfPresent(ScmDTO.self, forKey: .scm)
+        host = try? c.decodeIfPresent(SessionHostDTO.self, forKey: .host)
     }
 }
 
@@ -508,11 +515,13 @@ struct HistoryItemDTO: Codable, Equatable, Sendable {
     /// Cut off, not ended (`interruptions`): what did it, when, and whether ah's own attempt to
     /// bring it back failed. Nil from an older host, or for one that just ended.
     var interrupted: InterruptedDTO? = nil
+    /// The joined machine it ran on (`multiHostExecution`); nil: the host itself.
+    var host: SessionHostDTO? = nil
 
     enum Kind: String, Codable, Sendable { case ended, saved }
     struct Lineage: Codable, Equatable, Sendable { let parentTitle: String }
 
-    private enum CodingKeys: String, CodingKey { case ref, kind, harness, harnessId, title, cwd, project, model, at, pinned, worktree, fork, continued, space, interrupted }
+    private enum CodingKeys: String, CodingKey { case ref, kind, harness, harnessId, title, cwd, project, model, at, pinned, worktree, fork, continued, space, interrupted, host }
 
     init(ref: String, kind: Kind, harness: String, harnessId: String?, title: String, cwd: String, project: String, model: String?, at: Double, pinned: Bool, worktree: String?, fork: Lineage?) {
         self.ref = ref
@@ -546,6 +555,7 @@ struct HistoryItemDTO: Codable, Equatable, Sendable {
         continued = try? c.decodeIfPresent(ContinuedLineage.self, forKey: .continued)
         space = (try? c.decodeIfPresent(String.self, forKey: .space)).flatMap { $0.isEmpty ? nil : $0 }
         interrupted = try? c.decodeIfPresent(InterruptedDTO.self, forKey: .interrupted)
+        host = try? c.decodeIfPresent(SessionHostDTO.self, forKey: .host)
     }
 }
 

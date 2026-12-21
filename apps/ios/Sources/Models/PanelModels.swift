@@ -102,16 +102,21 @@ final class DiffModel {
 @Observable
 final class FilesModel {
     let api: APIClient
+    /// The joined machine whose folders these are, by id (New session's, Move's); nil: the host's own.
+    let machine: String?
     private(set) var listing: FsListing?
     private(set) var error: String?
     var showHidden = false
     private(set) var uploading: [String] = []
 
-    init(api: APIClient) { self.api = api }
+    init(api: APIClient, machine: String? = nil) {
+        self.api = api
+        self.machine = machine
+    }
 
     func open(_ path: String?) async {
         do {
-            listing = try await api.list(path: path, hidden: showHidden)
+            listing = try await api.list(path: path, hidden: showHidden, on: machine)
             error = nil
         } catch {
             self.error = APIError.wrap(error).message

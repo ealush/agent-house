@@ -396,7 +396,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             case .setup:
                 controller.modalPresentationStyle = .formSheet
                 controller.isModalInPresentation = scene.app.accounts.isEmpty
-            case .newSession, .sendTo, .sendLater, .continueIn, .scrollback, .draft, .noteSend, .noteSaveFile, .noteCompare, .newSpace, .spaceSettings, .startChief, .spacePortal, .spaceContext:
+            case .newSession, .sendTo, .sendLater, .continueIn, .move, .scrollback, .draft, .noteSend, .noteSaveFile, .noteCompare, .newSpace, .spaceSettings, .startChief, .spacePortal, .spaceContext:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.large()]
             case .creatingReview:
@@ -1337,7 +1337,9 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
             let parent = session.subagents.tree.map { tree in node.parentRef == tree.root.ref ? tree.root.title : session.subagents.node(node.parentRef)?.name ?? tree.root.title } ?? ""
             return AttributedString(parent.isEmpty ? SubagentChip.word(node.state) : "\(SubagentChip.word(node.state)) · Subagent of \(parent)")
         }
-        guard let row = session.row else { return AttributedString(session.isLive ? "" : "Ended") }
+        guard let row = session.row else {
+            return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
+        }
         var word = AttributedString(row.word.label)
         if let note = scene.connectionNote(session.key) {
             // Its status is as of the last word from the host: say that instead.
@@ -1348,7 +1350,8 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         }
         // Where its conversation came from, when another agent handed it over: "↪ Claude Code".
         let origin = row.dto.continued.map { c in "↪\u{FE0E} " + (scene.hub?.presets(host: row.isLocal ? nil : row.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness) }
-        let place = [row.dto.project, row.dto.branch, origin].compactMap { $0 }.filter { !$0.isEmpty }
+        // The joined machine it runs on; unavailable, the word before has said which.
+        let place = [row.unavailable ? nil : row.dto.host?.name, row.dto.project, row.dto.branch, origin].compactMap { $0 }.filter { !$0.isEmpty }
         return place.isEmpty ? word : word + AttributedString(" · " + place.joined(separator: " · "))
     }
 

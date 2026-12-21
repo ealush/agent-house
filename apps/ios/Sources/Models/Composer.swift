@@ -1303,7 +1303,7 @@ final class ComposerModel {
                         self.suggestions = []
                         return
                     }
-                    let found = (try? await api.folderFiles(folder.dir, query: trigger.query)) ?? []
+                    let found = (try? await api.folderFiles(folder.dir, query: trigger.query, on: self.filesMachine?())) ?? []
                     let dir = folder.dir.hasSuffix("/") ? String(folder.dir.dropLast()) : folder.dir
                     files = folder.absolute ? found.map { "\(dir)/\($0)" } : found
                 } else {
@@ -1334,6 +1334,8 @@ final class ComposerModel {
     /// Where a box with no session finds files for its @ completion (a note's Space, or home):
     /// a whole path for each when `absolute`. Nil: no @ completion.
     @ObservationIgnored var filesFolder: (@MainActor () -> (dir: String, absolute: Bool)?)?
+    /// The joined machine that folder is on, by id (New session's); nil: the host's own.
+    @ObservationIgnored var filesMachine: (@MainActor () -> String?)?
 
     /// The @mentions in the text that name a file there: chips in the box. Not the one the @
     /// completion is still on (it isn't finished), nor a shell's (its @ is the shell's).

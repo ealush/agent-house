@@ -477,7 +477,7 @@ struct SwitcherView: View {
         case .link(_, let summary):
             return SwitcherViewRow(title: "Open Link", detail: [summary])
         case .live(let r):
-            return SwitcherViewRow(agent: r.dto.agent, title: r.title, fork: r.dto.fork != nil, host: r.host, detail: [r.dto.project, r.dto.branch ?? ""], status: r.word)
+            return SwitcherViewRow(agent: r.dto.agent, title: r.title, fork: r.dto.fork != nil, host: r.host, detail: [r.dto.host?.name ?? "", r.dto.project, r.dto.branch ?? ""], status: r.word)
         case .note(let note):
             return SwitcherViewRow(symbol: "note.text", title: note.title, host: note.project?.host ?? "", detail: [note.project?.name ?? "", NoteScreen.syncWords(note, scene: scene)], tag: "Note")
         case .past(let h):

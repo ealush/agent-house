@@ -78,6 +78,13 @@ struct NewSessionRequest: Encodable, Equatable, Sendable {
     var space: String? = nil
     /// Initial supervision metadata (`features.supervision` 1): Chief of Staff, worker, Space scope.
     var supervision: SupervisionDTO? = nil
+    /// The joined machine to start on (`multiHostExecution`); nil: the host itself.
+    var placement: Placement? = nil
+    /// Names this start, with a `placement`: asked again with the same one, the host answers with
+    /// the first result and never starts a second session (`LaunchAttempt`).
+    var requestId: String? = nil
+
+    struct Placement: Encodable, Equatable, Sendable { let hostId: String }
 }
 
 struct ForkInfo: Codable, Equatable, Sendable {
