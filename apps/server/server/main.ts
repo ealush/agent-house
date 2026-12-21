@@ -307,7 +307,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
-    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode });
+    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, uid: o.uid, house: o.house });
     return { uid: out.uid, harnessId: out.harnessId };
   },
   isDir: (p) => sessions.isDir(p),
@@ -771,7 +771,10 @@ const elsewhere = new Elsewhere({
   assertControl: (actor, uid, action) => core.assertControl(actor, uid, action),
   spaceOf: (uid) => core.spaceOf(uid),
   subagentHere: (ref) => core.hasSubagent(ref),
+  linkHere: async (id) => !!(await portable.store.link(id)),
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
+  madeFrom: (rec, how) => core.madeFrom(rec, how),
+  replaced: (from, to) => core.replaced(from, to),
   chiefUp: (uid, space) => void ensureChiefSubscriptions({ uid, space }).catch((err) => console.warn(`chief subscriptions for ${uid}: ${(err as Error).message}`)),
   changed: () => core.republish(),
 });
@@ -875,7 +878,9 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
     await launches.mark(row.requestId, 'failed', 500, { error: 'ah stopped before this started' });
     throw new HttpError(500, 'ah stopped before this started');
   }
-  const result = { id: w?.id ?? rec?.tmux?.windowId ?? '', uid: row.uid };
+  // Going on from another conversation: that's an operation of its own.
+  const link = await portable.store.linkIntoUid(row.uid);
+  const result = { id: w?.id ?? rec?.tmux?.windowId ?? '', uid: row.uid, ...(link ? { operation: await portable.operation(link.id), existed: true } : {}) };
   await launches.mark(row.requestId, 'started', 201, result);
   return result;
 }

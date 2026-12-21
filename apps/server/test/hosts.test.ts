@@ -217,7 +217,6 @@ test('Run on: a session on the other host is opened, typed in, messaged and ende
     assert.equal((await feed()).split('Got: hello from the hub').length, 2, 'a message sent twice by name went in once');
     const whole = await http(hub, 'GET', `/api/portable/conversations/${uid}`);
     assert.ok(whole.status === 200 && whole.body.includes('Got: hello from the hub'), whole.body.slice(0, 300));
-    assert.equal((await http(hub, 'POST', `/api/portable/conversations/${uid}/continue`, { body: {} })).json().code, 'unsupported_on_host');
     const events = await new Promise<string>((resolve, reject) => {
       const ws = request({ host: '127.0.0.1', port: hub.port, path: `/api/sessions/${uid}/feed/stream`, headers: { host: `localhost:${hub.port}` } }, (res) => {
         let got = '';
@@ -236,7 +235,7 @@ test('Run on: a session on the other host is opened, typed in, messaged and ende
     await until(async () => (await windowOf(hub, uid))?.pinned, 5000, 'pinned, which the hub keeps');
 
     // What isn't there yet says so, and never runs here instead.
-    for (const [method, path] of [['POST', 'fork'], ['POST', 'relaunch'], ['GET', 'anything']] as const) {
+    for (const [method, path] of [['GET', 'anything'], ['POST', 'feed']] as const) {
       const r = await http(hub, method, `/api/sessions/${uid}/${path}`, { body: method === 'POST' ? {} : undefined });
       assert.deepEqual([r.status, r.json().code], [501, 'unsupported_on_host'], path);
     }

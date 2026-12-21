@@ -2,6 +2,7 @@
 // (docs/spec/20-one-house.md, HSE-3): starting one there, what's known of them, and turning a
 // request about one into an operation its host runs. The hub decides (supervision, Spaces,
 // order); the host does. Nothing here reads a path, a window or a transcript of this machine.
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebSocket } from 'ws';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
@@ -10,11 +11,11 @@ import { actorUid, HttpError, MESSAGE_BODY, readBody, send } from '../http.ts';
 import { type Registry, type SessionRecord } from '../registry.ts';
 import type { HistoryItem, WindowView } from '../sessions.ts';
 import type { ControlAction } from '../supervision.ts';
-import { answerOf, NotAsked, type Launches, type LaunchRow } from './launches.ts';
+import { answerOf, fingerprint, NotAsked, type Launches, type LaunchRow } from './launches.ts';
 import { wrapMessage, type MessageFrom } from '../envelope.ts';
 import { supervisionOf, type HouseRole } from '../supervision.ts';
 import { vouched } from './asks.ts';
-import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided } from './operations.ts';
+import { ALIAS_BASE, aliasOf, asked, isAlias, windowRoute, type Decided, type Operation } from './operations.ts';
 import { joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import type { RepoTools } from '../sidechat.ts';
@@ -24,6 +25,10 @@ import type { Readers } from './reading.ts';
 
 /** A start takes as long as a worktree and its setup do. */
 const START_MS = 90_000;
+/** A fork waits for its parent's turn to end, up to two minutes, and then starts like any. */
+const MAKE_MS = 210_000;
+/** A launch kept for one that another session made. Its host knows it by the uid it was given. */
+const MAKE = 'make:';
 /** What ran on a host is kept for while it's away, at most this often. */
 const KEEP_EVERY_MS = 5_000;
 
@@ -39,7 +44,13 @@ export type ElsewhereDeps = {
   spaceOf: (uid: string) => string | null;
   /** Whether that subagent's transcript is on this machine. */
   subagentHere: (ref: string) => Promise<boolean>;
+  /** Whether that continuation (`lk-…`) was made on this machine. */
+  linkHere: (id: string) => Promise<boolean>;
   draftOf: (uid: string) => { text: string; at: number } | null;
+  /** What this House keeps of a session made from that one (Core.madeFrom). */
+  madeFrom: (rec: SessionRecord, how: NonNullable<Operation['makes']>) => Record<string, unknown>;
+  /** A session goes on under a new uid: what's kept of the old one here follows. */
+  replaced: (oldUid: string, newUid: string) => Promise<void>;
   /** A Chief of Staff runs there now: what wakes it is set up. */
   chiefUp: (uid: string, space: string | null) => void;
   /** Something here changed: the clients are told. */
@@ -59,6 +70,13 @@ const refusal = (r: Reply): DomainError => {
   const b = (r.body ?? {}) as { error?: unknown; code?: unknown };
   return new HostError(r.status, typeof b.error === 'string' ? b.error : 'that host refused', typeof b.code === 'string' ? b.code : undefined);
 };
+
+/** Kept in `map` as its latest, and only so many of them: a host names as many as it likes. */
+function latest(map: Map<string, string>, key: string, value: string): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > 5000) map.delete(map.keys().next().value!);
+}
 
 export class Elsewhere {
   private d: ElsewhereDeps;
@@ -150,6 +168,8 @@ export class Elsewhere {
       });
       const sup = supervisionOf(this.d.registry.get(w.uid)?.meta);
       if (sup?.role === 'chief' && before !== 'live') this.d.chiefUp(w.uid, sup.space ?? this.d.spaceOf(w.uid));
+      if (w.continued?.linkId) this.link(w.continued.linkId, w.uid);
+      await this.follow(w.uid);
     }
     this.d.registry.endElsewhere(hostId, new Set([...windows.map((w) => w.uid), ...said.starting]), new Set([...open, ...this.asking]));
     await this.keep(hostId, mine);
@@ -360,10 +380,11 @@ export class Elsewhere {
     const host = this.d.hosts.get(row.hostId);
     const uncertain = () => new HostError(504, `${host?.name ?? 'That host'} hasn't said whether this started. ah asks when it's back, and won't start it again.`, 'launch_uncertain');
     if (!host || !this.d.links.online(row.hostId)) throw uncertain();
-    const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: row.requestId }).catch(() => null);
+    const makes = row.requestId.startsWith(MAKE);
+    const reply = await this.d.links.call(row.hostId, 'receipt', { requestId: makes ? row.uid : row.requestId }).catch(() => null);
     const said = reply?.status === 200 ? (reply.body as { state?: string; status?: number | null; result?: Record<string, unknown> }) : null;
     if (said?.state === 'started') {
-      const result = await this.result(row.hostId, row.uid, said.result).catch(() => null);
+      const result = await (makes ? this.made(row.hostId, row.uid, said.result) : this.result(row.hostId, row.uid, said.result)).catch(() => null);
       if (!result || !(await this.d.launches.mark(row.requestId, 'started', 201, result).then(() => true, () => false))) throw uncertain();
       const open = (await this.d.launches.open(row.hostId)).map((l) => l.uid);
       const known = this.known.get(row.hostId);
@@ -426,6 +447,82 @@ export class Elsewhere {
     this.d.changed();
   }
 
+  /**
+   * One there that makes another: a fork, this one again with other settings, one in another agent.
+   * It's known here, with its place in the House, before its host is asked to make it, so it's
+   * never a stranger when it comes up. Once for each name a client gives it, as a start is: an
+   * answer that's lost is asked about, and asking again never makes a second one.
+   */
+  private async make(rec: SessionRecord, op: Operation, args: Record<string, unknown> & { body: string | null }): Promise<Reply> {
+    const hostId = rec.hostId!;
+    let asked: { name?: unknown; to?: unknown; requestId?: unknown; idempotencyKey?: unknown } = {};
+    try {
+      asked = JSON.parse(args.body || '{}') ?? {};
+    } catch {}
+    const given = op.makes === 'continue' ? asked.idempotencyKey : asked.requestId;
+    const requestId = `${MAKE}${op.makes}:${rec.id}:${typeof given === 'string' && given.length <= 120 ? given : randomUUID()}`;
+    const uid = this.d.registry.freshId();
+    const result = await this.d.launches.once(
+      // A continuation's key is its name whatever else is asked with it, as on its own machine.
+      { requestId, uid, hostId, fingerprint: op.makes === 'continue' ? '' : fingerprint(asked) },
+      async () => {
+        this.asking.add(uid);
+        let reply: Reply;
+        try {
+          this.d.registry.elsewhere(hostId, uid, {
+            host: rec.host,
+            harness: op.makes === 'continue' && typeof asked.to === 'string' ? asked.to : rec.harness,
+            cwd: rec.cwd,
+            title: typeof asked.name === 'string' && asked.name.trim() ? asked.name.trim().slice(0, 80) : rec.title,
+            status: 'busy',
+            lifecycle: 'starting',
+            lastActivityAt: Math.floor(Date.now() / 1000),
+            meta: { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) },
+          });
+          await this.d.registry.written(uid).catch(() => {
+            throw new NotAsked(503, 'this ah couldn’t save the session, so nothing was started: try again', 'not_saved');
+          });
+          reply = await this.d.links.call(hostId, 'make', { ...args, as: uid, made: this.house(uid) }, MAKE_MS);
+        } catch (err) {
+          if (err instanceof HostError && err.code === 'host_lost') throw this.unknown(hostId, `${rec.host} stopped answering while this was starting. ah finds out whether it did when it's back, and won't do it again.`);
+          this.d.registry.remove(uid);
+          throw err instanceof HostError ? new NotAsked(err.status, err.message, err.code) : err;
+        } finally {
+          this.asking.delete(uid);
+        }
+        if (reply.status >= 400) {
+          const no = refusal(reply);
+          if (no.code === 'launch_uncertain') throw this.unknown(hostId, no.message);
+          this.d.registry.remove(uid);
+          // Refused, nothing was made: asking again is a first time.
+          throw new NotAsked(no.status, no.message, no.code);
+        }
+        return await this.made(hostId, uid, reply.body);
+      },
+      (row) => this.settle(row),
+    );
+    return { status: op.makes === 'relaunch' || result.existed === true ? 200 : 201, body: result };
+  }
+
+  /** What its host made for `uid`: this one, or one there already (gone on as itself), and then `uid` is nobody's. */
+  private async made(hostId: string, uid: string, said: unknown): Promise<Record<string, unknown>> {
+    const body = (said && typeof said === 'object' && !Array.isArray(said) ? said : {}) as Record<string, unknown>;
+    const child = (body.operation as { childUid?: unknown } | null | undefined)?.childUid ?? body.uid;
+    if (child === uid) await this.follow(uid);
+    else this.d.registry.remove(uid);
+    return this.shown(hostId, typeof child === 'string' ? child : uid, body);
+  }
+
+  /** One that took another's place, once it runs: what's kept of the old one is its own, and the old one is no more. */
+  private async follow(uid: string): Promise<void> {
+    const old = this.d.registry.get(uid)?.meta['ah.replaces'];
+    if (typeof old !== 'string') return;
+    this.d.registry.setMeta(uid, 'ah.replaces', undefined);
+    // It runs already: what fails here is only this ah's note of it.
+    await this.d.replaced(old, uid).catch((err) => console.error(`${uid} took ${old}'s place, and not all that was its own came along:`, (err as Error).message));
+    this.d.registry.remove(old);
+  }
+
   // ---------- asking something of one
 
   /** The session on another host that a path or window names; `null`: it names none of these. */
@@ -438,10 +535,23 @@ export class Elsewhere {
     }
     // Its conversation as text (server/portable): reading it is asked there, anything else isn't there yet.
     const portable = path.match(/^\/api\/portable\/conversations\/([\w:.-]{1,80})(?:\/(.*))?$/);
-    const m = portable ? [portable[0], portable[1], portable[2] ? `portable/${portable[2]}` : 'conversation'] : path.match(/^\/api\/sessions\/([\w:.-]{1,80})(?:\/(.*))?$/);
+    const link = path.match(/^\/api\/portable\/operations\/(lk-[0-9a-f]{8})(\/(?:retry|cancel))?$/);
+    const made = link && this.links.get(link[1]);
+    if (link && !made) return null;
+    const m = link ? [link[0], made!, `operation/${link[1]}${link[2] ?? ''}`] : portable ? [portable[0], portable[1], portable[2] ? `portable/${portable[2]}` : 'conversation'] : path.match(/^\/api\/sessions\/([\w:.-]{1,80})(?:\/(.*))?$/);
     const uid = m && this.d.registry.uidOf(m[1]);
     const rec = uid ? this.d.registry.get(uid) : this.childOf(m?.[1] ?? '');
     return rec && !this.d.registry.isLocal(rec) ? { rec, rest: uid ? (m![2] ?? '') : `child/${m![2] ?? ''}`, window: false, ...(uid ? {} : { child: m![1] }) } : null;
+  }
+
+  /** Continuations made there (`lk-…`), and from which session. */
+  private links = new Map<string, string>();
+
+  /** A host says which of its continuations is whose; never of one that's another host's. */
+  private link(id: string, uid: string): void {
+    const was = this.links.get(id);
+    if (!/^lk-[0-9a-f]{8}$/.test(id) || (was && this.d.registry.get(was) && this.d.registry.get(was)!.hostId !== this.d.registry.get(uid)?.hostId)) return;
+    latest(this.links, id, uid);
   }
 
   /** Subagents named by themselves alone (`codex:<thread>`), and whose they are: as their trees said. */
@@ -451,12 +561,7 @@ export class Elsewhere {
     const { nodes } = (tree ?? {}) as { nodes?: unknown };
     for (const n of Array.isArray(nodes) ? nodes : []) {
       if (typeof n?.ref !== 'string' || !/^[\w-]+:[\w-]+$/.test(n.ref)) continue;
-      this.children.delete(n.ref);
-      this.children.set(n.ref, uid);
-    }
-    for (const old of this.children.keys()) {
-      if (this.children.size <= 5000) break;
-      this.children.delete(old);
+      latest(this.children, n.ref, uid);
     }
   }
 
@@ -484,6 +589,9 @@ export class Elsewhere {
     if (found === 'no-window') throw new HttpError(404, 'no such window');
     // A conversation here that ah didn't start is in no record: its subagents are still this machine's.
     if (found.child && (await this.d.subagentHere(found.child))) return false;
+    // A continuation made here is this machine's, whatever a host calls its own.
+    const asks = path.match(/^\/api\/portable\/operations\/(lk-[0-9a-f]{8})/)?.[1];
+    if (asks && (await this.d.linkHere(asks))) return false;
     const { rec, window } = found;
     const as = window ? windowRoute(req.method ?? 'GET', found.rest) : { method: req.method ?? 'GET', rest: found.rest };
     const what = as ? asked(as.method, as.rest) : { kind: 'unsupported' as const };
@@ -518,11 +626,14 @@ export class Elsewhere {
       }
       return true;
     }
-    const reply = await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    const reply = op.makes ? await this.make(rec, op, args) : await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    const link = (reply.body as { operation?: { id?: unknown } } | null)?.operation?.id;
+    if (typeof link === 'string') this.link(link, rec.id);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
     const b = reply.body;
     if (op.name === 'subagents') this.remember(rec.id, b);
-    send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
+    // A window in the answer is this session's. (What it made is named as it's made.)
+    send(res, reply.status, !op.makes && b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
   }
 

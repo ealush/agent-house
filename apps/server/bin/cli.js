@@ -76,9 +76,9 @@ export const HELP = `usage: ah <command>
   relaunch <target> [--mode M | --model M | --effort E] [--json]
                                               restart an idle session in the same conversation
   resume <target> [--json]                    bring an ended/saved conversation back
-  fork <target> [--name N] [--prompt "TEXT"] [--mode M] [--model M] [--effort E] [--json]
+  fork <target> [--name N] [--prompt "TEXT"] [--mode M] [--model M] [--effort E] [--request-id ID] [--json]
                                               copy the conversation into a new worktree session
-  continue <target> --in AGENT [--fork] [--worktree] [--name N] [--preview] [--json]
+  continue <target> --in AGENT [--fork] [--worktree] [--name N] [--preview] [--request-id ID] [--json]
                                               carry the conversation into another agent (keeps lineage)
   portable <target> [--out FILE]              the conversation as a portable document (JSON)
   lineage <target> [--json]                   where the conversation came from and what came from it
@@ -237,8 +237,8 @@ function requestIdOf(args) {
 }
 
 /** Starts a session under `body.requestId`. Its answer lost, says how to ask again: `again`, the same command with that id. */
-function startSession(body, again) {
-  return call('POST', '/api/windows', body, { throwOnError: true, lost: true }).catch((err) =>
+function startSession(body, again, path = '/api/windows') {
+  return call('POST', path, body, { throwOnError: true, lost: true }).catch((err) =>
     fail(isUncertain(err.code) ? `${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}` : err.message),
   );
 }
@@ -843,6 +843,8 @@ export async function run(cmd, args) {
       return;
     }
     case 'fork': {
+      const requestId = requestIdOf(args);
+      const asked = [...args];
       const json = flag(args, '--json');
       const name = opt(args, '--name', undefined);
       const prompt = opt(args, '--prompt', undefined);
@@ -857,7 +859,8 @@ export async function run(cmd, args) {
       if (mode !== undefined) body.mode = mode;
       if (model !== undefined) body.model = model;
       if (effort !== undefined) body.effort = effort;
-      const out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/fork`, body);
+      const again = shellLine(['ah', 'fork', ...(targetHost ? ['--host', targetHost] : []), ...asked, '--request-id', requestId]);
+      const out = await startSession({ ...body, requestId }, again, `/api/sessions/${encodeURIComponent(ref)}/fork`);
       if (json) return console.log(JSON.stringify(out, null, 2));
       console.log(`${out.uid} ${out.id}  ${out.branch}  ${out.worktree}`);
       return;
@@ -940,6 +943,8 @@ export async function run(cmd, args) {
       return;
     }
     case 'continue': {
+      const key = requestIdOf(args);
+      const asked = [...args];
       const to = opt(args, '--in', undefined);
       if (!to) fail('which agent? --in claude|codex|…');
       const name = opt(args, '--name', undefined);
@@ -957,7 +962,9 @@ export async function run(cmd, args) {
         for (const l of plan.limitations) console.log(`  - ${l.message}`);
         return;
       }
-      const out = await call('POST', `/api/portable/conversations/${ref}/continue`, { ...body, idempotencyKey: `cli:${randomBytes(8).toString('hex')}` });
+      const out = await call('POST', `/api/portable/conversations/${ref}/continue`, { ...body, idempotencyKey: key }, { throwOnError: true, lost: true }).catch((err) =>
+        fail(isUncertain(err.code) ? `${err.message}\nThis says what became of it, and never starts a second one:\n  ${shellLine(['ah', 'continue', ...(targetHost ? ['--host', targetHost] : []), ...asked, '--request-id', key])}` : err.message),
+      );
       if (json) return console.log(JSON.stringify(out, null, 2));
       const op = out.operation;
       console.log(`${op.childUid}  ${op.strategy}  ${op.fromName} → ${op.toName}  (${op.id}, ${op.state})`);

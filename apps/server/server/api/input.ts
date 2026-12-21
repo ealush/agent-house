@@ -3,6 +3,7 @@
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
 import { actorUid, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
+import { namedByHub } from '../hosts/decision.ts';
 import type { Core } from '../core.ts';
 import { draftParts, type Drafts } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -137,7 +138,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       };
       if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
       const interrupt = body.interrupt === true;
-      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt });
+      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, ...namedByHub(body) });
       audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
     }),

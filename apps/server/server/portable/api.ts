@@ -5,6 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readJson, send, str } from '../http.ts';
 
+import { namedByHub } from '../hosts/decision.ts';
 import type { ContinueOptions, PortableService } from './service.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
@@ -32,6 +33,7 @@ function options(body: Record<string, unknown>): ContinueOptions {
     name: body.name === undefined ? undefined : str(body.name, 'name', 80).trim() || undefined,
     budget,
     idempotencyKey: key,
+    ...namedByHub(body),
   };
 }
 
