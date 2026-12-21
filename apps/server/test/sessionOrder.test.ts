@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { applyGroupOrder, byRecency, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows } from '../web/sessionOrder.ts';
+import { applyGroupOrder, byRecency, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows, yoursAt } from '../web/sessionOrder.ts';
 
 function win(partial: Pick<Win, 'key' | 'project' | 'host' | 'status' | 'activity'> & Partial<Win>): Win {
   return { pinned: false, order: null, createdAt: 0, ...partial } as Win;
@@ -149,4 +149,47 @@ test("Recent activity: the sidebar is one list with no header, pins on top, then
   assert.deepEqual(keys(sidebarOrder(windows, false, [], 'recent')), ['pinned', 'code', 'ah-new', 'ah-old']);
   // By Space is as before.
   assert.deepEqual(sidebarSections(windows, false, [], 'project').map((s) => s.id), sidebarSections(windows, false, []).map((s) => s.id));
+});
+
+test('the sidebar orders by the latest message, or by your latest message, newest first, pins on top', () => {
+  const said = (role: 'user' | 'assistant', at: number, userAt?: number) => ({ role, text: 'x', at, ...(userAt ? { userAt } : {}) });
+  const windows = [
+    // Opened first; you wrote at 2000s, it answered at 9000s.
+    win({ key: 'old-long-answer', project: 'ah', host: 'local', status: 'idle', activity: 1, createdAt: 100, reply: said('assistant', 9000_000, 2000_000) }),
+    // Opened second; you wrote at 5000s and it hasn't answered.
+    win({ key: 'waiting-on-it', project: 'ah', host: 'local', status: 'busy', activity: 5000, createdAt: 200, reply: said('user', 5000_000) }),
+    // Opened last; it has said nothing.
+    win({ key: 'quiet', project: 'ah', host: 'local', status: 'idle', activity: 3, createdAt: 300 }),
+    win({ key: 'pin', project: 'ah', host: 'local', status: 'idle', activity: 2, createdAt: 50, pinned: true }),
+  ];
+  assert.deepEqual(keys(sortWindows(windows, 'message')), ['pin', 'old-long-answer', 'waiting-on-it', 'quiet'], 'the latest message of either side');
+  // Your latest: 5000s, then 2000s, then the two nobody wrote to (opened: quiet at 300s, the pin at 50s — pins first).
+  assert.deepEqual(keys(sortWindows(windows, 'yours')), ['pin', 'waiting-on-it', 'old-long-answer', 'quiet']);
+  assert.deepEqual(keys(sortWindows(windows, 'manual')), ['pin', 'old-long-answer', 'waiting-on-it', 'quiet'], 'as arranged: opening order');
+  assert.deepEqual(keys(sidebarOrder(windows, false, [], 'project', 'yours')), ['pin', 'waiting-on-it', 'old-long-answer', 'quiet']);
+  assert.deepEqual(keys(sidebarOrder(windows, false)), keys(sidebarOrder(windows, false, [], 'project', 'manual')), 'unasked, the order is as it was');
+});
+
+test('the one list has no Space blocks and follows the same order', () => {
+  const said = (at: number, userAt: number) => ({ role: 'assistant' as const, text: 'x', at, userAt });
+  const windows = [
+    win({ key: 'a', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 1, reply: said(9000_000, 1000_000) }),
+    win({ key: 'b', project: 'code', host: 'local', status: 'idle', activity: 1, createdAt: 2, reply: said(4000_000, 3000_000) }),
+    win({ key: 'c', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 3, reply: said(6000_000, 2000_000) }),
+  ];
+  for (const [order, expected] of [['message', ['a', 'c', 'b']], ['yours', ['b', 'c', 'a']], ['manual', ['a', 'c', 'b']]] as const) {
+    const sections = sidebarSections(windows, false, [], 'recent', [], order);
+    assert.deepEqual(sections.map((s) => [s.id, s.kind]), [[RECENT_SECTION, 'recent']], 'a single block, whatever Space each is in');
+    assert.deepEqual(keys(sections[0].windows), [...expected], order);
+  }
+  // Grouped, a Space's rows follow the order too and the blocks stay as they were opened.
+  const grouped = sidebarSections(windows, false, [], 'project', [], 'yours');
+  assert.deepEqual(grouped.map((s) => [s.id, keys(s.windows)]), [['AH', ['c', 'a']], ['code', ['b']]]);
+});
+
+test('your latest message is when you last wrote, else the last word if it was yours, else when it was opened', () => {
+  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'assistant', text: 'x', at: 90_000, userAt: 20_000 } }), 20);
+  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'user', text: 'x', at: 50_000 } }), 50);
+  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'assistant', text: 'x', at: 90_000 } }), 70);
+  assert.equal(yoursAt({ createdAt: 70, reply: null }), 70);
 });

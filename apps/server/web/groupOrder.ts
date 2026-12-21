@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { SessionSort } from './sessionOrder.ts';
+import type { SessionOrder, SessionSort } from './sessionOrder.ts';
 
 /**
  * Device-local order of sidebar blocks. Empty until the user drags one.
@@ -63,6 +63,7 @@ export function useSavedGroups(multiHost: boolean): string[] {
 // ---------- how the sidebar lists sessions, and which of its blocks are folded (this device's)
 
 const SORT_KEY = 'ah.sessionSort';
+const ORDER_KEY = 'ah.sessionOrder';
 const FOLD_KEY = 'ah.foldedGroups.v1';
 
 function read<T>(key: string, parse: (raw: string | null) => T): T {
@@ -81,6 +82,7 @@ function write(key: string, value: string) {
 }
 
 let sort: SessionSort = read(SORT_KEY, (raw) => (raw === 'recent' ? 'recent' : 'project'));
+let order: SessionOrder = read(ORDER_KEY, (raw) => (raw === 'yours' || raw === 'manual' ? raw : 'message'));
 let folded: ReadonlySet<string> = read(FOLD_KEY, (raw) => {
   try {
     return new Set(ids(JSON.parse(raw ?? '[]')));
@@ -98,6 +100,18 @@ export function setSessionSort(next: SessionSort) {
 
 export function useSessionSort(): SessionSort {
   return useSyncExternalStore(subscribe, () => sort, () => sort);
+}
+
+/** How sessions are ordered in the sidebar: the latest message first unless this device chose otherwise. */
+export function setSessionOrder(next: SessionOrder) {
+  if (next === order) return;
+  order = next;
+  write(ORDER_KEY, next);
+  emit();
+}
+
+export function useSessionOrder(): SessionOrder {
+  return useSyncExternalStore(subscribe, () => order, () => order);
 }
 
 /** Fold a sidebar block to its header, or open it again (the app's isGroupCollapsed). */

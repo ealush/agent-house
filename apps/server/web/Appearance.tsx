@@ -5,8 +5,8 @@ import { useTheme } from './useTheme.ts';
 import { THEMES } from './settingsMenu.ts';
 import { setWindowControls, useWindowControls, type WindowControlsMode } from './windowControls.ts';
 import { setPictureLook, usePictureLook, type PictureLook } from './gui/pictureLook.ts';
-import { setSessionSort, useSessionSort } from './groupOrder.ts';
-import type { SessionSort } from './sessionOrder.ts';
+import { setSessionOrder, setSessionSort, useSessionOrder, useSessionSort } from './groupOrder.ts';
+import type { SessionOrder, SessionSort } from './sessionOrder.ts';
 
 const WINDOW: { id: WindowControlsMode; label: string }[] = [
   { id: 'auto', label: 'In a window' },
@@ -123,13 +123,15 @@ function PicturesInMessages() {
   );
 }
 
-/** How the sidebar lists sessions, as the app's Settings → Sessions → Sort sessions (groupOrder.ts). */
+/** How the sidebar lists sessions: grouped by Space or all together, and which comes first (groupOrder.ts). */
 function SortSessions() {
   const sort = useSessionSort();
+  const order = useSessionOrder();
   return (
     <div className="sec-card">
-      <h2>Sort sessions</h2>
-      <div className="seg" role="radiogroup" aria-label="Sort sessions">
+      <h2>Sessions in the sidebar</h2>
+      <h3 className="sec-sub">Group</h3>
+      <div className="seg" role="radiogroup" aria-label="Group sessions">
         {SORTS.map((o) => (
           <button key={o.id} role="radio" aria-checked={sort === o.id} className={sort === o.id ? 'on' : ''} onClick={() => setSessionSort(o.id)}>
             {o.label}
@@ -137,7 +139,24 @@ function SortSessions() {
         ))}
       </div>
       <p className="hint" style={{ margin: 0 }}>
-        {sort === 'project' ? 'The sidebar has a block for each Space, in the order you arrange them.' : 'The sidebar is one list, the session that did something last on top. Pinned ones stay first.'}
+        {sort === 'project'
+          ? 'A block for each Space, in the order you arrange them.'
+          : 'One list of every session, whatever Space it is in; each row says which. Open a Space from its session’s header to see only its own.'}
+      </p>
+      <h3 className="sec-sub">Order</h3>
+      <div className="seg" role="radiogroup" aria-label="Order sessions">
+        {ORDERS.map((o) => (
+          <button key={o.id} role="radio" aria-checked={order === o.id} className={order === o.id ? 'on' : ''} onClick={() => setSessionOrder(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint" style={{ margin: 0 }}>
+        {order === 'message'
+          ? 'The session with the latest message, yours or the agent’s, comes first. Pinned ones stay on top.'
+          : order === 'yours'
+            ? 'The session you wrote to last comes first. Pinned ones stay on top.'
+            : 'Drag a row to place it; sessions you never placed go in the order they were opened. Pinned ones stay on top.'}
       </p>
     </div>
   );
@@ -145,7 +164,13 @@ function SortSessions() {
 
 const SORTS: { id: SessionSort; label: string }[] = [
   { id: 'project', label: 'By Space' },
-  { id: 'recent', label: 'Recent activity' },
+  { id: 'recent', label: 'All sessions' },
+];
+
+const ORDERS: { id: SessionOrder; label: string }[] = [
+  { id: 'message', label: 'Latest message' },
+  { id: 'yours', label: 'Your latest message' },
+  { id: 'manual', label: 'As arranged' },
 ];
 
 /** Room for iPadOS's window buttons (windowControls.ts): only on an iPad, or once changed. */

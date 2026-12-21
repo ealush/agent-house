@@ -7,7 +7,7 @@ import { day } from './dates.ts';
 import { age as ago } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { historyLine, sessionLine } from './sessionLine.tsx';
-import { useSavedGroups, useSessionSort } from './groupOrder.ts';
+import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
@@ -102,10 +102,11 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
 
   const savedGroups = useSavedGroups(hosts.length > 1);
   const sort = useSessionSort();
+  const order = useSessionOrder();
   const book = useNotes();
   const results = useMemo(() => {
     const { text, f } = parseQuery(q);
-    const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort).map((w, i) => [w.key, i]));
+    const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort, order).map((w, i) => [w.key, i]));
     const live: Row[] = windows
       .filter((w) => (has(w.agent ?? w.command, f.h) || has(w.host, f.h) || has(w.runsOn?.name ?? null, f.h)) && has(w.status, f.s) && has(w.project, f.p) && has(w.model, f.m))
       .map((w) => ({ kind: 'win' as const, w, s: score(text, `${w.title} ${w.name} ${w.project} ${w.agent ?? w.command} ${w.session} ${w.branch ?? ''}`) }))
@@ -123,7 +124,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     // Notes by their words, after the live sessions, as the app's switcher has them (never when tiling a pane).
     const notes: Row[] = onNote && !tile ? searchNotes(book.list(), text, 4).map((n) => ({ kind: 'note' as const, n, s: 0 })) : [];
     return [...live, ...notes, ...past].slice(0, 14);
-  }, [windows, history, hosts, q, savedGroups, book.version, onNote, tile, sort]);
+  }, [windows, history, hosts, q, savedGroups, book.version, onNote, tile, sort, order]);
 
   // Content search (issue #9): debounced, one query per host, merged below
   // the metadata results under their own heading.
