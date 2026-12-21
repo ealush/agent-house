@@ -945,7 +945,9 @@ export async function handleMcpRequest(msg: JsonRpcRequest, ctx: McpContext): Pr
           ? (params.arguments as Record<string, unknown>)
           : {};
         if (!toolName) return fail(-32602, 'tools/call requires params.name');
-        return reply(await callTool(toolName, toolArgs, ctx));
+        // ah not answering (down, restarting, stuck) is what the tool says, for the agent to read
+        // and try again: not a fault of the protocol, which some agents take as the server's end.
+        return reply(await callTool(toolName, toolArgs, ctx).catch((err) => errText(`ah didn't answer: ${err instanceof Error ? err.message : String(err)}. Nothing is known to have been done; try again.`)));
       }
       default:
         return fail(-32601, `Method not found: ${method}`);

@@ -36,27 +36,44 @@ function authHeaders(extra = {}) {
   };
 }
 
+// How long ah has to answer one tool call, whatever it asks of ah on the way (who this session is
+// now, then the call itself). Under what the agents give a tool (Codex: 60 s), so the tool itself
+// says what became of it, and how to ask again (session_spawn's requestId), rather than the agent
+// giving up on a call whose id it was never told.
+const ANSWER_MS = Number(process.env.AH_MCP_TIMEOUT_MS) > 0 ? Number(process.env.AH_MCP_TIMEOUT_MS) : 50_000;
+/** Who this session is now is worth a short wait only: the call goes on with what was known. */
+const IDENTITY_MS = Math.min(5_000, ANSWER_MS / 4);
+/** When the tool call being answered runs out (epoch ms); none outside a call. */
+let deadline = 0;
+const left = () => (deadline ? Math.max(1, deadline - Date.now()) : ANSWER_MS);
+const noAnswer = (ms) => new Error(`no answer in ${Math.round(ms / 1000)} s`);
+
+/** fetch and its body, both inside the time left: a body that stalls is no answer either, never an empty one. */
+async function ask(url, init, ms = left()) {
+  const signal = AbortSignal.timeout(ms);
+  const timedOut = (err) => err?.name === 'TimeoutError' || signal.aborted;
+  let res;
+  try {
+    res = await fetch(url, { ...init, signal });
+  } catch (err) {
+    throw timedOut(err) ? noAnswer(ms) : err;
+  }
+  const ct = res.headers.get('content-type') ?? '';
+  const json = ct.includes('application/json');
+  const data = await (json ? res.json() : res.text()).catch((err) => {
+    if (timedOut(err)) throw noAnswer(ms);
+    return json ? null : '';
+  });
+  return { status: res.status, data };
+}
+
 const api = {
-  async request(method, path, body) {
-    const res = await fetch(`${BASE}${path}`, {
-      method,
-      headers: authHeaders(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const ct = res.headers.get('content-type') ?? '';
-    const data = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text().catch(() => '');
-    return { status: res.status, data };
+  request(method, path, body, ms) {
+    return ask(`${BASE}${path}`, { method, headers: authHeaders(body !== undefined ? { 'content-type': 'application/json' } : {}), body: body !== undefined ? JSON.stringify(body) : undefined }, ms);
   },
-  async uploadArtifact({ space, filePath, name }) {
+  uploadArtifact({ space, filePath, name }) {
     const destName = name?.trim() || basename(filePath);
-    const up = await fetch(`${BASE}/api/spaces/${encodeURIComponent(space)}/artifacts?name=${encodeURIComponent(destName)}`, {
-      method: 'POST',
-      headers: authHeaders({ 'content-type': 'application/octet-stream' }),
-      body: readFileSync(filePath),
-    });
-    const ct = up.headers.get('content-type') ?? '';
-    const data = ct.includes('application/json') ? await up.json().catch(() => null) : await up.text().catch(() => '');
-    return { status: up.status, data };
+    return ask(`${BASE}/api/spaces/${encodeURIComponent(space)}/artifacts?name=${encodeURIComponent(destName)}`, { method: 'POST', headers: authHeaders({ 'content-type': 'application/octet-stream' }), body: readFileSync(filePath) });
   },
 };
 
@@ -77,7 +94,7 @@ let lastIdentitySig = `${ctx.role}:${ctx.managedBy ?? ''}`;
 async function syncLiveIdentity() {
   if (!SESSION_UID) return;
   try {
-    const res = await api.request('GET', '/api/state');
+    const res = await api.request('GET', '/api/state', undefined, Math.min(IDENTITY_MS, left()));
     if (res.status >= 400 || !res.data || typeof res.data !== 'object') return;
     const windows = Array.isArray(res.data.windows) ? res.data.windows : [];
     const me = windows.find((w) => w && w.uid === SESSION_UID);
@@ -129,10 +146,17 @@ async function dispatch(raw) {
     writeMessage({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     return;
   }
-  if (parsed?.method === 'tools/list' || parsed?.method === 'tools/call') {
-    await syncLiveIdentity();
+  // One clock for the whole call: who this session is now, then what it asked.
+  deadline = Date.now() + ANSWER_MS;
+  let out;
+  try {
+    if (parsed?.method === 'tools/list' || parsed?.method === 'tools/call') {
+      await syncLiveIdentity();
+    }
+    out = await handleMcpRequest(parsed, ctx);
+  } finally {
+    deadline = 0;
   }
-  const out = await handleMcpRequest(parsed, ctx);
   if (out) writeMessage(out);
   if (parsed?.method === 'initialize' && !initialized) {
     initialized = true;
