@@ -19,7 +19,7 @@ import type { Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
-import { REHOME, nativeFile, writeNative } from '../fork.ts';
+import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
 import { hasCommit, headInfo, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
 import { streamToFile, type UploadLimits } from '../uploads.ts';
@@ -516,8 +516,9 @@ export class MigrationService {
       }
       text = text.split(f.sourcePath!).join(dest);
     }
-    text = REHOME[m.session.harness](text, m.session.harnessId, cwd);
-    const file = nativeFile(m.session.harness, m.session.harnessId, cwd, m.transcriptName);
+    const real = await realFolder(cwd);
+    text = REHOME[m.session.harness](text, m.session.harnessId, real);
+    const file = nativeFile(m.session.harness, m.session.harnessId, real, m.transcriptName);
     const exists = await stat(file).catch(() => null);
     if (exists) {
       if ((await readFile(file, 'utf8')) !== text) throw new MigrateError(409, 'conflict', 'this host already has a different conversation under that id; nothing was overwritten');

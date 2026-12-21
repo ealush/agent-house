@@ -41,6 +41,13 @@ const tmuxSet = (opts) => {
 };
 const state = (s) => tmuxSet({ '@ah-state': s, '@ah-state-at': String(Math.floor(Date.now() / 1000)) });
 
+/** A Codex thread's id, as the real one makes them (UUID v7): later ones sort after earlier ones, within a second too. */
+let made = 0;
+const threadId = () => {
+  const t = Date.now().toString(16).padStart(12, '0');
+  return `${t.slice(0, 8)}-${t.slice(8)}-7${(made++ & 0xfff).toString(16).padStart(3, '0')}-${randomUUID().slice(19)}`;
+};
+
 let id;
 let file;
 const now = () => new Date().toISOString();
@@ -60,6 +67,11 @@ if (kind === 'claude') {
   if (r >= 0) {
     id = args[r + 1];
     file = rollout(id);
+    // As the real one: it finds a conversation by its id, and opens only a file named its own way.
+    if (file && basename(file).replace(`-${id}.jsonl`, '').match(/^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/) === null) {
+      console.error(`Error: thread/read failed: paginated rollout path \`${file}\` does not have a canonical rollout filename (code -32600)`);
+      process.exit(1);
+    }
   }
   // `codex fork <id>`: a new thread of this process's own, from the parent's history, in the
   // current directory only when told so (`-c tui.resume_cwd="current"`); otherwise Codex
@@ -84,11 +96,11 @@ if (kind === 'claude') {
     }
   }
   if (!file) {
-    id ??= randomUUID();
+    id ??= threadId();
     const d = new Date();
     const day = join(sessions, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
     mkdirSync(day, { recursive: true });
-    file = join(day, `rollout-${d.toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`);
+    file = join(day, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
     appendFileSync(file, JSON.stringify({ timestamp: now(), type: 'session_meta', payload: { id, cwd, git: { branch: 'main' }, ...(forkedFrom ? { forked_from_id: forkedFrom } : {}) } }) + '\n');
     appendFileSync(file, JSON.stringify({ timestamp: now(), type: 'turn_context', payload: { model: 'gpt-5.5-codex', cwd } }) + '\n');
     for (const l of inherited) appendFileSync(file, l + '\n');
@@ -174,11 +186,11 @@ async function claudeChild(parentFile, n, ms, o) {
 
 /** One Codex thread: a rollout of its own naming its parent, a turn in it, and the spawn call in the parent's. */
 async function codexChild(parentId, parentFile, n, ms, depth, nest) {
-  const tid = randomUUID();
+  const tid = threadId();
   const d = new Date();
   const day = join(process.env.CODEX_HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
   mkdirSync(day, { recursive: true });
-  const f = join(day, `rollout-${d.toISOString().replace(/[:.]/g, '-')}-${tid}.jsonl`);
+  const f = join(day, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${tid}.jsonl`);
   const at = (target, type, payload) => appendFileSync(target, JSON.stringify({ timestamp: now(), type, payload }) + '\n');
   at(parentFile, 'response_item', { type: 'function_call', name: 'spawn_agent', arguments: JSON.stringify({ message: `Do task ${n}` }), call_id: `call_s${n}` });
   at(f, 'session_meta', { id: tid, session_id: id, parent_thread_id: parentId, timestamp: now(), cwd, source: { subagent: { thread_spawn: { parent_thread_id: parentId, depth, agent_nickname: `Agent ${n}`, agent_role: null } } }, thread_source: 'subagent' });

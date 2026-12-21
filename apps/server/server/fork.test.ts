@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -174,4 +174,26 @@ test('fork copy never removes an existing conversation on an id collision', asyn
   await writeFile(source, CLAUDE_SRC);
   await assert.rejects(FORKERS.claude(source, 'existing', target), { code: 'EEXIST' });
   assert.equal(await readFile(existing, 'utf8'), 'original conversation');
+});
+
+test('a claude copy for a linked folder goes where Claude looks: under the folder’s own name', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'ah-fork-unit-')));
+  process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude');
+  const src = join(dir, 'abc.jsonl');
+  await writeFile(src, CLAUDE_SRC);
+  await mkdir(join(dir, 'real'));
+  await symlink(join(dir, 'real'), join(dir, 'link'));
+  const { harnessId, file } = await copyTranscript('claude', src, join(dir, 'link'));
+  assert.equal(file, join(dir, 'claude', 'projects', encodeClaudeProjectDir(join(dir, 'real')), `${harnessId}.jsonl`));
+  assert.equal((await parseClaude(file, 999))?.cwd, join(dir, 'real'));
+});
+
+test('a Codex rollout’s name is its time and its whole id, whatever it was copied from', async () => {
+  const { nativeFile, rolloutName } = await import('./fork.ts');
+  const [from, to] = ['01a29362-5df8-72a3-bc68-41d0e9dbbee5', '01a29362-62f3-7520-b26b-5ca512ad5141'];
+  const name = `rollout-2026-12-20T14-17-07-${from}.jsonl`;
+  assert.equal(rolloutName(from, name), name, 'moved, it keeps its name');
+  assert.equal(rolloutName(to, name), `rollout-2026-12-20T14-17-07-${to}.jsonl`);
+  assert.match(rolloutName(to, 'something else.jsonl'), new RegExp(`^rollout-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-${to}\\.jsonl$`));
+  assert.ok(nativeFile('codex', from, '/x', name).endsWith(`/${name}`));
 });
