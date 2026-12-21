@@ -1,3 +1,4 @@
+import { toolDetail, toolDuration, testTarget } from '../toolWords.ts';
 // Tool calls as objects: the dispatch router picks a view by tool name, with a
 // default for everything else. A new visualization is a new entry in TOOLS; the
 // server already carries name, id, args and result, so nothing else changes.
@@ -367,12 +368,6 @@ function displayName(name: string) {
 
 const worded = (label: string | ((call: ToolCall) => string) | undefined, call: ToolCall) => (typeof label === 'function' ? label(call) : label);
 
-/** "6s", "2m 5s". */
-function took(ms: number) {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${s % 60 ? ` ${s % 60}s` : ''}` : `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)}m` : ''}`;
-}
-
 /** How a call stands, in words: its mark has a shape for each, never only a colour. */
 const STATUS = { awaiting: 'Waiting for you', stopped: 'Didn’t finish', running: 'Running', error: 'Failed', done: 'Done' } as const;
 type Status = keyof typeof STATUS;
@@ -392,15 +387,19 @@ export function ToolRow({ call, result }: ToolProps) {
     if (awaiting && view !== Shell) setOpen(true);
   }, [awaiting, view]);
   const status: Status = awaiting ? 'awaiting' : stopped ? 'stopped' : running ? 'running' : result!.isError ? 'error' : 'done';
-  // Quick ones say nothing more than their mark: that they're done is what's expected.
-  const state = status === 'done' || status === 'error' ? (result?.ms && result.ms >= 1000 ? `${STATUS[status]} ${status === 'done' ? 'in' : 'after'} ${took(result.ms)}` : status === 'error' ? 'Failed' : '') : STATUS[status];
+  const tests = view === Shell && !call.args.description ? testTarget(command(call)) : null;
+  const outcome = tests && status === 'done' ? 'Passed' : STATUS[status];
+  const state = (status === 'done' || status === 'error') && result?.ms != null
+    ? `${outcome} ${status === 'done' ? 'in' : 'after'} ${toolDuration(result.ms)}` : outcome;
+  const testLabel = tests && (status === 'running' ? 'Testing' : status === 'done' || status === 'error' ? 'Ran tests' : null);
+  const summary = tests ?? toolDetail(view.summary(call, result));
   const Body = view.Body ?? Default.Body!;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''}`}>
       <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <Mark status={status} />
-        <span className="tool-label">{worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
-        <span className={`tool-summary ${view === Shell && call.args.description ? '' : 'mono'}`}>{view.summary(call, result)}</span>
+        <span className="tool-label">{testLabel || worded(status === 'running' ? view.now : awaiting || stopped ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
+        <span className={`tool-summary ${view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
         {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
         <span className="tool-caret" aria-hidden>

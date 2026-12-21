@@ -1,3 +1,4 @@
+import { elapsed } from '../activity.ts';
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
@@ -295,12 +296,6 @@ function activity(detail: string | null): 'command' | 'files' | 'generic' {
   if (/edit|write|read|grep|glob|search|find|diff|patch|file/.test(d)) return 'files';
   return 'generic';
 }
-
-/** 12s, 1:12, 1:02:09. */
-const elapsed = (s: number) => {
-  const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, String(s % 60).padStart(2, '0')];
-  return s < 60 ? `${s}s` : h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-};
 
 /**
  * "Working · 1:12 · Editing src/x.ts": how long this turn has run, by the host's clock, and what it's

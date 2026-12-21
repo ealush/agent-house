@@ -1,3 +1,5 @@
+import { inboxTeams, workingSince } from './activity.ts';
+import { WorkingTime } from './WorkingTime.tsx';
 import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
@@ -174,8 +176,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   // Scheduled workflows waiting on you (server/jobs), on the host you opened.
   const decisions = state.jobs?.waiting ?? [];
   const needs = waiting.length + reviews.length + decisions.length + incidents.length;
-  const running = pinsFirst(state.windows.filter((w) => w.status === 'busy'));
-  const rest = byRecency(state.windows.filter((w) => w.status === 'attention' || w.status === 'idle'));
+  const { rows: topLevel, workers } = useMemo(() => inboxTeams(state.windows), [state.windows]);
+  const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
+  const queued = state.windows.reduce((n, w) => n + w.queued, 0);
+  const running = pinsFirst(topLevel.filter((w) => w.status === 'busy'));
+  const rest = byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'));
   const flip = useFlip<HTMLDivElement>([by, waiting, running, rest, reviews.map((r) => ({ key: `${r.stackId}:${r.pr}:${r.kind}` }))].map((l) => (typeof l === 'string' ? l : l.map((w) => w.key).join(','))).join('|'));
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -196,7 +201,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   // "All quiet." isn't true while sessions sit cut off by a crash.
   const cutCount = chosen ? cutOff.length : (state.interruptions?.count ?? 0);
   const cutWord = cutCount ? `${cutCount} interrupted.` : '';
-  const counts = hosts + (cutCount && !state.windows.length ? cutWord : [statusCounts(state.windows), cutWord].filter(Boolean).join(' '));
+  const counts = hosts + (cutCount && !state.windows.length ? cutWord : [statusCounts(state.windows), queued ? `${queued} queued.` : '', cutWord].filter(Boolean).join(' '));
   // The title names the project; with several hosts the tagline says which host's it is.
   const subtitle = chosen && multiHost ? `On ${chosen.host} · ${counts}` : counts;
 
@@ -308,7 +313,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   );
 
   return (
-    <div className="page" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : 'button.card-title, a.row, button.empty-recent-row'}>
+    <div className="page mission-inbox" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : 'button.card-title, a.row, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -421,7 +426,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 <h2 className="section-label waiting first" data-flip="h:waiting">
                   Needs you <span className="count">{needs}</span>
                 </h2>
-                <div className="cards">
+                <div className="cards requests">
                   {incidents.map((i) => (
                     <InterruptedCard key={i.id} incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />
                   ))}
@@ -444,17 +449,17 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 {running.length > 0 && (
                   <>
                     <h2 className={`section-label busy ${needs ? '' : 'first'}`} data-flip="h:running">
-                      Working <span className="count">{running.length}</span>
+                      Working <span className="count">{running.length}{nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}</span>
                     </h2>
                     {!narrow && <ListHead flip="lh:running" />}
-                    <Rows windows={running} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    <Rows windows={running} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                   </>
                 )}
                 {rest.length > 0 && (
                   <>
-                    <h2 className={`section-label ${needs || running.length ? '' : 'first'}`} data-flip="h:rest">Idle and done <span className="count">{rest.length}</span></h2>
+                    <h2 className={`section-label ${needs || running.length ? '' : 'first'}`} data-flip="h:rest">Other sessions <span className="count">{rest.length}</span></h2>
                     {!narrow && <ListHead flip="lh:rest" />}
-                    <Rows windows={rest} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />
+                    <Rows windows={rest} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />
                   </>
                 )}
               </>
@@ -667,15 +672,17 @@ function ListHead({ flip }: { flip: string }) {
       {/* The first column is the agent's icon: too narrow for a word. */}
       <span />
       <span>Session</span>
-      <span>Detail</span>
-      <span>Status · Space</span>
-      <span>Active</span>
+      <span>Latest update</span>
+      <span>Location</span>
+      <span>Queue</span>
+      <span>State</span>
+      <span>Time</span>
     </div>
   );
 }
 
 /** `inProject`: the rows sit under their Space's heading, so they only show differing repo folders. */
-export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, inProject }: { windows: Win[]; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean }) {
+export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, quiet, inProject }: { windows: Win[]; teams?: Map<string, Win[]>; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean }) {
   // A finger held on a row: its menu, as iOS lists open one (PressMenu.tsx).
   const actions = useContext(SessionActionsContext);
   const { bind, menu } = usePressMenu();
@@ -708,7 +715,7 @@ export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, in
       {menu}
       {windows.map((w) => {
         const manager = w.supervision?.managedBy ? (lookup.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null) : null;
-        return <SessionRow key={w.key} w={w} manager={manager} multiHost={multiHost} narrow={narrow} quiet={!!quiet} inProject={!!inProject} acts={!!actions} api={api} />;
+        return <SessionRow key={w.key} w={w} workers={teams?.get(w.key)} manager={manager} multiHost={multiHost} narrow={narrow} quiet={!!quiet} inProject={!!inProject} acts={!!actions} api={api} />;
       })}
     </ul>
   );
@@ -717,24 +724,34 @@ export function Rows({ windows, allWindows, multiHost, narrow, onOpen, quiet, in
 type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
 
 /** One session in the Inbox: drawn again when it changed, or when its age's clock moves. */
-const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, quiet, inProject, acts, api }: { w: Win; manager: Win | null; multiHost: boolean; narrow: boolean; quiet: boolean; inProject: boolean; acts: boolean; api: RowApi }) {
+const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, narrow, quiet, inProject, acts, api }: { w: Win; workers?: Win[]; manager: Win | null; multiHost: boolean; narrow: boolean; quiet: boolean; inProject: boolean; acts: boolean; api: RowApi }) {
   const now = useNow();
   const { color } = look(w.agent);
   const place = inProject
     ? [machineName(w, multiHost), w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
     : where(w, machineName(w, multiHost));
+  const [expanded, setExpanded] = useState(false);
+  const since = workingSince(w);
+  const time = since ? <WorkingTime since={since} /> : age(lastActive(w), now);
   const pill = <StatusPill w={w} />;
+  const working = workers?.filter((child) => child.status === 'busy').length;
+  const team = workers && (
+    <button type="button" className="team-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />
+      {workers.length} worker{workers.length === 1 ? '' : 's'} · {working} working
+    </button>
+  );
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   const said = narrow ? null : snippet(w);
   return (
-    <li data-flip={w.key}>
+    <li className="session-entry" data-flip={w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
         {/* A link to the session: a click opens it here, ⌘/Ctrl or a middle click in a new tab (NAV-11). */}
         <a
           href={sessionLink(w.key, location.origin)}
           onAuxClick={(e) => void opensElsewhere(e)}
           draggable={false}
-          className={`row ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`}
+          className={`row session-entry-link ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`}
           style={{ '--agent': color } as React.CSSProperties}
           onClick={(e) => {
             if (opensElsewhere(e)) return;
@@ -759,7 +776,7 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
                 </span>
               </span>
               <span className="when">
-                <span className="age"><QueueCount count={w.queued} />{age(lastActive(w), now)}</span>
+                <span className="age"><QueueCount count={w.queued} />{time}</span>
                 <span className="marks">
                   <ScmMark scm={w.scm} />
                   {pill}
@@ -768,22 +785,28 @@ const SessionRow = memo(function SessionRow({ w, manager, multiHost, narrow, qui
             </>
           ) : (
             <>
-              {/* With nothing to say in Detail, the title takes its column. */}
-              <span className={`name ${said === null ? 'solo' : ''}`}><bdi>{w.title}</bdi></span>
-              {said !== null && <span className="detail">{said}</span>}
-              <span className="meta">
-                {w.supervision?.role === 'chief' && <span className="pill chief-pill">Chief</span>}
-                {manager && <span className="worker-pill" title={`Supervised by ${manager.title || manager.name}`}>↳ {manager.title || manager.name}</span>}
-                {pill}
-                <QueueCount count={w.queued} />
-                <ScmMark scm={w.scm} />
-                {place && <span className="where" title={place}>{place}</span>}
+              <span className="name"><bdi>{w.title}</bdi></span>
+              <span className="detail">
+                {w.supervision?.role === 'chief' && <strong>Chief · </strong>}
+                {manager && <span>Under <bdi>{manager.title || manager.name}</bdi> · </span>}
+                {said}
               </span>
-              <span className="when">{age(lastActive(w), now)}</span>
+              <span className="where" title={place}><bdi>{place}</bdi></span>
+              <span className="message-count"><QueueCount count={w.queued} /></span>
+              <span className="meta state-cell">{pill}</span>
+              <span className="when"><ScmMark scm={w.scm} />{time}</span>
             </>
           )}
         </a>
       </Swipe>
+      {team}
+      {expanded && workers && (
+        <ul className="rows team-rows">
+          {workers.map((worker) => (
+            <SessionRow key={worker.key} w={worker} manager={w} multiHost={multiHost} narrow={narrow} quiet={false} inProject={inProject} acts={acts} api={api} />
+          ))}
+        </ul>
+      )}
     </li>
   );
 });

@@ -1,8 +1,9 @@
+import { createPortal } from 'react-dom';
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
+import { pendingQueue, misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
@@ -27,10 +28,10 @@ export type QueueTrayHandle = {
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { client: HostApi; uid: string; queued: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; heldReason?: string; heldSince?: number; canResume?: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ client, uid, queued, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued, heldReason, heldSince, canResume, onEdit, onChange }, ref) {
   const [listed, setItems] = useState<QueueItem[]>([]);
   // Not sent ones come first in the list; only the queued ones move, by their own places.
   const unsent = listed.filter((q) => q.unsent);
@@ -48,19 +49,25 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const dragging = useRef(false);
   dragging.current = !!drag;
 
+  const revision = useRef(0);
+  const [readFailed, setReadFailed] = useState(false);
   const load = async () => {
+    const request = ++revision.current;
     const started = Date.now();
     try {
       const list = await client.queueAndUnsent(uid);
-      if (!live.current) return;
-      // Mid-drag the rows stay where your finger put them; the next poll catches up.
-      if (!dragging.current) setItems(list);
+      // Move both copies together. An old poll or a drag cannot retire an optimistic row.
+      if (!live.current || revision.current !== request || dragging.current) return;
+      setReadFailed(false);
+      setItems(list);
       // The server's list now holds what it confirmed before this fetch began: drop
       // our copies (a message the agent already took went into the transcript).
       removeOutgoing(mine.filter((o) => o.confirmedAt !== undefined && o.confirmedAt <= started).map((o) => o.id));
       // One that's here isn't in the conversation too: its bubble there goes.
       removeOutgoing(misplaced(outboxNow.current, list));
-    } catch {}
+    } catch {
+      if (live.current && revision.current === request) setReadFailed(true);
+    }
   };
 
   useEffect(() => {
@@ -71,7 +78,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   }, []);
   // Rows on screen keep the poll going: the session list's count can lag a moment
   // behind the server, and the tray must not blink empty while it catches up.
-  const showing = items.length > 0;
+  const showing = listed.length > 0;
   useEffect(() => {
     if (!queued && !waiting && !showing) return;
     void load();
@@ -133,10 +140,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     return 0;
   };
 
-  const pendingRows = mine.filter((o) => o.confirmedAt === undefined || !items.some((i) => i.text === o.text));
+  const pendingRows = pendingQueue(mine, listed);
   // The app's tray: a line that says what's next and folds the rows away (kept for every session),
   // Send Now for the next one, and past three only the first two until you ask for the rest.
-  const [folded, setFolded] = useState(() => {
+  const [collapsed, setFolded] = useState(() => {
     try {
       return localStorage.getItem('ah.queueFolded') === '1';
     } catch {
@@ -150,22 +157,31 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     } catch {}
   };
   const [all, setAll] = useState(false);
-  if (!listed.length && !pendingRows.length) return null;
+  // The panel expands the same live tray, preserving its polls, pending sends and actions.
+  const folded = !slot && collapsed;
+  if (!listed.length && !pendingRows.length) {
+    if (!slot && !queued) return null;
+    const hint = <div className="queue-placeholder" role="status">
+      {!queued ? 'Nothing queued. Send a message while the agent works to queue it.' :
+        readFailed ? <button className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button> : 'Loading queue…'}
+    </div>;
+    return slot ? createPortal(hint, slot) : hint;
+  }
   const count = items.length + pendingRows.length;
   const next = items.find((q) => !sending.current.has(q.id));
-  const trimmed = !all && items.length > 3;
+  const trimmed = !slot && !all && items.length > 3;
   const shown = trimmed ? items.slice(0, 2) : items;
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
-  return (
+  const tray = (
     <ul className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">
-          <button type="button" className="queue-fold" aria-expanded={!folded} onClick={() => fold(!folded)}>
+          <button type="button" className="queue-fold" aria-expanded={!folded} disabled={!!slot} onClick={() => fold(!folded)}>
             <span className="queue-title"><bdi>{title}</bdi></span>
             {line && <span className="queue-line">{line}</span>}
-            <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />
+            {!slot && <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />}
           </button>
           {next && (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
@@ -178,7 +194,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         <li key={q.id} className="queue-row unsent">
           <span className="queue-grip-slot" />
           <span className="queue-body">
-            <span className="queue-text" title={q.text}>{uploadSummary(q.text)}</span>
+            <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
             <span className="queue-unsent">
               <Icon name="alert" size={12} /> We couldn't confirm this was delivered. It may already be in the session.
             </span>
@@ -219,7 +235,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             <span className="queue-from">
               <b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}
             </span>
-            <span className="queue-text" title={q.text}>{fromPeek(q.from, q.text)}</span>
+            <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
           </span>
           {sending.current.has(q.id) ? (
             <span className="queue-state">Sending…</span>
@@ -279,7 +295,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           ) : (
             <span className="queue-grip-slot" />
           )}
-          <span className="queue-text" title={q.text}>{uploadSummary(q.text)}</span>
+          <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
           {sending.current.has(q.id) ? (
             <span className="queue-state">Sending…</span>
           ) : (
@@ -314,7 +330,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           </button>
         </li>
       ) : (
-        all &&
+        !slot && all &&
         items.length > 3 && (
           <li className="queue-more" role="none">
             <button type="button" className="btn ghost small" onClick={() => setAll(false)}>
@@ -326,11 +342,12 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
       {pendingRows.map((o) => (
         <li key={o.id} className="queue-row pending">
           <span className="queue-grip-slot" />
-          <span className="queue-text" title={o.text}>{uploadSummary(o.text)}</span>
+          <span className="queue-text" dir="auto" title={o.text}>{uploadSummary(o.text)}</span>
           <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
         </li>
       ))}
       </>}
     </ul>
   );
+  return slot ? createPortal(tray, slot) : tray;
 }));

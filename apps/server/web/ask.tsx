@@ -57,11 +57,16 @@ const LONG = 160;
  * output) is a Details away, in a notice. With no toast region on the page, a notice.
  */
 export function showError(error: unknown, title = "Couldn't do that"): Promise<void> {
-  const reason = errorText(error);
-  if (!toastsShown()) return showNotice(title, reason);
-  const long = reason.length > LONG || reason.includes('\n');
-  toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => void showNotice(title, reason) } : undefined });
+  if (!toastsShown()) return showNotice(title, errorText(error));
+  errorToast(error, title);
   return Promise.resolve();
+}
+
+/** Returns the toast id so an explicit retry can dismiss its own error. */
+export function errorToast(error: unknown, title: string): number {
+  const reason = errorText(error);
+  const long = reason.length > LONG || reason.includes('\n');
+  return toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => void showNotice(title, reason) } : undefined });
 }
 
 export function askConfirm(opts: { title: string; body?: string; confirm?: string; cancel?: string; danger?: boolean }) {
