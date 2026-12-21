@@ -8,6 +8,7 @@
 // outside them.
 import { readdir, stat } from 'node:fs/promises';
 import { join, relative, isAbsolute } from 'node:path';
+import { repositoryOf } from '../git.ts';
 import type { Manifest, Preflight } from './manifest.ts';
 
 export type PathRule = { from: string; to: string };
@@ -22,20 +23,10 @@ export type ResolveDeps = {
 const isDir = async (p: string) => !!(await stat(p).catch(() => null))?.isDirectory();
 const inside = (p: string, roots: string[]) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')));
 
-/** A remote to compare: without scheme, credentials, `.git` and the case of its letters. */
-export function remoteKey(url: string): string {
-  return url
-    .trim()
-    .replace(/^git@([^:]+):/, 'https://$1/')
-    .replace(/^ssh:\/\/git@/, 'https://')
-    .replace(/^https?:\/\/[^@/]*@/, 'https://')
-    .replace(/\.git$/, '')
-    .replace(/\/$/, '')
-    .toLowerCase();
-}
-
+/** Whether two machines' origins are one repository. A path, or an address of the machine itself, says nothing on another. */
 export function sameRemote(a: string | null, b: string | null): boolean {
-  return !!a && !!b && remoteKey(a) === remoteKey(b);
+  const repo = a && repositoryOf(a);
+  return !!repo && !!b && repo === repositoryOf(b);
 }
 
 /** Git checkouts up to two levels under each root (where projects usually live). */

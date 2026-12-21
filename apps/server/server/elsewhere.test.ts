@@ -12,6 +12,7 @@ import { ensureMigrated, getDb } from './db.ts';
 import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
 import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
+import { Readers } from './hosts/reading.ts';
 import type { Inventory } from './hosts/protocol.ts';
 import { HostStore, HostError } from './hosts/store.ts';
 import { Registry } from './registry.ts';
@@ -36,7 +37,7 @@ async function house(over: Partial<ElsewhereDeps> = {}) {
   const launches = new Launches(db);
   const link = { online: true, call: async (_op: string, _args: any): Promise<{ status: number; body: unknown }> => ({ status: 200, body: {} }), stream: async (): Promise<unknown> => ({}) };
   const links = { online: () => link.online, protocol: () => 2, call: (_id: string, op: string, args: unknown) => link.call(op, args), stream: () => link.stream(), view: (h: unknown) => h } as unknown as HostLinks;
-  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, draftOf: () => null, chiefUp: () => {}, changed: () => {}, ...over, ...d });
+  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, readers: new Readers(), audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, draftOf: () => null, chiefUp: () => {}, changed: () => {}, ...over, ...d });
   const start = (e: Elsewhere, requestId: string, meta: () => Record<string, unknown> = () => ({})) => e.start({ log: () => {}, hostId: host.id, requestId, fingerprint: requestId, actor: null, body: { preset: 'shell', cwd: '~' }, meta });
   const kept = async () => (JSON.parse((await db.host.findUnique({ where: { id: host.id } }))!.inventoryJson ?? '{"windows":[]}') as Inventory).windows.map((w) => w.uid);
   return { db, host, registry, launches, link, make, start, kept };

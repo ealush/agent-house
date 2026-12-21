@@ -333,3 +333,27 @@ test('what another host calls its conversation never takes over one here; one lo
   assert.ok(r.get('theirs')!.endedAt);
   await r.settled();
 });
+
+test('a session given to another host is there once that’s written down, and where it was when it can’t be', async () => {
+  const path = db();
+  await ensureMigrated(path);
+  const r = await flaky(path, 0);
+  r.starting('m1', { harness: 'claude', cwd: '/p', title: 'm1', tmux });
+  await r.settled();
+  const home = r.get('m1')!.hostId;
+  const self = r as unknown as { persist: () => Promise<void> };
+  const real = self.persist;
+  const where = async () => { const again = new Registry(path); await again.load(); const x = again.get('m1')!; return [x.hostId, x.meta['ah.leaving'] ?? null]; };
+  const leaving = [{ hostId: home }];
+  await quietly(async () => {
+    self.persist = async () => { throw new Error('disk full'); };
+    await assert.rejects(r.place('m1', { hostId: 'far', host: 'far', cwd: '/q', meta: { 'ah.leaving': leaving } }), /could not be saved/);
+    assert.deepEqual([r.get('m1')!.hostId, r.get('m1')!.cwd, r.get('m1')!.lifecycle], [home, '/p', 'starting']);
+    self.persist = real;
+    r.flush();
+    await r.settled();
+  });
+  assert.deepEqual(await where(), [home, null]);
+  await r.place('m1', { hostId: 'far', host: 'far', cwd: '/q', meta: { 'ah.leaving': leaving } });
+  assert.deepEqual(await where(), ['far', leaving], 'both in one write');
+});

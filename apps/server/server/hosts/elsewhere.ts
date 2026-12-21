@@ -19,6 +19,7 @@ import { joinSockets, toResponse } from './pipe.ts';
 import { parseInventory, statusOf, type Inventory } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
+import type { Readers } from './reading.ts';
 
 /** A start takes as long as a worktree and its setup do. */
 const START_MS = 90_000;
@@ -31,6 +32,7 @@ export type ElsewhereDeps = {
   links: HostLinks;
   launches: Launches;
   registry: Registry;
+  readers: Readers;
   audit: (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
   assertControl: (actor: string | null, uid: string, action: ControlAction) => Decided['mode'];
   spaceOf: (uid: string) => string | null;
@@ -471,7 +473,9 @@ export class Elsewhere {
       // Signed out, what it's reading stops, as it does for a session here: while it's being opened too.
       let out = false;
       let reading: WebSocket | null = null;
-      const untrack = track({ close: () => ((out = true), reading?.terminate()) });
+      const stop = { close: () => ((out = true), reading?.terminate()) };
+      const untrack = track(stop);
+      const moved = op.name === 'feed.stream' ? this.d.readers.add(rec.id, stop) : null;
       try {
         const far = await this.d.links.stream(rec.hostId!, { kind: 'op', ...args });
         if ('refused' in far) send(res, far.refused.status, far.refused.body);
@@ -482,6 +486,7 @@ export class Elsewhere {
         }
       } finally {
         untrack();
+        moved?.();
       }
       return true;
     }
@@ -490,6 +495,15 @@ export class Elsewhere {
     const b = reply.body;
     send(res, reply.status, b && typeof b === 'object' && !Array.isArray(b) ? await this.shown(rec.hostId!, rec.id, b as Record<string, unknown>) : b);
     return true;
+  }
+
+  /** One of its operations, asked by the hub itself (moving it). */
+  async ask(uid: string, op: 'terminate' | 'resume'): Promise<Record<string, unknown>> {
+    const rec = this.d.registry.get(uid)!;
+    this.reachable(rec);
+    const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: '{}', actor: null, mode: 'control', house: this.house(uid) }, START_MS);
+    if (reply.status >= 400) throw refusal(reply);
+    return this.shown(rec.hostId!, uid, (reply.body ?? {}) as Record<string, unknown>);
   }
 
   private reachable(rec: SessionRecord): void {

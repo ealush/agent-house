@@ -5,14 +5,16 @@ import { HttpError, eventStream, pinging, send } from '../http.ts';
 import { addViewer, clientId } from '../terminal.ts';
 import type { Auth } from '../auth.ts';
 import type { Core } from '../core.ts';
+import type { Readers } from '../hosts/reading.ts';
 import { route, type Route } from './router.ts';
 
 export type FeedRouteDeps = {
   auth: Auth;
   core: Core;
+  readers: Readers;
 };
 
-export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
+export function feedRoutes({ auth, core, readers }: FeedRouteDeps): Route[] {
   return [
     // GUI view: the session's transcript as typed events (server/feed). A stream of
     // snapshot/append messages, plus pages of older entries on demand.
@@ -22,6 +24,7 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
       const done = new AbortController();
       const quiet = pinging(stream);
       const untrack = auth.track(caller, { close: () => stream.end() });
+      const moved = readers.add(ref, { close: () => stream.end() });
       // Reading the GUI is looking at the session, the same as its terminal.
       const device = (url.searchParams.get('device') ?? '').slice(0, 60) || 'browser';
       let leave: (() => void) | null = null;
@@ -33,6 +36,7 @@ export function feedRoutes({ auth, core }: FeedRouteDeps): Route[] {
         done.abort();
         quiet();
         untrack();
+        moved();
         leave?.();
       });
       // A viewer holding the transcript up to an entry carries on from it (feed/stream.ts Resume).

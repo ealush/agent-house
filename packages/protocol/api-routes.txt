@@ -33,6 +33,7 @@ POST   ^\/api\/windows$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/resume$
 GET    ^\/api\/sessions\/([\w:.-]{1,80})\/fork-info$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/fork$
+POST   ^\/api\/sessions\/([\w-]{1,40})\/move$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/pin$
 PUT    ^\/api\/sessions\/([\w-]{1,40})\/supervision$
 PUT    ^\/api\/sessions\/([\w-]{1,40})\/space$

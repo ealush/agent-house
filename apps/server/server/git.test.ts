@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorktree, listWorktrees, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { sameRemote } from './migrate/paths.ts';
 import { settleSizes } from './size.ts';
 import { repoInfo } from './sessions.ts';
 
@@ -371,4 +372,9 @@ test("reading a checkout's status never rewrites its index (no index.lock under 
   const list = await listBranches(dir);
   assert.equal(list.dirty, 0);
   assert.equal(statSync(index).mtimeMs, before, 'the index was left as it was');
+});
+
+test('two machines’ origins are one repository only when they say where it is for both', () => {
+  for (const b of ['git@github.com:me/app.git', 'ssh://git@github.com/me/app', 'https://x:key@github.com/me/app.git/']) assert.ok(sameRemote('https://github.com/Me/app', b), b);
+  for (const a of ['../app.git', '/srv/app.git', 'file:///srv/app.git', 'http://localhost:3000/me/app']) assert.ok(!sameRemote(a, a), a);
 });

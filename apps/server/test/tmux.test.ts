@@ -152,10 +152,17 @@ test('a viewer that closes while attaching leaves no tmux client or presence beh
     ws.once('open', () => ws.close());
     await new Promise((r) => ws.once('close', r));
   }
-  await sleep(1500);
-  assert.equal(viewerSessions().length, before, 'no viewer session outlives its socket');
-  const win = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.id === id);
-  assert.equal(win.devices.length, 0, 'nobody is shown as watching');
+  await until(() => viewerSessions().length === before, 8000, 'no viewer session outlives its socket');
+  // The state is that of the last pass, which may be from before any of them opened, or from
+  // before the last of them was let go. A viewer that stays, once shown, is a pass from after all
+  // of those closed; from then on it's shown alone, or one of them was never let go.
+  const devices = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.id === id).devices as string[];
+  const stays = viewer(id);
+  await stays.opened;
+  await until(async () => (await devices()).includes('Test'), 8000, 'the viewer that stays is shown');
+  await until(async () => JSON.stringify(await devices()) === '["Test"]', 8000, 'nobody else shown as watching');
+  stays.ws.close();
+  await until(async () => (await devices()).length === 0, 8000, 'nobody is shown once it closes too');
 });
 
 test("a session whose last window closes as a new one is made is made again, not a 500", async () => {

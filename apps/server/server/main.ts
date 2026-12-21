@@ -77,8 +77,11 @@ import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
 import { Places } from './hosts/places.ts';
+import { Moves, mustRest, type End } from './hosts/move.ts';
+import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
 import { Elsewhere } from './hosts/elsewhere.ts';
+import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { Launches, type LaunchRow } from './hosts/launches.ts';
 import { decidedBy, isAlias } from './hosts/operations.ts';
@@ -640,7 +643,7 @@ core.afterTick.add(() => checkouts.tick());
 // Moving stopped sessions between hosts (server/migrate): the source pushes to a peer with
 // the token that peer issued it; the destination restores into its own stores.
 const migrations = new MigrationService(getDb(), {
-  host: hostName,
+  host: () => joined?.name || hostName(),
   home: () => homedir(),
   stateDir: STATE_DIR,
   uploadsDir: UPLOAD_DIR,
@@ -661,7 +664,7 @@ const migrations = new MigrationService(getDb(), {
   isLive: (uid) => !!core.registry.get(uid) && (core.registry.get(uid)!.lifecycle === 'live' || core.registry.get(uid)!.lifecycle === 'starting'),
   rules: () => config.migration.pathMap,
   copied: (file) => void usage.copied(file).catch(() => {}),
-  roots: () => [...new Set([...config.projectRoots, ...config.files.roots].map(expandHome))],
+  roots: () => [...new Set((joined ? joined.roots : [...config.projectRoots, ...config.files.roots]).map(expandHome))],
   changed: () => sessions.changed(),
 });
 const gate = new Gate();
@@ -756,7 +759,9 @@ const peers = new Peers(joined ? [] : config.peers, PORT);
 hostLinks.changed = () => core.republish();
 // Every context exists now: what sessions report about them, and hand to them.
 // Sessions on this House's other hosts (server/hosts/elsewhere.ts).
+const readers = new Readers();
 const elsewhere = new Elsewhere({
+  readers,
   db: getDb(),
   hosts,
   links: hostLinks,
@@ -772,7 +777,96 @@ const elsewhere = new Elsewhere({
 });
 hostLinks.inventory = (id, said, current) => elsewhere.inventory(id, said, current);
 hostLinks.asked = (hostId, ask, signal) => answerAsk({ get: (ref) => core.registry.get(core.registry.uidOf(ref) ?? ref), local: () => ({ origin: `http://127.0.0.1:${ahPort()}`, headers: { authorization: `Bearer ${auth.localToken}`, 'x-ah-host-ask': HUB_CALL } }) }, hostId, ask, signal);
-hostLinks.connected = (id) => void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
+/** Where you last worked on each project, and which project a folder is, asked of the machine it's on. */
+const places = new Places(getDb(), async (hostId, cwd) => {
+  if (hostId === core.registry.hostId) return projectId(expandHome(cwd));
+  const said = (await hostLinks.call(hostId, 'look', { what: 'dir', query: new URLSearchParams({ path: cwd }).toString() }, 3000)).body as { project?: unknown } | null;
+  return typeof said?.project === 'string' ? said.project.slice(0, 2048) : null;
+});
+const hostTitle = () => joined?.name || hostName();
+/** This machine's own end of a move. A joined host names the session itself; here the House's record does (Moves.place). */
+const moveEnd = localEnd(hostTitle(), migrations, async (id) => {
+  if (!joined) return;
+  const { row, manifest: m } = await migrations.incoming(id);
+  if (core.registry.get(row.destUid!)?.lifecycle === 'ended') core.registry.remove(row.destUid!);
+  const { launch, ...s } = m.session;
+  const kept = core.registry.restore({ id: row.destUid!, host: hostName(), harness: s.harness, harnessId: s.harnessId, cwd: row.destCwd!, model: s.model ?? undefined, title: s.title, status: 'ended', lifecycle: 'ended', createdAt: s.createdAt || Math.floor(Date.now() / 1000), lastActivityAt: Math.floor(Date.now() / 1000), endedAt: Math.floor(Date.now() / 1000), exitCode: null, meta: { ...launchMeta(launch), ...(await migrations.carried(id)), 'ah.space': '', 'ah.movedIn': id } });
+  core.moved(row.destUid!);
+  if (!kept) throw new HttpError(409, 'that session already runs there', 'conflict');
+  // The hub takes this answer as kept: it gives the session to this machine on it.
+  await core.registry.written(row.destUid!);
+}, async (uid) => mustRest((await core.tick()).windows.find((w) => w.uid === uid), core.queue(uid).length, core.typing(uid)));
+/** A joined host lets go of its own record too: it holds only what runs there. */
+const hubEnd: End = {
+  ...moveEnd,
+  leave: async (uid, harness, harnessId, copy) => {
+    if ((await core.tick()).windows.some((w) => w.uid === uid)) throw new HttpError(409, 'it still runs here', 'in_use');
+    await moveEnd.leave(uid, harness, harnessId, copy);
+  },
+};
+const joinedEnd: End = {
+  ...moveEnd,
+  undo: async (id) => {
+    const uid = (await migrations.incoming(id)).row.destUid;
+    if (uid && core.registry.get(uid)?.meta['ah.movedIn'] === id) core.registry.remove(uid);
+    await moveEnd.undo(id);
+  },
+  leave: async (uid, harness, harnessId, copy) => {
+    const rec = core.registry.get(uid);
+    // It came back since: what's here is that one.
+    if (rec && (rec.meta['ah.movedIn'] ?? null) !== copy) return;
+    if (rec && rec.lifecycle !== 'ended') throw new HttpError(409, 'it still runs there', 'in_use');
+    await moveEnd.leave(uid, harness, harnessId, copy);
+    core.registry.remove(uid);
+    core.moved(uid);
+  },
+};
+const launchMeta = (l: { mode?: string; model?: string; effort?: string }) => Object.fromEntries((['mode', 'model', 'effort'] as const).flatMap((k) => (l[k] ? [[`ah.launch.${k}`, l[k]]] : [])));
+
+const moves = new Moves({
+  self: () => core.registry.hostId!,
+  end: (id, to) => {
+    const h = hosts.get(id);
+    if (!h || h.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
+    if (h.kind === 'local') return hubEnd;
+    if (to && h.draining) throw new HttpError(409, `${h.name} is draining: it takes no new sessions`, 'host_draining');
+    return farEnd(h.name, h.id, hostLinks);
+  },
+  record: (uid) => core.registry.get(uid),
+  window: (uid) => core.windowAnywhere(uid),
+  queued: (uid) => core.queue(uid).length,
+  stop: async (uid) => {
+    const rec = core.registry.get(uid)!;
+    if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));
+    const w = (await core.tick()).windows.find((x) => x.uid === uid);
+    core.registry.setMeta(uid, 'ah.endedBy', 'you');
+    await terminals.close(uid);
+    if (w) await t.killWindow(w.id);
+    await core.tick();
+  },
+  resume: async (uid) => {
+    const rec = core.registry.get(uid)!;
+    if (!core.registry.isLocal(rec)) return (await elsewhere.ask(uid, 'resume')) as { id?: string };
+    return { id: (await core.resume(uid, { inPlace: true, moved: true })).windowId };
+  },
+  place: async (uid, hostId, cwd, m, meta) => {
+    const space = core.spaceOf(uid);
+    const h = hosts.get(hostId)!;
+    await core.registry.place(uid, { hostId, host: h.name, cwd, meta: { 'ah.space': space ?? '', ...meta, ...(h.kind === 'local' ? { ...launchMeta(m.session.launch), ...(await migrations.carried(m.id)) } : {}) } });
+    core.moved(uid);
+  },
+  told: [() => core.tick(), () => core.republish(), (uid) => readers.moved(uid)],
+  folder: async (cwd, from, hostId) => (await places.of(shortPath(expandHome(cwd)), from, (id) => id === hostId)).folders[hostId] ?? null,
+  setMeta: (uid, k, v) => core.registry.setMeta(uid, k, v),
+  written: (uid) => core.registry.written(uid),
+  leaving: () => core.registry.everywhere().filter((r) => !!r.meta['ah.leaving'] || !!r.meta['ah.moving']),
+  freshId: () => `mg-${randomBytes(4).toString('hex')}`,
+});
+core.moving = (uid) => moves.moving(uid);
+hostLinks.connected = (id) => {
+  void moves.settle(id).catch((err) => console.error('hosts: what moved off one:', err));
+  void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
+};
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
   const w = (await core.tick()).windows.find((x) => x.uid === row.uid);
@@ -847,15 +941,9 @@ function audit(req: IncomingMessage, event: string, detail: Record<string, unkno
 
 // ---------- API (reached only after the gate in handle())
 
-/** Where you last worked on each project, and which project a folder is, asked of the machine it's on. */
-const places = new Places(getDb(), async (hostId, cwd) => {
-  if (hostId === core.registry.hostId) return projectId(expandHome(cwd));
-  const said = (await hostLinks.call(hostId, 'look', { what: 'dir', query: new URLSearchParams({ path: cwd }).toString() }, 3000)).body as { project?: unknown } | null;
-  return typeof said?.project === 'string' ? said.project.slice(0, 2048) : null;
-});
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
+  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort,
   interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
@@ -904,6 +992,14 @@ async function askHub(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   return true;
 }
 
+/** The session a request is about, by any of its names, but to move it. */
+function named(path: string): string | null {
+  const ref = path.match(/^\/api\/sessions\/([\w:.-]{1,80})\/(?!move$)/)?.[1];
+  if (ref) return core.registry.uidOf(ref);
+  const id = path.match(/^\/api\/windows\/(@\d+)(?:\/|$)/)?.[1];
+  return (id && core.registry.everywhere().find((r) => r.tmux?.windowId === id)?.id) || null;
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
@@ -928,6 +1024,8 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
   else core.verifyActorToken(actorUid(req), actorToken(req));
   if (await askHub(req, res, url)) return;
+  const about = req.method === 'GET' ? null : named(path);
+  if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn))) return;
@@ -1361,6 +1459,8 @@ await portable.recover().then(
 );
 void migrations.recover().then((n) => n && console.log(`migrations: ${n} resumed`)).catch((err) => console.error('migration recovery failed:', err));
 void migrations.sweep().catch(() => {});
+// A move this ah was stopped right after: its copy here is still to be put away.
+void moves.settle(core.registry.hostId!).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();
 checkouts.start();
 review.start();
@@ -1434,6 +1534,7 @@ const runner: Runner | null = joined
           return w ? { id: w.id, epoch: await tmuxEpoch() } : null;
         },
         attach: (ws, id, o) => attach(ws, id, o.cols, o.rows, o.device.replace(/[^\w .-]/g, '') || 'browser', clientId(o.client)),
+        move: joinedEnd,
         open: (stream) => runner!.open(stream),
       }),
     })

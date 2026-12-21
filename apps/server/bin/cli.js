@@ -680,7 +680,7 @@ export async function run(cmd, args) {
         return;
       }
       const preset = found.state.presets?.find((p) => p.id === (w.agent ?? 'shell')) ?? null;
-      const queue = await call('GET', `/api/sessions/${encodeURIComponent(w.uid)}/queue?unsent=1`).catch(() => []);
+      const queue = await call('GET', `/api/sessions/${encodeURIComponent(w.uid)}/queue?unsent=1`, undefined, { throwOnError: true }).catch(() => []);
       const modes = (preset?.modes ?? []).map((m) => ({
         id: m.id,
         name: m.name,
@@ -1000,6 +1000,27 @@ export async function run(cmd, args) {
       const json = flag(args, '--json');
       const found = await find(args[0], { history: true });
       const ref = found.live?.uid ?? found.past.ref;
+      // Another machine of this House: the same session, running or ended, goes on there.
+      // An ah from before this has no such list, and no machines but its peers.
+      const { hosts } = await call('GET', '/api/hosts', undefined, { throwOnError: true }).catch((err) => (err.status === 404 ? { hosts: [] } : fail(err.message)));
+      const host = hosts.find((h) => h.id === to) ?? hosts.find((h) => h.name.toLowerCase() === to.toLowerCase());
+      if (host) {
+        const body = { hostId: host.id, ...(cwd ? { cwd } : {}) };
+        const path = `/api/sessions/${encodeURIComponent(ref)}/move`;
+        const plan = await call('POST', path, { ...body, preview: true });
+        if (json && preview) return console.log(JSON.stringify(plan, null, 2));
+        const say = json ? console.error : console.log;
+        say(`${plan.ok ? '✓' : '✗'} ${plan.host}: ${plan.cwd ?? '(no folder)'}`);
+        for (const r of plan.requirements) say(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
+        if (preview) return;
+        if (!plan.ok) process.exit(1);
+        if (plan.requirements.length && !yes) fail('confirm the warnings above with --yes');
+        const done = await call('POST', path, { ...body, acceptWarnings: yes });
+        if (json) return console.log(JSON.stringify(done, null, 2));
+        console.log(`moved: ${done.uid} is on ${plan.host} in ${done.cwd}${done.resumed ? ', running' : ''}`);
+        if (done.problem) fail(done.problem);
+        return;
+      }
       const shown = await call('POST', '/api/migrations/preview', { ref, to, ...(cwd ? { cwd } : {}) });
       const pre = shown.preflight;
       if (json && preview) return console.log(JSON.stringify(shown, null, 2));
@@ -2538,7 +2559,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const [out, st] = await Promise.all([call('GET', '/api/notes?since=0'), spaceFilter ? call('GET', '/api/state') : Promise.resolve(null)]);
       let live = (out.notes ?? []).filter((n) => !n.deleted);
       if (spaceFilter) {
-        const spacesOut = await call('GET', '/api/spaces').catch(() => ({ spaces: [] }));
+        const spacesOut = await call('GET', '/api/spaces', undefined, { throwOnError: true }).catch(() => ({ spaces: [] }));
         const allSpaces = spacesOut.spaces ?? [];
         const sp = allSpaces.find((s) => s.name === spaceFilter);
         const explicitPath = spaceFilter.startsWith('/') || spaceFilter.startsWith('~') || spaceFilter.startsWith('.');
@@ -2584,7 +2605,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = randomUUID();
         let project = null;
         if (spaceInput) {
-          const [st, spacesOut] = await Promise.all([call('GET', '/api/state'), call('GET', '/api/spaces').catch(() => ({ spaces: [] }))]);
+          const [st, spacesOut] = await Promise.all([call('GET', '/api/state'), call('GET', '/api/spaces', undefined, { throwOnError: true }).catch(() => ({ spaces: [] }))]);
           const allSpaces = spacesOut.spaces ?? [];
           const sp = allSpaces.find((s) => s.name === spaceInput);
           const explicitPath = spaceInput.startsWith('/') || spaceInput.startsWith('~') || spaceInput.startsWith('.');

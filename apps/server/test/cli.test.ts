@@ -4,6 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
@@ -713,4 +715,28 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
     const subs = after.jobs.filter((j) => j.createdBy === `system:chief:${chief.uid}`);
     return subs.length === 2 && subs.every((j) => j.state === 'cancelled');
   }, 8000, 'Chief auto-subscriptions cancelled when Chief ended');
+});
+
+test('ah move to a peer works with an ah from before machines joined it; one that fails is an error', async () => {
+  let hosts = { status: 404, body: { error: 'not found' } };
+  const old = createServer((req, res) => {
+    const said: Record<string, { status: number; body: unknown }> = {
+      'GET /api/state': { status: 200, body: { windows: [{ uid: 'abcd1234', id: '@1', title: 'old one', name: 'old' }], history: [] } },
+      'GET /api/hosts': hosts,
+      'POST /api/migrations/preview': { status: 200, body: { preflight: { ok: true, host: 'desk', destCwd: '/srv/app', requirements: [] } } },
+    };
+    const { status, body } = said[`${req.method} ${req.url}`] ?? { status: 404, body: { error: 'not found' } };
+    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  });
+  await new Promise<void>((r) => old.listen(0, '127.0.0.1', r));
+  try {
+    const move = () => ahCliEnv({ AH_PORT: String((old.address() as AddressInfo).port) }, 'move', 'abcd1234', '--to', 'desk', '--preview');
+    const out = await move();
+    assert.deepEqual([out.code, out.out], [0, '✓ desk: /srv/app\n'], out.err);
+    hosts = { status: 500, body: { error: 'internal error' } };
+    const failed = await move();
+    assert.deepEqual([failed.code, failed.err], [1, 'ah: internal error\n']);
+  } finally {
+    old.close();
+  }
 });

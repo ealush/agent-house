@@ -1,0 +1,261 @@
+// Moving a session to another machine of its House (docs/spec/20-one-house.md, HSE-8): the same
+// session, with its conversation, Space and Chief, run on by its agent on the other machine.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { get } from 'node:http';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { http, until } from './helpers.ts';
+import { say, transcriptFile } from './fake-agents.ts';
+import { identityOf, startHouse, state, windowOf, type House } from './hosts-bed.ts';
+
+const hubId = async (house: House) => (await state(house.hub)).executionHosts.find((h: any) => h.kind === 'local').id as string;
+const move = (house: House, uid: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => http(house.hub, 'POST', `/api/sessions/${uid}/move`, { headers, body, timeout: 60_000 } as any);
+const record = async (house: House, uid: string) => { const s = await state(house.hub); return s.windows.find((w: any) => w.uid === uid) ?? s.history.find((h: any) => h.ref === uid || h.uid === uid); };
+const feedOf = async (house: House, uid: string) => (await http(house.hub, 'GET', `/api/sessions/${uid}/feed`)).body;
+
+/** Its conversation as a page follows it: what has come so far, and whether the stream has ended. */
+function follow(house: House, uid: string) {
+  const at = { text: '', ended: false };
+  get({ host: '127.0.0.1', port: house.hub.port, path: `/api/sessions/${uid}/feed/stream`, headers: { host: `localhost:${house.hub.port}` } }, (res) => {
+    res.setEncoding('utf8').on('data', (t) => (at.text += t)).on('error', () => {}).on('close', () => (at.ended = true));
+  }).on('error', () => (at.ended = true));
+  return at;
+}
+
+async function begin(house: House, body: Record<string, unknown> = {}) {
+  const r = await http(house.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: false, cwd: house.project, ...body } });
+  assert.equal(r.status, 201, r.body);
+  return until(async () => { const w = await windowOf(house.hub, r.json().uid); return w?.harnessId && w; }, 20_000, 'up');
+}
+
+for (const preset of ['claude', 'codex']) {
+  test(`a running ${preset} session moves to the other machine and back, itself throughout`, async () => {
+    const house = await startHouse();
+    try {
+      const { hub, far, farId } = house;
+      await http(hub, 'POST', '/api/spaces', { body: { name: 'Alpha' } });
+      const chief = await begin(house, { label: 'chief', space: 'Alpha', supervision: { role: 'chief', space: 'Alpha' } });
+      const s = await begin(house, { preset, label: 'traveller', space: 'Alpha', supervision: { managedBy: chief.uid, role: 'worker' } });
+      await say(hub, s.uid, 'The number is forty one');
+      const home = transcriptFile(hub, s.harnessId)!;
+      // A folder reached by a link, which its agent there calls by its real name.
+      const folder = join(far.dir, 'files', 'linked');
+      symlinkSync(house.farProject, folder);
+
+      const pre = await move(house, s.uid, { hostId: farId, cwd: folder, preview: true });
+      assert.equal(pre.status, 200, pre.body);
+      assert.deepEqual([pre.json().ok, pre.json().host, pre.json().cwd], [true, 'far', folder], pre.body);
+      assert.ok((await windowOf(hub, s.uid)).id === s.id && transcriptFile(far, s.harnessId) === null, 'looking changes nothing');
+
+      const open = follow(house, s.uid);
+      await until(() => open.text.includes('forty one'), 10_000, 'a page reads it');
+
+      const out = await move(house, s.uid, { hostId: farId, cwd: folder, acceptWarnings: true });
+      assert.equal(out.status, 200, out.body);
+      assert.deepEqual([out.json().uid, out.json().hostId, out.json().resumed], [s.uid, farId, true], out.body);
+      const there = await until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.harnessId === s.harnessId && w; }, 20_000, 'up there');
+      assert.equal((await state(hub)).windows.filter((w: any) => w.harnessId === s.harnessId).length, 1, 'one session, not two');
+      assert.deepEqual([there.space, there.supervision.managedBy, there.label], [s.space, chief.uid, s.label]);
+      assert.equal(existsSync(home), false, 'nothing here starts it a second time');
+      const kept = join(hub.dir, 'state', 'ah', 'moved');
+      assert.ok(readdirSync(kept).some((f) => f.includes(s.harnessId)), 'and it’s kept');
+      assert.ok((await feedOf(house, s.uid)).includes('forty one'), 'its conversation is read there');
+      // What a page had open ends, never says it's gone, and opened again follows it where it is.
+      await until(() => open.ended, 5000, 'the stream of where it was ends');
+      assert.ok(!open.text.includes('not-found'), open.text.slice(-300));
+      const onFar = follow(house, s.uid);
+      await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'Said on the far one' } });
+      await until(() => onFar.text.includes('Got: Said on the far one'), 20_000, 'followed there');
+      await until(() => readFileSync(transcriptFile(far, s.harnessId)!, 'utf8').includes('Got: Said on the far one'), 20_000, 'a turn there');
+      assert.ok(readFileSync(transcriptFile(far, s.harnessId)!, 'utf8').includes('forty one'), 'it goes on in the same conversation');
+      // Asked again: done already.
+      assert.equal((await move(house, s.uid, { hostId: farId })).json().resumed, true);
+
+      // Home again, with no folder named: where the project is here.
+      const home2 = await hubId(house);
+      const goHome = () => move(house, s.uid, { hostId: home2, acceptWarnings: true });
+      // Just given something to do, it isn't stopped for a move, whatever was last known of it here.
+      assert.equal((await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'SLOW 2500 and then' } })).status, 200);
+      const busy = await goHome();
+      assert.deepEqual([busy.status, busy.json().code], [409, 'session_busy'], busy.body);
+      await until(() => readFileSync(transcriptFile(far, s.harnessId)!, 'utf8').includes('Got: SLOW 2500'), 20_000, 'it finished that there');
+      const back = await until(async () => { const r = await goHome(); return r.json().code !== 'session_busy' && r; }, 20_000, 'done with its turn');
+      assert.equal(back.status, 200, back.body);
+      assert.equal(realpathSync(back.json().cwd.replace(/^~/, join(hub.dir, 'home'))), realpathSync(house.project));
+      await until(() => onFar.ended, 5000, 'and ends again as it comes home');
+      assert.ok(!onFar.text.includes('not-found'), onFar.text.slice(-300));
+      const w = await until(async () => { const x = await windowOf(hub, s.uid); return x && !x.host && x.harnessId === s.harnessId && x; }, 20_000, 'up here');
+      assert.equal(w.supervision.managedBy, chief.uid);
+      assert.equal((await state(far)).windows.some((x: any) => x.uid === s.uid) || (await state(far)).history.some((h: any) => h.ref === s.uid), false, 'the far one has let go of it');
+      await say(hub, s.uid, 'And said at home');
+      const all = readFileSync(transcriptFile(hub, s.harnessId)!, 'utf8');
+      for (const text of ['forty one', 'Said on the far one', 'And said at home']) assert.ok(all.includes(text), text);
+    } finally {
+      await house.close();
+    }
+  });
+}
+
+test('an ended session moves and stays ended; one that’s working, and one its sibling would move, don’t', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Remember the blue one');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const other = await begin(house, { supervision: { role: 'worker', managedBy: s.uid } });
+    const asked = await move(house, s.uid, to, await identityOf(hub, other.uid));
+    assert.equal(asked.status, 403, asked.body);
+    assert.equal((await move(house, s.uid, { hostId: 'nope' })).status, 404);
+    assert.equal((await move(house, s.uid, { ...to, cwd: '/etc' })).json().code, 'outside_roots');
+    assert.ok((await windowOf(hub, s.uid)).id === s.id, 'a refused move doesn’t stop it');
+
+    await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'slow work' } });
+    const busy = await move(house, s.uid, to);
+    assert.deepEqual([busy.status, busy.json().code], [409, 'session_busy'], busy.body);
+    await until(async () => ['idle', 'attention'].includes((await windowOf(hub, s.uid))?.status), 20_000, 'idle');
+
+    await http(hub, 'POST', `/api/sessions/${s.uid}/terminate`);
+    await until(async () => !(await windowOf(hub, s.uid)), 10_000, 'ended');
+    const out = await move(house, s.uid, to);
+    assert.equal(out.status, 200, out.body);
+    assert.equal(out.json().resumed, false);
+    const row = await record(house, s.uid);
+    assert.equal(row.host.id, farId, JSON.stringify(row));
+    const resumed = await http(hub, 'POST', `/api/sessions/${s.uid}/resume`);
+    assert.equal(resumed.status, 201, resumed.body);
+    await until(async () => (await feedOf(house, s.uid)).includes('blue one') && (await windowOf(hub, s.uid))?.host?.id === farId, 20_000, 'runs there');
+  } finally {
+    await house.close();
+  }
+});
+
+test('a machine that’s away, or lost on the way, or without the agent: it runs on where it was', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId, wire } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Still here');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const here = async () => { const w = await until(async () => { const x = await windowOf(hub, s.uid); return x?.harnessId === s.harnessId && !x.host && x; }, 20_000, 'here'); assert.ok(existsSync(transcriptFile(hub, s.harnessId)!)); return w; };
+
+    // Nowhere to write it there: refused half way, after it was stopped.
+    const store = join(far.dir, 'claude', 'projects');
+    mkdirSync(store, { recursive: true });
+    chmodSync(store, 0o500);
+    const lost = await move(house, s.uid, to);
+    chmodSync(store, 0o700);
+    assert.ok(lost.status >= 400, lost.body);
+    assert.match(lost.json().error, /wasn't moved.*runs where it was/, lost.body);
+    await here();
+    assert.equal((await state(far)).history.some((h: any) => h.ref === s.uid), false);
+    await say(hub, s.uid, 'Still here too');
+
+    unlinkSync(join(house.farBin, 'claude'));
+    await house.restartFar();
+    await until(async () => (await state(hub)).executionHosts.find((h: any) => h.id === farId).online, 20_000, 'back');
+    const none = await move(house, s.uid, to);
+    assert.equal(none.status, 409, none.body);
+
+    wire.cut();
+    await until(async () => !(await state(hub)).executionHosts.find((h: any) => h.id === farId).online, 20_000, 'away');
+    const away = await move(house, s.uid, to);
+    assert.deepEqual([away.status, away.json().code], [503, 'host_unavailable'], away.body);
+    await here();
+  } finally {
+    await house.close();
+  }
+});
+
+/** The hub can't write down that a session is on the far host, from here on; a way to let it again. */
+function unkept(house: House): () => void {
+  const db = new DatabaseSync(join(house.hub.dir, 'state', 'ah', 'ah.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(`CREATE TRIGGER unkept BEFORE UPDATE ON Session WHEN NEW.hostId = '${house.farId}' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  return () => (db.exec('DROP TRIGGER unkept'), db.close());
+}
+
+test('a move that can’t be written down isn’t one: it runs on where it was, the only one', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'Still the only one');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const again = unkept(house);
+    const out = await move(house, s.uid, to);
+    again();
+    assert.ok(out.status >= 400, out.body);
+    assert.match(out.json().error, /wasn't moved.*runs where it was/, out.body);
+    const w = await until(async () => { const x = await windowOf(hub, s.uid); return x?.harnessId === s.harnessId && !x.host && x; }, 20_000, 'here');
+    assert.equal(w.harnessId, s.harnessId);
+    assert.ok(existsSync(transcriptFile(hub, s.harnessId)!), 'its conversation is where it runs');
+    assert.equal(transcriptFile(far, s.harnessId), null, 'and nowhere else');
+    // What's known after a restart is the same, and it still can be moved.
+    await house.restartHub();
+    await until(async () => (await state(house.hub)).executionHosts.find((h: any) => h.id === farId).online, 20_000, 'back');
+    await until(async () => { const x = await windowOf(house.hub, s.uid); return x && !x.host && x.harnessId; }, 20_000, 'still here');
+    const moved = await until(async () => { const r = await move(house, s.uid, to); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    assert.equal(moved.status, 200, moved.body);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a hub stopped right after a move puts its own copy away when it’s back', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, farId } = house;
+    const s = await begin(house);
+    await say(hub, s.uid, 'On the far one now');
+    const copy = transcriptFile(hub, s.harnessId)!;
+    // As one stopped before it got to it: the copy can't be put away yet.
+    const kept = join(hub.dir, 'state', 'ah', 'moved');
+    writeFileSync(kept, '');
+    const out = await move(house, s.uid, { hostId: farId, cwd: house.farProject, acceptWarnings: true });
+    assert.equal(out.status, 200, out.body);
+    assert.ok(existsSync(copy));
+    unlinkSync(kept);
+    await house.restartHub();
+    await until(() => !existsSync(copy) && readdirSync(kept).some((f) => f.includes(s.harnessId)), 20_000, 'put away');
+    assert.equal((await record(house, s.uid)).host.id, farId);
+  } finally {
+    await house.close();
+  }
+});
+
+// Both reported in review (2026-12-20): the copy stayed, resumable, and every later move there was refused
+// for it; and a message asked for again after the move was typed in a second time.
+test('cut off while it’s put there, it’s gone again and can move later; a message it had isn’t typed twice', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, farId } = house;
+    const s = await begin(house);
+    const db = new DatabaseSync(join(far.dir, 'state', 'ah', 'ah.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec(`CREATE TRIGGER cut BEFORE UPDATE ON Migration WHEN NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'cut off'); END`);
+    const send = () => http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'Only once please', id: 'named-message-1' } });
+    assert.equal((await send()).status, 200);
+    await until(async () => (await feedOf(house, s.uid)).includes('Got: Only once please'), 15_000, 'answered');
+    const to = { hostId: farId, cwd: house.farProject, acceptWarnings: true };
+    const go = () => until(async () => { const r = await move(house, s.uid, to); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    const cut = await go();
+    assert.match(cut.json().error, /wasn't moved.*runs where it was/, cut.body);
+    assert.equal(transcriptFile(far, s.harnessId), null, 'what was put there is gone');
+    db.exec('DROP TRIGGER cut');
+    db.close();
+    await until(async () => (await windowOf(hub, s.uid))?.harnessId === s.harnessId, 20_000, 'up again');
+    const moved = await go();
+    assert.deepEqual([moved.status, moved.json().resumed], [200, true], moved.body);
+
+    await until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.harnessId; }, 20_000, 'up there');
+    const again = await send();
+    assert.deepEqual([again.status, again.json().outcome], [200, 'delivered'], again.body);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal((await feedOf(house, s.uid)).split('Got: Only once please').length, 2);
+  } finally {
+    await house.close();
+  }
+});
