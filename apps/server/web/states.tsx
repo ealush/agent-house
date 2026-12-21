@@ -26,8 +26,10 @@ export function StateLabel({ label, className = '' }: { label: StatusLabel; clas
   return <span className={`pill state-label ${className}`} data-tone={statusTones[label]}>{label}</span>;
 }
 
+/** One component, not two: a patch redraws a pill for every session on screen (test/ui/speed.test.ts). */
 export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'> }) {
-  return <StateLabel label={statusWord(w)} className={statusClass(w)} />;
+  const label = statusWord(w);
+  return <span className={`pill state-label ${statusClass(w)}`} data-tone={statusTones[label]}>{label}</span>;
 }
 
 /** A pointer to the tray. The message body stays in the conversation. */

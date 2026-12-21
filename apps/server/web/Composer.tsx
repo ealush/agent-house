@@ -4,7 +4,7 @@ import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { showError } from './ask.tsx';
+import { errorToast, showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -20,7 +20,8 @@ import { addOutgoing, flights, landed, removeOutgoing, sendAgain, unsent, update
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
-import { placeUploads, uploadToken } from './uploads.ts';
+import { StateLabel } from './states.tsx';
+import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
@@ -29,8 +30,8 @@ import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 import { FilePreview } from './FilePreview.tsx';
-import { toast as showToast } from './toast.tsx';
-import { isMac } from './shortcuts.ts';
+import { dismissToast, toast as showToast } from './toast.tsx';
+import { isMac, runCommand } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
@@ -110,6 +111,7 @@ const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(hover: non
 // tiles (a thumbnail for an image), not as paths in it; sending puts their paths in front
 // of the message. A shell composer still types the path in, where a command can use it.
 type Props = {
+  queueSlot?: HTMLElement | null;
   client: HostApi;
   /** Registry id of the session. */
   target: string;
@@ -154,12 +156,12 @@ const requeueBefore = new Map<string, string>();
  * again as it was, it goes under that id: had the first reached the host after all, the host
  * answers for it instead of typing it twice.
  */
-const cameBack = new Map<string, { text: string; id: string }>();
+const cameBack = new Map<string, { text: string; id: string; notice: number }>();
 
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -175,6 +177,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const machines = useContext(SessionActionsContext)?.machines;
   const [text, setText] = useState(() => drafts.get(target) ?? '');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(() => cameBack.get(target));
   // Just sent: Stop waits a moment before taking Send's place, so a second click or
   // tap meant for Send never lands on Stop and interrupts the turn it just started.
   const [justSent, setJustSent] = useState(false);
@@ -444,6 +447,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   useEffect(() => {
     setText(drafts.get(target) ?? '');
+    setFailed(cameBack.get(target));
     setFiles(attachments.get(target) ?? []);
     setSnippets(snippetsBy.get(target) ?? []);
     cursor.current = -1;
@@ -552,7 +556,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // session list may not say "working" yet, so a message still landing counts too.
     const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
     const again = cameBack.get(target);
-    cameBack.delete(target);
+    if (again?.text === draft) {
+      dismissToast(again.notice);
+      cameBack.delete(target);
+      setFailed(undefined);
+    }
     // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
     // 3 lines, no files or chips, not while the agent works, never under Reduce Motion).
     const field = area.current?.getBoundingClientRect();
@@ -606,7 +614,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
           }
         }
-        updateOutgoing(id, { state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
+        updateOutgoing(id, { queueId: result.queueId, state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
         onSent(result, { quiet: true });
       };
       try {
@@ -631,13 +639,18 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           }
         }
         removeOutgoing([id]);
-        cameBack.set(target, { text: draft, id });
-        // Back into the box, unless something new was typed or attached there meanwhile.
-        if (target === current.current) setText((t) => t || typed);
-        editFiles(target, (list) => (list.length ? list : sentFiles));
-        editSnippets(target, (list) => (list.length ? list : sentSnippets));
-        if (before && !requeueBefore.has(target)) requeueBefore.set(target, before);
-        showError(e, "Couldn't send");
+        const notice = errorToast(e, "Couldn't send");
+        cameBack.set(target, { text: draft, id, notice });
+        // A newer draft keeps its own attachments. The failed send remains separately retryable.
+        if (target === current.current) {
+          setFailed(cameBack.get(target));
+          if (latest.current.boxEmpty()) {
+            setText(typed);
+            editFiles(target, () => sentFiles);
+            editSnippets(target, () => sentSnippets);
+            if (before) requeueBefore.set(target, before);
+          }
+        }
       }
     });
   }
@@ -749,6 +762,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   };
   useLayoutEffect(fadeEdges, [text]);
   const canSend = !empty && !busy;
+  const retryInBox = failed && files.every((file) => file.path) && combine(snippets, withAttachments(files, text)) === failed.text;
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
   const queues = !isShell && (working || landing);
@@ -814,13 +828,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           {(close) => (
             <div className="picker composer-add-menu">
               <button type="button" role="menuitem" title={noFiles ?? undefined} aria-disabled={!!noFiles || undefined} onClick={() => { close(); if (noFiles) onNotice(noFiles); else fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>{isShell ? 'Attach files (their paths go in)' : 'Attach files'}</span></button>
+              {!isShell && !chief && <button type="button" role="menuitem" onClick={() => { close(); runCommand('command-palette'); }}><Icon name="commands" size={20} /><span>Actions</span></button>}
               <button type="button" role="menuitem" onClick={() => { close(); latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}><Icon name="recall" size={20} /><span>Previous message</span>{!touchOnly && <kbd>↑</kbd>}</button>
               {cursor.current >= 0 && <button type="button" role="menuitem" onClick={() => { close(); cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}><Icon name="edit" size={20} /><span>Restore draft</span></button>}
             </div>
           )}
         </Popover>
       ),
-    [isShell, touchOnly, noFiles],
+    [isShell, chief, touchOnly, noFiles],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
@@ -866,7 +881,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     {w && !chief && (
       <Suspense fallback={null}>
       <QueueTray
+        key={target}
         ref={tray}
+        slot={queueSlot}
         client={client}
         uid={target}
         queued={w.queued + w.unsent}
@@ -880,7 +897,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     )}
     <form
       ref={form}
-      className={`composer ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
+      className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -890,6 +907,21 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         else submit();
       }}
     >
+      {failed && (
+        <div className="failed-draft" role="status">
+          <StateLabel label="failed" />
+          {retryInBox ? <span>Message restored</span> : <bdi>{uploadSummary(failed.text)}</bdi>}
+          <button type="button" className="btn" disabled={busy} onClick={() => {
+            if (retryInBox) submit();
+            else submit(false, undefined, { snippets: [], words: failed.text });
+          }}>Retry</button>
+          <button type="button" className="icon-btn" aria-label="Dismiss failed send" onClick={() => {
+            dismissToast(failed.notice);
+            cameBack.delete(target);
+            setFailed(undefined);
+          }}><Icon name="close" size={14} /></button>
+        </div>
+      )}
       {hasTray && !suggesting && (
         // A fine line at the box's top edge, centred, as a sheet's grabber (the app's).
         <button type="button" className="composer-grabber" aria-label={trayOpen ? 'Hide session settings' : 'Show session settings'} aria-expanded={trayOpen} title={trayOpen ? 'Hide session settings' : 'Model, effort and permissions'} onMouseDown={(e) => e.preventDefault()} onClick={() => setTrayOpen((o) => !o)}>
@@ -916,6 +948,29 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           one, the words between them; on the line in a box of one, on the last line in a taller one. */}
       <div className="composer-row">
         {addMenu}
+        {/* A phone's box stays one slim line: its actions are in the + menu. */}
+        {!isShell && !chief && !compact && (
+          <>
+            <Pressable className="icon-btn quick-action" aria-label="Actions" title="Actions" onClick={() => runCommand('command-palette')}>
+              <Icon name="commands" size={18} />
+            </Pressable>
+            <Popover className="icon-btn recent-prompts" title="Recent prompts" label={<Icon name="recall" size={18} />} keepFocus menu="Recent prompts">
+              {(close) => (
+                <div className="picker prompt-list">
+                  {recent.current.length === 0 && <p className="hint">Send a message to reuse it here.</p>}
+                  {recent.current.slice(0, 12).map((message, i) => (
+                    <button key={i} type="button" role="menuitem" onClick={() => {
+                      close();
+                      if (latest.current.boxEmpty()) compose(message);
+                      else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
+                      area.current?.focus({ preventScroll: true });
+                    }}><bdi>{uploadSummary(message)}</bdi></button>
+                  ))}
+                </div>
+              )}
+            </Popover>
+          </>
+        )}
         <div className="composer-input">
           {isShell && <span className="prompt-sign">➜</span>}
           <textarea

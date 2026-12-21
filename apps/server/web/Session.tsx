@@ -1,3 +1,5 @@
+import { workingSince } from './activity.ts';
+import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { useTabFlow } from './tabFlow.ts';
@@ -237,6 +239,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   );
   // 'main' is the session itself, drawn by whichever surface is chosen.
   const [tabPicked, setTab] = useState<'main' | Panel>('main');
+  const [queueSlot, setQueueSlot] = useState<HTMLDivElement | null>(null);
   const [storedPanel, setPanel] = stored<Panel | ''>('ah.panel', '');
   // Turns, a queue and forks belong to agents: a plain shell has none. The open
   // panel is remembered per device, so on a shell an agent-only one shows Files.
@@ -636,6 +639,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   };
 
   useShortcutRevision();
+  const since = workingSince(w);
   const diffTab = w.branch ? 'Diff' : null;
   // Desktop only: a phone would pop the software keyboard every time a session opens.
   // The keyboard belongs here once a session opens, so it is claimed every frame until it
@@ -842,6 +846,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     active && w.queued > 0,
   );
 
+  const hasComposer = view === 'gui' && (narrow || tab !== 'terminal');
   const panelView = (p: Panel) => <Suspense fallback={<div className="panel-body" />}>{panelOf(p)}</Suspense>;
   const panelOf = (p: Panel) =>
     p === 'terminal' ? (
@@ -859,7 +864,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         }}
       />
     ) : p === 'queue' ? (
-      <QueuePanel client={client} uid={w.uid} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
+      hasComposer ? (
+        <div className="queue-panel queue-dock">
+          <div ref={setQueueSlot} />
+          {w.queued > 0 && <button className="btn ghost small danger queue-clear-all" onClick={() => runCommand('clear-queue')}>Cancel all queued</button>}
+        </div>
+      ) : <QueuePanel client={client} uid={w.uid} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
     ) : p === 'snapshots' ? (
       <SnapshotsPanel client={client} w={w} onChange={refresh} />
     ) : p === 'preview' ? (
@@ -1078,7 +1088,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       title="Open or start a review for this session's PR or stack"
     >
       <Icon name="stack" size={13} />
-      {openingReview ? 'Opening…' : 'Review'}
+      <span className={narrow ? 'sr-only' : undefined}>{openingReview ? 'Opening…' : 'Review'}</span>
     </button>
   ) : null;
 
@@ -1154,10 +1164,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           {narrow && (
             <span className="eyebrow">
               {/* The status leads the second line, so the title keeps the first line's width. */}
-              <StatusPill w={w} />
+              <StatusPill w={w} />{since ? <WorkingTime since={since} /> : null}
               {/* A phone's header has room for two things: another device viewing it leads, then
                   where the session works (its machine when it's another, its project and branch), then which agent it is. */}
-              {[elsewhere ? `On ${elsewhere} too` : null, w.runsOn?.name, place, elsewhere ? null : w.agent ? agentName : 'Shell', w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ')}
+              <bdi className="session-location">
+                {[elsewhere ? `On ${elsewhere} too` : null, w.runsOn?.name, place, elsewhere ? null : w.agent ? agentName : 'Shell', w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ')}
+              </bdi>
             </span>
           )}
         </div>
@@ -1202,7 +1214,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↳ {chiefManager.title || chiefManager.name}
                 </button>
               )}
-              <StatusPill w={w} />
+              <StatusPill w={w} />{since ? <WorkingTime since={since} /> : null}
               {machineName(w, multiHost) && (
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
                   {machineName(w, multiHost)}
@@ -1376,9 +1388,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               <div className="session-main" style={{ minHeight: 0, flex: 1 }}>{panelView(tab)}</div>
             </Sheet>
           )}
-          {view === 'gui' && pageTab !== 'terminal' && (
+          {hasComposer && (
             <MobileOverlay enabled={mobileGlass} edge="bottom" floating={floatGlass}>
-            <ComposerBar ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
+            <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
               onRelaunched={(uid) => {

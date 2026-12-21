@@ -14,6 +14,8 @@ export type Outgoing = {
   state: 'sending' | 'sent' | 'queued';
   /** When the server answered. A queue fetch that started after this has the real row. */
   confirmedAt?: number;
+  /** Older hosts may assign their own id to the queued copy. */
+  queueId?: string;
   /** Not sent from here just now (`adopt`): it shows, and the view stays where you're reading. */
   adopted?: boolean;
   /** Sent before its files were on the host: how far their uploads are (0–1) until they are. */
@@ -45,7 +47,7 @@ export function addOutgoing(uid: string, text: string, state: Outgoing['state'],
 /** Every session's, as they stand. */
 export const allOutgoing = (): readonly Outgoing[] => items;
 
-export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt' | 'text' | 'upload' | 'uploads'>>) {
+export function updateOutgoing(id: string, patch: Partial<Pick<Outgoing, 'state' | 'confirmedAt' | 'queueId' | 'text' | 'upload' | 'uploads'>>) {
   if (!items.some((o) => o.id === id)) return;
   set(items.map((o) => (o.id === id ? { ...o, ...patch } : o)));
 }
@@ -187,4 +189,16 @@ export async function landed(client: HostApi, uid: string, o: Pick<Outgoing, 'te
     if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && asSaid(said(e), o.text))) return 'sent';
   }
   return null;
+}
+
+/** Match each optimistic row at most once. A named send may show in SSE before its POST returns.
+ * Identical messages with separate ids are separate sends, even within one clock tick. */
+export function pendingQueue(mine: readonly Outgoing[], listed: readonly { id: string; text: string; at: number }[]) {
+  const ids = new Set(listed.map((q) => q.id));
+  const pending = mine.filter((o) => !ids.delete(o.queueId ?? o.id));
+  return pending.filter((o) => {
+    if (o.queueId || o.confirmedAt === undefined) return true;
+    const match = listed.find((q) => ids.has(q.id) && q.at * 1000 >= o.at - 10_000 && q.text === o.text);
+    return !match || !ids.delete(match.id);
+  });
 }
