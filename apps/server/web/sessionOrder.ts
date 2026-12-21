@@ -32,12 +32,36 @@ function arrange(windows: Win[]): Win[] {
 }
 
 /**
- * Row order inside one block. A pin stays at the top of its block. Everything
- * else follows a manual drag key, with never-arranged rows in opening order.
- * Status and activity never move a row.
+ * How the sidebar orders sessions inside a block (Settings → Appearance → Order sessions):
+ * `message` puts the one with the latest message first, either side's; `yours` the one you
+ * wrote to last; `manual` keeps the order you dragged, with sessions never arranged in the order they were opened.
  */
-export function sortWindows(windows: Win[]): Win[] {
-  return [...arrange(windows.filter((w) => w.pinned)), ...arrange(windows.filter((w) => !w.pinned))];
+export type SessionOrder = 'message' | 'yours' | 'manual';
+
+/** When the person last spoke to a session, in epoch seconds: the last message of theirs, else when it was opened. */
+export function yoursAt(w: Pick<Win, 'reply' | 'createdAt'>): number {
+  if (w.reply?.userAt) return w.reply.userAt / 1000;
+  if (w.reply?.role === 'user' && w.reply.at) return w.reply.at / 1000;
+  return typeof w.createdAt === 'number' ? w.createdAt : 0;
+}
+
+/** The time a non-manual order sorts by, newest first. */
+function orderTime(w: Win, order: Exclude<SessionOrder, 'manual'>): number {
+  return order === 'yours' ? yoursAt(w) : lastActive(w);
+}
+
+function byTime(windows: Win[], order: Exclude<SessionOrder, 'manual'>): Win[] {
+  return [...windows].sort((a, b) => orderTime(b, order) - orderTime(a, order) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Row order inside one block. A pin stays at the top of its block. Everything else follows the
+ * order asked for: by the latest message (the default), by your latest message, or manually: a
+ * drag key, with never-arranged rows in opening order. Status alone never moves a row.
+ */
+export function sortWindows(windows: Win[], order: SessionOrder = 'manual'): Win[] {
+  const band = (ws: Win[]) => (order === 'manual' ? arrange(ws) : byTime(ws, order));
+  return [...band(windows.filter((w) => w.pinned)), ...band(windows.filter((w) => !w.pinned))];
 }
 
 /**
@@ -56,15 +80,16 @@ export function pinsFirst(windows: Win[]): Win[] {
   return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/** The Inbox's order among idle and done sessions: pins on top, then the latest active. */
-export function byRecency(windows: Win[]): Win[] {
-  return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || lastActive(b) - lastActive(a));
+/** The Inbox's order among idle and done sessions, and the sidebar's one list: pins on top, then the latest active (or the latest of yours). */
+export function byRecency(windows: Win[], order: SessionOrder = 'message'): Win[] {
+  const by = order === 'yours' ? 'yours' : 'message';
+  return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || orderTime(b, by) - orderTime(a, by) || a.key.localeCompare(b.key));
 }
 
 /** A block: a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
 export type SideSection = { id: string; name: string; kind: 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
 
-/** How the sidebar lists sessions (Settings → Appearance, as the app's Settings → Sessions): a block per Space, or one list by recent activity. */
+/** How the sidebar groups sessions (Settings → Appearance): `project`, a block per Space (and per project outside one); `recent`, one list of every session, whatever Space it is in. */
 export type SessionSort = 'project' | 'recent';
 /** The one block of the latest-active list: it has no header. */
 export const RECENT_SECTION = '';
@@ -139,9 +164,9 @@ function weave(saved: string[], visibleNext: string[]): string[] {
  * Spaces `made` and still empty too), or per host when more than one machine is online. A block stays in the order its first session was opened,
  * unless `savedGroups` records a drag. Drag keys apply only inside the block.
  */
-export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = []): SideSection[] {
-  // The latest-active list is one block with no header: nothing to fold or move.
-  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: byRecency(windows) }] : [];
+export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
+  // The one list has no header: nothing to fold or move, and no Space to be in.
+  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: byRecency(windows, within) }] : [];
   // A Space is one that was made (docs/spec/17-spaces.md); sessions in none are their project's.
   // The two can share a name: a project's block is then its own.
   const spaces = new Set([...made, ...windows.map((w) => w.space ?? '')].filter(Boolean));
@@ -159,12 +184,12 @@ export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups:
   const empty = multiHost ? [] : [...new Set(made)].filter((name) => !groups.has(name));
   for (const name of empty) groups.set(name, { id: name, name, kind: 'space', windows: [] });
   const order = applyGroupOrder([...opened.map(([id]) => id), ...empty], savedGroups).map((id) => groups.get(id)!);
-  return [...order.filter((g) => g.kind !== 'project'), ...order.filter((g) => g.kind === 'project')].map((g) => ({ ...g, windows: sortWindows(g.windows) }));
+  return [...order.filter((g) => g.kind !== 'project'), ...order.filter((g) => g.kind === 'project')].map((g) => ({ ...g, windows: sortWindows(g.windows, within) }));
 }
 
 /** Sessions in the order the sidebar draws them, top to bottom (what the next and previous session walk). */
-export function sidebarOrder(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project'): Win[] {
-  return sidebarSections(windows, multiHost, savedGroups, sort).flatMap((section) => section.windows);
+export function sidebarOrder(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', order: SessionOrder = 'manual'): Win[] {
+  return sidebarSections(windows, multiHost, savedGroups, sort, [], order).flatMap((section) => section.windows);
 }
 
 /**

@@ -836,3 +836,8 @@ button.pill {
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
 .stop-btn { gap: 5px; align-items: center; }
 .stop-btn .icon { flex: none; }
+
+/* The sidebar's one list names each row's Space; where the order is no one's to arrange, the rows have no grip. */
+.side-snippet .side-space { color: var(--muted); font-weight: 500; }
+.sidebar.no-arrange .side-row .grip { display: none; }
+.sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }

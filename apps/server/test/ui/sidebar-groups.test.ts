@@ -1,7 +1,7 @@
 // The sidebar's blocks as the app's (NAV-14): a block folds from its chevron, keeps only its
 // header and says how many it holds (in the accent when one needs you), and stays folded across
-// a reload; Settings → Appearance → Sort sessions turns the blocks into one list of the latest
-// active, pins on top, with no header to fold or drag. Stand-in agents (test/fake-agents.ts).
+// a reload; Settings → Appearance → Sessions in the sidebar turns the blocks into one list of every session,
+// latest message first, pins on top, with no header to fold or drag. Stand-in agents (test/fake-agents.ts).
 // AH_UI_SHOTS=<dir> saves screenshots.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,7 +83,7 @@ test('desktop: a sidebar block folds from its chevron, says how many it holds, a
   }
 });
 
-test('desktop: Sort sessions by recent activity makes the sidebar one list, latest active first', { skip, timeout: 90_000 }, async () => {
+test('desktop: the sidebar lists the latest message first, and Settings can group, or order it otherwise', { skip, timeout: 90_000 }, async () => {
   for (const theme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await ctx.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
@@ -92,18 +92,28 @@ test('desktop: Sort sessions by recent activity makes the sidebar one list, late
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
     const order = async () => (await titles(page)).filter((t) => t === 'Opened first' || t === 'Active last');
+    const isAt = (first: string) => page.waitForFunction((t) => { const n = [...document.querySelectorAll('.sidebar .side-session .name')].map((x) => x.textContent ?? ''); return n.findIndex((x) => x.includes(t)) < n.findIndex((x) => x.includes(t === 'Active last' ? 'Opened first' : 'Active last')) && n.some((x) => x.includes(t)); }, first);
     await page.locator('.sidebar .side-session', { hasText: 'Active last' }).waitFor();
-    assert.deepEqual(await order(), ['Opened first', 'Active last'], 'by Space: in opening order');
-    await page.getByRole('radio', { name: 'Recent activity' }).click();
-    await page.waitForFunction(() => [...document.querySelectorAll('.sidebar .side-session .name')].map((n) => n.textContent).indexOf('Active last') < [...document.querySelectorAll('.sidebar .side-session .name')].map((n) => n.textContent).indexOf('Opened first'));
+    assert.deepEqual(await order(), ['Active last', 'Opened first'], 'by Space: the latest message first, not the oldest');
+    await page.getByRole('radio', { name: 'As arranged', exact: true }).click();
+    await isAt('Opened first');
+    assert.deepEqual(await order(), ['Opened first', 'Active last'], 'as arranged: in opening order');
+    await page.getByRole('radio', { name: 'Latest message', exact: true }).click();
+    await isAt('Active last');
+    await page.getByRole('radio', { name: 'Your latest message', exact: true }).click();
+    assert.equal((await order()).length, 2, 'your latest message: still both');
+    await page.getByRole('radio', { name: 'Latest message', exact: true }).click();
+    await page.getByRole('radio', { name: 'All sessions', exact: true }).click();
+    await isAt('Active last');
     assert.deepEqual(await order(), ['Active last', 'Opened first']);
     assert.equal(await page.locator('.sidebar .side-block .side-label').count(), 0, 'one list: no block headers');
+    assert.ok(await page.locator('.sidebar .side-session .side-space').count() > 0, 'each row says which Space or project it is in');
     await shot(page, `sidebar-recent-1440-${theme}.png`);
     // Kept on this device.
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('.sidebar .side-session', { hasText: 'Active last' }).waitFor();
     assert.deepEqual(await order(), ['Active last', 'Opened first']);
-    await page.getByRole('radio', { name: 'By Space' }).click();
+    await page.getByRole('radio', { name: 'By Space', exact: true }).click();
     await page.locator('.sidebar .side-block .side-label').first().waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
