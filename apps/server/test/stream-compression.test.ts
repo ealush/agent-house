@@ -49,6 +49,14 @@ function read(ah: Ah, path: string, accept?: string): Reader {
 }
 
 /**
+ * Soon enough on a busy machine: there the compressor gives each event out within milliseconds of
+ * the plain stream's, but the connection carries one of them now and then 100–300 ms late (CI on
+ * #741: 4, 107, 293, 2 ms), as it does on main. That nothing is held for a timer, however short,
+ * is http.test.ts's to say, where timers don't run.
+ */
+const SOON = 500;
+
+/**
  * Each reader got the same events as the plain one, typically within `ms` of it: events held back in
  * the compressor are all late, by the time to the next one; on a busy machine one now and then is.
  */
@@ -86,7 +94,7 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     }
     const upTo = Math.min(...state.map((r) => r.events.findIndex((e) => e.event === 'patch' && e.data.includes('zz-new')))) + 1;
     for (const r of state) r.events.splice(upTo);
-    sameAsPlain(state[0], state.slice(1), 100);
+    sameAsPlain(state[0], state.slice(1), SOON);
 
     // A session's transcript: its snapshot, then what a send adds.
     const feed = ['', 'gzip, deflate, br'].map((accept) => read(ah, `/api/sessions/${uid}/feed/stream`, accept || undefined));
@@ -105,7 +113,7 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     await new Promise((r) => setTimeout(r, 500));
     const appends = Math.min(...feed.map((r) => r.events.length));
     for (const r of feed) r.events.splice(appends);
-    sameAsPlain(feed[0], feed.slice(1), 100);
+    sameAsPlain(feed[0], feed.slice(1), SOON);
     const [plain, gz] = feed.map((r) => r.wire());
     console.log(`feed stream bytes on the wire: plain ${plain}, gzip ${gz}`);
     assert.ok(gz < plain / 2, `compressed: gzip ${gz} of ${plain}`);
