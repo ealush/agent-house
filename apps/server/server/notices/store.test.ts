@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureMigrated, getDb } from '../db.ts';
 import type { Alert } from '../heldAlerts.ts';
-import { HOURLY_MAX, NoticesStore, SHOWN, type NoticeDeps } from './store.ts';
+import { HOURLY_MAX, NoticesStore, OPEN_MAX, SHOWN, type NoticeDeps } from './store.ts';
 
 async function bed() {
   const path = join(mkdtempSync(join(tmpdir(), 'ah-notices-')), 'ah.db');
@@ -69,4 +69,24 @@ test('a muted session’s is held from your devices, told once, and not at all o
   await later.dismiss([notice.id]);
   assert.deepEqual((await Promise.all(held.map(async (h) => [h.alert.body, await h.told()]))).sort(), [['Red', true], ['Redder', false]]);
   assert.equal((await later.heldAlerts()).length, 0);
+});
+
+test('a session can’t pile up more than you’d read, however slowly; what you dismissed is forgotten in time, though nothing new is said', async () => {
+  const { b, db, store } = await bed();
+  const say = (i: number) => store.add({ text: `n${i}`, fromUid: 'w1' });
+  for (let i = 0; i < OPEN_MAX; i++) {
+    await say(i);
+    b.now += 600;
+  }
+  await assert.rejects(say(OPEN_MAX), { code: 'too_many_notices', message: /dismiss/ });
+  assert.equal((await say(3)).existed, true, 'one you still have is no new one');
+  await store.add({ text: 'another session’s', fromUid: 'w2' });
+  await store.dismiss([store.state().open.at(-1)!.id]);
+  await say(OPEN_MAX);
+
+  await store.prune();
+  assert.equal(await db.notice.count({ where: { dismissedAt: { not: null } } }), 1, 'kept for now');
+  b.now += 31 * 86_400;
+  await store.prune();
+  assert.deepEqual([await db.notice.count({ where: { dismissedAt: { not: null } } }), store.state().count], [0, OPEN_MAX + 1], 'the ones you have stay');
 });

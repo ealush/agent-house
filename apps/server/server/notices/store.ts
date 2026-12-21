@@ -11,6 +11,8 @@ export const NOTICE_LEVELS: readonly NoticeLevel[] = ['info', 'attention'];
 export const NOTICE_MAX = 2000;
 /** The most a session may tell you in an hour: past that it's a log, not a notice. */
 export const HOURLY_MAX = 20;
+/** The most of a session's you can have at once: it hears to wait rather than pile more on. */
+export const OPEN_MAX = 50;
 /** The newest in the state; `count` says how many there are. */
 export const SHOWN = 50;
 /** How long one you dismissed is kept. */
@@ -108,9 +110,11 @@ export class NoticesStore {
     if (fromUid && (await this.db.notice.count({ where: { fromUid, createdAt: { gt: at - 3600 } } })) >= HOURLY_MAX) {
       throw new NoticeError(429, 'too_many_notices', `this session has told the user ${HOURLY_MAX} things in the last hour: gather the rest into one`);
     }
+    if (fromUid && (await this.db.notice.count({ where: { fromUid, dismissedAt: null } })) >= OPEN_MAX) {
+      throw new NoticeError(429, 'too_many_notices', `the user still has ${OPEN_MAX} notices from this session and hasn't dismissed them: tell them nothing more until they do`);
+    }
     const session = fromUid ? this.deps.session(fromUid) : null;
     const held = level === 'attention' && !!fromUid && this.deps.muted(fromUid, at);
-    await this.db.notice.deleteMany({ where: { dismissedAt: { lt: at - KEPT_DAYS * 86_400 } } });
     const row = await this.db.notice.create({
       data: { id: `nt-${randomUUID().replace(/-/g, '').slice(0, 8)}`, level: level as NoticeLevel, text, fromUid, fromTitle: session?.title ?? '', fromAgent: session?.agent ?? null, held, createdAt: at },
     });
@@ -119,6 +123,11 @@ export class NoticesStore {
     if (level === 'attention' && !held) this.deps.alert(this.alertOf(notice));
     if (fromUid) this.deps.told(fromUid, notice);
     return { notice, existed: false };
+  }
+
+  /** Forgets those you dismissed long enough ago: at startup and every hour, whether or not anything new is said. */
+  async prune(): Promise<void> {
+    await this.db.notice.deleteMany({ where: { dismissedAt: { lt: this.now() - KEPT_DAYS * 86_400 } } });
   }
 
   /** Off your Inbox, on every device. One already gone is no error: another device had it. */

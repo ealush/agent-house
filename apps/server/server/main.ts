@@ -1642,6 +1642,9 @@ await core.loadPrompts();
 await elsewhere.load();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
 await notices.load().catch((err) => console.error('notices: reading what is open failed:', err));
+const pruneNotices = () => notices.prune().catch((err) => console.error('notices: forgetting old ones failed:', err));
+await pruneNotices();
+setInterval(() => void pruneNotices(), 3600_000).unref();
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
 // Continuations a restart interrupted: watched again, or marked failed if nothing launched.
 await portable.recover().then(

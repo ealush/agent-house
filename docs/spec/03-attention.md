@@ -112,7 +112,8 @@ session raises one, whatever its role.
 - `info` is only in the Inbox. `attention` also reaches your devices, held as above when the
   session's alerts are muted. A supervisor has both as mail, and is woken only for `attention`.
 - The same words while you still have them are the same notice. A session may raise 20 an hour (429
-  `too_many_notices`), of at most 2000 characters each.
+  `too_many_notices`), of at most 2000 characters each, and no more while you still have 50 of its
+  (the same 429): it's told to wait until you dismiss some.
 - The state carries the newest 50 and how many there are. One you dismissed is kept 30 days.
 
 | Call | Body | Answer |
