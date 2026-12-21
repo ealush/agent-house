@@ -572,7 +572,11 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   const old = await menu(before);
   for (const item of [...there, 'Files', 'Stack', 'Copy attach command']) assert.ok(!old.includes(item), `${item} is hidden: ${old}`);
   assert.ok(!old.some((item) => item.startsWith('Continue in')), `nothing to continue in: ${old}`);
+  // Escape closes the menu from inside it, and it takes focus a moment after it opens (longer on
+  // a busy machine): pressed before that, the menu stays open and the page behind it inert.
+  await before.waitForFunction(() => !!document.activeElement?.closest('[role=menu]'));
   await before.keyboard.press('Escape');
+  await before.locator('[role=menu]').waitFor({ state: 'detached' });
   await before.getByRole('form', { name: 'Message composer' }).getByRole('button', { name: /^(Add|Attach|More)/ }).first().click();
   await before.getByRole('menuitem', { name: 'Attach files' }).click({ force: true });
   await before.locator('.toast', { hasText: "Files can't be attached to a session on far yet" }).waitFor();
