@@ -197,10 +197,14 @@ export class Scheduler {
   private ticking: Promise<void> | null = null;
   private reconciled = false;
   private executing = new Set<string>();
-  /** For fleet-wide (`uid: '*'`) `idle` triggers: `${jobId}:${uid}` → first seen working, and what it had last said then. */
-  private fleetBusy = new Map<string, { at: number; said: string | null }>();
-  /** For one session's `idle` trigger, by job id: what it had last said when first seen working. */
-  private busySaid = new Map<string, string | null>();
+  /** For fleet-wide (`uid: '*'`) `idle` triggers: `${jobId}:${uid}` → first seen working. */
+  private fleetBusy = new Map<string, number>();
+  /**
+   * For `idle` triggers, `${jobId}:${uid}` → the last of what it said that's old news: told, or
+   * said before it was watched (`since`, in seconds). Not what it had said when first seen
+   * working: a quick answer is given before that.
+   */
+  private heard = new Map<string, { said: string | null; since: number }>();
   /** Last waiting episode fired per `${jobId}:${uid}`, so one prompt never triggers twice. */
   private waitingSeen = new Map<string, string>();
   /**
@@ -807,9 +811,23 @@ export class Scheduler {
         const silent = t - lastProgress;
         return silent >= stallAfter ? silent : null;
       };
-      // A turn that ends on what the session had last said when it started is a wake (its background
-      // task, a hook) that said nothing: not a turn to report. Unknown (nothing read) is reported.
-      const saidNothing = (w: WindowView, before: string | null | undefined) => before != null && saidOf(w) === before;
+      // A turn that ends on what's old news is a wake (its background task, a hook) that said
+      // nothing: not a turn to report. Unknown (nothing read) is reported.
+      const listen = (w: WindowView, since = t) => {
+        const k = `${job.id}:${w.uid}`;
+        let h = this.heard.get(k);
+        if (!h) {
+          if (this.heard.size > 5000) this.heard.clear();
+          this.heard.set(k, (h = { said: since ? saidOf(w) : null, since }));
+        } else if (w.reply && w.reply.at < h.since * 1000) h.said = saidOf(w);
+        return h;
+      };
+      const saidNothing = (w: WindowView): boolean => {
+        const h = listen(w);
+        const nothing = h.said !== null && saidOf(w) === h.said;
+        h.said = saidOf(w);
+        return nothing;
+      };
       const eventOf = (kind: SessionEventOutcome['kind'], w?: WindowView, rec?: SessionRecord, extra?: Partial<SessionEventOutcome>): Record<string, unknown> => ({
         event: {
           kind,
@@ -870,15 +888,22 @@ export class Scheduler {
           }
         } else if (trig.on === 'idle') {
           for (const w of windows) {
-            if (excluded.has(w.uid) || !matchesScope(w.uid, w)) continue;
+            if (excluded.has(w.uid)) continue;
             const bk = `${job.id}:${w.uid}`;
+            if (!matchesScope(w.uid, w)) {
+              // Watched from when it's in scope: what it says before that is old news then.
+              this.heard.delete(bk);
+              this.fleetBusy.delete(bk);
+              continue;
+            }
+            listen(w);
             const busy = this.fleetBusy.get(bk);
             if (w.status === 'busy' || w.status === 'waiting') {
-              if (!busy) this.fleetBusy.set(bk, { at: t, said: saidOf(w) });
-            } else if (busy && (w.status === 'idle' || w.status === 'attention') && t - busy.at >= 2) {
+              if (!busy) this.fleetBusy.set(bk, t);
+            } else if (busy && (w.status === 'idle' || w.status === 'attention') && t - busy >= 2) {
               this.fleetBusy.delete(bk);
-              if (saidNothing(w, busy.said)) continue;
-              await this.fireOnce(job, `session:${job.id}:${w.uid}:idle:${busy.at}`, `session:${w.uid}`, eventOf('idle', w));
+              if (saidNothing(w)) continue;
+              await this.fireOnce(job, `session:${job.id}:${w.uid}:idle:${busy}`, `session:${w.uid}`, eventOf('idle', w));
               if (!trig.repeat) break;
             }
           }
@@ -929,14 +954,13 @@ export class Scheduler {
       }
       // Seen at work since it was armed (kept, so a restart remembers), then settled: its turn
       // ended. Screen output alone (a redraw, a clock) is not work.
+      // (Already at work when ah started: what it had said before isn't known any more.)
+      if (w) listen(w, job.sawBusyAt ? 0 : t);
       if (w && (w.status === 'busy' || w.status === 'waiting') && !job.sawBusyAt) {
-        this.busySaid.set(job.id, saidOf(w));
         await this.db.job.update({ where: { id: job.id }, data: { sawBusyAt: t } });
       }
       if (job.sawBusyAt && w && (w.status === 'idle' || w.status === 'attention') && t - job.sawBusyAt >= 2) {
-        const before = this.busySaid.get(job.id);
-        this.busySaid.delete(job.id);
-        if (saidNothing(w, before)) {
+        if (saidNothing(w)) {
           await this.db.job.update({ where: { id: job.id }, data: { sawBusyAt: null, updatedAt: now() } });
           continue;
         }
