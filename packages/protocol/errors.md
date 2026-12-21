@@ -68,6 +68,8 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `same_host` | 400 | It already runs there. | Refresh. |
 | `needs_confirmation` | 409 | Moving it has something to know first. | Show the preview's `requirements`; send `acceptWarnings`. |
 | `move_failed` | 502, 504 | It wasn't moved; the message says whether it runs where it was. | Show the message. |
+| `prepare_failed` | 502 | With `prepare`: the other machine couldn't make the folder it proposed (a clone it couldn't reach, say). Nothing was moved, and nothing it made stays. | Show the message; name a folder instead. |
+| `nothing_to_prepare` | 409 | With `prepare`: what the plan proposed isn't needed any more (the folder is there now). | Ask for the preview again. |
 | `unsupported_on_host` | 501 | It can't be done yet for a session on another host. | Hide it, with the reason. |
 | `already_a_hub` | 409 | `ah join` on a machine whose state directory has an ah of its own. | Join from another state directory. |
 

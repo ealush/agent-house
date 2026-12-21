@@ -184,7 +184,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 
 ## HSE-8 Moving a session
 
-- `POST /api/sessions/:uid/move` `{ hostId, cwd? }`, `ah move <target> --to <host>`. Claude Code,
+- `POST /api/sessions/:uid/move` `{ hostId, cwd?, prepare? }`, `ah move <target> --to <host> [--make]`. Claude Code,
   Codex and Muse sessions, running or ended, between the hub and a joined host or between two
   joined hosts. The session keeps its uid, so its Space, Chief, mail, tasks and place in the list
   stay as they are; its agent resumes the same conversation there.
@@ -195,6 +195,17 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   accepted (`acceptWarnings`, `--yes`), else `needs_confirmation`.
 - Only the conversation moves. Uncommitted changes, branches and worktrees stay where they are,
   and the preview says so. ah never commits or pushes to bring them along.
+- A machine with no folder for it, when none is named, says what it would make (`prepare`,
+  `movePrepare` 1), and makes it when the move asks (`prepare: true`, `ah move --make`): a clone of
+  its repository's origin into its first project folder, with its own access to it (no prompt for a
+  password or a host key; only an origin that names a repository elsewhere, never a path on the
+  machine it leaves); in it, or in the checkout it has, the session's own worktree if it had one,
+  on its branch at its commit; for a folder that isn't a repository, the same folder under that
+  project folder as it was under home (home itself: the project folder). A commit the origin
+  doesn't have, as the machine it leaves last fetched, is a warning: push it first, or the agent
+  works on the branch as the origin has it. It's made before the session stops, inside the folders
+  sessions may start in there, and what was made is taken back if the move doesn't happen;
+  nothing that was there before is changed.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
   (`session_busy`), as its own machine finds it. An idle one is stopped, moved and resumed. Until it
   runs again it takes no messages and no other move (`session_moving`).

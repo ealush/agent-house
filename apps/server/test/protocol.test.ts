@@ -45,6 +45,7 @@ const PINNED: Record<string, string> = {
   'house-version.json': 'House GET /api/system/version',
   'house-last.json': 'House GET /api/hosts/last',
   'house-move-plan.json': 'House POST /api/sessions/:uid/move (preview)',
+  'house-move-prepare.json': 'House POST /api/sessions/:uid/move (preview, prepare)',
   'house-moved.json': 'House POST /api/sessions/:uid/move',
   'house-job.json': 'House POST /api/jobs',
 };

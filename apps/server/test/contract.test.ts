@@ -135,6 +135,14 @@ async function ofAHouse(house: House, take: (file: string, path: string, value: 
   take('house-last.json', 'House GET /api/hosts/last', await ask('GET', `/api/hosts/last?cwd=${encodeURIComponent(house.project)}`));
   const home = (await ask('GET', '/api/state')).executionHosts.find((h: { kind: string }) => h.kind === 'local').id;
   take('house-move-plan.json', 'House POST /api/sessions/:uid/move (preview)', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, preview: true }));
+  // One in a folder the hub has none of: the plan where the hub makes it (movePrepare).
+  const notes = `${house.far.dir}/files/notes`;
+  mkdirSync(notes, { recursive: true });
+  const { uid: jots } = await ask('POST', '/api/windows', { preset: 'claude', cwd: notes, label: 'jots', worktree: false, placement: { hostId: farId } });
+  await until(async () => (await row(jots))?.harnessId, 20_000, 'jots up there');
+  await ask('POST', `/api/sessions/${jots}/send`, { text: 'The number is forty one' });
+  await until(async () => (await row(jots))?.reply?.text?.includes('forty one'), 20_000, 'jots answered');
+  take('house-move-prepare.json', 'House POST /api/sessions/:uid/move (preview, prepare)', await ask('POST', `/api/sessions/${jots}/move`, { hostId: home, preview: true, prepare: true }));
   take('house-moved.json', 'House POST /api/sessions/:uid/move', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, acceptWarnings: true }));
 }
 

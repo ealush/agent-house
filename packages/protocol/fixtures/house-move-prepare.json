@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "hostId": "69142885-859c-4b54-9360-d9ef6030386d",
+  "host": "host",
+  "cwd": "/home/me/ah-host/files/notes",
+  "requirements": [
+    {
+      "code": "will_prepare",
+      "blocking": false,
+      "message": "host makes the folder /home/me/ah-host/files/notes first"
+    }
+  ],
+  "prepare": {
+    "kind": "folder",
+    "cwd": "/home/me/ah-host/files/notes",
+    "message": "host makes the folder /home/me/ah-host/files/notes first"
+  }
+}

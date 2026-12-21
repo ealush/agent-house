@@ -365,8 +365,10 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const body = await readJson(req);
       const hostId = str(body.hostId, 'hostId', 64).trim();
       const cwd = body.cwd === undefined || body.cwd === null ? null : str(body.cwd, 'cwd', 1024).trim() || null;
-      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd));
-      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true });
+      // `prepare`: the other machine makes the folder it proposed for it (movePrepare).
+      const prepare = body.prepare === true;
+      if (body.preview === true) return send(res, 200, await moves.preview(m[1], hostId, cwd, prepare));
+      const out = await moves.move(m[1], hostId, { cwd, acceptWarnings: body.acceptWarnings === true, prepare });
       audit(req, 'session.move', { uid: m[1], host: hostId, cwd: out.cwd, resumed: out.resumed });
       return send(res, 200, out);
     }),

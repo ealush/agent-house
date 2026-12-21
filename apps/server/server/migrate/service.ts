@@ -20,7 +20,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
 import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
-import { hasCommit, headInfo, remoteUrl, toplevel } from '../git.ts';
+import { hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
 import { streamToFile, type UploadLimits } from '../uploads.ts';
 import { conversationId } from '../portable/extract.ts';
@@ -29,6 +29,7 @@ import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
+import { described, make, propose, real, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -137,6 +138,8 @@ function view(r: Row): MigrationView {
 export class MigrationService {
   private db: PrismaClient;
   private deps: MigrateDeps;
+  /** What prepare made for moves still under way, by token: taken back if the move doesn't happen. */
+  private made = new Map<string, Made>();
   /** Outgoing migrations being driven now (one driver each). */
   private running = new Map<string, Promise<void>>();
 
@@ -230,6 +233,7 @@ export class MigrationService {
         remote: root ? await remoteUrl(root) : null,
         dirty: head?.dirty ?? 0,
         worktree: !!rec?.meta['ah.worktree'],
+        pushed: root && head?.head ? await onRemote(root, head.head) : null,
       },
       transcriptName: basename(r.file),
       files,
@@ -266,8 +270,8 @@ export class MigrationService {
   }
 
   /** As preflight, where what an earlier move of this session left here and nothing used is no conflict: it goes when the next one is received. Reads only. */
-  async preflightFor(m: Manifest, cwd: string | null, uid: string): Promise<Preflight> {
-    return this.preflight(m, cwd && expandHome(cwd), await this.leftovers(m.session.harnessId, uid));
+  async preflightFor(m: Manifest, cwd: string | null, uid: string, prepare = false): Promise<Preflight> {
+    return this.preflight(m, cwd && expandHome(cwd), await this.leftovers(m.session.harnessId, uid), { prepare });
   }
 
   /** Copies of moves here that never became the session's. Only its House moves it, one at a time, so any there is while it runs elsewhere. */
@@ -470,7 +474,37 @@ export class MigrationService {
   // ---------- destination side
 
   /** Can this host take it, and where would it go? No side effects. */
-  async preflight(input: unknown, cwd: string | null, leftovers: Row[] = []): Promise<Preflight> {
+  /** What would be made here for it, with no folder named (prepare.ts): its project is found as resolveDestination found it. */
+  private async proposal(m: Manifest, dest: { cwd: string | null; repoRoot: string | null }): Promise<Prepare | null> {
+    const repo = dest.cwd ? await toplevel(dest.cwd).catch(() => null) : null;
+    const branch = repo ? ((await headInfo(repo).catch(() => null))?.branch ?? null) : null;
+    return propose(m, { cwd: dest.cwd, repoRoot: repo, branch }, { roots: this.deps.roots().map(expandHome), home: this.deps.home() });
+  }
+
+  /** Makes what the plan proposed here, before the session stops where it is; `token` takes it back. */
+  async prepare(input: unknown): Promise<{ cwd: string; token: string }> {
+    const m = this.checked(input);
+    const dest = await resolveDestination(m, null, { home: this.deps.home(), roots: this.deps.roots(), rules: this.deps.rules(), remoteOf: (d) => remoteUrl(d) });
+    const offer = await this.proposal(m, dest);
+    if (!offer) throw new MigrateError(409, 'nothing_to_prepare', `nothing needs to be made on ${this.deps.host()} for it`);
+    const roots = await Promise.all(this.deps.roots().map((r) => real(expandHome(r))));
+    const made = await make(offer, async (p) => roots.some((r) => p === r || p.startsWith(r.replace(/\/?$/, '/')))).catch((err) => {
+      throw new MigrateError(502, 'prepare_failed', `${this.deps.host()} couldn't make it a folder: ${(err as Error).message}`);
+    });
+    const token = randomUUID();
+    this.made.set(token, made);
+    return { cwd: made.cwd, token };
+  }
+
+  /** Takes back what prepare made for a move that didn't happen. */
+  async unprepare(token: string): Promise<void> {
+    const made = this.made.get(token);
+    this.made.delete(token);
+    if (made) await unmake(made);
+  }
+
+  /** `prepare`: as it will be once what's proposed here is made (the move asked for it). */
+  async preflight(input: unknown, cwd: string | null, leftovers: Row[] = [], o: { prepare?: boolean } = {}): Promise<Preflight> {
     const m = this.checked(input);
     const reqs: Requirement[] = [];
     const preset = this.deps.presets().find((p) => p.id === m.session.harness);
@@ -478,8 +512,15 @@ export class MigrationService {
     else if (!preset) reqs.push({ code: 'missing_harness', blocking: true, message: `${this.deps.host()} has no ${m.session.harness} agent set up: add it there first (Settings → Agents)` });
     else if (!this.deps.available(preset.id)) reqs.push({ code: 'missing_harness', blocking: true, message: `${preset.name} isn't installed on ${this.deps.host()}: install it there first` });
     const dest = await resolveDestination(m, cwd, { home: this.deps.home(), roots: this.deps.roots(), rules: this.deps.rules(), remoteOf: (d) => remoteUrl(d) });
-    if (!dest.cwd) {
-      reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
+    // What it would make here (#780): only when no folder was named.
+    const offer = cwd ? null : await this.proposal(m, dest);
+    const preparing = !!offer && o.prepare === true;
+    if (offer && preparing) {
+      reqs.push({ code: 'will_prepare', blocking: false, message: described(offer, this.deps.host()) });
+      const has = offer.kind === 'worktree' ? !!m.project.head && (await hasCommit(offer.repo, m.project.head)) : m.project.pushed !== false;
+      if (offer.kind !== 'folder' && m.project.head && !has) reqs.push({ code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files` });
+    } else if (!dest.cwd) {
+      reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `no folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
     } else if (m.project.head || m.project.branch) {
       const root = await toplevel(dest.cwd).catch(() => null);
       if (!root) reqs.push({ code: 'not_a_repository', blocking: false, message: `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw` });
@@ -507,7 +548,7 @@ export class MigrationService {
       existing = same?.role === 'incoming' && (same.state === 'committed' || same.state === 'verified') ? 'identical' : 'conflict';
       if (existing === 'conflict') reqs.push({ code: 'conflict', blocking: true, message: `${this.deps.host()} already has this conversation (${found.file}); nothing is overwritten. Remove that copy first to move this one over it.` });
     }
-    return { ok: !reqs.some((r) => r.blocking), destCwd: dest.cwd, resolvedBy: dest.by, requirements: reqs, existing, host: this.deps.host() };
+    return { ok: !reqs.some((r) => r.blocking), destCwd: preparing ? offer!.cwd : dest.cwd, resolvedBy: preparing ? 'prepared' : dest.by, requirements: reqs, existing, host: this.deps.host(), prepare: offer && { kind: offer.kind, cwd: offer.cwd, message: described(offer, this.deps.host()) } };
   }
 
   private checked(input: unknown): Manifest {

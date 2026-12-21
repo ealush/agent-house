@@ -176,6 +176,11 @@ export async function hasCommit(dir: string, sha: string): Promise<boolean> {
   );
 }
 
+/** Whether a remote branch this checkout knows of, as last fetched, holds `sha`: whether a clone elsewhere can have it. */
+export async function onRemote(dir: string, sha: string): Promise<boolean> {
+  return (await git(dir, 'branch', '--remotes', '--contains', sha).catch(() => '')).trim() !== '';
+}
+
 export type HeadInfo = { branch: string | null; head: string; dirty: number };
 
 /** Where a checkout stands: current branch, HEAD commit, uncommitted file count. */
