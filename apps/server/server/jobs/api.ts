@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
 import { checkSessionControl, isAncestor, type SupervisionGraph } from '../supervision.ts';
+import { ANSWER_MAX } from './question.ts';
 import { type Action, type Scheduler } from './scheduler.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
@@ -132,9 +133,10 @@ export async function jobsApi(
   if ((m = route('POST', `/runs/${RUN}/decide`))) {
     if (actor) throw new HttpError(403, 'only the user can answer decision requests', 'self_control_denied');
     const body = await readJson(req);
-    if (typeof body.approve !== 'boolean') throw new HttpError(400, 'approve must be true or false', 'invalid_decision');
-    const out = await svc.decide(m[1], { approve: body.approve, note: body.note === undefined ? undefined : str(body.note, 'note', 2000) });
-    audit(req, 'job.decide', { run: m[1], approve: body.approve });
+    if (body.approve !== undefined && typeof body.approve !== 'boolean') throw new HttpError(400, 'approve must be true or false', 'invalid_decision');
+    const said = (k: 'choice' | 'text' | 'note', max: number) => (body[k] === undefined ? undefined : str(body[k], k, max));
+    const out = await svc.decide(m[1], { approve: body.approve, choice: said('choice', 200), text: said('text', ANSWER_MAX), note: said('note', 2000) });
+    audit(req, 'job.decide', { run: m[1], decision: out.outcome.decision });
     return send(res, 200, out);
   }
   if ((m = route('POST', `/runs/${RUN}/resolve`))) {

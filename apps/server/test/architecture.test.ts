@@ -144,6 +144,7 @@ const CORE = [
   'subagents/claude.ts',
   'subagents/codex.ts',
   'jobs/cron.ts',
+  'jobs/question.ts',
   'jobs/scheduler.ts',
   'migrate/manifest.ts',
   'notes/store.ts',

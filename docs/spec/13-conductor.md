@@ -340,6 +340,15 @@ one, and records which (`sessionUid`).
   Either way the target's agent and GUI see whom it's from ([gui.md](../gui.md)).
 - `decide { title, body?, then? }`: waits for your answer; *Go ahead* runs `then` (a
   launch or send) as part of the same run, *Stop here* ends it.
+  - With `options` (2 to 4 one-line labels of at most 60 characters) or `freeText: true` it's
+    a **question** (`jobs` v3): it's answered by choosing one or in your own words, never by a
+    bare *Go ahead*, and `then` may quote the answer as `{{answer}}` (with your note, if you
+    left one). An app from before v3 shows it with *Go ahead*, which is refused saying what it
+    needs; its *Stop here* works.
+  - `expiresSeconds` (a minute to 30 days): unanswered that long after it was put to you, it
+    ends without its follow-up (`decision: 'expired'`). Without it a decision waits for as
+    long as it takes. `policy.timeoutSeconds` is the follow-up's, and starts at your answer.
+  - The first answer is the answer: a second is 409 `not_waiting`.
 - Texts may name `{{trigger.reply}}`, `{{trigger.session}}` (the run that triggered this
   one) and `{{job:<id>.reply}}`, `{{job:<id>.session}}` (that job's last successful run).
   They are filled in as data, never read as instructions to the scheduler.
@@ -391,7 +400,7 @@ job:  scheduled ⇄ paused        (pause/resume; a schedule resumes at its next 
 run:  eligible → running → succeeded | failed | uncertain | cancelled
       eligible → cancelled       (job cancelled)
       skipped                    (an `after` trigger whose outcome didn't match)
-      running  → waiting         (decide) → running (Go ahead with a follow-up) | succeeded | cancelled
+      running  → waiting         (decide) → running (answered, with a follow-up) | succeeded | cancelled (stopped, expired)
       failed   → (a new run, attempt + 1, after backoff with ±20% jitter) while retries remain
 ```
 
@@ -430,14 +439,14 @@ A session that ends first fails the run (retryable); so does the timeout.
 | `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it) |
 | `POST /api/jobs/:id/pause` · `resume` · `cancel` · `run` | | `Job` (`run`: the new `Run`) |
 | `GET /api/jobs/runs/:run` | | `Run` |
-| `POST /api/jobs/runs/:run/decide` | `{ approve: boolean, note? }` | `Run` |
+| `POST /api/jobs/runs/:run/decide` | one of `{ approve: boolean }`, `{ choice }`, `{ text }`; `note?` | `Run`; 400 `choice_required` / `unknown_choice` / `invalid_decision`, 409 `not_waiting` |
 | `POST /api/jobs/runs/:run/resolve` | `{ resend: boolean }` | `Run` (only an `uncertain` one) |
 
 ```ts
 Job = { id, name, state, action, trigger, policy, nextRunAt, runCount, createdAt, updatedAt, lastRun: Run | null }
-Run = { id, jobId, seq, state, triggeredBy, scheduledFor, attempt, sessionUid, delivery, outcome: { reply?, body?, decision?, note?, skippedBecause? }, error, startedAt, endedAt, createdAt }
+Run = { id, jobId, seq, state, triggeredBy, scheduledFor, attempt, sessionUid, delivery, outcome: { reply?, body?, decision?: 'approved' | 'declined' | 'answered' | 'expired', choice?, answer?, note?, skippedBecause? }, error, startedAt, endedAt, createdAt }
 JobsState = { next: [{ id, name, at }], running: [{ id, name, runId, sessionUid }],
-              waiting: [{ id, name, runId, title, body }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
+              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt? }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
 ```
 
 Decisions and failures notify your devices (Web Push and APNs, as "needs you").
@@ -449,7 +458,7 @@ Decisions and failures notify your devices (Web Push and APNs, as "needs you").
   Cancel, *New job* (an agent with a prompt, now, at a time, every day, or after a job).
   Decisions also show in the Inbox's **Needs you** with *Go ahead* / *Stop here*.
 - **CLI:** `ah jobs`, `ah job add … [--at|--in|--daily|--cron|--after|--when-idle|--when-ended]`,
-  `ah job show|pause|resume|cancel|run <id>`, `ah job decide <run> yes|no`,
+  `ah job show|pause|resume|cancel|run <id>`, `ah job decide <run> yes|no|--choice …|--text …`,
   `ah job resolve <run> resend|leave`.
 
 ## CND-5 Recovery from limits, provider errors and crashes (`recovery` v1)

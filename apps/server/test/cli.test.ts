@@ -218,6 +218,17 @@ test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, int
   const decided = await ahCli('job', 'decide', decJson.runId, 'yes', '--note', 'ship it', '--json');
   assert.equal(decided.code, 0, decided.err);
   assert.equal(JSON.parse(decided.out).outcome.decision, 'approved');
+  // One with options, waited for, and answered with one of them.
+  const waited = ahCli('decide', '--title', 'Which database?', '--option', 'Postgres', '--option', 'SQLite', '--expires', '2h', '--wait', '--timeout', '30');
+  const open = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().jobs.waiting.find((w: { title: string }) => w.title === 'Which database?'), 8000, 'the question waiting');
+  assert.deepEqual(open.options, ['Postgres', 'SQLite']);
+  assert.match((await ahCli('jobs')).out, new RegExp(`ah job decide ${open.runId} --choice "SQLite"`));
+  const bare = await ahCli('job', 'decide', open.runId, 'yes');
+  assert.notEqual(bare.code, 0);
+  assert.match(bare.err, /choose one of: Postgres, SQLite/);
+  assert.equal((await ahCli('job', 'decide', open.runId, '--choice', 'SQLite')).code, 0);
+  const got = await waited;
+  assert.deepEqual([got.code, got.out.trim()], [0, 'SQLite']);
 
   // Stale prompt guard rejects a mismatched askId, then accepts the matching one.
   const stale = await ahCli('answer', worker.uid, 'yes', '--prompt', 'wrong-ask-id');

@@ -23,8 +23,8 @@ export const FEATURES: Record<string, number> = {
   portable: 1,
   /** /api/migrations: move a stopped session to another trusted host, with progress, retry and rollback (server/migrate). */
   migration: 1,
-  /** /api/jobs: scheduled, recurring, dependent and event-triggered agent work with decisions (server/jobs). 2: `every` interval heartbeats, `session` `waiting`/`repeat`/`*` triggers, `skipIfBusy`/`ifLive` policies, non-transcript harness settlement. */
-  jobs: 2,
+  /** /api/jobs: scheduled, recurring, dependent and event-triggered agent work with decisions (server/jobs). 2: `every` interval heartbeats, `session` `waiting`/`repeat`/`*` triggers, `skipIfBusy`/`ifLive` policies, non-transcript harness settlement. 3: a decision with `options`, `freeText` and `expiresSeconds`, answered by `{ choice }` or `{ text }`, quoted as `{{answer}}`. */
+  jobs: 3,
   /** Recovery from rate limits, provider errors and crashes: windows' `recovery`, /api/sessions/:uid/recovery (server/recovery). */
   recovery: 1,
   /** POST /api/review/sessions/:uid/pulls: open a pull request for a branch the session committed on, and the review of it. */
