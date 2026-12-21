@@ -505,6 +505,8 @@ House GET /api/hosts.hosts[].agents[].available: boolean
 House GET /api/hosts.hosts[].agents[].id: string
 House GET /api/hosts.hosts[].agents[].name: string
 House GET /api/hosts.hosts[].agents[]: object
+House GET /api/hosts.hosts[].attention: array
+House GET /api/hosts.hosts[].connection: number
 House GET /api/hosts.hosts[].createdAt: number
 House GET /api/hosts.hosts[].draining: boolean
 House GET /api/hosts.hosts[].features.{*}: number
@@ -536,6 +538,9 @@ House GET /api/hosts.hosts[].roots: array
 House GET /api/hosts.hosts[].roots[]: string
 House GET /api/hosts.hosts[].version: null|string
 House GET /api/hosts.hosts[]: object
+House GET /api/hosts.summary.attention: number
+House GET /api/hosts.summary.text: string
+House GET /api/hosts.summary: object
 House GET /api/hosts/last.folders.{*}: string
 House GET /api/hosts/last.folders: object
 House GET /api/hosts/last.last: string
@@ -552,6 +557,7 @@ House GET /api/state.defaultSession: string
 House GET /api/state.executionHosts: array
 House GET /api/state.executionHosts[].agents: array
 House GET /api/state.executionHosts[].agents[]: string
+House GET /api/state.executionHosts[].connection: number
 House GET /api/state.executionHosts[].draining: boolean
 House GET /api/state.executionHosts[].id: string
 House GET /api/state.executionHosts[].kind: string

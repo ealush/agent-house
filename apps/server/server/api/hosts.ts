@@ -3,7 +3,10 @@
 // joins with its code at /api/auth/host/join (api/auth.ts), the one public step.
 import type { Auth } from '../auth.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
+import type { Commits } from '../hosts/commits.ts';
+import { driftOf, summaryOf } from '../hosts/drift.ts';
 import type { HostLinks } from '../hosts/hub.ts';
+import type { HostPreset } from '../hosts/offers.ts';
 import type { Places } from '../hosts/places.ts';
 import type { HostStore } from '../hosts/store.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
@@ -19,19 +22,36 @@ export type HostsRouteDeps = {
   places: Places;
   /** Whether this ah is itself a host of another House. */
   joinedElsewhere: boolean;
+  /** Which commit of ah comes first. */
+  commits: Commits;
+  /** What this ah runs and can start, as a joined host says it of itself. */
+  ours: () => Promise<{ commit: string | null; features: Record<string, number>; presets: HostPreset[] }>;
 };
 
 function yours(req: IncomingMessage) {
   if (actorUid(req)) throw new HttpError(403, 'only you may manage hosts, not a session', 'upward_control_denied');
 }
 
-export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, places, joinedElsewhere }: HostsRouteDeps): Route[] {
+export function hostsRoutes({ audit, auth, hosts, hostLinks, elsewhere, places, joinedElsewhere, commits, ours }: HostsRouteDeps): Route[] {
   const full = (id: string) => {
     const h = hosts.get(id)!;
     return { ...hostLinks.view(h), createdAt: h.createdAt, version: h.info?.version ?? null, features: h.info?.features ?? {}, agents: h.info?.agents ?? [], roots: h.info?.roots ?? [] };
   };
   return [
-    route('GET', /^\/api\/hosts$/, ({ res }) => send(res, 200, { hosts: hosts.list().map((h) => full(h.id)) })),
+    route('GET', /^\/api\/hosts$/, async ({ res }) => {
+      const all = hosts.list();
+      const here = all.some((h) => h.kind === 'runner') ? await ours() : null;
+      const version = here?.commit?.slice(0, 8) ?? null;
+      const rows = await Promise.all(all.map(async (h) => {
+        const row = full(h.id);
+        if (!here || h.kind !== 'runner') return row;
+        const commit = h.info?.commit ?? h.info?.version;
+        const attention = h.info ? driftOf({ ...h.info, name: h.name }, { ...here, version }, await commits.order(commit, here.commit)) : [];
+        return { ...row, attention };
+      }));
+      const joined = rows.flatMap((r) => ('attention' in r ? [{ name: r.name, online: r.online, problem: r.problem, unknown: !hosts.get(r.id)?.info, attention: r.attention }] : []));
+      return send(res, 200, { hosts: rows, summary: summaryOf(joined) });
+    }),
     // Where you last started a session on this project, and its folder on each host.
     route('GET', /^\/api\/hosts\/last$/, async ({ res, url }) => send(res, 200, await places.of((url.searchParams.get('cwd') ?? '').slice(0, 1024), hosts.list().find((h) => h.kind === 'local')!.id, (id) => !!hosts.get(id) && !hosts.get(id)!.revokedAt))),
     // A joined host's folders, for the new-session form; this one's own are at /api/dir and the rest.

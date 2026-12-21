@@ -95,6 +95,7 @@ import { decidedBy, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
 import { FRAME_MAX } from './hosts/protocol.ts';
+import { Commits } from './hosts/commits.ts';
 import { asksNothing, lacking, offersOf, type HostPreset } from './hosts/offers.ts';
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
@@ -1141,6 +1142,8 @@ const { auth: authTable, routes } = apiRoutes({
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,
+  commits: new Commits(ROOT),
+  ours: async () => ({ commit: (await thisUpdate.running())?.commit ?? null, features: features(), presets: hostOffers(await core.current()) }),
 });
 
 /** Said to be a session, and not readable as one: never taken for you instead. */

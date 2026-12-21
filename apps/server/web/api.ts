@@ -57,6 +57,8 @@ export type ExecutionHost = {
   roots?: string[];
   /** Those agents as they are there: its models, efforts, modes and CLI versions (`hostPresets` 1). None from one too old to say. */
   presets?: HostPreset[];
+  /** Goes up each time a joined host connects: what GET /api/hosts says of it may be new (`hostPresets` 3). */
+  connection?: number;
 };
 
 /** An agent as a joined host has it, without how it's run there. */
@@ -68,6 +70,8 @@ export type HouseHost = Omit<ExecutionHost, 'agents'> & {
   version: string | null;
   features: Record<string, number>;
   agents: Array<{ id: string; name: string; available: boolean }>;
+  /** What keeps a joined host out of step with this ah, in words (`hostPresets` 3); absent from an older ah, and for this one. */
+  attention?: Array<{ kind: string; text: string }>;
 };
 
 export type AttachedTerminal = { id: string; cwd: string; command: string; busy: boolean };
@@ -957,7 +961,7 @@ export function hostApi(base: string, machine = '') {
     /** Settings → System: delete dist, rebuild the UI from this checkout, then bounce the daemon. */
     rebuild: () => r<{ ok: true }>('POST', '/api/system/rebuild', {}),
     /** Settings → Hosts: the machines of this House, this ah's own among them. */
-    houseHosts: () => r<{ hosts: HouseHost[] }>('GET', '/api/hosts'),
+    houseHosts: () => r<{ hosts: HouseHost[]; summary?: { attention: number; text: string } | null }>('GET', '/api/hosts'),
     /** A one-time code another machine joins with. A secret: shown, never kept. */
     pairHost: () => r<{ code: string; ttlMinutes: number }>('POST', '/api/hosts/pair', {}),
     changeHost: (id: string, patch: { name?: string; draining?: boolean }) => r<HouseHost>('PATCH', `/api/hosts/${enc(id)}`, patch),
@@ -984,7 +988,8 @@ export function hostApi(base: string, machine = '') {
     omarchyTheme: () => r<OmarchyTheme | null>('GET', '/api/omarchy/theme'),
     desktop: () => r<DesktopStatus>('GET', '/api/system/desktop'),
     harnesses: () => r<Harnesses>('GET', on('/api/harnesses')),
-    checkHarnesses: () => r<Harnesses>('POST', '/api/harnesses/check', {}),
+    /** Asks each agent's CLI its version again, here or on a joined host (`hostPresets` 2). */
+    checkHarnesses: (hostId?: string) => r<Harnesses>('POST', `/api/harnesses/check${hostId ? `?host=${enc(hostId)}` : ''}`, {}),
     setHarnessHidden: (id: string, hidden: boolean) => r<Harnesses>('POST', `/api/harnesses/${enc(id)}`, { hidden }),
     addHarness: (agent: { name: string; command: string; resume?: string }) => r<Harnesses>('POST', '/api/harnesses/custom', agent),
     removeHarness: (id: string) => r<Harnesses>('DELETE', `/api/harnesses/custom/${enc(id)}`),

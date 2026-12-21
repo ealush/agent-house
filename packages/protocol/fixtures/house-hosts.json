@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "228e0d73-206d-4b7f-8d3a-4820303f61d4",
+      "id": "f9ca6b87-341e-4a85-b1a5-8b8c94c8c258",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1797941076,
+      "createdAt": 1797941100,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "01ed0a7a-b4db-47f2-b38a-746a06d6ef55",
+      "id": "2b2b892d-3c91-4eb5-9c4f-f890aec4742b",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -44,6 +44,7 @@
       "roots": [
         "/home/me/far-host/files"
       ],
+      "connection": 1,
       "presets": [
         {
           "id": "shell",
@@ -84,8 +85,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1797941076,
-      "version": "30eee57db",
+      "createdAt": 1797941100,
+      "version": "a1c9149ef",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -110,7 +111,7 @@
         "interruptions": 2,
         "resumeInPlace": 1,
         "multiHostExecution": 9,
-        "hostPresets": 2,
+        "hostPresets": 3,
         "relaunchInterrupt": 1,
         "voice": 3,
         "notes": 2,
@@ -137,7 +138,12 @@
         "movePrepare": 1,
         "messageFrom": 1,
         "replyUserAt": 1
-      }
+      },
+      "attention": []
     }
-  ]
+  ],
+  "summary": {
+    "attention": 0,
+    "text": "All in step."
+  }
 }

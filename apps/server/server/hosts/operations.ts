@@ -137,7 +137,7 @@ function agentsAway(body: unknown): unknown {
   return { ...(body as object), agents: agents.map((a: { id: string; command: string }) => ({ ...a, command: programName(a.command, a.id) })) };
 }
 
-const HOST_ROUTES: readonly HostRoute[] = [
+export const HOST_ROUTES: readonly HostRoute[] = [
   { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null, needs: there(6, 'its files') },
   { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out', needs: there(6, 'its files') },
   { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir', needs: there(6, 'its files') },
