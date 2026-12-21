@@ -54,11 +54,18 @@ jobs:
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
 
+  # Three shards in parallel, each file in exactly one (node's --test-shard, by its place in the
+  # list): the whole suite came to 19 of one job's 20 minutes. ci-ok fails if any shard does.
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: server (${{ matrix.shard }}/3)
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -78,8 +85,10 @@ jobs:
       - run: pnpm build
       - run: pnpm prisma:check
       # Unit, API, lifecycle, security, and the contract's server side (routes, wire shapes
-      # against a disposable host, fixtures, versions).
+      # against a disposable host, fixtures, versions): this shard's third of them.
       - run: pnpm test
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/3
 
   # The real page in Playwright's matching browser, against a throwaway ah. Three shards in
   # parallel, each file in exactly one, balanced by what each file took here

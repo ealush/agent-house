@@ -14,7 +14,7 @@
     "serve": "node server/main.ts",
     "setup:tailscale": "node bin/ah.js setup tailscale",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./test/scratch.ts --test server/*.test.ts server/feed/*.test.ts test/*.test.ts test/security/*.test.ts",
+    "test": "node --import ./test/scratch.ts --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} server/*.test.ts server/feed/*.test.ts test/*.test.ts test/security/*.test.ts",
     "test:security": "node --import ./test/scratch.ts --test test/security/*.test.ts",
     "test:ui": "node --import ./test/scratch.ts --test --test-concurrency=1 test/ui/*.test.ts",
     "prisma:check": "node scripts/prisma-check.mjs",

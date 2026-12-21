@@ -76,9 +76,9 @@ test('suites that pass leave nothing in TMPDIR', { timeout: 60_000 }, async () =
 
 test('a suite that fails with its host running leaves nothing: no folder, daemon or tmux server', { timeout: 60_000 }, async () => {
   const mark = join(mkdtempSync(join(tmpdir(), 'mark-')), 'mark.json');
-  // Ended once its tests are: a host it forgot keeps the file running otherwise, until
-  // Ctrl-C (below) or the job's timeout.
-  const r = await run(['--test-force-exit', LEAKY], { LEAKY: 'fail', LEAKY_MARK: mark });
+  // As `pnpm test` runs it: the host it forgot doesn't keep the file running once its tests
+  // are done (the helpers' after hook), so it ends by itself, not at Ctrl-C or the job's timeout.
+  const r = await run([LEAKY], { LEAKY: 'fail', LEAKY_MARK: mark });
   assert.notEqual(r.code, 0, 'the suite failed');
   const { dir, daemon, tmux } = JSON.parse(readFileSync(mark, 'utf8'));
   assert.deepEqual(r.left, [], 'left in TMPDIR');
