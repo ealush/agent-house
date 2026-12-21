@@ -31,6 +31,33 @@ struct SessionHostDTO: Codable, Equatable, Sendable {
     var lastSeenAt: Double? = nil
 }
 
+/// A machine as Settings → Hosts lists it: the hub, or one that joined, with what it last said
+/// of itself (`version`, `agents`, `roots`; the hub says none of those here).
+struct HouseHostDTO: Codable, Equatable, Sendable, Identifiable {
+    struct Agent: Codable, Equatable, Hashable, Sendable {
+        let id: String
+        let name: String
+        let available: Bool
+    }
+    let id: String
+    let name: String
+    let kind: String
+    var os: String? = nil
+    let online: Bool
+    var lastSeenAt: Double? = nil
+    var draining: Bool? = nil
+    var problem: String? = nil
+    var version: String? = nil
+    var agents: [Agent]? = nil
+    var roots: [String]? = nil
+}
+
+/// A one-time code a machine joins with. A secret: shown while it's needed, never kept.
+struct HostPairingDTO: Codable, Equatable, Sendable {
+    let code: String
+    let ttlMinutes: Int
+}
+
 /// Where you last started a session on a project, and its folder on each machine (by id).
 struct ProjectMachinesDTO: Codable, Equatable, Sendable {
     var last: String? = nil
@@ -106,6 +133,38 @@ extension APIClient {
     func move(_ uid: String, to machine: String, cwd: String? = nil, acceptWarnings: Bool) async throws -> MovedSessionDTO {
         try await call("POST", "/api/sessions/\(Self.enc(uid))/move", json: MoveBody(hostId: machine, cwd: cwd, acceptWarnings: acceptWarnings), timeout: 240)
     }
+}
+
+extension APIClient {
+    // MARK: Settings → Hosts (`multiHostExecution` 2)
+
+    private struct Hosts: Decodable { let hosts: [HouseHostDTO] }
+    private struct HostChange: Encodable {
+        var name: String? = nil
+        var draining: Bool? = nil
+    }
+    private struct HostAnswer: Decodable { let ms: Double }
+
+    func machines() async throws -> [HouseHostDTO] { try await call("GET", "/api/hosts", as: Hosts.self).hosts }
+
+    func pairMachine() async throws -> HostPairingDTO { try await call("POST", "/api/hosts/pair") }
+
+    func renameMachine(_ id: String, _ name: String) async throws -> HouseHostDTO {
+        try await call("PATCH", "/api/hosts/\(Self.enc(id))", json: HostChange(name: name))
+    }
+
+    /// Draining: no new sessions start there; the ones it has go on.
+    func drainMachine(_ id: String, _ draining: Bool) async throws -> HouseHostDTO {
+        try await call("PATCH", "/api/hosts/\(Self.enc(id))", json: HostChange(draining: draining))
+    }
+
+    /// How long it took to answer, in milliseconds.
+    func testMachine(_ id: String) async throws -> Double {
+        try await call("POST", "/api/hosts/\(Self.enc(id))/test", as: HostAnswer.self).ms
+    }
+
+    /// Lets it go: its sessions keep running there, and the hub no longer sees them.
+    func removeMachine(_ id: String) async throws { try await perform("DELETE", "/api/hosts/\(Self.enc(id))") }
 }
 
 private struct MoveBody: Encodable {

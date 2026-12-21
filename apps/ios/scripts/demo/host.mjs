@@ -13,6 +13,10 @@
 // DEMO_CONDUCTOR=1 adds jobs (schedules, a chain, a paused one, a decision in the Inbox) and
 // ninety days of usage with Codex's rate-limit windows.
 //
+// DEMO_MACHINE=1 joins a second machine, "studio": another real ah with its own home, database and
+// tmux server, for what the app shows of a House of two (New session's machine, a session there,
+// moving one, Settings → Hosts). Joined anew each start.
+//
 // Stack review has three stacked pull requests in orbit-api, behind a stand-in `gh`
 // (scripts/demo/gh.mjs) and a bare repository as their GitHub, and a scripted model
 // (scripts/demo/model.mjs) answers briefings, the reviewer thread and side chat.
@@ -23,7 +27,7 @@
 // stdin closes or SIGTERM. `node scripts/demo/code.mjs <dir>` prints a setup code.
 import { serverRoot } from '../server-root.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -448,6 +452,28 @@ async function seedUsage() {
   db.close();
 }
 
+// The second machine: joined through the hub's own pairing, as a person would.
+let studio;
+if (process.env.DEMO_MACHINE === '1') {
+  const { joinCli, pairCode, hostNamed } = await import(pathToFileURL(join(source, 'test/hosts-bed.ts')).href);
+  const its = join(dir, 'studio');
+  for (const h of (await call('GET', '/api/hosts')).hosts) if (h.kind === 'runner') await call('DELETE', `/api/hosts/${h.id}`);
+  rmSync(its, { recursive: true, force: true });
+  const site = join(its, 'files', 'orbit-site');
+  put(site, 'README.md', '# orbit-site\n\nThe marketing site, built on this machine.\n');
+  git(site, 'init', '-q', '-b', 'main');
+  git(site, 'add', '-A');
+  git(site, 'commit', '-q', '-m', 'Orbit site');
+  const joined = await joinCli(its, [`http://127.0.0.1:${ah.port}`, await pairCode(ah), '--name', 'studio', '--root', join(its, 'files')]);
+  if (!joined.ok) throw new Error(`studio didn't join: ${joined.out}`);
+  for (const profile of ['.zprofile', '.zshrc', '.bash_profile', '.bashrc']) writeFileSync(join(its, 'home', profile), readFileSync(join(dir, 'home', profile)));
+  studio = await startAh({ idleAfter: 2, auth: { mode: 'off' } }, its, { tmux: false });
+  let there;
+  for (let i = 0; i < 40 && !there?.online; i++) (await wait(250), (there = await hostNamed(ah, 'studio')));
+  if (!there?.online) throw new Error("studio didn't connect");
+  await call('POST', '/api/windows', { preset: 'claude', cwd: site, label: 'Landing page', placement: { hostId: there.id } });
+}
+
 const info = JSON.stringify({ port: ah.port, localToken: ah.localToken(), dir });
 writeFileSync(join(dir, 'demo.json'), info + '\n');
 // startAh's bootstrap tmux session isn't part of the demo: end it, and forget its record.
@@ -476,6 +502,8 @@ const stop = async () => {
   done = true;
   // Keep the state dir with --dir (so a restart keeps the app's enrollment); drop a temp one.
   model.close();
+  // Its tmux server ends with it: it's joined anew next time.
+  if (studio) await cleanup(studio).catch(() => {});
   if (dirArg > 0) await ah.stop();
   else await cleanup(ah).catch(() => {});
   process.exit(0);

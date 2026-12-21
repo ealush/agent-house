@@ -186,7 +186,7 @@ struct SetupView: View {
     /// A host somewhere else, on the Mac: its address, a setup code and this Mac's name.
     @ViewBuilder
     private var macRemoteGroups: some View {
-        MacFormGroup("Host", footer: Text("Run \(Text.code("tailscale serve status")) on the host to see its address. For a setup code, use Settings → Hosts and Security → Issue a Setup Code on a device that’s signed in, or run \(Text.code("ah auth code")) on the host.")) {
+        MacFormGroup("Host", footer: Text("Run \(Text.code("tailscale serve status")) on the host to see its address. For a setup code, use Settings → Security → Issue a Setup Code on a device that’s signed in, or run \(Text.code("ah auth code")) on the host.")) {
             MacFieldRow("Address") {
                 TextField("https://your-host.your-tailnet.ts.net", text: $address)
                     .textContentType(.URL)
@@ -286,7 +286,7 @@ struct SetupView: View {
         } header: {
             Text("Setup code")
         } footer: {
-            Text("On a device that’s already signed in: Settings → Hosts and Security → Issue a Setup Code. On the host itself: `ah auth code`.")
+            Text("On a device that’s already signed in: Settings → Security → Issue a Setup Code. On the host itself: `ah auth code`.")
         }
         Section("This device’s name") {
             TextField("Name", text: $label)

@@ -2149,7 +2149,7 @@ final class SceneModel {
         case .settings:
             return [
                 PaletteNode(key: "reconnect", label: "Reconnect", icon: "arrow.clockwise", detail: "Reconnect to your hosts now", action: .command("reload-page")),
-                PaletteNode(key: "pages", label: "Open settings", icon: "gearshape", children: SettingsSection.allCases.map { section in
+                PaletteNode(key: "pages", label: "Open settings", icon: "gearshape", children: SettingsSection.allCases.filter { $0.offered(on: hub) }.map { section in
                     PaletteNode(key: "settings:\(section.rawValue)", label: section.title, detail: section.summary, action: .settings(section.rawValue))
                 }),
             ]
@@ -2421,7 +2421,7 @@ final class SceneModel {
 /// The settings sections: the web's nine (`apps/server/web/settingsMenu.ts`) and Voice, the app's
 /// own for now (`docs/spec/14-voice.md`).
 enum SettingsSection: String, CaseIterable, Sendable {
-    case security, appearance, shortcuts, notifications, agents, subscriptions, voice, environment, spaces, search, system
+    case security, appearance, shortcuts, notifications, hosts, agents, subscriptions, voice, environment, spaces, search, system
 
     var title: String {
         switch self {
@@ -2429,6 +2429,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .appearance: return "Appearance"
         case .shortcuts: return "Shortcuts"
         case .notifications: return "Notifications"
+        case .hosts: return "Hosts"
         case .agents: return "Agents"
         case .subscriptions: return "Subscriptions"
         case .voice: return "Voice"
@@ -2441,10 +2442,11 @@ enum SettingsSection: String, CaseIterable, Sendable {
 
     var summary: String {
         switch self {
-        case .security: return "Devices, setup codes, sign-in activity"
+        case .security: return "Sign-ins on this device, setup codes, activity"
         case .appearance: return "System, dark, light or Omarchy"
         case .shortcuts: return "Every keyboard command and its binding"
         case .notifications: return "Needs you and finished, on this device"
+        case .hosts: return "The machines your sessions run on"
         case .agents: return "The agents New session offers"
         case .subscriptions: return "Model providers for side chat and review"
         case .voice: return "Dictation, and messages read aloud"
@@ -2461,6 +2463,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .appearance: return "circle.lefthalf.filled"
         case .shortcuts: return "keyboard"
         case .notifications: return "bell.badge"
+        case .hosts: return "desktopcomputer.and.macbook"
         case .agents: return "person.2.badge.gearshape"
         case .subscriptions: return "key"
         case .voice: return "mic"
@@ -2470,6 +2473,10 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .system: return "gearshape.2"
         }
     }
+
+    /// Hosts only where the account's host runs sessions on other machines.
+    @MainActor
+    func offered(on hub: HubStore?) -> Bool { self != .hosts || Machines.managed(hub?.state(host: nil)) }
 }
 
 extension SceneSnapshot.Panel {

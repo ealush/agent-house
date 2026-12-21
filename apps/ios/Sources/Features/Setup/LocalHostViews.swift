@@ -93,7 +93,7 @@ struct LocalHostSetup<Top: View>: View {
     // MARK: The server
 
     private var serverGroup: some View {
-        MacFormGroup("Local Server", footer: Text("Agent House listens only on 127.0.0.1:\(port). To reach this Mac from an iPhone or iPad, turn on Tailscale Serve later in Settings → Hosts and Security.")) {
+        MacFormGroup("Local Server", footer: Text("Agent House listens only on 127.0.0.1:\(port). To reach this Mac from an iPhone or iPad, turn on Tailscale Serve later in Settings → Security.")) {
             HStack(alignment: .center, spacing: MacSpace.m) {
                 MacSymbolTile(symbol: "desktopcomputer", tint: manager.state == .running ? theme.done : theme.accent)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
@@ -307,7 +307,7 @@ struct LocalHostSetup<Top: View>: View {
     }
 }
 
-/// Mac-only Settings → Hosts and Security section for managing the local `ah` LaunchAgent,
+/// Mac-only Settings → Security section for managing the local `ah` LaunchAgent,
 /// connecting to it, viewing logs, and enabling Tailscale Serve for iPhone/iPad access.
 struct LocalHostSettingsSection: View {
     let scene: SceneModel

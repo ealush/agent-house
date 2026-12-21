@@ -14,11 +14,11 @@ struct SettingsView: View {
         NavigationSplitView {
             List(selection: $section) {
                 Section("This device") {
-                    NavigationLink(value: SettingsSection.security) { SettingsRowLabel(section: .security, title: "Hosts and Security") }
+                    NavigationLink(value: SettingsSection.security) { SettingsRowLabel(section: .security, title: SettingsSection.security.title) }
                 }
                 .ahRow(sizeClass == .compact)
                 Section("Agent House") {
-                    ForEach(SettingsSection.allCases.filter { $0 != .security }, id: \.self) { s in
+                    ForEach(SettingsSection.allCases.filter { $0 != .security && $0.offered(on: scene.hub) }, id: \.self) { s in
                         NavigationLink(value: s) { SettingsRowLabel(section: s, title: s.title) }
                             .contextMenu { LinkButtons(place: Place(.settings(s.rawValue)), scene: scene) }
                     }
@@ -127,6 +127,7 @@ private extension SettingsSection {
         case .appearance: return .indigo
         case .shortcuts: return .gray
         case .notifications: return .red
+        case .hosts: return .brown
         case .agents: return .orange
         case .subscriptions: return .green
         case .voice: return .pink
@@ -150,6 +151,7 @@ private struct SettingsDetail: View {
             case .appearance: AppearanceSection(app: scene.app)
             case .shortcuts: ShortcutsSection(app: scene.app)
             case .notifications: NotificationsSection(app: scene.app, account: account)
+            case .hosts: HostsSection(scene: scene, account: account)
             case .agents: AgentsSection(model: AgentsSettings(api: account.api))
             case .subscriptions: SubscriptionsSection(model: SubscriptionsSettings(api: account.api))
             case .voice: VoiceSection(model: VoiceSettingsModel(api: account.api), scene: scene)
@@ -174,7 +176,7 @@ private struct SettingsDetail: View {
             ), scene: scene)
             }
         }
-        .navigationTitle(section == .security ? "Hosts and Security" : section.title)
+        .navigationTitle(section.title)
         #if targetEnvironment(macCatalyst)
         // A Mac window's title is its bar's, 13 pt: not a phone's large title over the form.
         .navigationBarTitleDisplayMode(.inline)

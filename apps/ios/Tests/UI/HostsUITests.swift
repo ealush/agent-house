@@ -1,0 +1,102 @@
+import UIKit
+import XCTest
+
+/// A House of two machines on a phone. Against a demo host with a second machine, "studio"
+/// (`DEMO_MACHINE=1 node scripts/demo/host.mjs`):
+///
+///     TEST_RUNNER_AH_DEMO_ORIGIN=http://127.0.0.1:47681 TEST_RUNNER_AH_DEMO_CODE=<setup code> \
+///     TEST_RUNNER_AH_DEMO_MACHINE=studio xcodebuild test … \
+///     -only-testing:AgentHubNativeUITests/HostsUITests
+///
+/// TEST_RUNNER_AH_TOUR_OUT=<folder on the Mac> also keeps the screenshots there.
+@MainActor
+final class HostsUITests: XCTestCase {
+    private let environment = ProcessInfo.processInfo.environment
+
+    /// Settings → Hosts: both machines, what one says of itself, pausing it and back, and the
+    /// command that adds another, gone once its sheet closes.
+    func testSettingsListsTheMachinesAndAddsOne() throws {
+        let (app, name) = try openDemo()
+        openHosts(app)
+        let machine = app.buttons["machine:\(name)"].firstMatch
+        XCTAssertTrue(machine.waitForExistence(timeout: 10), "\(name) listed")
+        XCTAssertTrue(machine.label.contains("Online"), "and how it is: \(machine.label)")
+        keep(app, "hosts")
+
+        machine.tap()
+        let test = app.buttons["machine-test"].firstMatch
+        XCTAssertTrue(test.waitForExistence(timeout: 5), "\(name)’s page")
+        test.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answered in '")).firstMatch.waitForExistence(timeout: 8), "it answered")
+        let drain = app.buttons["machine-drain"].firstMatch
+        XCTAssertEqual(drain.label, "Pause New Sessions")
+        drain.tap()
+        XCTAssertTrue(app.buttons["Take Sessions Again"].waitForExistence(timeout: 8), "paused")
+        keep(app, "hosts-machine")
+        app.buttons["Take Sessions Again"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Pause New Sessions"].waitForExistence(timeout: 8), "and back")
+        // Removing asks first; this one stays.
+        app.buttons["machine-remove"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'no longer sees them'")).firstMatch.waitForExistence(timeout: 5), "what removing does, before it does")
+        keep(app, "hosts-remove")
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let add = app.buttons["add-machine"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "Add a Machine")
+        add.tap()
+        // A demo host on loopback has no address another machine reaches, and says so.
+        let command = app.staticTexts["join-command"].firstMatch
+        let unreachable = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Another machine can’t reach this host'")).firstMatch
+        XCTAssertTrue(command.waitForExistence(timeout: 8) || unreachable.exists, "the command, or why there’s none")
+        if command.exists { XCTAssertTrue(command.label.hasPrefix("ah join https://"), command.label) }
+        keep(app, "hosts-add")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the code gone with its sheet")
+    }
+
+    private func openHosts(_ app: XCUIApplication) {
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), "Settings, in the Inbox’s bar")
+        settings.tap()
+        let hosts = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hosts'")).firstMatch
+        XCTAssertTrue(hosts.waitForExistence(timeout: 5), "Hosts, in Settings")
+        hosts.tap()
+    }
+
+    /// The app on the demo host, paired, and its second machine's name.
+    private func openDemo() throws -> (XCUIApplication, String) {
+        guard let name = environment["AH_DEMO_MACHINE"], !name.isEmpty else {
+            throw XCTSkip("Set TEST_RUNNER_AH_DEMO_MACHINE (a machine joined to the demo host: DEMO_MACHINE=1) and a demo host.")
+        }
+        continueAfterFailure = true
+        let app = XCUIApplication()
+        app.launchArguments += ["-AHFreshWindow", "-AHTouchOnly"]
+        app.launch()
+        let address = app.textFields["hostAddress"]
+        guard address.waitForExistence(timeout: 4) else { return (app, name) }
+        guard let origin = environment["AH_DEMO_ORIGIN"], let code = environment["AH_DEMO_CODE"] else {
+            throw XCTSkip("Not paired: set TEST_RUNNER_AH_DEMO_ORIGIN and TEST_RUNNER_AH_DEMO_CODE.")
+        }
+        address.tap()
+        address.typeText(origin)
+        let field = app.textFields["setupCode"]
+        field.tap()
+        field.typeText(code)
+        app.buttons["connectHost"].tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
+        return (app, name)
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let folder = environment["AH_TOUR_OUT"] {
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(Int(app.windows.firstMatch.frame.width))pt.png"))
+        }
+    }
+}
