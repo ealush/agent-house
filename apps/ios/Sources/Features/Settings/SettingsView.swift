@@ -1911,77 +1911,104 @@ private struct HostVersionSection: View {
 
     var body: some View {
         let canUpdate = hub.state(host: nil)?.supports("serverUpdate") ?? false
+        // On a hub (`houseUpdate`): its other machines, each updated to the commit it moves to.
+        let others = (hub.state(host: nil)?.supports("houseUpdate") ?? false) ? updater.others : []
         let missing = hub.hostBehind
-        Section {
-            if let v = updater.version {
-                // What the server loaded; its checkout too, when that moved on without a restart.
-                if let running = v.running, running.commit != v.commit {
-                    LabeledContent("Running", value: "\(running.short) · since \(Self.day(running.startedAt))")
-                    LabeledContent("Checkout", value: "\(v.short) · \(Self.day(v.committedAt))")
-                } else {
-                    LabeledContent("Running", value: "\(v.short) · \(Self.day(v.committedAt))")
-                }
-                Text(v.subject).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
-                if v.branch != "main" || !v.clean {
-                    Label(v.branch == "main" ? "Has local changes" : "On \(v.branch.map { "branch \($0)" } ?? "a detached commit"), not main", systemImage: "exclamationmark.circle")
-                        .font(.ah(.caption)).foregroundStyle(theme.limited)
-                }
-                if !v.appReleases.isEmpty { LabeledContent("App releases", value: v.appReleases.joined(separator: ", ")) }
-            }
-            LabeledContent("This app", value: missing.isEmpty ? "Fully served" : "Host is behind")
-            if !missing.isEmpty {
-                Text("It doesn’t have \(missing.joined(separator: ", ")) yet.").font(.ah(.caption)).foregroundStyle(theme.muted)
-            }
-            if canUpdate {
-                if let check = updater.check {
-                    Text(check.summary).font(.ah(.caption)).foregroundStyle(check.blocked != nil || !check.missing.isEmpty || (check.behind == 0 && check.rebuild != nil) ? theme.limited : theme.muted)
-                        .accessibilityIdentifier("hostVersion.check")
-                }
-                if updater.alreadyCurrent { Text("Already up to date; nothing restarted.").font(.ah(.caption)).foregroundStyle(theme.muted) }
-                if let error = updater.error { Text(error).font(.ah(.caption)).foregroundStyle(theme.danger) }
-                Button {
-                    Task { await updater.lookForUpdate() }
-                } label: {
-                    HStack {
-                        Text(updater.phase == .checking ? "Checking…" : "Check for Updates")
-                        if updater.phase == .checking { Spacer(); ProgressView() }
+        Group {
+            Section {
+                if let v = updater.version {
+                    // What the server loaded; its checkout too, when that moved on without a restart.
+                    if let running = v.running, running.commit != v.commit {
+                        LabeledContent("Running", value: "\(running.short) · since \(Self.day(running.startedAt))")
+                        LabeledContent("Checkout", value: "\(v.short) · \(Self.day(v.committedAt))")
+                    } else {
+                        LabeledContent("Running", value: "\(v.short) · \(Self.day(v.committedAt))")
                     }
-                }
-                .disabled(updater.phase != .idle)
-                Button {
-                    confirmUpdate = true
-                } label: {
-                    HStack {
-                        Text(updater.phase == .updating ? "Updating…" : updater.phase == .restarting ? "Restarting…" : "Update Host…")
-                        if updater.phase == .updating || updater.phase == .restarting { Spacer(); ProgressView() }
+                    Text(v.subject).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(2)
+                    if v.branch != "main" || !v.clean {
+                        Label(v.branch == "main" ? "Has local changes" : "On \(v.branch.map { "branch \($0)" } ?? "a detached commit"), not main", systemImage: "exclamationmark.circle")
+                            .font(.ah(.caption)).foregroundStyle(theme.limited)
                     }
+                    if !v.appReleases.isEmpty { LabeledContent("App releases", value: v.appReleases.joined(separator: ", ")) }
                 }
-                .disabled(updater.phase != .idle)
-                if let log = updater.buildLog {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("The update didn’t build; the host went back to what it ran, and nothing restarted.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.ah(.subheadline))
-                            .foregroundStyle(theme.danger)
-                        ScrollView(.horizontal) {
-                            Text(log).font(.ahMono(.caption2)).foregroundStyle(theme.text2).textSelection(.enabled)
+                LabeledContent("This app", value: missing.isEmpty ? "Fully served" : "Host is behind")
+                if !missing.isEmpty {
+                    Text("It doesn’t have \(missing.joined(separator: ", ")) yet.").font(.ah(.caption)).foregroundStyle(theme.muted)
+                }
+                if canUpdate {
+                    if let check = updater.check {
+                        Text(check.summary).font(.ah(.caption)).foregroundStyle(check.blocked != nil || !check.missing.isEmpty || (check.behind == 0 && check.rebuild != nil) ? theme.limited : theme.muted)
+                            .accessibilityIdentifier("hostVersion.check")
+                    }
+                    if let check = updater.check, check.behind == 0, !others.isEmpty {
+                        let behind = updater.behindHere
+                        Text(behind == 0 ? "Every machine is up to date with GitHub." : behind == 1 ? "One other machine is behind this one." : "\(behind) other machines are behind this one.")
+                            .font(.ah(.caption)).foregroundStyle(behind == 0 ? theme.muted : theme.limited)
+                            .accessibilityIdentifier("hostVersion.behindHere")
+                    }
+                    if updater.alreadyCurrent { Text("Already up to date; nothing restarted.").font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if let error = updater.error { Text(error).font(.ah(.caption)).foregroundStyle(theme.danger) }
+                    Button {
+                        Task { await updater.lookForUpdate() }
+                    } label: {
+                        HStack {
+                            Text(updater.phase == .checking ? "Checking…" : "Check for Updates")
+                            if updater.phase == .checking { Spacer(); ProgressView() }
                         }
-                        .frame(maxHeight: 180)
+                    }
+                    .disabled(updater.phase != .idle)
+                    Button {
+                        confirmUpdate = true
+                    } label: {
+                        HStack {
+                            Text(updater.phase == .updating ? "Updating…" : updater.phase == .restarting ? "Restarting…" : updater.phase == .followingHouse ? "Updating Other Machines…" : others.isEmpty ? "Update Host…" : "Update Every Machine…")
+                            if updater.phase == .updating || updater.phase == .restarting || updater.phase == .followingHouse { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(updater.phase != .idle || HostUpdater.houseBusy(updater.version))
+                    if let log = updater.buildLog {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("The update didn’t build; the host went back to what it ran, and nothing restarted.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.ah(.subheadline))
+                                .foregroundStyle(theme.danger)
+                            ScrollView(.horizontal) {
+                                Text(log).font(.ahMono(.caption2)).foregroundStyle(theme.text2).textSelection(.enabled)
+                            }
+                            .frame(maxHeight: 180)
+                        }
                     }
                 }
+            } header: {
+                Text("Version")
+            } footer: {
+                Text(canUpdate
+                    ? "Update moves the host’s checkout to GitHub’s newest main, only if that has everything this app uses, then installs, builds and restarts. Only a clean main moves. Sessions keep running."
+                    : "This host can’t update itself from the app yet. On the host, in Agent House’s checkout, run git pull --ff-only, pnpm build and systemctl --user restart ah.")
             }
-        } header: {
-            Text("Version")
-        } footer: {
-            Text(canUpdate
-                ? "Update moves the host’s checkout to GitHub’s newest main, only if that has everything this app uses, then installs, builds and restarts. Only a clean main moves. Sessions keep running."
-                : "This host can’t update itself from the app yet. On the host, in Agent House’s checkout, run git pull --ff-only, pnpm build and systemctl --user restart ah.")
+            if !others.isEmpty, let v = updater.version {
+                Section {
+                    if v.house?.hub == "failed", let house = v.house {
+                        Text("This machine’s update to \(String(house.to.prefix(8))) didn’t start, so no other machine was asked.")
+                            .font(.ah(.caption)).foregroundStyle(theme.danger)
+                    }
+                    ForEach(others) { machine in
+                        HouseMachineRow(machine: machine, house: v.house, goal: v.house.flatMap { $0.hub == "failed" ? nil : $0.to } ?? ((updater.check?.behind ?? 0) > 0 ? updater.check!.target.commit : v.runs))
+                    }
+                } header: {
+                    Text("Other Machines")
+                } footer: {
+                    Text("Each machine updates to the commit this one moves to, from its own GitHub, and goes back by itself if its new server doesn’t start. One that’s away updates when it’s back.")
+                }
+            }
         }
         .task { if canUpdate { await updater.loadVersion() } }
-        .alert("Update your host?", isPresented: $confirmUpdate) {
+        .alert(others.isEmpty ? "Update your host?" : "Update every machine?", isPresented: $confirmUpdate) {
             Button("Cancel", role: .cancel) {}
-            Button("Update and Restart") { Task { await updater.update() } }
+            Button(others.isEmpty ? "Update and Restart" : "Update Every Machine") { Task { await updater.update(house: !others.isEmpty) } }
         } message: {
-            if let check = updater.check, check.behind == 0, check.rebuild != nil {
+            if !others.isEmpty {
+                Text("This host updates first, then \(others.count == 1 ? "the other machine updates" : "the \(others.count) other machines update") to the same commit, each from its own GitHub. A machine whose new server doesn’t start goes back to what it ran and says why. That can take a few minutes; sessions keep running everywhere.")
+            } else if let check = updater.check, check.behind == 0, check.rebuild != nil {
                 Text("Your host builds its checkout as it is and Agent House restarts into it. That can take a few minutes; sessions keep running. If the build fails, it goes back to what it runs now.")
             } else {
                 Text("Your host moves to GitHub’s newest main that has everything this app uses, installs and builds it, then Agent House restarts. That can take a few minutes; sessions keep running. If the build fails, it goes back to what it runs now.")
@@ -1997,6 +2024,52 @@ private struct HostVersionSection: View {
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
+}
+
+/// One other machine of the House on the hub's Version: the commit it runs, and its part in the
+/// last House update (`apps/server/server/houseUpdate.ts`), as the web client says it.
+private struct HouseMachineRow: View {
+    let machine: HouseMachine
+    let house: HouseUpdateState?
+    /// The commit every machine goes to.
+    let goal: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let failed = house != nil && house?.hub != "failed" && machine.update?.failed == true
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(machine.name).font(.ah(.subheadline)).fontWeight(.semibold)
+                Text(machine.short).font(.ahMono(.caption)).foregroundStyle(theme.text2)
+                if !machine.online { Text("· away").font(.ah(.caption)).foregroundStyle(theme.muted) }
+                if machine.updates == false { Text("· by hand only").font(.ah(.caption)).foregroundStyle(theme.muted) }
+            }
+            Text(said).font(.ah(.caption)).foregroundStyle(failed ? theme.danger : theme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        // Two lines, clear of the cell's edges, as this page's other two-line rows.
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hostVersion.machine")
+    }
+
+    private var said: String {
+        let current = machine.commit == goal
+        guard let house, house.hub != "failed", let u = machine.update else {
+            return current ? "Up to date." : machine.online ? "Behind." : "Behind. Away: it updates when it’s back."
+        }
+        let why = (u.reason ?? "").split(separator: "\n").first.map { " Why: \($0)" } ?? ""
+        switch u.phase {
+        case "waiting": return machine.online ? "Waiting for this machine to finish updating." : "Away: it updates when it’s back."
+        case "asked": return "Asked to update: installing and building…"
+        case "updating": return "Restarting into the update…"
+        case "updated": return "Updated to \(String(house.to.prefix(8)))."
+        case "refused": return "Refused: \(u.reason ?? "it said no.")"
+        case "failed": return "Its update failed.\(why)"
+        case "rolled_back": return "Its new server didn’t start, so it went back to \(machine.short).\(why)"
+        case "by_hand": return u.reason ?? "Update it by hand there once."
+        default: return u.phase
+        }
+    }
 }
 
 // MARK: Developer

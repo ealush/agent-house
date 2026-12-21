@@ -16,6 +16,8 @@ final class HostUpdater {
         case updating
         /// Built; the host is restarting into it.
         case restarting
+        /// The host runs it; the other machines of its House are updating to it.
+        case followingHouse
     }
 
     let api: APIClient
@@ -60,14 +62,34 @@ final class HostUpdater {
             // Its `current` is the checkout alone; what runs is the check's own, or as the version said.
             var current = found.current
             current.running = found.running ?? version?.running
+            // The House is the version's alone: kept as it last said.
+            current.hosts = version?.hosts
+            current.house = version?.house
             version = current
         } catch {
             self.error = APIError.shown(error)
         }
     }
 
+    /// The other machines this host's update covers (`houseUpdate`): none from a host before it.
+    var others: [HouseMachine] { version?.hosts ?? [] }
+
+    /// Machines not on what every machine goes to: main's newest when this host is behind it, else what it runs.
+    var behindHere: Int {
+        guard let version else { return 0 }
+        let goal = (check?.behind ?? 0) > 0 ? check!.target.commit : version.runs
+        return others.filter { $0.commit != goal }.count
+    }
+
+    /// Still on its way: the hub restarting into it, or a machine asked and not back to say.
+    static func houseBusy(_ v: HostVersion?) -> Bool {
+        guard let v, let house = v.house else { return false }
+        return house.hub == "updating" || (v.hosts ?? []).contains { $0.update?.onItsWay == true || ($0.update?.phase == "waiting" && $0.online) }
+    }
+
     /// Updates the host to GitHub's main (when that serves this app), then waits to see it run.
-    func update() async {
+    /// `house`: on a hub, every other machine follows to that commit; read until each has said.
+    func update(house: Bool = false) async {
         guard phase == .idle else { return }
         phase = .updating
         error = nil
@@ -75,7 +97,7 @@ final class HostUpdater {
         alreadyCurrent = false
         let result: HostUpdated
         do {
-            result = try await api.updateHost(requires: requires)
+            result = try await api.updateHost(requires: requires, house: house)
         } catch {
             phase = .idle
             // A build that failed answers 500 with its log; a refusal (409) or GitHub out of
@@ -85,7 +107,8 @@ final class HostUpdater {
         }
         check = nil
         guard result.restarting else {
-            alreadyCurrent = !result.updated
+            alreadyCurrent = !result.updated && !house
+            if house { await followHouse() }
             phase = .idle
             return
         }
@@ -97,6 +120,18 @@ final class HostUpdater {
                 break
             }
         }
+        if house { await followHouse() }
         phase = .idle
+    }
+
+    /// Reads the version until every other machine has said how its update went (one that's away
+    /// isn't waited for), or `restartTries` more asks: each one is minutes of its own build.
+    private func followHouse() async {
+        phase = .followingHouse
+        if let now = try? await api.hostVersion() { version = now }
+        for _ in 0..<restartTries where Self.houseBusy(version) {
+            await pause(.seconds(3))
+            if let now = try? await api.hostVersion() { version = now }
+        }
     }
 }

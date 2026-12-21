@@ -463,8 +463,9 @@ struct APIClient: Sendable {
     }
     /// Moves the host to GitHub's main when that announces `requires`, builds it, and restarts
     /// it: the install and build take minutes. Refused (409, with why) when it can't move.
-    func updateHost(requires: [String: Int]) async throws -> HostUpdated {
-        var request = await request("POST", "/api/system/update", body: try JSONEncoder().encode(HostUpdateBody(check: nil, requires: requires)))
+    /// `house` (`houseUpdate` 1): on a hub, every joined machine follows to the commit it moved to.
+    func updateHost(requires: [String: Int], house: Bool = false) async throws -> HostUpdated {
+        var request = await request("POST", "/api/system/update", body: try JSONEncoder().encode(HostUpdateBody(check: nil, requires: requires, house: house ? true : nil)))
         request.timeoutInterval = 20 * 60
         return try JSONDecoder().decode(HostUpdated.self, from: try await send(request))
     }
@@ -727,7 +728,7 @@ private struct RefineBody: Encodable { let text: String; let style: String?; let
 private struct ReadingModelsBody: Encodable { let subscriptionId: String; let kind: String }
 private struct SpeakBody: Encodable { let text: String; let voice: String? }
 private struct EnvBody: Encodable { let name: String; let value: String?; let secret: Bool }
-private struct HostUpdateBody: Encodable { let check: Bool?; let requires: [String: Int] }
+private struct HostUpdateBody: Encodable { let check: Bool?; let requires: [String: Int]; var house: Bool? = nil }
 private struct CustomAgent: Encodable { let name: String; let command: String; let resume: String? }
 private struct RemoveWorktree: Encodable { let path: String; let force: Bool }
 private struct APNsRegistration: Encodable {

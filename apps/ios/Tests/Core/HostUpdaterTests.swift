@@ -22,7 +22,9 @@ private actor UpdateHost {
     var checkExtra = ""
     var versionExtra = ""
     var behind = 3
-    struct Sent: Decodable { let check: Bool?; let requires: [String: Int] }
+    struct Sent: Decodable { let check: Bool?; let requires: [String: Int]; let house: Bool? }
+    /// On a hub: the House as each next version answer says it (the last one stays).
+    var houses: [String] = []
     private(set) var sent: [Sent] = []
     private var versionAsks = 0
 
@@ -32,7 +34,8 @@ private actor UpdateHost {
             versionAsks += 1
             // Down while it restarts, for `restartsAfter` asks.
             if versionAsks <= restartsAfter { return (502, #"{"error":"bad gateway"}"#) }
-            return (200, #"{"api":28,"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0","1.1"]\#(versionExtra)}"#)
+            let house = houses.count > 1 ? houses.removeFirst() : houses.first ?? ""
+            return (200, #"{"api":28,"commit":"\#(commit)","branch":"main","committedAt":"2026-11-28T10:00:00+00:00","subject":"what runs","clean":true,"appReleases":["1.0","1.1"]\#(versionExtra)\#(house)}"#)
         case ("POST", "/api/system/update"):
             guard let body = try? JSONDecoder().decode(Sent.self, from: request.httpBody ?? Data()) else { return (400, #"{"error":"bad body"}"#) }
             sent.append(body)
@@ -50,6 +53,8 @@ private actor UpdateHost {
         checkExtra = check
         versionExtra = version
     }
+
+    func set(houses: [String]) { self.houses = houses }
 
     func set(update: (Int, String), restartsAfter: Int = 0, thenCommit: String? = nil) {
         self.update = update
@@ -191,4 +196,53 @@ private func updater(_ host: UpdateHost, requires: [String: Int] = ["notes": 2, 
     await host.set(behind: 0, check: #","rebuild":{"code":"build_older","message":"The host’s page was built before its checkout last moved to aaaaaaaa. Updating builds it again and restarts."}"#)
     await model.lookForUpdate()
     #expect(model.check?.summary.hasPrefix("The host’s page was built before") == true)
+}
+
+/// One other machine on the hub's Version, at `phase` of the House update to `to`.
+private func houseAnswer(to: String, hub: String = "updated", machines: [(name: String, commit: String, phase: String?, online: Bool)]) -> String {
+    let rows = machines.map { m in
+        let update = m.phase.map { #"{"phase":"\#($0)","at":1,"reason":null,"code":null}"# } ?? "null"
+        return #"{"id":"h-\#(m.name)","name":"\#(m.name)","online":\#(m.online),"os":"darwin","commit":"\#(m.commit)","version":"\#(m.commit.prefix(8))","updates":true,"update":\#(update)}"#
+    }
+    return #","house":{"to":"\#(to)","startedAt":1,"hub":"\#(hub)"},"hosts":[\#(rows.joined(separator: ","))]"#
+}
+
+@MainActor
+@Test func onAHubTheUpdateCoversTheHouseAndIsFollowedUntilEveryMachineHereSaid() async throws {
+    let host = UpdateHost()
+    let model = updater(host)
+    let to = "bbbbbbbb22222222"
+    // Before: one machine here behind, one away. Then the hub back on it, and each machine in turn.
+    await host.set(houses: [
+        houseAnswer(to: to, machines: [("mini", "aaaaaaaa11111111", nil, true), ("laptop", "aaaaaaaa11111111", nil, false)]),
+        houseAnswer(to: to, hub: "updating", machines: [("mini", "aaaaaaaa11111111", "waiting", true), ("laptop", "aaaaaaaa11111111", "waiting", false)]),
+        houseAnswer(to: to, machines: [("mini", "aaaaaaaa11111111", "asked", true), ("laptop", "aaaaaaaa11111111", "waiting", false)]),
+        houseAnswer(to: to, machines: [("mini", "aaaaaaaa11111111", "updating", true), ("laptop", "aaaaaaaa11111111", "waiting", false)]),
+        houseAnswer(to: to, machines: [("mini", to, "updated", true), ("laptop", "aaaaaaaa11111111", "waiting", false)]),
+    ])
+    await model.loadVersion()
+    #expect(model.others.map(\.name) == ["mini", "laptop"])
+    await model.lookForUpdate()
+    #expect(model.others.count == 2, "a check keeps the House the version said")
+    #expect(model.behindHere == 2)
+    await host.set(update: (200, #"{"ok":true,"updated":true,"from":"aaaaaaaa11111111","to":"\#(to)","restarting":true}"#), thenCommit: to)
+    await model.update(house: true)
+    #expect(model.phase == .idle)
+    let sent = try #require(await host.sent.last)
+    #expect(sent.house == true)
+    #expect(model.version?.hosts?.first?.update?.phase == "updated", "followed until the machine here said; the one away isn't waited for")
+    #expect(!HostUpdater.houseBusy(model.version))
+    #expect(model.version?.hosts?.last?.update?.phase == "waiting")
+}
+
+@MainActor
+@Test func aHostAloneSendsNoHouse() async throws {
+    let host = UpdateHost()
+    let model = updater(host)
+    await host.set(update: (200, #"{"ok":true,"updated":false,"from":"aaaaaaaa11111111","to":"aaaaaaaa11111111","restarting":false}"#))
+    await model.loadVersion()
+    #expect(model.others.isEmpty)
+    await model.update()
+    #expect(try #require(await host.sent.last).house == nil)
+    #expect(model.alreadyCurrent)
 }
