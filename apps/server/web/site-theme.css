@@ -867,3 +867,30 @@ button.pill {
 @media (max-height: 860px) {
   .sidebar .nav-item { padding-block: 4px; }
 }
+
+/* A session's header on a desktop: the title and the view switch on one row, and the pills (Space, chief,
+   state, machine, queue, branch, Review) on a row of their own that wraps. One row gave the title what the
+   pills left, which could be a dozen letters. The pieces stay the header's own children (.session-meta is
+   still `contents`); the tablet has its own layout (styles.css). */
+@media (min-width: 761px) and (pointer: fine) {
+  .app:not(.narrow) .session-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .app:not(.narrow) .session-head > .chip.lg { order: 0; }
+  .app:not(.narrow) .session-head > .session-title { order: 1; flex: 1 1 14rem; }
+  .app:not(.narrow) .session-head > .nav-group { order: 2; }
+  /* A full-width, empty item ends the first row. */
+  .app:not(.narrow) .session-head::after {
+    content: '';
+    order: 3;
+    flex: 0 0 100%;
+    height: 0;
+    margin-block: -4px;
+  }
+  .app:not(.narrow) .session-head .session-meta > * { order: 4; }
+  .app:not(.narrow) .session-head .session-meta .session-pills {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}

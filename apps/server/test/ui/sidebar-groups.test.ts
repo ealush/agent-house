@@ -139,3 +139,22 @@ test('desktop: a long title wraps to a second line, and the row actions on hover
   assert.equal((await name.boundingBox())!.width, before, 'the title keeps its width under the pointer');
   await ctx.close();
 });
+
+test('desktop: the session header gives the title its own row, and the pills a wrapping row under it', { skip, timeout: 60_000 }, async () => {
+  for (const width of [1440, 1180]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#settings/appearance`, { waitUntil: 'networkidle' });
+    await page.locator('.sidebar .side-session', { hasText: 'Active last' }).first().click();
+    const head = page.locator('main.main .session-head');
+    await head.waitFor();
+    await head.locator('.session-title .name bdi').evaluate((el) => (el.textContent = 'Redo the Agent House web and native interfaces as one product'));
+    const title = (await head.locator('.session-title .name').boundingBox())!;
+    const pills = (await head.locator('.session-pills').boundingBox())!;
+    const box = (await head.boundingBox())!;
+    assert.ok(pills.y >= title.y + title.height - 1, `${width}px: the pills are under the title, not beside it (title ${title.y}+${title.height}, pills ${pills.y})`);
+    assert.ok(title.width > box.width * 0.4, `${width}px: the title has room (${Math.round(title.width)} of ${Math.round(box.width)} px)`);
+    assert.equal(await head.locator('.session-title .name').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, `${width}px: a 60-letter title is not cut off`);
+    await ctx.close();
+  }
+});
