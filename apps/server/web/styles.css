@@ -235,17 +235,11 @@ html {
   display: flex;
   flex-direction: column;
   position: relative;
-  margin: 8px 8px 8px 0;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
   overflow: hidden;
 }
 
 .narrow .main {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
   background: var(--bg);
 }
 
@@ -311,8 +305,9 @@ html {
 
 /* ---------- sidebar */
 
-/* The sidebar floats beside the page as a glass panel, its corners the page's,
-   the way iPadOS and macOS 27 draw one. */
+/* The window runs edge to edge: the sidebar on the window's own ground, one hairline, the page.
+   Raised surfaces are for decisions, inputs and what floats. Slid over the page (.side-over) the
+   sidebar does float, and is the glass panel it was. */
 .sidebar {
   position: relative;
   width: 264px;
@@ -320,18 +315,23 @@ html {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin: 8px;
   padding: 14px 10px 10px;
   gap: 4px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.side-over .sidebar {
+  margin: 8px;
   border: 1px solid transparent;
   border-radius: 16px;
   background: none;
-  box-shadow: var(--glass-depth), var(--elev-0);
+  box-shadow: var(--glass-depth), var(--elev-2);
 }
 
 /* Keep the filter off the navigation container: it would make the rows' fixed
    menus position against the sidebar instead of the viewport. */
-.sidebar::before {
+.side-over .sidebar::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -359,7 +359,7 @@ html {
 /* A foldable open like a book (App.tsx): the sidebar is the left page, the page starts past
    the hinge. */
 .app.book > .sidebar {
-  width: calc(var(--fold-x) - 16px);
+  width: var(--fold-x);
 }
 .app.book > .main {
   margin-left: var(--fold-gap);
@@ -5692,10 +5692,6 @@ a.btn {
   animation: side-in var(--dur-2) var(--ease);
 }
 
-.side-over .sidebar {
-  box-shadow: var(--glass-depth), var(--elev-2);
-}
-
 .side-scrim {
   position: fixed;
   inset: 0;
@@ -5721,6 +5717,7 @@ a.btn {
 .rail {
   flex: none;
   width: 46px;
+  border-inline-end: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -12206,26 +12203,8 @@ label:has(> input[type='checkbox'][switch]) {
   }
 }
 
-/* Desktop frame: a quiet color field behind a clearer floating workspace. An iPad's
-   sidebar and workspace are the same frame, so it's by width, not by pointer. */
+/* The sidebar's own parts, beside the page or over it. By width, not by pointer: an iPad has them too. */
 @media (min-width: 761px) {
-  .app:not(.narrow) {
-    background:
-      radial-gradient(ellipse 58% 68% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 68%),
-      radial-gradient(ellipse 50% 52% at 100% 100%, color-mix(in srgb, var(--run) 7%, transparent), transparent 72%);
-  }
-
-  .app:not(.narrow) .sidebar {
-    --glass-panel: color-mix(in srgb, var(--surface) 68%, transparent);
-    --glass-blur: blur(24px) saturate(1.55);
-    border-color: color-mix(in srgb, var(--text) 7%, transparent);
-    box-shadow: var(--glass-depth), 0 14px 38px -22px rgb(0 0 0 / 0.62);
-  }
-
-  .app:not(.narrow) .sidebar::before {
-    background: var(--glass-panel-fill);
-  }
-
   .app:not(.narrow) .brand {
     padding: 2px 4px 10px 7px;
   }
@@ -12251,28 +12230,9 @@ label:has(> input[type='checkbox'][switch]) {
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .app:not(.narrow) .sidebar {
-    --glass-panel: var(--raised);
-    --glass-blur: none;
-    --glass-sheen: linear-gradient(transparent, transparent);
-  }
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .app:not(.narrow) .sidebar {
-    --glass-panel: var(--raised);
-    --glass-sheen: linear-gradient(transparent, transparent);
-  }
-}
-
 /* The active workspace's title bar and controls complete the desktop frame. Not an iPad's:
    there the session's header is the floating glass over its conversation (MobileOverlay). */
 @media (min-width: 761px) and (pointer: fine) {
-  .app:not(.narrow) .main {
-    box-shadow: 0 18px 54px -34px rgb(0 0 0 / 0.72), inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
-  }
-
   .app:not(.narrow) .session-head {
     min-height: 66px;
     padding: 10px 18px;
