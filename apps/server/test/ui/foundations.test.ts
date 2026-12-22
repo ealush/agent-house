@@ -713,6 +713,39 @@ test('phone: the page can be pinch-zoomed, and no text field is small enough for
   await ctx.close();
 });
 
+test('New session: who, where, how and the box share one edge within 720 px; only what you changed is named; starting it moves nothing', { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.keyboard.press('Control+Shift+Enter');
+  const box = page.locator('#ns-prompt');
+  await box.waitFor();
+  const at = (q: string) => page.locator(q).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) }; });
+  const edge = (await at('.ns-prompt')).left;
+  for (const q of ['.ns-agents', '.ns-place']) assert.equal((await at(q)).left, edge, q);
+  assert.ok((await at('.ns-prompt')).width <= 720);
+  assert.equal(await page.locator('.ns-screen').getByText(/is ready/).count(), 0);
+  // A start that fails gives the words back, where they were.
+  let fail!: () => void;
+  const held = new Promise<void>((r) => (fail = r));
+  await page.route('**/api/windows', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    await route.abort();
+  });
+  await box.fill('Look into the slow test');
+  const before = await at('.ns-prompt');
+  await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+  await page.locator('.ns-first', { hasText: 'Look into the slow test' }).waitFor();
+  await page.locator('.ns-stage').getByText(/^Starting /).waitFor();
+  assert.deepEqual(await at('.ns-prompt'), before, 'the box stays');
+  fail();
+  await page.locator('.ns-stage').waitFor({ state: 'detached' });
+  assert.equal(await box.isVisible(), true);
+  assert.equal(await box.inputValue(), 'Look into the slow test');
+  await ctx.close();
+});
+
 test("desktop: New session's first message and a note are composers too: @ completes a file there, the box points at the current choice, and each has a mic", { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // A browser that listens (Chromium has webkitSpeechRecognition; a headless one may not say so).

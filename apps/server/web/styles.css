@@ -7282,6 +7282,13 @@ ul.queue-items {
     transform-origin: bottom right;
   }
 
+  /* From a value under the box (New session), down: the box stays in view. */
+  :root .dialog.composer-options.below[open] {
+    inset: var(--anchor-top, 16px) auto auto var(--anchor-left, 16px);
+    max-height: min(560px, calc(100dvh - var(--anchor-top, 16px) - 16px));
+    transform-origin: top left;
+  }
+
   /* A menu beside its button: what it's about stays readable. */
   :root .dialog.composer-options::backdrop {
     background: none;
@@ -9178,53 +9185,54 @@ li:first-child > .palette-section {
 .ns-screen .ns-head h2 {
   flex: 1;
   margin: 0;
-  font-size: var(--type-20);
-  font-weight: 600;
+  /* A page's title, as the others' (site-theme.css .page-title). */
+  font-size: var(--type-24);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
-/* New session's stage (NewDialog screen, CMP-06): who's starting and where, over the choices, as
-   the app's NewSessionScreen; the first message in place while it starts. */
+/* While a session starts: its first message where the conversation will have it, over the choices,
+   which keep their room, so the box under them doesn't move. */
+.ns-body.starting {
+  position: relative;
+}
+
+.ns-body.starting > :not(.ns-stage) {
+  visibility: hidden;
+}
+
 .ns-stage {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 18px 8px 6px;
-  text-align: center;
+  gap: 24px;
+  padding: inherit;
+  overflow: hidden;
 }
 
-.ns-stage h3 {
-  margin: 6px 0 0;
-  font-size: var(--type-20);
-  font-weight: 600;
-}
-.ns-stage .hint {
+.ns-stage p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted);
   font-size: var(--type-13);
 }
 
-.ns-stage .ns-first {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-top: 12px;
-}
-
-.ns-stage .ns-first .bubble {
+.ns-first {
+  align-self: flex-end;
   max-width: 85%;
   padding: 8px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 16px;
-  background: var(--raised);
-  opacity: 0.7;
-  text-align: start;
+  border-radius: 16px 16px 4px 16px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   white-space: pre-wrap;
+}
+
+/* What it says is up there now; it comes back if the session couldn't start. */
+.ns-dock.starting .composer-input {
+  opacity: 0;
 }
 
 /* The first message's box at the foot, where a session's is, with Start under it. */
@@ -9233,8 +9241,7 @@ li:first-child > .palette-section {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 16px 0;
-  border-top: 1px solid var(--line);
+  padding: 8px 16px max(12px, var(--safe-bottom));
   background: var(--bg);
 }
 
@@ -9492,8 +9499,8 @@ li:first-child > .palette-section {
 .ns-screen .ns-head,
 .ns-screen .ns-dock,
 .ns-screen .actions {
-  padding-left: max(16px, calc((100% - 760px) / 2));
-  padding-right: max(16px, calc((100% - 760px) / 2));
+  padding-left: max(16px, calc((100% - 720px) / 2));
+  padding-right: max(16px, calc((100% - 720px) / 2));
 }
 
 .ns-screen .ns-dock .actions {
@@ -9524,7 +9531,29 @@ li:first-child > .palette-section {
   }
 
   .ns-screen .ns-head {
-    padding-top: 28px;
+    padding-top: 24px;
+  }
+
+  /* The arrow's own edge on the column's, not its button's. */
+  .ns-screen .ns-back {
+    margin-inline-start: -8px;
+  }
+
+  .ns-screen {
+    container-type: size;
+  }
+
+  /* The box stands a little above the middle, whatever is over it. */
+  .ns-screen .ns-body {
+    justify-content: flex-end;
+    min-height: calc(49cqh - 100px);
+    padding-block: 24px 8px;
+    gap: 8px;
+  }
+
+  .ns-screen .ns-dock {
+    border-top: 0;
+    padding-block: 0 32px;
   }
 
   .ns-screen .ns-head h2 {
@@ -11447,7 +11476,20 @@ a:active {
 
   /* The sheet's own close button stands in for each dialog's. */
   .dialog .desk-close,
-  .ns-screen .ns-back {
+  .ns-screen .ns-back,
+  .ns-more .composer-options-head {
+    display: none;
+  }
+
+  /* New session's name is in the bar, and nothing under it says it again. */
+  .ns-screen .sheet-title,
+  .dialog.ns-more .sheet-title {
+    opacity: 1;
+    animation: none;
+  }
+
+  .ns-screen .ns-head h2,
+  .ns-screen .ns-head:not(:has(.seg)) {
     display: none;
   }
 
@@ -14178,42 +14220,95 @@ button.note-went {
   gap: 8px;
 }
 
-/* New session as the iPhone's page: an agent carousel, the place as one menu, chips, and the composer's box. */
+/* New session: who, where, how, then the box, down one left edge. The agents wrap where there's
+   room, and slide under a finger on a phone. */
 .ns-agents {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* Room for seven: columns as wide as their longest name, over the box's whole width. */
+@media (min-width: 1040px) {
+  .app:not(.narrow) .ns-agents {
+    display: grid;
+    grid-template-columns: repeat(7, auto);
+    justify-content: space-between;
+  }
+
+  .app:not(.narrow) .ns-tile {
+    min-width: 0;
+  }
+}
+.narrow .ns-agents {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-inline: -16px;
+  padding-inline: 16px;
   overflow-x: auto;
-  padding: 4px 2px 8px;
+  scroll-padding-inline: 16px;
   scrollbar-width: none;
-  justify-content: safe center;
 }
 .ns-agents::-webkit-scrollbar {
   display: none;
 }
 .ns-tile {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: none;
-  width: 76px;
-  padding: 6px 0;
-  background: none;
+  height: 32px;
+  padding: 0 10px 0 6px;
   border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--muted);
   font: inherit;
-  font-size: var(--type-12);
+  font-size: var(--type-14);
   cursor: pointer;
 }
-.ns-tile .chip {
-  box-shadow: inset 0 0 0 1px var(--line);
+:root[data-touch] .ns-tile {
+  min-height: 44px;
+}
+/* A phone's: its mark over its name, four and a bit in view, so the row says there are more. */
+.narrow .ns-tile {
+  flex-direction: column;
+  gap: 6px;
+  min-width: 72px;
+  height: auto;
+  padding: 10px 8px 8px;
+  border-radius: 12px;
+  font-size: var(--type-13);
+}
+.ns-tile:focus-visible {
+  outline-offset: -2px;
+}
+.ns-tile .chip.xl {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.ns-tile .chip.xl svg,
+.ns-tile .chip.xl img {
+  width: 14px;
+  height: 14px;
+}
+.narrow .ns-tile .chip.xl {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.narrow .ns-tile .chip.xl svg,
+.narrow .ns-tile .chip.xl img {
+  width: 22px;
+  height: 22px;
+}
+:where(:root:not([data-touch])) .ns-tile:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 .ns-tile.on {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
   font-weight: 600;
-}
-.ns-tile.on .chip {
-  box-shadow: inset 0 0 0 2px var(--agent, var(--accent));
 }
 .ns-tile-name {
   max-width: 100%;
@@ -14222,10 +14317,6 @@ button.note-went {
   white-space: nowrap;
 }
 .ns-place {
-  align-self: center;
-}
-.ns-place.select-btn,
-.ns-place {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -14233,25 +14324,26 @@ button.note-went {
 .ns-place-menu .field {
   padding: 8px 10px;
 }
-/* The folder, and the machine it's on when there's more than one: "in app ⌄ on mac ⌄". */
+/* The folder, the machine it's on when there's more than one, and what it works in: "in app ⌄ on mac ⌄". */
 .ns-where {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  align-items: center;
   gap: 8px;
   position: relative;
 }
-.ns-where.alone {
-  display: contents;
-}
-/* Either menu opens under the pair, in the middle: from its own button it would leave a phone's screen. */
-.ns-where:not(.alone) .popover-wrap {
+/* Either menu opens under the row, at its start: from its own button it would leave a phone's screen. */
+.ns-where .popover-wrap {
   position: static;
 }
-.ns-where:not(.alone) .popover {
-  left: 50%;
-  translate: -50%;
-  transform-origin: top center;
+.ns-where .popover {
+  left: 0;
+  transform-origin: top left;
+}
+.ns-tree {
+  padding-inline-start: 4px;
+  color: var(--muted);
+  font-size: var(--type-13);
 }
 .ns-prompt .icon-btn[aria-disabled='true'] {
   opacity: 0.4;
@@ -14262,24 +14354,69 @@ button.note-went {
   color: var(--muted);
   font-size: var(--type-13);
 }
+/* The rarer choices, under the rows of the same sheet: no card in a card. */
+.ns-more .more {
+  padding: 12px 8px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+/* Under the box, what you changed, by its value; each opens its own page. */
 .ns-chips {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin: 4px 0;
+  gap: 0 4px;
 }
-/* A conversation's box has + before the words; this one has nothing there, so the words keep
-   clear of its round corner themselves. */
+.ns-said {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--type-13);
+  font-weight: 500;
+}
+.ns-said.danger {
+  color: var(--danger);
+}
+:root[data-touch] .ns-said {
+  height: 44px;
+}
+:where(:root:not([data-touch])) .ns-said:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.ns-place-menu .picker-name > span:first-child {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ns-screen .ns-dock .composer-like textarea {
-  max-height: 28vh;
-  padding-left: 14px;
-  resize: none;
   width: 100%;
+  min-height: var(--box-hit);
+  max-height: 28vh;
+  resize: none;
+  line-height: 22px;
 }
-.ns-screen .ns-body > .hint,
-.ns-screen .ns-body > .warn {
-  text-align: center;
+:root[data-touch] .ns-screen .ns-dock .composer-like textarea {
+  line-height: 24px;
+}
+/* One line until you write more: an agent's long name is cut, not a second row. */
+.ns-screen .ns-dock .composer-like textarea:placeholder-shown {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A shell's box has no + before the words: they keep clear of its round corner themselves. */
+.ns-screen .ns-dock .composer-row > .composer-input:first-child textarea {
+  padding-left: 14px;
+}
+.ns-screen .ns-body > :is(.hint, .warn) {
+  margin: 0;
 }
 .ns-screen .send-btn .confirm-keys {
   display: none;
@@ -14291,6 +14428,6 @@ button.note-went {
   background: var(--raised, var(--bg));
 }
 .ns-place-name {
-  color: var(--accent);
+  color: var(--text);
   font-weight: 600;
 }

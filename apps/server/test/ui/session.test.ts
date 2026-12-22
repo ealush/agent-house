@@ -1078,18 +1078,18 @@ test('phone: a finger swiping down on the box puts the keyboard away', { skip, t
   await ctx.close();
 });
 
-test('desktop: New session is the stage the conversation will be on: who and where, the box at the foot, the first message in place while it starts', { skip, timeout: 90_000 }, async () => {
+test('desktop: New session is who and where, then the box; the first message is in place while it starts', { skip, timeout: 90_000 }, async () => {
   const uid = await quiet();
   const { ctx, page, errors } = await open(desktop, uid);
   await page.keyboard.press('Control+Shift+Enter');
   const screen = page.getByRole('region', { name: 'New session' });
   await screen.locator('.ns-tile', { hasText: 'Starter' }).click();
-  await screen.getByRole('heading', { name: 'Starter is ready' }).waitFor({ timeout: 15_000 });
-  await screen.getByText('Send starts it, with a message or without.').waitFor();
   const box = screen.locator('.ns-dock textarea#ns-prompt');
   await box.waitFor();
-  const stage = (await screen.locator('.ns-stage').boundingBox())!;
-  assert.ok((await box.boundingBox())!.y > stage.y + stage.height, 'the box is at the foot, under the stage');
+  // Who and where, then the box: nothing says what you can see.
+  assert.equal(await screen.getByText(/is ready|Send starts it/).count(), 0);
+  const where = (await screen.locator('.ns-where').boundingBox())!;
+  assert.ok((await box.boundingBox())!.y >= where.y + where.height, 'the box is under who and where');
   // Held a moment on its way, to see it in place.
   await page.route('**/api/windows', async (route) => {
     if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1500));
@@ -1098,7 +1098,7 @@ test('desktop: New session is the stage the conversation will be on: who and whe
   await box.fill('Hello there, start with the tests');
   await screen.getByRole('button', { name: /^Start Starter/ }).click();
   await screen.locator('.ns-first', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 3000 });
-  await screen.getByRole('heading', { name: 'Starting Starter…' }).waitFor();
+  await screen.locator('.ns-stage').getByText('Starting Starter…').waitFor();
   await page.locator('.gui-feed .msg.user', { hasText: 'Hello there, start with the tests' }).waitFor({ timeout: 30_000 });
   assert.deepEqual(errors, []);
   await ctx.close();
