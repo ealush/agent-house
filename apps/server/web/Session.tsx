@@ -1310,60 +1310,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         </div>
       </header>
 
-      {(() => {
-        const subSessions = w.supervision?.role === 'chief' ? hostWindows.filter((x) => x.supervision?.managedBy === w.uid) : [];
-        const manager = w.supervision?.managedBy ? hostWindows.find((x) => x.uid === w.supervision!.managedBy) : undefined;
-        if (!subSessions.length && !manager) return null;
-        return (
-          <div className="chief-subsessions-bar" aria-label={subSessions.length ? 'Managed sub-sessions' : 'Supervisor'}>
-            {manager && (
-              <div className="subsessions-group">
-                <span className="subsessions-label">Managed by</span>
-                <button
-                  type="button"
-                  className="worker-chip"
-                  disabled={!onOpenKey}
-                  onClick={() => onOpenKey?.(manager.key)}
-                  title={`Open Chief ${manager.title || manager.name}`}
-                >
-                  <StatusDot w={manager} />
-                  <span>♛ {manager.title || manager.name}</span>
-                </button>
-              </div>
-            )}
-            {subSessions.length > 0 && (
-              <div className="subsessions-group">
-                <span className="subsessions-label">Sub-sessions ({subSessions.length})</span>
-                {subSessions.map((sub) => (
-                  <span key={sub.key} className="subsession-chip-wrap">
-                    <button
-                      type="button"
-                      className="worker-chip"
-                      disabled={!onOpenKey}
-                      onClick={() => onOpenKey?.(sub.key)}
-                      title={`Open ${sub.title || sub.name} (${sub.uid})`}
-                    >
-                      <span className={`dot ${sub.status}`} />
-                      <span>{sub.title || sub.name}</span>
-                    </button>
-                    {view === 'gui' && (
-                      <button
-                        type="button"
-                        className="subsession-mention-btn"
-                        onClick={() => composer.current?.insert(`#${sub.uid}`)}
-                        title={`Reference #${sub.uid} in chat`}
-                        aria-label={`Reference ${sub.title || sub.name} in chat`}
-                      >
-                        #
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+      <ChiefSubsessions w={w} hostWindows={hostWindows} onOpenKey={onOpenKey} onMention={view === 'gui' ? (uid) => composer.current?.insert(`#${uid}`) : undefined} />
       </MobileOverlay>
       <div className="session-body" ref={body}>
         <div className={`session-main${floatGlass ? ' mobile-chat' : ''}`} {...fileDrop.handlers}>
@@ -1621,4 +1568,82 @@ function recoveryWord(r: Recovery): string {
 
 function recoveryTitle(r: Recovery): string {
   return `${r.evidence}${r.attempts ? `\nAttempts: ${r.attempts} of ${r.maxAttempts}` : ''}${r.auto ? '' : '\nAutomatic recovery is off for this session (session menu).'}`;
+}
+
+/** Who needs you first, then who is working, then the rest, each in the host's order. */
+const WORKER_RANK: Record<string, number> = { waiting: 0, busy: 1, attention: 2 };
+
+/**
+ * The bar under a Chief's header: its workers, or the Chief that manages this session. One line
+ * that scrolls sideways, those that need you or are working first; "All" wraps it to show every
+ * worker at once. Sixteen workers wrapped by default took five rows over the conversation.
+ */
+function ChiefSubsessions({ w, hostWindows, onOpenKey, onMention }: { w: Win; hostWindows: Win[]; onOpenKey?: (key: string) => void; onMention?: (uid: string) => void }) {
+  const [all, setAll] = useState(false);
+  const subSessions =
+    w.supervision?.role === 'chief'
+      ? hostWindows
+          .filter((x) => x.supervision?.managedBy === w.uid)
+          .map((x, i) => ({ x, i }))
+          .sort((a, b) => (WORKER_RANK[a.x.status] ?? 3) - (WORKER_RANK[b.x.status] ?? 3) || a.i - b.i)
+          .map(({ x }) => x)
+      : [];
+  const manager = w.supervision?.managedBy ? hostWindows.find((x) => x.uid === w.supervision!.managedBy) : undefined;
+  if (!subSessions.length && !manager) return null;
+  return (
+    <div className={`chief-subsessions-bar${all ? ' all' : ''}${subSessions.length ? '' : ' manager-only'}`} aria-label={subSessions.length ? 'Managed sub-sessions' : 'Supervisor'}>
+      {manager && (
+        <div className="subsessions-group">
+          <span className="subsessions-label">Managed by</span>
+          <button
+            type="button"
+            className="worker-chip"
+            disabled={!onOpenKey}
+            onClick={() => onOpenKey?.(manager.key)}
+            title={`Open Chief ${manager.title || manager.name}`}
+          >
+            <StatusDot w={manager} />
+            <span>♛ {manager.title || manager.name}</span>
+          </button>
+        </div>
+      )}
+      {subSessions.length > 0 && (
+        <>
+          <span className="subsessions-label">Sub-sessions ({subSessions.length})</span>
+          <div className="subsessions-group subsessions-list">
+            {subSessions.map((sub) => (
+              <span key={sub.key} className="subsession-chip-wrap">
+                <button
+                  type="button"
+                  className="worker-chip"
+                  disabled={!onOpenKey}
+                  onClick={() => onOpenKey?.(sub.key)}
+                  title={`Open ${sub.title || sub.name} (${sub.uid})`}
+                >
+                  <StatusDot w={sub} />
+                  <span className="worker-chip-name">{sub.title || sub.name}</span>
+                </button>
+                {onMention && (
+                  <button
+                    type="button"
+                    className="subsession-mention-btn"
+                    onClick={() => onMention(sub.uid)}
+                    title={`Reference #${sub.uid} in chat`}
+                    aria-label={`Reference ${sub.title || sub.name} in chat`}
+                  >
+                    #
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          {subSessions.length > 3 && (
+            <button type="button" className="subsessions-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+              {all ? 'Less' : 'All'}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
