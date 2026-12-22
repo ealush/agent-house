@@ -100,9 +100,12 @@ test('desktop: the session’s pull request in its header and its stack panel op
   await page.reload({ waitUntil: 'domcontentloaded' });
   const pill = page.getByRole('link', { name: 'Open #2 in Review' });
   await pill.waitFor({ timeout: 20_000 });
-  const gh = page.getByRole('link', { name: 'Open #2 on GitHub' });
-  assert.equal(await gh.getAttribute('href'), PR2.url);
-  assert.equal(await gh.getAttribute('target'), '_blank');
+  // GitHub is in the session's menu, in a tab of its own.
+  await ctx.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
+  await page.locator('.session-head').getByRole('button', { name: 'More' }).click();
+  const [tab] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('menuitem', { name: /^Open on GitHub/ }).click()]);
+  assert.equal(tab.url(), PR2.url);
+  await tab.close();
   await pill.click();
   await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
   // The stack panel: its titles open the review too.

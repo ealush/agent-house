@@ -810,8 +810,8 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
 });
 
 for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
-  test(`iPad ${width}x${height}: the header is the title row and one quiet line under it, as the app's; a desktop pointer keeps its one row`, { skip, timeout: 90_000 }, async () => {
-    // On a branch (its own, made from its name), so its line has a chip: an idle session has no word for its state.
+  test(`iPad ${width}x${height}: the header is the title and one quiet line under it, as the app's; with a pointer too, slimmer`, { skip, timeout: 90_000 }, async () => {
+    // In a git folder, so its line has a chip (its own worktree's branch): an idle session has no word for its state.
     const folder = `${ah.dir}/files/iPad-header`;
     mkdirSync(folder, { recursive: true });
     execFileSync('git', ['init', '-q', '-b', 'quiet-line', folder]);
@@ -830,14 +830,12 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
         const title = box('.session-title .name')!;
         const meta = box('.session-head .session-meta')!;
         const nav = box('.session-head .nav-group')!;
-        const eyebrow = document.querySelector('.session-title .eyebrow');
         const pill = document.querySelector('.session-meta .pill');
         const style = pill && getComputedStyle(pill);
         return {
           head: head.height,
           below: meta.top >= title.bottom - 1,
           clear: meta.right <= nav.left + 1,
-          eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none',
           pillBackground: style ? style.backgroundColor : null,
           pillBorder: style ? style.borderTopWidth : null,
           overflow: document.documentElement.scrollWidth > innerWidth,
@@ -849,21 +847,22 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
     const tablet = await geometry();
     assert.equal(tablet.below, true, 'the quiet line is under the title');
     assert.equal(tablet.clear, true, 'and clear of the controls');
-    assert.equal(tablet.eyebrowShown, false, 'the eyebrow moved into that line');
     assert.equal(tablet.pillBackground, 'rgba(0, 0, 0, 0)', 'chips are words');
     assert.equal(tablet.pillBorder, '0px');
     assert.equal(tablet.overflow, false);
     assert.ok(tablet.head < 100, `a two-line header, ${tablet.head}px`);
     assert.deepEqual(errors, []);
     await ctx.close();
-    // A pointer keeps the desktop header: its chips are chips, the eyebrow above the name.
+    // A pointer has the same two lines, at a pointer's size.
     const desk = await open({ viewport: { width, height } }, uid);
     await desk.page.locator('.session-head .session-meta').waitFor();
     const mouse = await desk.page.evaluate(() => {
-      const eyebrow = document.querySelector('.session-title .eyebrow');
-      return { eyebrowShown: !!eyebrow && getComputedStyle(eyebrow).display !== 'none', metaDisplay: getComputedStyle(document.querySelector('.session-meta')!).display };
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      return { below: box('.session-head .session-meta').top >= box('.session-title .name').bottom - 1, head: box('.session-head').height, idle: /\bidle\b/.test(document.querySelector('.session-head')!.textContent!) };
     });
-    assert.deepEqual(mouse, { eyebrowShown: true, metaDisplay: 'contents' });
+    assert.equal(mouse.below, true, 'the quiet line is under the title');
+    assert.ok(mouse.head <= 60, `a slim header, ${mouse.head}px`);
+    assert.equal(mouse.idle, false, 'idle says nothing');
     await desk.ctx.close();
   });
 }

@@ -775,7 +775,8 @@ test("phone: a touch from the screen's edge is the browser's own swipe where ah 
 
 /** Every visible control smaller than 32px either way. The message rail's ticks are one
  *  control together (a scrubber, like an iPhone's section index), so they don't count. */
-const SMALL = () => {
+/** Controls smaller than `least` px either way, on the page now. */
+const SMALL = (least: number) => {
   const sel = 'button, a[href], [role=button], [role=tab], [role=menuitem], [role=option], [role=radio], [role=switch], input:not([type=hidden]), select, textarea, summary';
   return [...document.querySelectorAll<HTMLElement>(sel)]
     .filter((el) => !el.closest('.xterm, [inert], [aria-hidden=true], .gui-rail'))
@@ -787,7 +788,7 @@ const SMALL = () => {
       let clipped = false;
       for (let n: HTMLElement | null = el, up = 0; n && up < 3 && !clipped; n = n.parentElement, up++) clipped = getComputedStyle(n).clipPath === 'inset(50%)';
       const shown = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && st.visibility !== 'hidden' && st.opacity !== '0' && st.pointerEvents !== 'none' && !clipped;
-      return shown && (r.width < 31.5 || r.height < 31.5);
+      return shown && (r.width < least - 0.5 || r.height < least - 0.5);
     })
     .map((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)} ${el.className} "${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 30)}"`);
 };
@@ -1212,15 +1213,16 @@ test('phone: a held row and a full swipe tick a haptic (vibrate, or iOS Safari\'
   }
 });
 
-test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout: 90_000 }, async () => {
+test('no control is smaller than 28px under a pointer, or 32px under a finger', { skip, timeout: 90_000 }, async () => {
   for (const opts of [{ viewport: { width: 1440, height: 900 } }, { ...devices['iPhone 15 Pro'] }, { ...devices['iPad Pro 11'] }]) {
     const ctx = await browser.newContext(opts);
     const { page, errors } = await open(ctx);
     const found: string[] = [];
+    const least = 'hasTouch' in opts && opts.hasTouch ? 32 : 28;
     const look = async (where: string) => {
       // At rest: a menu grows to its size as it opens.
       await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.timeline === document.timeline && a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
-      found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
+      found.push(...(await page.evaluate(SMALL, least)).map((s) => `${where}: ${s}`));
     };
     await page.locator('.rows .row').first().waitFor();
     await look('inbox');

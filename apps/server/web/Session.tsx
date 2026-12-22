@@ -11,10 +11,11 @@ import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
+import { statusWord } from './status.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
-import { AgentLogo, shortModel } from './logos.tsx';
+import { AgentLogo } from './logos.tsx';
 import { continuePrompt } from './handoff.ts';
 import type { Recovery } from './api.ts';
 import { HostFeaturesContext, HostPresetsContext } from './ModelPicker.tsx';
@@ -23,7 +24,8 @@ import { defaultView, surfaceFor, VIEW_LABEL, viewsFor, type SurfaceHandle, type
 import { ComposerBar, type ComposerHandle } from './Composer.tsx';
 import { MobileOverlay } from './MobileOverlay.tsx';
 import { useFileDrop } from './useFileDrop.ts';
-import { BranchPicker, BranchSheet, ChangesPanel, PrLink } from './Git.tsx';
+import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Git.tsx';
+import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
@@ -68,7 +70,6 @@ import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
-import { statusWord } from './status.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -317,16 +318,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const [capture, setCapture] = useState<string | null>(null);
   const [focus, setFocus] = useState(0);
   const { color, name: agentName } = look(w.agent);
-  const modelLabel = shortModel(w.model);
-  // The launch summary repeats the model ("Haiku 4.5 · high · Plan"): keep only what it adds.
-  const launchExtras = (w.launch ?? '').split(' · ').filter((p) => p && p.toLowerCase() !== modelLabel?.toLowerCase() && shortModel(p) !== modelLabel);
   // spaces 3: the Space it's in, never its project (shown beside it); an older host's sessions are in their project's.
   const spaced = (features?.spaces ?? 0) >= 3;
   const spaceName = w.space || (spaced ? null : w.project);
-  const repoDiff = spaceName !== w.project ? w.project : null;
-  const eyebrow = [spaceName, repoDiff, w.agent ? agentName : null, modelLabel, ...launchExtras].filter(Boolean).join(' · ');
-  // Where the session works, on a phone's second line: the Space (or project) and its branch.
-  const place = [spaceName ?? w.project, w.branch ? `⎇ ${w.branch}` : null].filter(Boolean).join(' ') || null;
+  const pull = usePull(client, w.uid, w.branch);
+  // Where the session works, on a phone's second line: the machine when it's another, the Space (or project), its branch.
+  const place = [w.runsOn?.name, spaceName ?? w.project, w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ');
   const chiefWorkers = w.supervision?.role === 'chief' ? windows.filter((x) => x.host === w.host && x.supervision?.managedBy === w.uid) : [];
   const chiefManager = w.supervision?.managedBy ? windows.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null : null;
   const jumpToSpace = () => {
@@ -945,10 +942,64 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           },
         ]
       : [];
+  const openSessionReview = async () => {
+    if (!review || openingReview) return;
+    if (review.fixing) return review.open(review.fixing.stackId, review.fixing.pr);
+    if (review.link) return review.open(review.link.stackId, review.link.pr);
+    if (review.layer) return review.open(review.layer.stackId, review.layer.pr);
+    setOpeningReview(true);
+    try {
+      const out = await reviewApi().openForSession(w.uid);
+      if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Started review for this session' }));
+      review.open(out.stack.id, out.pr);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/no open pull request/i.test(msg)) {
+        openPanel('stack');
+        window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'No open pull request for this session yet' }));
+      } else {
+        showError(e, "Couldn't open review");
+      }
+    } finally {
+      setOpeningReview(false);
+    }
+  };
+  // The branch's pull request and its review, in one place: what the review waits for when it waits for
+  // something, else the pull request's number. GitHub, and starting a review, are in the menu.
+  const inReview = !review
+    ? null
+    : review.fixing
+      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? `Fixing ${review.fixing.count}` : null, title: 'Findings from Review this session is working on' }
+      : review.link
+        ? {
+            at: review.link,
+            tone: review.link.readyToMerge ? 'done' : review.link.needsYou > 0 || review.link.status === 'rereview' ? 'request' : null,
+            says: review.link.readyToMerge ? 'Ready to merge' : review.link.status === 'rereview' ? 'Re-review' : review.link.openFindings > 0 ? `${review.link.openFindings} comment${review.link.openFindings === 1 ? '' : 's'}` : null,
+            title: `Open "${review.link.stackTitle}" in Review`,
+          }
+        : review.layer
+          ? { at: review.layer, tone: null, says: null, title: `${review.layer.stackTitle}, in Review` }
+          : null;
+  const reviewName = inReview ? inReview.at.role || (inReview.at.pr ? `#${inReview.at.pr}` : 'Review') : null;
+  const reviewLink = inReview ? (
+    <button type="button" className="header-review" data-tone={inReview.tone ?? undefined} onClick={() => void openSessionReview()} title={inReview.title}>
+      <Icon name="pull" size={13} />
+      {[inReview.says, reviewName].filter(Boolean).join(' · ')}
+    </button>
+  ) : pull ? (
+    <PullAnchor className="header-review" url={pull.url} number={pull.number} label={`Open #${pull.number} in Review`} from={w.uid}>
+      <Icon name="pull" size={13} />#{pull.number}
+    </PullAnchor>
+  ) : null;
+
   const menuItems: MenuEntry[] = [
     { id: 'rename', label: L('rename'), onAction: startRename, end: <ShortcutHint id="rename" /> },
     // Here on every device, so the menu is the same wherever it opens (the desktop header's pill is a shortcut to it).
     ...(w.branch && there ? [{ id: 'switch-branch', label: L('switch-branch'), onAction: go(() => setBranching(true)), end: <span className="menu-value mono">{w.branch}</span> }] : []),
+    ...(review && (inReview || (w.branch && reviewable))
+      ? [{ id: 'open-review', label: inReview || pull ? 'Open in Review' : 'Start a review', onAction: go(() => void openSessionReview()), disabled: openingReview, end: inReview?.says || reviewName || pull ? <span className="menu-value">{inReview?.says ?? reviewName ?? `#${pull!.number}`}</span> : undefined }]
+      : []),
+    ...(pull ? [{ id: 'open-github', label: 'Open on GitHub', onAction: go(() => void window.open(pull.url, '_blank', 'noopener,noreferrer')), end: <span className="menu-value">#{pull.number}</span> }] : []),
     ...(turns && there ? [{ id: 'fork', label: L('fork'), onAction: go(() => setForking(true)), end: <ShortcutHint id="fork" /> }] : []),
     // A message to this session at a time you pick: a job (server/jobs), as the app's Send Later.
     ...(w.agent && w.feed && (features?.jobs ?? 0) > 0 ? [{ id: 'send-later', label: 'Send later…', onAction: go(() => setLater(true)) }] : []),
@@ -972,6 +1023,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           },
         ]
       : []),
+    ...(narrow && (w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) ? [{ id: 'forks', label: 'Forks', onAction: go(() => setForksOpen(true)), end: w.fork!.forks > 0 ? <span className="menu-value">{w.fork!.forks}</span> : undefined }] : []),
     { id: 'pin', label: w.pinned ? 'Unpin' : L('pin'), onAction: () => void act(() => client.pin(w.uid, !w.pinned)) },
     ...((features?.spaces ?? 0) >= 2 ? [{ id: 'move-space', label: 'Move to Space…', onAction: go(() => setMovingSpace(true)), end: w.space ? <span className="menu-value">{w.space}</span> : undefined }] : []),
     ...(movable ? [{ id: 'move-machine', label: L('move-machine'), onAction: go(() => actions!.move(w)), end: w.runsOn ? <span className="menu-value">{w.runsOn.name}</span> : undefined }] : []),
@@ -1033,75 +1085,24 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     { id: 'terminate', label: L('terminate'), danger: true, onAction: () => void kill(), end: <ShortcutHint id="terminate" /> },
   ];
 
-  const openSessionReview = async () => {
-    if (!review || openingReview) return;
-    if (review.fixing) return review.open(review.fixing.stackId, review.fixing.pr);
-    if (review.link) return review.open(review.link.stackId, review.link.pr);
-    if (review.layer) return review.open(review.layer.stackId, review.layer.pr);
-    setOpeningReview(true);
-    try {
-      const out = await reviewApi().openForSession(w.uid);
-      if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Started review for this session' }));
-      review.open(out.stack.id, out.pr);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (/no open pull request/i.test(msg)) {
-        openPanel('stack');
-        window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'No open pull request for this session yet' }));
-      } else {
-        showError(e, "Couldn't open review");
-      }
-    } finally {
-      setOpeningReview(false);
-    }
-  };
-  const reviewPill = !review ? null : review.fixing ? (
-    <button type="button" className="pill busy review-pill" onClick={() => review.open(review.fixing!.stackId, review.fixing!.pr)} title="Findings from Review this session is working on">
-      <Icon name="stack" size={13} />
-      {narrow ? (review.fixing.role || `#${review.fixing.pr}`) : `${review.fixing.merge ? 'Merging' : review.fixing.count ? `Fixing ${review.fixing.count}` : 'Review'} · ${review.fixing.role || `#${review.fixing.pr}`}`}
-    </button>
-  ) : review.link ? (
-    <button
-      type="button"
-      className={`pill review-pill ${review.link.readyToMerge ? 'attention' : review.link.needsYou > 0 || review.link.status === 'rereview' ? 'waiting' : ''}`}
-      onClick={() => review.open(review.link!.stackId, review.link!.pr)}
-      title={`Open "${review.link.stackTitle}" in Review`}
-    >
-      <Icon name="stack" size={13} />
-      {narrow
-        ? (review.link.role || (review.link.pr ? `#${review.link.pr}` : 'Review'))
-        : review.link.readyToMerge
-          ? `Ready to merge · ${review.link.role || `#${review.link.pr}`}`
-          : review.link.status === 'rereview'
-            ? `Re-review · ${review.link.role || `#${review.link.pr}`}`
-            : review.link.openFindings > 0
-              ? `${review.link.openFindings} comment${review.link.openFindings === 1 ? '' : 's'} · ${review.link.role || `#${review.link.pr}`}`
-              : `Review · ${review.link.role || (review.link.pr ? `#${review.link.pr}` : review.link.stackTitle)}`}
-    </button>
-  ) : review.layer ? (
-    <button type="button" className="pill review-pill" onClick={() => review.open(review.layer!.stackId, review.layer!.pr)} title={`${review.layer.stackTitle}, in Review`}>
-      <Icon name="stack" size={13} />
-      {review.layer.role || `#${review.layer.pr}`}
-    </button>
-  ) : w.branch && reviewable ? (
-    <button
-      type="button"
-      className={`pill review-pill quiet${openingReview ? ' busy' : ''}`}
-      disabled={openingReview}
-      onClick={() => void openSessionReview()}
-      title="Open or start a review for this session's PR or stack"
-    >
-      <Icon name="stack" size={13} />
-      <span className={narrow ? 'sr-only' : undefined}>{openingReview ? 'Opening…' : 'Review'}</span>
-    </button>
-  ) : null;
+  // Idle says nothing, and a reply that just came is on the page. Working is its ring and its clock.
+  const word = statusWord(w);
+  const inTerminal = view === 'terminal';
+  const state =
+    word === 'working' ? (
+      <span className="session-state">
+        <StatusDot w={w} />
+        {/* The conversation has its own clock, on the line where it works. */}
+        {since && inTerminal ? <WorkingTime since={since} /> : null}
+      </span>
+    ) : word === 'limited' || word === 'unavailable' || word === 'needs you' ? (
+      <StatusPill w={w} />
+    ) : null;
 
   const mobileGlass = narrow || touchScreen;
   // On a phone a panel is a sheet over the session (the app's), which stays under it: the page is always the session.
   const pageTab = narrow ? 'main' : tab;
   const floatGlass = mobileGlass && view === 'gui' && pageTab === 'main';
-  // It just finished: its reply is on this page, so there's nothing to say about it.
-  const fresh = ['done', 'new output'].includes(statusWord(w));
   return (
     <>
       <MobileOverlay enabled={mobileGlass} edge="top" floating={floatGlass}>
@@ -1119,7 +1120,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             className={`chip lg${panePath ? ' pane-drag' : ''}`}
             style={{ '--agent': color } as React.CSSProperties}
             draggable={!!panePath}
-            title={panePath ? 'Drag to move this pane' : undefined}
+            title={panePath ? `${agentName}: drag to move this pane` : agentName}
             onDragStart={(e) => {
               if (!panePath) return;
               e.dataTransfer.effectAllowed = 'move';
@@ -1132,9 +1133,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           </span>
         )}
         <div className="session-title">
-          {!narrow && (
-            <span className="eyebrow">{eyebrow}</span>
-          )}
           {renaming ? (
             <input
               className="name editing"
@@ -1167,38 +1165,40 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               <bdi>{pendingName ?? w.title}</bdi>
             </button>
           )}
-          {narrow && (
+          {/* How it stands, right after the title; in the terminal, with Stop beside its clock. */}
+          {!narrow && state}
+          {!narrow && inTerminal && w.status === 'busy' && there && (
+            <button type="button" className="btn ghost small stop-btn" onClick={() => runCommand('interrupt')} title="Stop this turn (Esc)">
+              <Icon name="stop" size={12} />Stop
+            </button>
+          )}
+          {narrow && (state || inReview?.says || place || w.branch) && (
             <span className="eyebrow">
-              {/* The status leads the second line, so the title keeps the first line's width. */}
-              {fresh ? null : <StatusPill w={w} />}{since ? <WorkingTime since={since} /> : null}
-              {/* A phone's header has room for two things: another device viewing it leads, then
-                  where the session works (its machine when it's another, its project and branch), then which agent it is. */}
-              <bdi className="session-location">
-                {[elsewhere ? `On ${elsewhere} too` : null, w.runsOn?.name, place, elsewhere ? null : w.agent ? agentName : 'Shell', w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ')}
-              </bdi>
+              {state}
+              {inReview?.says && <span className="session-review" data-tone={inReview.tone ?? undefined}>{inReview.says}</span>}
+              {/* Where it works: its machine when that's another, its project and branch. */}
+              <span className="session-location"><bdi>{place}</bdi>{w.branch && <> <Icon name="branch" size={12} /> <bdi>{w.branch}</bdi></>}</span>
             </span>
           )}
         </div>
         {narrow ? (
-          <>
-            {reviewPill}
-            {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
-            {(w.fork?.parentTitle || (w.fork?.forks ?? 0) > 0) && (
-              <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
-                ⑂{w.fork!.forks > 0 ? ` ${w.fork!.forks}` : ''}
-              </button>
-            )}
-          </>
+          there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />
         ) : (
+          // One quiet line under the title: what it belongs to and where it works. Words
+          // to look at, buttons to press; a word is here only while it says something.
           <div className="session-meta">
-            {/* A tablet's header says where the session is on a second, quiet line (styles.css): the app's. */}
-            <span className="meta-eyebrow">{eyebrow}</span>
             <div className="session-pills">
-              {spaceName && (
-                <button type="button" className="pill" onClick={jumpToSpace} title={`Open ${spaceName} Space Portal`}>
-                  {spaceName}
+              {inTerminal && w.queued > 0 && (
+                <button className="pill queue-link" onClick={() => openPanel('queue')} title="Review queued messages">
+                  <QueueCount count={w.queued} />
                 </button>
               )}
+              {w.recovery && (
+                <span className={`pill ${w.recovery.state === 'needs_user' || w.recovery.state === 'failed' ? 'waiting' : ''}`} title={recoveryTitle(w.recovery)}>
+                  ↻ {recoveryWord(w.recovery)}
+                </span>
+              )}
+              {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
               {w.supervision?.role === 'chief' && (
                 <button
                   type="button"
@@ -1220,20 +1220,15 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↳ {chiefManager.title || chiefManager.name}
                 </button>
               )}
-              {fresh ? null : <StatusPill w={w} />}{since ? <WorkingTime since={since} /> : null}
-              {w.status === 'busy' && there && (
-                <button type="button" className="btn ghost small stop-btn" onClick={() => runCommand('interrupt')} title="Stop this turn (Esc)">
-                  <Icon name="stop" size={12} />Stop
+              {spaceName && (
+                <button type="button" className="pill" onClick={jumpToSpace} title={`Open ${spaceName}`}>
+                  {spaceName}
                 </button>
               )}
+              {w.project && w.project !== spaceName && <span className="pill">{w.project}</span>}
               {machineName(w, multiHost) && (
                 <span className="pill" title={w.runsOn ? (w.runsOn.online ? `Runs on ${w.runsOn.name}` : `${w.runsOn.name} is unavailable${w.runsOn.lastSeenAt ? `, last seen ${age(w.runsOn.lastSeenAt) === 'now' ? 'just now' : age(w.runsOn.lastSeenAt)}` : ''}`) : undefined}>
                   {machineName(w, multiHost)}
-                </span>
-              )}
-              {w.recovery && (
-                <span className={`pill ${w.recovery.state === 'needs_user' || w.recovery.state === 'failed' ? 'waiting' : ''}`} title={recoveryTitle(w.recovery)}>
-                  ↻ {recoveryWord(w.recovery)}
                 </span>
               )}
               {w.continued && (
@@ -1246,12 +1241,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   ↪ {w.continued.kind === 'migration' ? (w.continued.fromHost ?? 'another host') : look(w.continued.fromHarness).name}
                 </button>
               )}
-              {there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
-              {w.queued > 0 && (
-                <button className="pill queue-link" onClick={() => openPanel('queue')} title="Review queued messages">
-                  <QueueCount count={w.queued} />
-                </button>
-              )}
               {w.fork?.parentTitle && (
                 <button className="pill" onClick={() => setForksOpen(true)} title="Show the fork family">
                   ⑂ fork of {w.fork.parentTitle}
@@ -1262,33 +1251,30 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   Forks ({w.fork!.forks})
                 </button>
               )}
-              {elsewhere && <span className="devices">On {elsewhere}</span>}
             </div>
             {/* Outside .session-pills: it clips overflow, which would cut off the dropdown. */}
-            {w.branch && (there ? <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} /> : <span className="pill mono"><Icon name="branch" size={12} /> {w.branch}</span>)}
-            {w.branch && <PrLink client={client} uid={w.uid} branch={w.branch} />}
-            {reviewPill}
+            {w.branch && (there ? <BranchPicker client={client} uid={w.uid} current={w.branch} onSwitched={refresh} /> : <span className="pill mono"><Icon name="branch" size={13} /> <span className="branch-name">{w.branch}</span></span>)}
           </div>
         )}
         {/* The trailing controls share one glass capsule, as iOS and macOS 26 group a bar's buttons. */}
         <div className="nav-group">
-          {w.terminal && terminalSupported && <button className={`icon-btn terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Open attached terminal'} title={w.terminal.busy ? `Terminal running ${w.terminal.command}` : 'Open attached terminal'} onClick={() => togglePanel('terminal')}><Icon name="terminal" size={15} />{w.terminal.busy && <span aria-hidden>●</span>}</button>}
-          {views.length > 1 && (
-            <div className={narrow ? 'view-toggle' : 'view-toggle labels'} role="group" aria-label="View">
-              <Glide match="[aria-pressed='true']" className="thumb" />
-              {views.map((v) => (
-                narrow ? (
-                  <button key={v} className={v === view ? 'on' : ''} aria-pressed={v === view} title={shortcutTitle(`${VIEW_LABEL[v]} view`, 'toggle-view')} onClick={() => switchView(v)}>
-                    <Icon name={v === 'gui' ? 'chat' : 'terminal'} size={15} />
-                  </button>
-                ) : (
+          {views.length > 1 &&
+            (narrow ? (
+              // A phone's bar has room for the view you aren't in: a tap goes there.
+              <button className="icon-btn view-other" aria-label={`Show ${VIEW_LABEL[inTerminal ? 'gui' : 'terminal'].toLowerCase()}`} onClick={() => switchView(inTerminal ? 'gui' : 'terminal')}>
+                <Icon name={inTerminal ? 'chat' : 'terminal'} size={20} />
+              </button>
+            ) : (
+              <div className="view-toggle labels" role="group" aria-label="View">
+                <Glide match="[aria-pressed='true']" className="thumb" />
+                {views.map((v) => (
                   <button key={v} className={v === view ? 'on' : ''} aria-pressed={v === view} title={shortcutTitle(`${VIEW_LABEL[v]} view`, 'toggle-view')} onClick={() => switchView(v)}>
                     {VIEW_LABEL[v]}
                   </button>
-                )
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            ))}
+          {!narrow && reviewLink}
           {!narrow && (
             <button
               className="icon-btn"
@@ -1311,7 +1297,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <button ref={menuBtn} className="icon-btn" onClick={() => setMenu(!menu)} aria-label="More" title="More" aria-expanded={menu}>
               <Icon name="more" />
             </button>
-            <AhMenu label="More" trigger={menuBtn} open={menu} onOpenChange={setMenu} sheet={narrow} items={menuItems} />
+            <AhMenu label="More" trigger={menuBtn} open={menu} onOpenChange={setMenu} sheet={narrow} items={elsewhere ? [{ section: `Also open on ${elsewhere}`, id: 'elsewhere', items: [] }, ...menuItems] : menuItems} />
           </div>
         </div>
       </header>

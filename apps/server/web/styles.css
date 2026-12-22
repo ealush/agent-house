@@ -1469,18 +1469,52 @@ a.side-session {
 
 /* ---------- session view */
 
+/* A title, one quiet line under it, and the view's controls: the same two lines at every size. */
 .session-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 60px;
-  padding: 8px 14px;
+  min-height: 56px;
+  padding: 2px 12px 2px 16px;
   border-bottom: 1px solid var(--line);
 }
 
+.app:not(.narrow) .session-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'logo title nav'
+    'logo meta nav';
+  column-gap: 12px;
+  row-gap: 0;
+  align-content: center;
+}
+
+.app:not(.narrow) .session-head > .chip.lg {
+  grid-area: logo;
+  width: 32px;
+  height: 32px;
+}
+
+.app:not(.narrow) .session-head > .session-title {
+  grid-area: title;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.app:not(.narrow) .session-title > :not(.name) {
+  flex: none;
+}
+
+.app:not(.narrow) .session-head > .nav-group {
+  grid-area: nav;
+}
+
 .narrow .session-head {
-  padding: 8px 8px 8px 4px;
+  min-height: 60px;
+  padding: 8px;
   border-bottom: 0;
   gap: 8px;
 }
@@ -1490,34 +1524,34 @@ a.side-session {
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-
-.session-title .eyebrow {
-  font-size: var(--type-12);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  align-items: flex-start;
 }
 
 .session-title .name {
-  min-height: 32px;
+  max-width: 100%;
+  min-height: 28px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 6px;
   background: none;
-  padding: 2px 8px;
-  margin-left: -9px;
+  padding: 0 6px;
+  margin-left: -7px;
   /* Left, except a rename typed in Hebrew or Arabic: then right (bidi.ts). */
   text-align: start;
-  font-size: var(--type-16);
+  font-size: var(--type-15);
+  line-height: 22px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+:where(:root:not([data-touch])) .session-title button.name:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
 /* Inline rename: the title becomes a field without moving anything. */
 .session-title input.name.editing {
+  width: min(100%, 480px);
   border-color: var(--line-2);
   background: var(--sunken);
   text-overflow: clip;
@@ -1527,108 +1561,182 @@ a.side-session {
   font-size: var(--type-17);
 }
 
+/* The line under a phone's title: how it stands, then where it works. */
+.narrow .session-title .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  /* The title is a finger's 32px to press, and reads as 24. */
+  margin-top: -4px;
+  font-size: var(--type-13);
+  line-height: 18px;
+  /* Quieter than the glass's own secondary ink: the title is what you look for. */
+  color: color-mix(in srgb, var(--text) 74%, transparent);
+  white-space: nowrap;
+}
+
+.narrow .session-title .eyebrow > :not(.session-location) {
+  flex: none;
+}
+
+.narrow .session-location .icon {
+  vertical-align: -1px;
+}
+
+.narrow .session-location {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .narrow .session-title .eyebrow .pill {
-  margin-right: 6px;
   padding: 0 6px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   line-height: 16px;
-  vertical-align: 1px;
 }
 
-/* Its pills and links, in the header of a session. A plain wrapper (the pieces lay out in the header's row)
-   except on a tablet, below. */
+.session-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--status-run-ink, var(--run));
+}
+
+/* The line under the title: words to look at, buttons to press (a finger's 32px tall). */
 .session-meta {
-  display: contents;
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  /* 28px to press for a pointer, up to the title's and no further: neither takes the other's press. */
+  height: 28px;
+  margin-block: -1px -4px;
+  font-size: var(--type-12);
+  color: var(--muted);
+  white-space: nowrap;
 }
 
-.session-meta .meta-eyebrow {
+.session-meta .pill:not(.state-label) {
+  height: 28px;
+  min-height: 28px;
+  margin-inline: 0;
+  padding: 0 6px;
+  gap: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  font-size: var(--type-12);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Its first word starts where the title does. */
+.session-meta > :first-child:not(.session-pills),
+.session-pills > .pill:first-child:not(.state-label) {
+  margin-left: -6px;
+}
+
+.session-pills:empty {
   display: none;
 }
 
-/* A tablet (a finger, room for a sidebar) reads as the app's iPad: the title row, then one quiet line of text
-   under it (space, branch, pull request, Review); chips drawn as words, not pills. */
-@media (min-width: 761px) and (pointer: coarse) {
-  .app:not(.narrow) .session-head {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'logo title nav'
-      'logo meta nav';
-    align-items: center;
-    column-gap: 12px;
-    row-gap: 0;
-  }
+.session-pills:empty + * {
+  margin-left: -6px;
+}
 
-  .app:not(.narrow) .session-head > .chip.lg {
-    grid-area: logo;
-  }
+.session-meta .pill .icon {
+  flex: none;
+  color: var(--faint);
+}
 
-  .app:not(.narrow) .session-head > .session-title {
-    grid-area: title;
-    flex: none;
-  }
+.session-meta .branch-name {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  .app:not(.narrow) .session-head .session-title .eyebrow {
-    display: none;
-  }
+.session-meta .pill.waiting,
+.session-review[data-tone='request'],
+.header-review[data-tone='request'] {
+  color: var(--accent);
+}
 
-  .app:not(.narrow) .session-head > .nav-group {
-    grid-area: nav;
-  }
+.session-review[data-tone='done'],
+.header-review[data-tone='done'] {
+  color: var(--status-done-ink, var(--done));
+}
 
-  .app:not(.narrow) .session-head .session-meta {
-    grid-area: meta;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+.session-review[data-tone='run'],
+.header-review[data-tone='run'] {
+  color: var(--status-run-ink, var(--run));
+}
+
+:where(:root:not([data-touch])) .session-meta :is(a, button).pill:hover:not(:disabled),
+.session-meta button.pill[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+/* The branch's pull request, between the views and the panel: its number, or what its review waits for. */
+.header-review {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--type-13);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+:root[data-touch] .header-review {
+  height: 44px;
+}
+
+:where(:root:not([data-touch])) .header-review:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .session-title .name {
     min-height: 32px;
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--type-12);
-    color: var(--muted);
-    white-space: nowrap;
   }
 
-  .app:not(.narrow) .session-head .session-meta .meta-eyebrow {
-    display: inline;
-  }
-
-  .app:not(.narrow) .session-head .session-meta .pill,
-  .app:not(.narrow) .session-head .session-meta .popover-wrap > .pill {
-    /* Words to look at, a finger's width to hit (a control is never under 32px). */
+  .session-meta {
     height: 32px;
-    min-height: 32px;
-    padding: 0 4px;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    font-size: var(--type-12);
-    font-weight: 500;
-    color: var(--muted);
   }
 
-  .app:not(.narrow) .session-head .session-meta .pr-pills {
-    display: inline-flex;
-    gap: 12px;
-  }
-
-  .app:not(.narrow) .session-head .session-meta .pill.review-pill {
-    color: var(--text-2);
+  .session-meta .pill:not(.state-label) {
+    height: 32px;
+    font-size: var(--type-13);
   }
 }
 
 .session-pills {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  min-width: 0;
   overflow: hidden;
-  flex-shrink: 1;
+  flex: 0 1 auto;
+  height: 100%;
+  margin-left: -6px;
+  padding-left: 6px;
 }
 
-.devices {
-  font-size: var(--type-12);
-  color: var(--muted);
-  white-space: nowrap;
+.session-pills > * {
+  flex: none;
 }
 
 .session-body {
@@ -1700,6 +1808,56 @@ a.side-session {
   height: 34px;
   border-radius: 999px;
   color: var(--text);
+}
+
+/* Beside a desktop's title: flat controls a pointer's size, nothing floating over nothing. */
+@media (pointer: fine) {
+  .app:not(.narrow) .session-head .nav-group {
+    height: auto;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .app:not(.narrow) .session-head .nav-group .view-toggle {
+    margin-right: 4px;
+    padding: 2px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+
+  .app:not(.narrow) .session-head .nav-group .view-toggle button {
+    height: 26px;
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+  }
+
+  .app:not(.narrow) .session-head .nav-group .view-toggle > .glide {
+    border-radius: 6px;
+  }
+
+  .app:not(.narrow) .session-head .nav-group .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+
+  .app:not(.narrow) .session-head .nav-group .icon-btn[aria-pressed='true'],
+  .app:not(.narrow) .session-head .nav-group .icon-btn[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+    color: var(--text);
+  }
+
+  :where(:root:not([data-touch])) .app:not(.narrow) .session-head .nav-group .icon-btn:hover {
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+    color: var(--text);
+  }
 }
 
 /* Terminal | GUI: which surface draws the session. */
@@ -9573,8 +9731,7 @@ li:first-child > .palette-section {
 
 @container (max-width: 520px) {
   .session-head .session-pills .pill:not(.waiting),
-  .session-head .session-meta > .popover-wrap,
-  .session-head .devices {
+  .session-head .session-meta > .popover-wrap {
     display: none;
   }
 }
@@ -11535,10 +11692,9 @@ a:active {
     gap: 0;
   }
 
-  .nav-group .view-toggle button,
-  .session-head .nav-group .menu-wrap > .icon-btn {
-    width: 36px;
-    height: 40px;
+  .session-head .nav-group .icon-btn {
+    width: 44px;
+    height: 44px;
     padding: 0;
   }
 
@@ -12099,68 +12255,6 @@ label:has(> input[type='checkbox'][switch]) {
 
   .app:not(.narrow) .side-foot {
     border-color: color-mix(in srgb, var(--text) 9%, transparent);
-  }
-}
-
-/* The active workspace's title bar and controls complete the desktop frame. Not an iPad's:
-   there the session's header is the floating glass over its conversation (MobileOverlay). */
-@media (min-width: 761px) and (pointer: fine) {
-  .app:not(.narrow) .session-head {
-    min-height: 66px;
-    padding: 10px 18px;
-    background: linear-gradient(108deg, color-mix(in srgb, var(--surface) 96%, var(--accent) 4%), var(--surface) 52%, color-mix(in srgb, var(--surface) 98%, var(--run) 2%));
-    border-bottom-color: color-mix(in srgb, var(--text) 8%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
-  }
-
-  .app:not(.narrow) .session-head .chip.lg {
-    width: 34px;
-    height: 34px;
-    border: 1px solid color-mix(in srgb, var(--agent) 28%, transparent);
-    border-radius: 10px;
-    background: linear-gradient(145deg, color-mix(in srgb, var(--agent) 22%, var(--surface)), color-mix(in srgb, var(--agent) 9%, var(--surface)));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 14%, transparent), 0 2px 6px rgb(0 0 0 / 0.12);
-  }
-
-  .app:not(.narrow) .session-head .session-title .eyebrow {
-    font-size: var(--type-11);
-    letter-spacing: 0.015em;
-  }
-
-  .app:not(.narrow) .session-head .session-title .name {
-    font-size: var(--type-17);
-    letter-spacing: -0.012em;
-  }
-
-  .app:not(.narrow) .session-head .nav-group {
-    height: 42px;
-    gap: 2px;
-    padding: 3px;
-    border-color: color-mix(in srgb, var(--text) 10%, transparent);
-    --glass-blur: blur(22px) saturate(1.6);
-    box-shadow: var(--glass-depth), 0 7px 20px -12px rgb(0 0 0 / 0.55);
-  }
-
-  .app:not(.narrow) .session-head .nav-group .view-toggle button.on {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--text) 15%, transparent), color-mix(in srgb, var(--text) 8%, transparent));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 14%, transparent), 0 1px 3px rgb(0 0 0 / 0.18);
-  }
-
-  :where(:root:not([data-touch])) .app:not(.narrow) .session-head .nav-group .icon-btn:hover {
-    background: color-mix(in srgb, var(--text) 9%, transparent);
-    color: var(--text);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .app:not(.narrow) .session-head .nav-group {
-    --glass-blur: none;
-  }
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .app:not(.narrow) .session-head .nav-group {
-    --glass-blur: none;
   }
 }
 
@@ -14062,17 +14156,6 @@ button.note-went {
 .md-loading {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* The session's pull request: its review on a click, GitHub beside it. */
-.pr-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pr-pills .gh-pill {
-  padding-inline: 8px;
 }
 
 /* ---------- a control's press (Pressable.tsx), as the app's AhPressStyle: smaller while it's

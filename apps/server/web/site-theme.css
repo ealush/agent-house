@@ -981,37 +981,6 @@ a.card-title {
     animation-duration: var(--dur-none);
   }
 }
-.narrow .session-title .eyebrow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.narrow .session-title .eyebrow .pill { margin-right: 0; }
-/* Its status and where it works share the line: on a line of its own, the status took the header's
-   height with it whenever the session finished. */
-.narrow .session-title .eyebrow:has(> .state-label) {
-  flex-wrap: nowrap;
-}
-.narrow .session-title .eyebrow > :is(.state-label, .working-time) {
-  flex: none;
-}
-.narrow .session-title .eyebrow > .state-label {
-  min-height: 0;
-  padding-block: 0;
-}
-.narrow .session-location {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  width: 100%;
-}
-.narrow .session-head .review-pill.quiet {
-  min-width: 44px;
-  min-height: 44px;
-  justify-content: center;
-}
-.narrow .session-head { gap: 4px; }
 .narrow .queue-tray:not(.folded) .queue-fold {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1075,7 +1044,8 @@ a.card-title {
 .queue-tray .queue-steer { justify-content: center; }
 
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
-.stop-btn { gap: 5px; align-items: center; }
+.stop-btn { gap: 4px; align-items: center; }
+:root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: 6px; font-size: var(--type-12); }
 .stop-btn .icon { flex: none; }
 
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
@@ -1091,30 +1061,3 @@ a.card-title {
 }
 :where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 0; }
 :where(:root:not([data-touch])) .side-row .row-kill { inset-inline-end: 32px; }
-
-/* A session's header on a desktop: the title and the view switch on one row, and the pills (Space, chief,
-   state, machine, queue, branch, Review) on a row of their own that wraps. One row gave the title what the
-   pills left, which could be a dozen letters. The pieces stay the header's own children (.session-meta is
-   still `contents`); the tablet has its own layout (styles.css). */
-@media (min-width: 761px) and (pointer: fine) {
-  .app:not(.narrow) .session-head {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .app:not(.narrow) .session-head > .chip.lg { order: 0; }
-  .app:not(.narrow) .session-head > .session-title { order: 1; flex: 1 1 14rem; }
-  .app:not(.narrow) .session-head > .nav-group { order: 2; }
-  /* A full-width, empty item ends the first row. */
-  .app:not(.narrow) .session-head::after {
-    content: '';
-    order: 3;
-    flex: 0 0 100%;
-    height: 0;
-    margin-block: -4px;
-  }
-  .app:not(.narrow) .session-head .session-meta > * { order: 4; }
-  .app:not(.narrow) .session-head .session-meta .session-pills {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-}

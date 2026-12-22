@@ -7,16 +7,23 @@ with a shared header and side panels (`web/surface.ts`).
 
 ### VIEW-1 · Desktop header — shipped
 
-Agent mark · breadcrumb (project · Agent · Model) over the **title** (click to
-rename) · **status pill** · **branch chip** (branch, `*` when dirty; opens the
-branch switcher, SES-15) · **View** segmented control (GUI | Terminal; agents
-with a GUI adapter only) · side panel toggle · **···** session menu.
+One bar, at most 56 px. Agent mark (its name on hover) · the **title** (click to rename), **how it stands** right
+after it (a working ring, with its clock and **Stop** in the terminal; needs you; limited,
+unavailable; never idle), over **one quiet line** · **View** segmented
+control (Chat | Terminal; agents with a transcript adapter only) · the branch's **pull request** · side panel toggle · **···** session menu.
+
+The line says only what the page can't, as words, not pills: what it belongs to (Space,
+project, Chief, machine, fork), the **branch** (`*` when dirty; opens the branch switcher, SES-15). The pull request is
+one link: what its review waits for ("2 comments · #101"), else its number; it opens the review. GitHub,
+and starting a review, are in the menu, as is who else has the session open. A tablet's line is the same, a finger
+tall. In the chat view the clock, Stop and the queue are at the end of the conversation, so the
+header doesn't repeat them.
 
 ### VIEW-2 · Phone header — shipped
 
-Back (glass circle) · title over a subtitle that leads with the status pill
-(then project ⌥ branch · agent) · a glass capsule with the view (GUI or
-terminal) and ···. Below it, the session's **tabs** pick what you look at:
+Back (glass circle) · title over one line (how it stands, what its review
+waits for, then project ⎇ branch) · one glass capsule: the view you aren't in
+(chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
 
@@ -25,9 +32,9 @@ branch is in review), as icons with the open one named, so they all fit.
 ··· or ⌃⌥. Desktop: a popover; phone: an iOS action sheet (grouped, 48 px rows,
 Cancel apart, drag down to close). Rows, each with its chord:
 
-- Rename session · Switch branch… · Fork session… · Send to… · **Continue in** (a row
+- Rename session · Switch branch… · Open in Review (or Start a review) · Open on GitHub · Fork session… · Send to… · **Continue in** (a row
   of agent marks; names under them on a phone) · Pin
-- Diff · Files · Chat · Queue (n) · Send next queued now ·
+- Diff · Files · Side chat · Queue (n) · Send next queued now ·
   Snapshots · Preview
 - Split right · Split below · Flip split · Replace pane… · Close pane
   (desktop, in a split)
@@ -297,7 +304,7 @@ root), go up, the session folder, show hidden files, new folder; download a file
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 
-### VIEW-11 · Chat (side chat) — shipped
+### VIEW-11 · Side chat — shipped
 
 Talk about the session's change with a chat subscription (SET-6) without
 touching the agent's context; the server attaches the working diff, branch and

@@ -683,7 +683,7 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   // Its picture isn't this ah's to show: a file, by its name.
   await before.locator('.msg.user .user-file', { hasText: 'chart.png' }).first().waitFor({ timeout: 20_000 });
   assert.equal(await before.locator('.msg.user .user-file').first().getAttribute('href'), null);
-  const there = ['Switch branch…', 'Fork session…', 'Usage…', 'Terminal', 'Chat', 'Snapshots', 'Preview', 'Keep going after limits and crashes'];
+  const there = ['Switch branch…', 'Fork session…', 'Usage…', 'Terminal', 'Side chat', 'Snapshots', 'Preview', 'Keep going after limits and crashes'];
   const old = await menu(before);
   for (const item of [...there, 'Files', 'Stack', 'Copy attach command']) assert.ok(!old.includes(item), `${item} is hidden: ${old}`);
   assert.ok(!old.some((item) => item.startsWith('Continue in')), `nothing to continue in: ${old}`);
