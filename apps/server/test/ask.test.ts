@@ -31,7 +31,7 @@ test('a worker asks through its own tools; you answer once; it hears it, its Chi
     const id = idIn(asked.text);
     const [w] = await waits(ah, 1);
     assert.deepEqual([w.runId, w.title, w.body, w.options, w.freeText, w.from.uid], [id, 'Which database?', 'Both pass.', ['Postgres', 'SQLite'], true, worker.uid]);
-    const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+    const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
     const held = () => (db.prepare('SELECT deliveryJson FROM JobRun WHERE id = ?').get(id) as { deliveryJson: string }).deliveryJson.includes('"held":true');
     assert.equal(held(), true, 'its supervisor has it before your phone does');
     await until(() => !held(), 15_000, 'your devices told once it had its time');
