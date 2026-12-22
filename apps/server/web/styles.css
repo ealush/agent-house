@@ -2116,54 +2116,6 @@ a.side-session {
   cursor: default;
 }
 
-/* The agent at work: a light runs round the box's edge, a lap every 2.6 s, the app's ThinkingBorder.
-   Under Reduce Motion the edge breathes in the accent instead. */
-@property --lap {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.composer.thinking::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--lap), transparent 0 72%, color-mix(in srgb, var(--accent) 70%, transparent) 92%, var(--brand) 100%);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .composer.thinking::after {
-    animation: thinking-lap var(--dur-lap) linear infinite;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer.thinking::after {
-    background: var(--accent);
-    animation: thinking-breathe var(--dur-lap) ease-in-out infinite;
-  }
-}
-
-@keyframes thinking-lap {
-  to {
-    --lap: 1turn;
-  }
-}
-
-@keyframes thinking-breathe {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-
 /* Pressed with nothing to send (Composer.tsx refused): red for a moment; the box's edge while
    Send is folded away. */
 .send-btn.refused {
@@ -5924,20 +5876,29 @@ ul.queue-items {
    leading corner, the microphone and Send in its trailing one, the words between them; what's
    attached and the chips above the words. 52px with a line in it, its corner 22px. */
 
+/* 48px for a pointer, its controls 32; 56 for a finger, its controls 44. */
 .composer {
+  --box-hit: 32px;
   position: relative;
   z-index: 0;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-height: 52px;
+  min-height: 48px;
   margin: 10px 14px 14px;
-  padding: 4px;
-  border-radius: var(--radius-field);
+  padding: 8px;
+  border-radius: calc(var(--radius-field) - 2px);
   border: 0;
   background: none;
   box-shadow: var(--elev-1);
+}
+
+:root[data-touch] .composer {
+  --box-hit: 44px;
+  min-height: 56px;
+  padding: 6px;
+  border-radius: calc(var(--radius-field) + 2px);
 }
 
 /* The glass is a plate behind the form, so suggestions and + filter the conversation above it
@@ -5956,9 +5917,9 @@ ul.queue-items {
   transition: box-shadow var(--dur-1);
 }
 
-/* Focused: a hint of the accent along the edge, not a second, heavier border. */
+/* Focused: its edge a little stronger. Not in the accent, which is Send's and what needs you. */
 .composer:focus-within::before {
-  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: var(--glass-depth), inset 0 0 0 1px color-mix(in srgb, var(--text) 32%, transparent);
 }
 
 .composer.listening::before {
@@ -5979,8 +5940,8 @@ ul.queue-items {
 }
 
 .composer-row .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--box-hit);
+  height: var(--box-hit);
   border-radius: 999px;
   color: var(--text-2);
 }
@@ -6021,120 +5982,21 @@ ul.queue-items {
   font-size: var(--type-12);
 }
 
-/* The grabber: a fine line just inside the box's top edge, centred, as a sheet's; a 72 x 32 target
-   across the edge. It brings the settings out over the conversation. */
-.composer-grabber {
-  position: absolute;
-  z-index: 2;
-  top: -16px;
-  left: 50%;
-  display: flex;
-  justify-content: center;
-  width: 72px;
-  height: 32px;
-  padding: 21px 0 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  translate: -50% 0;
-  cursor: pointer;
+.composer-add-menu > button > .icon:last-child:not(:first-child) {
+  margin-inline-start: auto;
+  color: var(--faint);
 }
 
-.composer-grabber > span {
-  width: 18px;
-  height: 2px;
-  border-radius: var(--radius-full);
-  background: var(--muted);
-  transition: width var(--dur-1) var(--ease), background-color var(--dur-1);
+.composer-add-menu.recent {
+  width: min(24rem, 100%);
+  max-height: min(40vh, 22rem);
+  overflow-y: auto;
 }
 
-:where(:root:not([data-touch])) .composer-grabber:hover > span,
-.composer-grabber:focus-visible > span,
-.composer-grabber[aria-expanded='true'] > span {
-  width: 28px;
-  background: var(--text-2);
-}
-
-/* With a grabber over the box's top edge, a queue's last row keeps clear of it. */
-.queue-tray:has(+ .composer > .composer-grabber) {
-  padding-bottom: 34px;
-}
-
-.queue-tray.folded:has(+ .composer > .composer-grabber) {
-  padding-bottom: 30px;
-}
-
-/* The settings (and Commits), the app's ComposerFloat: folded until the grabber or a swipe up
-   brings them out, then floating over the conversation above the box, which doesn't move. Kept
-   in the page while folded, so the palette's Model and Effort open their pickers in them: shown
-   while one is open. */
-.composer-tray {
-  position: absolute;
-  z-index: 3;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 0 4px;
-  visibility: hidden;
-  opacity: 0;
-  transform: translateY(8px) scale(0.98);
-  transform-origin: 50% 100%;
-  pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), visibility var(--dur-none) linear var(--dur-2);
-}
-
-.composer-tray[data-open],
-.composer-tray:has([aria-expanded='true']) {
-  visibility: visible;
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-  transition-delay: var(--dur-none);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer-tray {
-    transform: none;
-    transition: opacity var(--dur-fade), visibility var(--dur-none) linear var(--dur-fade);
-  }
-}
-
-.composer-tray .composer-settings {
-  display: contents;
-}
-
-.composer-tray .popover-wrap {
-  position: static;
-}
-
-.composer-tray .popover {
-  width: min(420px, 100%);
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* Each chip glass of its own, over the conversation's text. */
-.composer-tray .tool-chip {
-  height: 36px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 0;
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-1);
-  color: var(--text-2);
-}
-:root[data-touch] .composer-tray .tool-chip {
-  height: 44px;
-  min-height: 44px;
-}
-.composer-tray .tool-chip.danger {
-  color: var(--danger);
+.composer-add-menu.recent bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Send, Queue, Run and Stop: the app's 32px of accent in a 44px target. Folded away while there's
@@ -6144,9 +6006,9 @@ ul.queue-items {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 44px;
-  min-width: 44px;
-  padding: 6px;
+  height: var(--box-hit);
+  min-width: var(--box-hit);
+  padding: calc((var(--box-hit) - 32px) / 2);
   border-radius: 999px;
   background-clip: content-box;
   font-size: var(--type-15);
@@ -7126,10 +6988,10 @@ ul.queue-items {
   border: 0;
   outline: none;
   background: none;
-  min-height: 44px;
-  padding: 11px 2px;
+  min-height: 32px;
+  padding: 5px 8px;
   max-height: 200px;
-  font-size: var(--type-15);
+  font-size: var(--type-14);
   line-height: 22px;
 }
 
@@ -7146,14 +7008,6 @@ ul.queue-items {
   font-variant-ligatures: none;
 }
 
-.composer-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
 .composer-actions {
   display: flex;
   align-items: center;
@@ -7162,14 +7016,6 @@ ul.queue-items {
 }
 
 .composer-actions > * {
-  flex-shrink: 0;
-}
-
-.composer-tray .picker {
-  min-width: 0;
-}
-
-.narrow .composer-settings > * {
   flex-shrink: 0;
 }
 
@@ -7284,6 +7130,16 @@ ul.queue-items {
   max-height: calc(100% - var(--mobile-header-height, 120px) - 8px);
 }
 
+/* The conversation ends behind the box: no sliver of a line between it and the screen's edge. */
+.mobile-composer-dock.floating::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: calc(max(8px, var(--safe-bottom)) + 28px);
+  background: linear-gradient(to top, var(--bg) max(8px, var(--safe-bottom)), transparent);
+  pointer-events: none;
+}
 .mobile-composer-dock > * {
   pointer-events: auto;
 }
@@ -7328,9 +7184,10 @@ ul.queue-items {
 }
 
 .composer.mobile textarea {
-  min-height: 44px;
+  min-height: var(--box-hit);
   max-height: min(28dvh, 192px);
-  padding: 10px 0;
+  /* A line of 24 in the middle of its controls, a finger's or a pointer's. */
+  padding: calc((var(--box-hit) - 24px) / 2) 0;
   font-size: var(--type-17);
   line-height: 24px;
   overflow-y: auto;
@@ -7338,8 +7195,9 @@ ul.queue-items {
   scrollbar-width: thin;
 }
 
+/* Quieter than what you type, and still read over the words scrolling under the glass. */
 .composer.mobile textarea::placeholder {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--text) 64%, transparent);
   opacity: 1;
 }
 
@@ -7363,12 +7221,16 @@ ul.queue-items {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 48px;
-  padding: 10px 12px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 8px;
   background: none;
   text-align: start;
+}
+
+:root[data-touch] .composer-add-menu > button {
+  min-height: 48px;
 }
 
 .dialog.composer-options[open] {
@@ -7417,7 +7279,40 @@ ul.queue-items {
     margin: 0;
     padding-bottom: 8px;
     border-radius: 16px;
-    transform-origin: bottom left;
+    transform-origin: bottom right;
+  }
+
+  /* A menu beside its button: what it's about stays readable. */
+  :root .dialog.composer-options::backdrop {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* An upright phone's box gives its one line to your words: the options are in its + meanwhile. */
+@media (max-width: 480px) {
+  .composer.mobile[data-writing]:not([data-tall]) .composer-options-btn {
+    display: none;
+  }
+
+  /* More than a line: the words over the buttons, as wide as the box. */
+  .composer.mobile[data-tall] .composer-row {
+    flex-wrap: wrap;
+  }
+
+  .composer.mobile[data-tall] .composer-input {
+    order: -1;
+    flex: 1 0 100%;
+    padding-inline: 10px;
+  }
+
+  .composer.mobile[data-tall] textarea {
+    padding-block: 6px 4px;
+  }
+
+  .composer.mobile[data-tall] .composer-actions {
+    margin-inline-start: auto;
   }
 }
 
@@ -7448,6 +7343,11 @@ ul.queue-items {
   flex: 1;
   margin: 0;
   font-size: var(--type-17);
+}
+
+/* As wide as the menu it's a page of. */
+.composer-options .picker {
+  min-width: 0;
 }
 
 .composer-options .picker-title {
@@ -7493,33 +7393,45 @@ ul.queue-items {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 64px;
-  padding: 12px 4px;
+  min-height: 48px;
+  padding: 0 8px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-radius: 6px;
   background: none;
+  color: var(--text);
   text-align: start;
 }
 
+:root:not([data-touch]) .composer-option-row {
+  min-height: 36px;
+}
+
+:where(:root:not([data-touch])) .composer-option-row:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* What it is, and at the end of the line what it's at. */
 .composer-option-row > span {
   flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
 }
 
-.composer-option-row strong,
-.composer-option-row > span > span {
-  display: block;
-}
-
 .composer-option-row strong {
+  flex: none;
   font-weight: 500;
 }
 
 .composer-option-row > span > span {
-  margin-top: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--type-13);
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
@@ -7714,8 +7626,14 @@ ul.queue-items {
   background: var(--accent-strong, var(--accent));
 }
 
+/* Not what you're here to do: as quiet as the microphone, in Send's place. */
 .composer .send-btn.stop {
+  background-color: color-mix(in srgb, var(--text) 14%, transparent);
   background-clip: content-box;
+}
+
+.composer .stop-square {
+  background: var(--text);
 }
 
 .stop-square {

@@ -12,6 +12,7 @@ import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
+import { AddMenu } from './AddMenu.tsx';
 import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
@@ -32,7 +33,7 @@ import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 import { FilePreview } from './FilePreview.tsx';
 import { dismissToast, toast as showToast } from './toast.tsx';
-import { isMac, runCommand } from './shortcuts.ts';
+import { isMac, returnKey } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
@@ -47,31 +48,17 @@ const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ defau
 const OUTGROWN_CHARS = 600;
 const OUTGROWN_LINES = 7;
 
-/** The placeholder's hints, the first ones that fit the box's width (the app drops them from the end). */
-function fitting(parts: string[], width: number): string {
-  let out = parts[0];
-  for (const p of parts.slice(1)) {
-    const next = `${out} · ${p}`;
-    if (next.length * 7.4 > width) break;
-    out = next;
-  }
-  return out;
-}
-
 /** The app's blocked-send shake: 7 px, three times, dying away. */
 const SHAKE = Array.from({ length: 19 }, (_, i) => {
   const f = i / 18;
   return { transform: `translateX(${(Math.sin(f * Math.PI * 6) * 7 * (1 - f)).toFixed(2)}px)` };
 });
 
-/**
- * "Commits 3" beside the session's settings once it has committed (SES-06, the app's Commits chip):
- * it opens the Stack panel, where they're listed. Asked for on open and each time a turn ends.
- */
-const CommitsChip = memo(function CommitsChip({ client, uid, working, onCount }: { client: HostApi; uid: string; working: boolean; onCount: (count: number) => void }) {
+/** How many commits the session has made (SES-06), listed in its Stack panel: asked for on open and each time a turn ends. */
+function useCommits(client: HostApi, uid: string | undefined, working: boolean): number {
   const [count, setCount] = useState(0);
-  useEffect(() => onCount(count), [count, onCount]);
   useEffect(() => {
+    if (!uid) return setCount(0);
     if (working) return;
     let live = true;
     reviewApi(client.base)
@@ -81,14 +68,8 @@ const CommitsChip = memo(function CommitsChip({ client, uid, working, onCount }:
       live = false;
     };
   }, [client, uid, working]);
-  if (!count) return null;
-  return (
-    <button type="button" className="tool-chip commits-chip" title="The commits this session made" onClick={() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid, panel: 'stack' } }))}>
-      <Icon name="branch" size={14} />
-      <span>Commits {count}</span>
-    </button>
-  );
-});
+  return count;
+}
 
 /** The browser grows a text box to its text (CSS field-sizing). */
 const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
@@ -256,33 +237,22 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     snippetsBy.set(uid, next);
     if (uid === current.current) setSnippets(next);
   }
-  // A finger swiping down on the box puts the settings away, or else the keyboard (CMP-10, the
-  // app's): 16 px, or a flick; swiping up brings the settings out. Not while the words themselves
-  // scroll under it.
+  // A finger swiping down on the box puts the keyboard away (CMP-10, the app's): 16 px, or a
+  // flick. Not while the words themselves scroll under it.
   const form = useRef<HTMLFormElement>(null);
-  const [trayOpen, setTrayOpen] = useState(false);
-  const trayShown = useRef({ open: false, has: false });
   useEffect(() => {
     const el = form.current;
     if (!el || !touchOnly) return;
-    let start: { y: number; t: number; scrolled: boolean; scrolls: boolean } | null = null;
+    let start: { y: number; t: number; scrolled: boolean } | null = null;
     const down = (e: TouchEvent) => {
       const a = area.current;
-      const inText = !!a && e.target === a;
-      start = e.touches.length === 1 ? { y: e.touches[0].clientY, t: e.timeStamp, scrolled: inText && a.scrollTop > 0, scrolls: inText && a.scrollHeight > a.clientHeight + 1 } : null;
+      start = e.touches.length === 1 ? { y: e.touches[0].clientY, t: e.timeStamp, scrolled: !!a && e.target === a && a.scrollTop > 0 } : null;
     };
     const move = (e: TouchEvent) => {
       if (!start) return;
       const dy = e.touches[0].clientY - start.y;
       const fast = Math.abs(dy) > 6 && Math.abs(dy) / Math.max(1, e.timeStamp - start.t) > 0.5;
-      if (dy < 0 && !start.scrolls && trayShown.current.has && !trayShown.current.open && (dy < -24 || fast)) {
-        start = null;
-        haptic('selection');
-        setTrayOpen(true);
-      } else if (dy > 0 && trayShown.current.open && (dy > 16 || fast)) {
-        start = null;
-        setTrayOpen(false);
-      } else if (dy > 0 && !start.scrolled && document.activeElement === area.current && (dy > 16 || fast)) {
+      if (dy > 0 && !start.scrolled && document.activeElement === area.current && (dy > 16 || fast)) {
         start = null;
         area.current?.blur();
       }
@@ -435,6 +405,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
   }
 
+  /** "/" or "@" from the + menu: typed where the caret is, so its list opens as it does from the keys. */
+  function typeSign(sign: '/' | '@') {
+    const at = Math.min(area.current?.selectionStart ?? text.length, text.length);
+    const put = (at > 0 && !/\s/.test(text[at - 1]) ? ' ' : '') + sign;
+    cursor.current = -1;
+    withCaret(area, () => (setText(text.slice(0, at) + put + text.slice(at)), setCaret(at + put.length)), at + put.length);
+    area.current?.focus({ preventScroll: true });
+  }
+
   // "Edit" on a queued message puts its text back here.
   useEffect(() => {
     const onCompose = (e: Event) => {
@@ -501,7 +480,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   };
-  useLayoutEffect(fitHeight, [text]);
+  useLayoutEffect(() => {
+    fitHeight();
+    // Past one line, an upright phone's words take the box's whole width over its buttons (styles.css,
+    // data-tall). It stays that way until the box is empty: back and forth at the line's end would jump.
+    const tall = !!text && (form.current!.hasAttribute('data-tall') || (compact && area.current!.scrollHeight > 50));
+    if (form.current!.hasAttribute('data-tall') === tall) return;
+    form.current!.toggleAttribute('data-tall', tall);
+    fitHeight();
+  }, [text, compact]);
   // Rotation and a split-view resize can both rewrap a draft. One observer for the field's life,
   // not a new one per keystroke.
   useLayoutEffect(() => {
@@ -548,7 +535,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // Written before the agent asked something, it's a message, not the answer it would now be taken for.
     if (w?.ask && resend === undefined && !aside && !mayAnswer(askSince) && answersAsk(w.ask, typed)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
     haptic('tap');
-    setTrayOpen(false);
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
     // their progress, and goes once they're on the host, their paths where their chips were.
     const waitFor = sentFiles.filter((f) => !f.path);
@@ -742,8 +728,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign };
   const onTrayEdit = useCallback((text: string, before?: string) => latest.current.compose(text, before), []);
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
@@ -772,80 +758,53 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const queues = !isShell && (working || landing);
   const chiefName = chief ? w?.title || w?.name || 'Chief' : '';
   const actionLabel = isShell ? 'Run' : chief ? `${queues ? 'Queue for' : 'Send to'} ${chiefName}` : queues ? 'Queue' : 'Send';
-  // What the box says while empty, the app's words: its keys only with a keyboard to press them.
-  const mod = isMac() ? '⌘' : 'Ctrl+';
-  const agentName = launch.preset?.name ?? 'the agent';
   const settingsShown = !chief && !isShell && hasSettings(launch);
-  const hints = isShell
-    ? ['Type a command…']
-    : chief
-      ? [`Message ${chiefName}`, '@ files']
-    : compact
-      ? queues ? ['Add to the queue', 'sent when it’s free'] : [`Message ${agentName}`, ...(settingsShown ? inForce(launch) : [])]
-      : queues
-        ? touchOnly
-          ? ['Add to the queue', 'sent when it’s free']
-          : (w?.queued ?? 0) > 0
-            ? ['Add to the queue', '↵ on empty steers the next', `${mod}↵ sends now`, 'esc stops']
-            : ['Add to the queue', 'sent when it’s free', `${mod}↵ sends now`, 'esc stops']
-        : touchOnly
-          ? [`Message ${agentName}`, ...(settingsShown ? inForce(launch) : [])]
-          : [`Message ${agentName}`, ...(settingsShown ? inForce(launch) : []), '/ commands', '@ files'];
-  const placeholder = fitting(hints, area.current?.clientWidth ?? 600);
+  // What the box says while empty: who gets it, or that it waits its turn. One line at every size; the model is
+  // in the options, the keys in the buttons' tooltips.
+  const placeholder = isShell ? 'Type a command…' : chief ? `Message ${chiefName}` : queues ? 'Add to the queue' : `Message ${launch.preset?.name ?? 'the agent'}`;
   const onStop = useCallback(() => void latest.current.stop(), []);
-  // The settings (and Commits) wait folded behind the grabber, the app's ComposerFloat: brought
-  // out, they float over the conversation above the box, which doesn't move for them.
-  const [commits, setCommits] = useState(0);
   // Read in this ah's own checkouts (server/review): what a session on a joined host has pushed is there too.
-  const commitsHere = !chief && !isShell && !!w && works(REVIEW_THERE) && !!review;
-  const hasTray = settingsShown || commits > 0;
-  trayShown.current = { open: trayOpen, has: hasTray };
-  const trayRef = useRef<HTMLDivElement>(null);
-  useEffect(() => setTrayOpen(false), [target]);
-  useEffect(() => {
-    if (!trayOpen) return;
-    // A picker or a sheet opened from it closes first.
-    const busyTray = () => !!trayRef.current?.querySelector('[aria-expanded="true"]') || !!document.querySelector('dialog[open]');
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || busyTray()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setTrayOpen(false);
-    };
-    const press = (e: PointerEvent) => {
-      const at = e.target as Element | null;
-      if (form.current?.contains(at) || at?.closest?.('dialog, .popover')) return;
-      setTrayOpen(false);
-    };
-    window.addEventListener('keydown', key, true);
-    window.addEventListener('pointerdown', press, true);
-    return () => {
-      window.removeEventListener('keydown', key, true);
-      window.removeEventListener('pointerdown', press, true);
-    };
-  }, [trayOpen]);
+  const commits = useCommits(client, !chief && !isShell && w && works(REVIEW_THERE) && review ? w.uid : undefined, working);
+  const openCommits = useCallback(() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid: target, panel: 'stack' } })), [target]);
+  const hasOptions = settingsShown || commits > 0;
+  const openOptions = useRef<(() => void) | null>(null);
   // + in the box's leading corner, on every width (the app's AttachMenu): the same element from key
   // to key (its items reach the newest recall).
+  const bare = !text;
   const addMenu = useMemo(
     () => (
-        <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message">
-          {(close) => (
-            <div className="picker composer-add-menu">
-              <button type="button" role="menuitem" title={noFiles ?? undefined} aria-disabled={!!noFiles || undefined} onClick={() => { close(); if (noFiles) onNotice(noFiles); else fileInput.current?.click(); }}><Icon name="attach" size={20} /><span>{isShell ? 'Attach files (their paths go in)' : 'Attach files'}</span></button>
-              {!isShell && !chief && <button type="button" role="menuitem" onClick={() => { close(); runCommand('command-palette'); }}><Icon name="commands" size={20} /><span>Actions</span></button>}
-              <button type="button" role="menuitem" onClick={() => { close(); latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}><Icon name="recall" size={20} /><span>Previous message</span>{!touchOnly && <kbd>↑</kbd>}</button>
-              {cursor.current >= 0 && <button type="button" role="menuitem" onClick={() => { close(); cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}><Icon name="edit" size={20} /><span>Restore draft</span></button>}
-            </div>
-          )}
-        </Popover>
-      ),
-    [isShell, chief, touchOnly, noFiles],
+      <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message">
+        {(close) => (
+          <AddMenu
+            close={close}
+            shell={isShell}
+            agent={!isShell && !chief}
+            touch={touchOnly}
+            noFiles={noFiles}
+            bare={bare}
+            onOptions={hasOptions && compact && !bare ? () => openOptions.current?.() : undefined}
+            recalled={cursor.current >= 0}
+            recent={() => recent.current}
+            onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
+            onType={(sign) => latest.current.typeSign(sign)}
+            onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
+            onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
+            onReuse={(message) => {
+              if (latest.current.boxEmpty()) latest.current.compose(message);
+              else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
+              area.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+      </Popover>
+    ),
+    [isShell, chief, touchOnly, noFiles, bare, target, hasOptions, compact],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
     () =>
       showStop ? (
-        <Pressable className="send-btn stop" title="Interrupt the agent" aria-label="Stop" onClick={onStop}>
+        <Pressable className="send-btn stop" title={touchOnly ? 'Interrupt the agent' : 'Interrupt the agent (Esc)'} aria-label="Stop" onClick={onStop}>
           <span className="stop-square" />
         </Pressable>
       ) : mic.writing ? (
@@ -866,7 +825,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       ) : empty && !busy ? null : (
         // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
         // Pressable as ever when there's nothing to send: pressed then, it says why (refused).
-        <Pressable ref={sendBtn} type="submit" className="send-btn" aria-disabled={!canSend} aria-label={actionLabel} title={queues ? 'Queue after the current response' : actionLabel} onMouseDown={(e) => e.preventDefault()}>
+        <Pressable ref={sendBtn} type="submit" className="send-btn" aria-disabled={!canSend} aria-label={actionLabel} title={!queues ? actionLabel : touchOnly ? 'Queue after the current response' : `Queue after the current response (${returnKey()})\n${isMac() ? '⌘' : 'Ctrl+'}${returnKey()} sends now`} onMouseDown={(e) => e.preventDefault()}>
           {/* The app's: Send's accent and height, with the word for what it does while the agent works. */}
           {queues && !empty && !chief ? (
             <span>Queue</span>
@@ -877,7 +836,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           )}
         </Pressable>
       ),
-    [showStop, canSend, actionLabel, queues, empty, busy, isShell, chief, onStop, mic.writing, mic.armed],
+    [showStop, canSend, actionLabel, queues, empty, busy, isShell, chief, onStop, mic.writing, mic.armed, touchOnly],
   );
 
   return (
@@ -902,6 +861,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     <form
       ref={form}
       className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
+      data-writing={text ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -926,19 +886,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           }}><Icon name="close" size={14} /></button>
         </div>
       )}
-      {hasTray && !suggesting && (
-        // A fine line at the box's top edge, centred, as a sheet's grabber (the app's).
-        <button type="button" className="composer-grabber" aria-label={trayOpen ? 'Hide session settings' : 'Show session settings'} aria-expanded={trayOpen} title={trayOpen ? 'Hide session settings' : 'Model, effort and permissions'} onMouseDown={(e) => e.preventDefault()} onClick={() => setTrayOpen((o) => !o)}>
-          <span />
-        </button>
-      )}
-      {(settingsShown || commitsHere) && (
-        // Mounted while folded, so the palette's Model and Effort still open their pickers in it (styles.css shows it then).
-        <div ref={trayRef} role="group" aria-label="Session settings" className="composer-tray" data-open={trayOpen || undefined}>
-          {settingsShown && <ComposerOptions launch={launch} compact={compact} active={active} />}
-          {commitsHere && <CommitsChip client={client} uid={w!.uid} working={working} onCount={setCommits} />}
-        </div>
-      )}
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {draftSync.from && (
         <div className="composer-from" role="status">
@@ -952,29 +899,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           one, the words between them; on the line in a box of one, on the last line in a taller one. */}
       <div className="composer-row">
         {addMenu}
-        {/* A phone's box stays one slim line: its actions are in the + menu. */}
-        {!isShell && !chief && !compact && (
-          <>
-            <Pressable className="icon-btn quick-action" aria-label="Actions" title="Actions" onClick={() => runCommand('command-palette')}>
-              <Icon name="commands" size={18} />
-            </Pressable>
-            <Popover className="icon-btn recent-prompts" title="Recent prompts" label={<Icon name="recall" size={18} />} keepFocus menu="Recent prompts">
-              {(close) => (
-                <div className="picker prompt-list">
-                  {recent.current.length === 0 && <p className="hint">Send a message to reuse it here.</p>}
-                  {recent.current.slice(0, 12).map((message, i) => (
-                    <button key={i} type="button" role="menuitem" onClick={() => {
-                      close();
-                      if (latest.current.boxEmpty()) compose(message);
-                      else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
-                      area.current?.focus({ preventScroll: true });
-                    }}><bdi>{uploadSummary(message)}</bdi></button>
-                  ))}
-                </div>
-              )}
-            </Popover>
-          </>
-        )}
         <div className="composer-input">
           {isShell && <span className="prompt-sign">➜</span>}
           <textarea
@@ -1046,6 +970,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             // Picking the same file again should attach it again.
             e.target.value = '';
           }} />
+          {hasOptions && <ComposerOptions launch={launch} settings={settingsShown} commits={commits} onCommits={openCommits} active={active} openFrom={openOptions} />}
           <ComposerMic mic={mic} />
           {sendButton}
         </div>
