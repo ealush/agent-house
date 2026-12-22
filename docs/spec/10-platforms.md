@@ -220,8 +220,19 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   tint), the folder and machine, the composer, then the options, where one that
   isn't at its default shows its value on a tint. It explains only a problem, or a
   folder it will make. Sent, the choices go and the composer is where a session's is.
-- **Reading width.** A conversation and its composer are at most 760 pt wide. The
-  composer is 44 pt tall at rest with 28 pt controls.
+- **Reading width.** A conversation, its cards and its composer share one column of at
+  most 752 pt, their edges the same, and at least 16 pt from the pane's.
+- **The composer** is 48 pt tall at rest, 12 pt from the window's foot, with 32 pt
+  controls: + (files, then @, # and / for who types), the text, the session's settings,
+  the microphone, Send. It says only whom it messages ("Message Claude Code") and what
+  holds a message back. The settings are one menu, each with its value under it, then
+  the session's subagents and commits; there's no handle to pull. Panels are the
+  window bar's.
+- **A session with nothing said** has its suggestions, 36 pt each, and the conversations
+  to pick up. Whose it is and where it works are in the bar.
+- **A side panel's** header is 36 pt, its name quieter than the session's title. Its rows
+  lie flat on the panel, from the name's left edge; a diff's lines are flat bands to its
+  sides. An empty panel is one line ("No uncommitted changes.").
 - Every control's tooltip names its keys. No keycaps rest on a button.
 - **The sidebar** runs to the top, beside the window's buttons: the search field,
   Inbox and Review, then every session on one 34 pt line, the same list on every

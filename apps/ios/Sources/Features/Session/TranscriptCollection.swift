@@ -1351,7 +1351,7 @@ final class TranscriptLayout: UICollectionViewLayout {
         // off the notch, and iPhone Duo's vertical bar (its clock and buttons) takes one edge only.
         let insets = collectionView.safeAreaInsets
         let usable = max(0, width - insets.left - insets.right)
-        let side = (usable - min(usable, SessionScreen.readableWidth)) / 2 + 16
+        let side = (usable - min(usable, SessionScreen.readableWidth)) / 2 + max(16, SessionScreen.gutter)
         let count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
         var y = Self.margin
         rows = (0..<count).map { index in
