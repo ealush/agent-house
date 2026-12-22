@@ -190,6 +190,11 @@ function parseCursorList(lines: string[], max: number): { options: ScreenOption[
   return { options, context: contextAbove(lines, start, max), cursor: rows.findIndex((r) => r!.cursor), end };
 }
 
+/** A picker row that says yes ("Yes, I trust this repository", "Allow", "Trust and continue"): what approving may pick, or press Enter on. */
+export function readsAsYes(label: string): boolean {
+  return /^(yes|allow|approve|accept|proceed|continue|trust|ok|run)\b/i.test(label.trim());
+}
+
 /** Keys that pick row `target` of a cursor list whose cursor is on `cursor`. */
 export function cursorKeys(cursor: number, target: number): string[] {
   const n = target - cursor;

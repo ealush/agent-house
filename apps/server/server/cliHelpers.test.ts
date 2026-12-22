@@ -1,3 +1,4 @@
+import { readsAsYes } from './choices.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -11,6 +12,7 @@ import {
   parseSseChunk,
   resolvePickerChoice,
   howToDecide,
+  yesRow,
   shellLine,
   type FleetWindow,
   type SseFrame,
@@ -151,4 +153,16 @@ test('the command that answers a decision runs nothing an option says', () => {
   assert.deepEqual(pasted, options.map((o) => ['job', 'decide', 'jr-1', '--choice', o]));
   assert.deepEqual(lines.slice(options.length), ['ah job decide jr-1 --text "…"', 'ah job decide jr-1 no']);
   assert.equal(howToDecide({ runId: 'jr-1' }), 'ah job decide jr-1 yes|no');
+});
+
+test('answer yes on a list picked with the arrows names its one row that says yes, or none', () => {
+  const nav = (...labels: string[]) => labels.map((label, i) => ({ key: `nav:${i}`, label }));
+  assert.equal(yesRow(nav('No, exit', 'Yes, I trust this repository'))?.key, 'nav:1');
+  assert.equal(yesRow(nav('Trust and continue', 'Quit'))?.key, 'nav:0');
+  assert.equal(yesRow(nav('No, exit', 'Exit')), null, 'none says yes');
+  assert.equal(yesRow(nav('Yes', 'Yes, always', 'No')), null, 'which yes is for you to say');
+  assert.equal(yesRow([{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }]), null, 'a numbered list approves with its own keys');
+  assert.equal(yesRow(undefined), null);
+  for (const l of ['Yes', 'yes, and don’t ask again', 'Allow once', 'Proceed', 'Trust and continue']) assert.ok(readsAsYes(l), l);
+  for (const l of ['No, exit', 'Exit', 'Cancel', "Don't trust", 'Yesterday’s plan']) assert.ok(!readsAsYes(l), l);
 });

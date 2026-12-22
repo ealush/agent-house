@@ -139,7 +139,10 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 
 `answerable` is true when one-tap Approve/Deny applies (a permission prompt
-with known keys).
+with known keys). Approve that presses Enter goes through only when the
+highlighted row says yes; on any other row (a trust prompt's "No, exit") it's
+refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
+`ah answer yes` takes the one row that says yes.
 
 ## FND-10 · Agents (harnesses and presets) — shipped
 
