@@ -3,7 +3,8 @@
 // unread, the other end isn't read either, so nothing piles up in this process.
 import type { ServerResponse } from 'node:http';
 import { PassThrough, type Readable } from 'node:stream';
-import { WebSocket, type RawData } from 'ws';
+import type { Socket } from 'node:net';
+import { createWebSocketStream, WebSocket, type RawData } from 'ws';
 import { MEDIA_TYPES } from '../files.ts';
 import { parseAnswer } from './protocol.ts';
 import { HostError } from './store.ts';
@@ -174,4 +175,28 @@ export async function deliver(body: Readable, ws: WebSocket): Promise<{ status: 
   } finally {
     ws.terminate();
   }
+}
+
+/**
+ * A port of this machine to a hub's socket, until either ends. Once the port has said everything
+ * the socket is closed and then waited for: the hub's own close is what says it has it all. Hung
+ * up on before that, whatever the way there (a proxy) still held was lost with it. Something that
+ * broke is hung up on at once, so the hub sees it cut off.
+ */
+export async function joinPort(dialed: Promise<Socket>, ws: WebSocket): Promise<void> {
+  const closed = new Promise<void>((r) => (ws.readyState === WebSocket.CLOSED ? r() : void ws.once('close', () => r())));
+  // Before the port answers: what the hub says right behind the opening waits in it.
+  const far = createWebSocketStream(ws);
+  far.on('error', () => {});
+  const near = await dialed.catch(() => null);
+  if (!near) return void far.destroy();
+  let whole = false;
+  near.on('error', () => {});
+  near.on('end', () => (whole = true));
+  near.on('close', () => whole || ws.terminate());
+  near.pipe(far);
+  far.pipe(near);
+  await closed;
+  near.destroy();
+  far.destroy();
 }

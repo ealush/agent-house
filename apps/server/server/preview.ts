@@ -219,6 +219,9 @@ export class Previews {
     const up = request({ port: p.target, method: req.method, path: req.url, headers: { ...headers, connection: 'close' }, createConnection: (_, ready) => void this.reach(p).then((s) => ready(null, s), (err) => ready(err, undefined as never)) }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.statusMessage, downstreamHeaders(r.headers, this.deps.frameAncestors()));
       r.pipe(res);
+      // It broke off partway: said to the browser, which would wait for the rest otherwise.
+      r.on('error', () => {});
+      r.on('close', () => r.complete || res.destroy());
     });
     const over = this.hold(p, req, { close: () => (up.destroy(), res.destroy()) });
     res.on('close', () => (over(), up.destroy()));
