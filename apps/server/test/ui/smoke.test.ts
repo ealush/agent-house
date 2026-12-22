@@ -109,8 +109,8 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   assert.equal(await busy.locator('.status-mark .dot.busy').count(), 1);
   assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
   assert.equal(await busy.locator('.pill').count(), 0);
-  // The count is its section's, not a sentence under the title.
-  assert.match(await page.locator('.section-label', { hasText: 'Working' }).innerText(), /^Working\s*1$/);
+  // The count is its section's, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
+  await page.locator('.section-label', { hasText: /^Working\s*1$/ }).waitFor();
   assert.equal(await page.locator('.page-head .tagline').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -412,7 +412,7 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
     assert.equal((await page.locator('.page-head').innerText()).match(/Orbit/g)?.length, 1);
     assert.equal((await title.textContent())?.trim(), 'Orbit.');
     // New session starts in the Space's project.
-    await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+    await page.locator('main.main').getByRole('button', { name: 'New session', exact: true }).click();
     const folder = page.locator('.ns-place-name');
     await folder.waitFor();
     assert.equal(await folder.innerText(), 'orbit-api');
@@ -922,12 +922,12 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
   await touch('touchEnd');
   await rest();
   assert.equal(await shift(), 0);
-  await touch('touchStart', 200);
-  for (const x of [190, 170, 140]) {
-    await touch('touchMove', x);
-    await page.waitForTimeout(16);
+  // The flick's own times, 16 ms apart, however long this machine takes to send them.
+  const began = Date.now() / 1000;
+  for (const [i, x] of [200, 190, 170, 140, undefined].entries()) {
+    const type = i === 0 ? 'touchStart' : x === undefined ? 'touchEnd' : 'touchMove';
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 500, id: 1 }], timestamp: began + i * 0.016 });
   }
-  await touch('touchEnd');
   await over.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1211,7 +1211,11 @@ test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout
     const ctx = await browser.newContext(opts);
     const { page, errors } = await open(ctx);
     const found: string[] = [];
-    const look = async (where: string) => found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
+    const look = async (where: string) => {
+      // At rest: a menu grows to its size as it opens.
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+      found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
+    };
     await page.locator('.rows .row').first().waitFor();
     await look('inbox');
     await page.locator('.rows .row', { hasText: 'zz-idle' }).first().click();
@@ -1238,23 +1242,23 @@ test('phone: a finger slides along a segmented control to pick, and a tap still 
   await page.waitForFunction(() => !document.documentElement.dataset.vt);
   await page.waitForTimeout(300);
   const at = async (name: string) => {
-    const b = (await strip.getByRole('tab', { name }).boundingBox())!;
+    const b = (await strip.getByRole('radio', { name }).boundingBox())!;
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
   const cdp = await ctx.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
-  const from = await at('Status');
-  const to = await at('Space');
+  const from = await at('Light');
+  const to = await at('Dark');
   await touch('touchStart', from);
   for (let i = 1; i <= 8; i++) await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y });
   // Mid-slide the thumb is under the finger; nothing is picked until it lifts.
-  assert.equal(await strip.locator('[data-held]').textContent(), 'Space');
+  assert.equal(await strip.locator('[data-held]').textContent(), 'Dark');
   await touch('touchEnd');
-  await strip.getByRole('tab', { name: 'Space', selected: true }).waitFor();
+  await strip.getByRole('radio', { name: 'Dark', checked: true }).waitFor();
   await page.waitForTimeout(150);
-  await strip.getByRole('tab', { name: 'Status' }).tap();
-  await strip.getByRole('tab', { name: 'Status', selected: true }).waitFor();
+  await strip.getByRole('radio', { name: 'Light' }).tap();
+  await strip.getByRole('radio', { name: 'Light', checked: true }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1369,7 +1373,8 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
 // violation fails here (A11Y-16). Every rule, the viewport's too: zoom is the reader's.
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 test('axe: no accessibility violations on the inbox, a session and its menu, Settings, the switcher, the palette and New session, on a phone and a desktop', { skip, timeout: 120_000 }, async () => {
-  const uid = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === 'zz-idle').uid;
+  const uids = new Map<string, string>((await http(ah, 'GET', '/api/state')).json().windows.map((w: { name: string; uid: string }) => [w.name, w.uid]));
+  const [uid, busy] = [uids.get('zz-idle'), uids.get('zz-busy')];
   const found: string[] = [];
   for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
     // The page's CSP refuses inline scripts: axe is put in for the check only.
@@ -1389,6 +1394,13 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
     await check('inbox');
     await page.goto(`${url}#${uid}`, { waitUntil: 'networkidle' });
     await check('session');
+    if (device === 'desktop') {
+      // Open and working: its time is read on the selected row's ground too.
+      await page.goto(`${url}#${busy}`, { waitUntil: 'networkidle' });
+      await page.locator('.side-session.on .working-time').waitFor();
+      await check('working session', '.sidebar');
+      await page.goto(`${url}#${uid}`, { waitUntil: 'networkidle' });
+    }
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menu', { name: 'More' }).waitFor();
     await check('session menu');
