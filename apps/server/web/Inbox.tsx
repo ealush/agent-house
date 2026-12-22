@@ -226,6 +226,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     })),
     ...asking.map((w): Need => ({
       key: w.key,
+      asks: w.ask ? JSON.stringify([w.ask.kind, w.ask.text, w.ask.options, w.ask.questions, w.ask.dialog?.question, w.ask.gate?.kind]) : '',
       mark: <AgentLogo id={w.agent} size={14} />,
       color: look(w.agent).color,
       title: w.title,
@@ -252,7 +253,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   ];
   const openAsks = useOpenNeeds(asks.map((a) => a.key));
   const flip = useFlip<HTMLDivElement>(order);
-  useFocusFollows(flip, order);
+  const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
   // Nothing to say while all is well; a phone has no sidebar to say which machine is away.
@@ -470,7 +471,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
                 <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel>
-                <NeedsList items={asks} open={openAsks} />
+                <NeedsList items={asks} open={openAsks} onSettled={follow} />
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!needs} onOpen={opener} />}
@@ -592,9 +593,9 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
 }
 
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
-type Need = { key: string; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
+type Need = { key: string; /** What it asks now: a session can ask again in the same card. */ asks?: string; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
 
-/** How long a card that opened by itself, where the answered one was, lets presses pass: they were meant for the one before. */
+/** How long a card that opened by itself, or asks something new, lets presses pass: they were meant for what was there before. */
 const SETTLE_MS = 400;
 
 /**
@@ -603,34 +604,44 @@ const SETTLE_MS = 400;
  */
 function useOpenNeeds(keys: string[]) {
   const [opened, setOpened] = useState<string[]>([]);
-  const had = useRef(false);
+  const before = useRef(false);
   const still = opened.filter((k) => keys.includes(k));
   const lead = !still.length && keys.length ? keys[0] : null;
   const shown = lead ? [lead] : still;
-  // The first after another was answered took its place by itself.
+  // One that comes up by itself while the page is in use, in an answered one's place or not.
   const settling = useRef<string | null>(null);
-  if (lead && had.current) settling.current = lead;
+  if (lead && before.current) settling.current = lead;
   const now = shown.join('\n');
   useEffect(() => {
-    had.current = !!now;
+    before.current = true;
     setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
   }, [now]);
   return { shown, settling: settling.current, open: (key: string) => setOpened([...shown, key]) };
 }
 
-function NeedsList({ items, open }: { items: Need[]; open: ReturnType<typeof useOpenNeeds> }) {
+function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  // Opened by you: the keyboard goes on into the card, where its line was.
+  // Opened by you: the keyboard goes on to the card's title, where its line was. Never to an answer: Enter pressed twice would give it.
   useLayoutEffect(() => {
-    if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] :is(a, button)`)?.focus({ preventScroll: true });
+    if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] .card-title`)?.focus({ preventScroll: true });
     setPicked(null);
   }, [picked]);
   return (
-    <div className="cards requests" ref={box}>
+    <div
+      className="cards requests"
+      ref={box}
+      onKeyDownCapture={(e) => {
+        // A key still held down from the last answer repeats onto whatever has the keyboard next: it answers nothing.
+        const typing = (e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]');
+        if (!e.repeat || !(e.key === 'Enter' || (e.key.length === 1 && !typing && !e.metaKey && !e.ctrlKey))) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} settle={open.settling === n.key}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} onSettled={onSettled}>
             {n.card}
           </OpenNeed>
         ) : (
@@ -657,15 +668,30 @@ function NeedsList({ items, open }: { items: Need[]; open: ReturnType<typeof use
   );
 }
 
-function OpenNeed({ id, settle, children }: { id: string; settle: boolean; children: React.ReactNode }) {
-  const [wait, setWait] = useState(settle);
+function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?: string; settle: boolean; onSettled: () => void; children: React.ReactNode }) {
+  // Counted, so one that changes again while it waits waits from then.
+  const [wait, setWait] = useState(settle ? 1 : 0);
+  const [asked, setAsked] = useState(asks);
+  // Only after you did something in it: a screen that redraws under your eyes takes your next press as before.
+  const used = useRef(false);
+  if (asks !== asked) {
+    setAsked(asks);
+    if (used.current) setWait(wait + 1);
+    used.current = false;
+  }
   useEffect(() => {
     if (!wait) return;
-    const t = setTimeout(() => setWait(false), SETTLE_MS);
+    const t = setTimeout(() => setWait(0), SETTLE_MS);
     return () => clearTimeout(t);
   }, [wait]);
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !wait) onSettled();
+    waited.current = !!wait;
+  }, [wait, onSettled]);
+  const use = () => void (used.current = true);
   return (
-    <div className="need-open" data-need={id} inert={wait || undefined}>
+    <div className="need-open" data-need={id} inert={!!wait || undefined} onClickCapture={use} onKeyDownCapture={use}>
       {children}
     </div>
   );
