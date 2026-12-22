@@ -1206,7 +1206,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a);
+      await clientFor(w.host).answer(w.uid, a, w.askId);
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {

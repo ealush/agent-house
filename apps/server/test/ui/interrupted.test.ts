@@ -101,6 +101,8 @@ test('a crash under three sessions: one card says so; Restore all brings them ba
 
   // The Inbox's search lists them in History, marked, with Restore.
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  // There is no field until you ask for one.
+  await page.keyboard.press('/');
   await page.getByLabel('Search sessions and conversations').click();
   const row = page.locator('.history-row', { hasText: 'Fix the login redirect' });
   await row.waitFor();
