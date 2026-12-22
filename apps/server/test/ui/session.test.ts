@@ -974,6 +974,30 @@ test('desktop: a pointer on a reply’s paragraph shows Quote and React at its e
   await page.keyboard.press('Escape');
   await bar.waitFor({ state: 'detached' });
   assert.ok(await para.evaluate((el) => !el.classList.contains('reacting')));
+  // Older messages filled in above scroll the feed under a paragraph that stays put: its buttons
+  // and the reactions stay. A scroll that moves it puts them away.
+  const fillIn = () => para.evaluate(async (p) => {
+    const el = p.closest('.gui-scroll')!;
+    const was = p.getBoundingClientRect().top;
+    const older = document.createElement('div');
+    older.style.height = '600px';
+    const top = el.scrollTop;
+    el.querySelector('.gui-feed')!.prepend(older);
+    el.scrollTop += p.getBoundingClientRect().top - was;
+    if (el.scrollTop < top + 600) throw new Error('nothing scrolled');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))));
+  });
+  await para.hover({ position: { x: 20, y: 6 } });
+  await acts.waitFor();
+  await fillIn();
+  assert.equal(await acts.count(), 1, 'the buttons stay by a paragraph that stays');
+  await acts.getByRole('button', { name: 'React' }).click();
+  await bar.waitFor();
+  await fillIn();
+  assert.equal(await bar.count(), 1, 'the reactions stay over a paragraph that stays');
+  await page.locator('.gui-scroll').evaluate((el) => el.scrollBy(0, -200));
+  await bar.waitFor({ state: 'detached' });
+  await para.scrollIntoViewIfNeeded();
   // A reaction: sent at once, the paragraph quoted over it.
   await para.hover({ position: { x: 20, y: 6 } });
   await acts.getByRole('button', { name: 'React' }).click();
