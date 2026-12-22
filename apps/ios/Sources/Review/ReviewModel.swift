@@ -549,11 +549,12 @@ final class ReviewModel {
 
     /// A review straight to the layer's author on GitHub, for a PR no session here is fixing.
     /// Requested changes leave the layer waiting on its author until a new head arrives.
-    func reviewOnGitHub(event: String, body: String, findings ids: [Int]) async -> DispatchResult.GitHubPost? {
+    /// `head`: the one you were shown; the host refuses a verdict on any other.
+    func reviewOnGitHub(event: String, body: String, findings ids: [Int], head: String?) async -> DispatchResult.GitHubPost? {
         guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }
         var result: DispatchResult.GitHubPost?
         await load("github-review") {
-            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids)
+            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids, head: head)
             result = out.github
             try await reload(id)
         }

@@ -7,6 +7,7 @@ import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
+import { landing, mayAnswer, useAskShown, useMayAnswer } from './askGuard.ts';
 import { AskPanel, AskSummary } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
@@ -226,7 +227,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     })),
     ...asking.map((w): Need => ({
       key: w.key,
-      asks: w.ask ? JSON.stringify([w.ask.kind, w.ask.text, w.ask.options, w.ask.questions, w.ask.dialog?.question, w.ask.gate?.kind]) : '',
+      asks: w,
       mark: <AgentLogo id={w.agent} size={14} />,
       color: look(w.agent).color,
       title: w.title,
@@ -594,9 +595,9 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
 }
 
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
-type Need = { key: string; /** What it asks now: a session can ask again in the same card. */ asks?: string; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
+type Need = { key: string; /** The session that asks: it can ask again in the same card. */ asks?: Win; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
 
-/** How long a card that opened by itself, or asks something new, lets presses pass: they were meant for what was there before. */
+/** How long a card that took another's place, or changed after you used it, takes no press: it moved under your finger. Keys are askGuard.ts's. */
 const SETTLE_MS = 400;
 
 /**
@@ -605,16 +606,16 @@ const SETTLE_MS = 400;
  */
 function useOpenNeeds(keys: string[]) {
   const [opened, setOpened] = useState<string[]>([]);
-  const before = useRef(false);
+  const had = useRef(false);
   const still = opened.filter((k) => keys.includes(k));
   const lead = !still.length && keys.length ? keys[0] : null;
   const shown = lead ? [lead] : still;
-  // One that comes up by itself while the page is in use, in an answered one's place or not.
+  // The first after another was answered took its place by itself.
   const settling = useRef<string | null>(null);
-  if (lead && before.current) settling.current = lead;
+  if (lead && had.current) settling.current = lead;
   const now = shown.join('\n');
   useEffect(() => {
-    before.current = true;
+    had.current = !!now;
     setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
   }, [now]);
   return { shown, settling: settling.current, open: (key: string) => setOpened([...shown, key]) };
@@ -629,17 +630,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     setPicked(null);
   }, [picked]);
   return (
-    <div
-      className="cards requests"
-      ref={box}
-      onKeyDownCapture={(e) => {
-        // A key still held down from the last answer repeats onto whatever has the keyboard next: it answers nothing.
-        const typing = (e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]');
-        if (!e.repeat || !(e.key === 'Enter' || (e.key.length === 1 && !typing && !e.metaKey && !e.ctrlKey))) return;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-    >
+    <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
           <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} onSettled={onSettled}>
@@ -669,14 +660,18 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
   );
 }
 
-function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?: string; settle: boolean; onSettled: () => void; children: React.ReactNode }) {
+/** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
+function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?: Win; settle: boolean; onSettled: () => void; children: React.ReactNode }) {
+  const [opened] = useState(() => performance.now());
+  const asked = useAskShown(asks);
+  const landed = useRef(-Infinity);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(settle ? 1 : 0);
-  const [asked, setAsked] = useState(asks);
+  const [was, setWas] = useState(asked);
   // Only after you did something in it: a screen that redraws under your eyes takes your next press as before.
   const used = useRef(false);
-  if (asks !== asked) {
-    setAsked(asks);
+  if (asked !== was) {
+    setWas(asked);
     if (used.current) setWait(wait + 1);
     used.current = false;
   }
@@ -690,15 +685,27 @@ function OpenNeed({ id, asks, settle, onSettled, children }: { id: string; asks?
     if (waited.current && !wait) onSettled();
     waited.current = !!wait;
   }, [wait, onSettled]);
-  const use = () => void (used.current = true);
   return (
-    <div className="need-open" data-need={id} inert={!!wait || undefined} onClickCapture={use} onKeyDownCapture={use}>
+    <div
+      className="need-open"
+      data-need={id}
+      inert={!!wait || undefined}
+      onFocusCapture={() => void (landed.current = landing())}
+      onKeyDownCapture={() => void (used.current = true)}
+      onClickCapture={(e) => {
+        used.current = true;
+        if (mayAnswer(Math.max(opened, asked), landed.current)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
       {children}
     </div>
   );
 }
 
 function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
+  const may = useMayAnswer(w);
   const { color, name } = look(w.agent);
   const modelLabel = shortModel(w.model);
   const ask = w.ask;
@@ -751,10 +758,10 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
         <div className="card-foot">
           {w.answerable ? (
             <>
-              <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
+              <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                 Approve
               </button>
-              <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
+              <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                 Deny
               </button>
             </>

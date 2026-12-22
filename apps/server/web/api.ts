@@ -105,6 +105,8 @@ export type Win = {
   /** The agent hit its usage limit: "Session limit · resets 12am". */
   limit?: string | null;
   ask: Ask | null;
+  /** The host's fingerprint of the prompt on screen; an older host sends none. */
+  askId?: string | null;
   answerable: boolean;
   viewers: number;
   devices: string[];
@@ -859,7 +861,8 @@ export function hostApi(base: string, machine = '') {
         throw e;
       }
     },
-    answer: (uid: string, answer: 'approve' | 'deny') => r('POST', `/api/sessions/${enc(uid)}/answer`, { answer }),
+    /** `prompt`: the one on screen here (`askId`), so an answer never lands on the next. */
+    answer: (uid: string, answer: 'approve' | 'deny', prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/answer`, { answer, ...(prompt ? { prompt } : {}) }),
     choose: (uid: string, key: string) => r('POST', `/api/sessions/${enc(uid)}/choose`, { key }),
     /** Types what the screen in front of the prompt asks for (a code, an API key), Esc back, or opens a sign-in's callback address on the host. */
     answerGate: (uid: string, answer: { text: string } | { back: true } | { callback: string }) => r('POST', `/api/sessions/${enc(uid)}/gate`, answer),

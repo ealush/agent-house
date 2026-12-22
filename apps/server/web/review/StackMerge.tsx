@@ -8,7 +8,7 @@ import { Icon } from '../icons.tsx';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
 import { errorText } from '../errors.ts';
-import { mergeUpTo, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
+import { headsOf, mergeUpTo, planStackMerge, type Method, type MergeRow } from './stackMerge.ts';
 import { toast } from '../toast.tsx';
 
 const METHOD: Record<Method, string> = { merge: 'Merge commits', squash: 'Squash', rebase: 'Rebase' };
@@ -58,12 +58,15 @@ export function StackMergeDialog({
   stack,
   onClose,
   onMerged,
+  onRefused,
   onAskAgent,
 }: {
   api: ReviewApi;
   stack: Stack;
   onClose: () => void;
   onMerged: (out: StackMergeOut) => void;
+  /** The host said no (a head moved, a gate closed): read the stack again, so what's shown here is what is. */
+  onRefused: () => void;
   /** Hand the merge to the agent instead: up to this layer, with this method. Without it, no *Ask the agent…*. */
   onAskAgent?: (method: Method, upTo: number) => void;
 }) {
@@ -76,9 +79,12 @@ export function StackMergeDialog({
   const [scope, setScope] = useState<'next' | 'all'>('all');
   // Merging stops at the first layer you haven't marked reviewed. Marking them as it merges is
   // yours to ask for, here, with each head it would mark named.
-  const [mark, setMark] = useState(false);
+  const [marked, setMarked] = useState<string | null>(null);
   const held = useMemo(() => planStackMerge(stack, method), [stack, method]);
   const marking = useMemo(() => planStackMerge(stack, method, { markReviewed: true }), [stack, method]);
+  // It's a yes to those heads: one that moves while this is open takes the tick off again.
+  const asShown = JSON.stringify(headsOf(marking.review));
+  const mark = marked === asShown;
   const full = mark ? marking : held;
   const plan = scope === 'next' && full.lands.length > 1 ? mergeUpTo(full, full.lands[0].pr) : full;
   // The heads marking would mark, as far as it would go.
@@ -104,7 +110,7 @@ export function StackMergeDialog({
     setBusy(true);
     setError(null);
     try {
-      const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr });
+      const out = await api.mergeStack(stack.id, { method, markReviewed: mark && plan.review.length > 0, upTo: plan.upTo.pr, heads: headsOf(plan.lands) });
       const landed = out.merged.length === 1 ? name(out.merged[0]) : `${out.merged.length} layers`;
       toast(
         out.waiting
@@ -118,6 +124,7 @@ export function StackMergeDialog({
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
+      onRefused();
     }
   }
 
@@ -166,7 +173,7 @@ export function StackMergeDialog({
         {(held.unreviewed.length > 0 || mark) && (
           <div className={`merge-note mark-reviewed ${mark ? 'on' : ''}`}>
             <label className="mark-opt">
-              <input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} />
+              <input type="checkbox" checked={mark} onChange={(e) => setMarked(e.target.checked ? asShown : null)} />
               <span>
                 Mark these reviewed and merge them: you haven't marked {marks.length === 1 ? 'it' : 'them'} reviewed at {marks.length === 1 ? 'its' : 'their'} current head{marks.length === 1 ? '' : 's'}
               </span>
