@@ -388,7 +388,7 @@ export function SpaceSettingsDialog({
 
         {onRenamed && (
           <form
-            className="space-section space-rename"
+            className="inline-form space-section space-rename"
             onSubmit={(e) => {
               e.preventDefault();
               setBusy(true);
@@ -416,7 +416,9 @@ export function SpaceSettingsDialog({
               Sessions started in these repositories or folders (a worktree counts as its repository) are in {space.name}. A project belongs to one Space: attaching it here
               moves it from another. Any session can also be moved in or out by hand.
             </p>
-            <ProjectsPicker value={projects} known={known} onChange={(next) => void saveProjects(next)} disabled={busy} />
+            <div className="field">
+              <ProjectsPicker value={projects} known={known} onChange={(next) => void saveProjects(next)} disabled={busy} />
+            </div>
           </section>
         )}
 
@@ -483,7 +485,7 @@ export function SpaceSettingsDialog({
                 ))
               )}
               <form
-                className="space-new-memory field"
+                className="inline-form space-new-memory field"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!name) return;

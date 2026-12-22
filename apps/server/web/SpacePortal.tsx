@@ -775,7 +775,7 @@ function SpaceTasksPane({
   return (
     <div className="space-pane space-tasks-pane">
       {error && <p className="err">{error}</p>}
-      <form className="space-task-form" onSubmit={(e) => void addTask(e)}>
+      <form className="inline-form space-task-form" onSubmit={(e) => void addTask(e)}>
         <input
           className="space-input"
           value={title}
@@ -1059,7 +1059,7 @@ function SpaceMemoryPane({
           ))
         )}
         <form
-          className="space-new-memory-row"
+          className="inline-form space-new-memory-row"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!cleanNew) return;

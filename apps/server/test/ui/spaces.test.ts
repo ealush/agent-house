@@ -161,6 +161,12 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   await settings.getByRole('button', { name: 'Save preferences' }).click();
   await settings.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
   assert.match(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), /Changelog first\./);
+  // The dialog's small forms are rows: a field and its button side by side.
+  for (const [field, button] of [['Name', 'Rename'], ['New memory file', 'Add']] as const) {
+    const f = await settings.getByRole('textbox', { name: field }).boundingBox();
+    const b = await settings.getByRole('button', { name: button, exact: true }).boundingBox();
+    assert.ok(f && b && f.height > 24 && f.height < 60 && b.x >= f.x + f.width && b.y < f.y + f.height, `${field}: ${JSON.stringify([f, b])}`);
+  }
   await settings.getByRole('textbox', { name: 'New memory file' }).fill('decisions');
   await settings.getByRole('button', { name: 'Add' }).click();
   await settings.locator('.space-memory summary', { hasText: 'decisions.md' }).click();
