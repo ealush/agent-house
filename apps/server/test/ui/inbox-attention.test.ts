@@ -165,7 +165,12 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     const dot = page.locator('.side-session .dot.attention');
     await dot.waitFor();
     assert.deepEqual(await dot.evaluate((e) => ['', '::before'].map((part) => { const c = getComputedStyle(e, part || null); return [c.animationName, c.animationDuration, c.animationIterationCount]; })), [['dot-fill', '0.14s', '1'], ['ring-out', '0.14s', '1']]);
-    assert.equal(await dot.evaluate((e) => getComputedStyle(e, '::before').opacity).then(Number) < 1, true, 'the ring is leaving');
+    // Half-way (or already done, on a machine slower than 140 ms).
+    const left = await dot.evaluate((e) => {
+      for (const a of e.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 70; }
+      return Number(getComputedStyle(e, '::before').opacity);
+    });
+    assert.ok(left < 1, 'the ring is leaving');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
