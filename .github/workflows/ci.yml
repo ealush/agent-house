@@ -4,7 +4,8 @@ name: ci
 # (scripts/ci-changes.sh): the server's jobs for the server, the app's for the app, both
 # for the contract (packages/protocol) or the workspace, and the app-against-server
 # integration for either. Pushes to main and manual runs check everything. `ci-ok` is the
-# one check to require: it fails if anything that ran failed, and lists what didn't run.
+# one check to require: it passes only if every job these changes need succeeded
+# (scripts/ci-ok.mjs), and lists what they didn't need.
 
 on:
   push:
@@ -50,6 +51,8 @@ jobs:
           node-version: 26
       # The systemd unit runs node through mise's shims from the checkout: mise.toml must parse untrusted.
       - run: scripts/check-mise.sh
+      # The rule ci-ok gates merges with, against every result a job can have.
+      - run: node --test scripts/ci-ok.test.mjs
       - run: node packages/protocol/check-app.mjs
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
@@ -225,9 +228,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7
+      # Success, or skipped where the changes don't need the job; anything else fails (scripts/ci-ok.mjs).
       - env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)\(if .value.result == "skipped" then " (not needed for these changes)" else "" end)"'
-          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
-          if [ -n "$bad" ]; then echo "failed: $bad"; exit 1; fi
+        run: node scripts/ci-ok.mjs

@@ -92,7 +92,9 @@ test` on Linux, `verify.sh` on macOS); `packages/protocol`, the workspace files 
 run everything; the app-against-server `integration` runs for either side; `contract` (the
 app's static checks, its feature gates against the server's, every route reachable) always
 runs. Docs alone run only `contract`. Pushes to `main` run everything. `ci-ok` is the check to
-require: it fails on any failed job and lists the ones the changes didn't need.
+require: it passes only when every job the changes need succeeded, so one that was cancelled or
+never got a runner fails it ([`scripts/ci-ok.mjs`](scripts/ci-ok.mjs)), and it lists the ones they
+didn't need. A new job goes in its `needs` and in that script's list; a test holds the two together.
 
 TestFlight builds come from Xcode Cloud, not this workflow: it runs
 `apps/ios/ci_scripts/ci_post_clone.sh` (beside the generated project, where Xcode Cloud looks

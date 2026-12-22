@@ -48,6 +48,7 @@ fi
 
 # ---------- the workspace itself
 step 'workspace: mise.toml parses untrusted (the systemd unit runs node through it)' . scripts/check-mise.sh
+step 'workspace: what ci-ok lets merge' . node --test scripts/ci-ok.test.mjs
 
 # ---------- server and web client (anywhere with Node and tmux)
 step 'server: typecheck' "$server" pnpm typecheck
