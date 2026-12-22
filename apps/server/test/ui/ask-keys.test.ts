@@ -100,8 +100,12 @@ for (const [how, key, held] of [
       await page.keyboard.down(key);
     };
     await press();
-    await until(async () => answers().length > 0, 10_000, 'the first answer');
-    await on(page, 2).waitFor();
+    // On and on while the next question is still coming: waiting for it would be the pause that makes the next press a new one.
+    for (const from = Date.now(); !(await on(page, 2).isVisible()); ) {
+      assert.ok(Date.now() - from < 20_000, `the next question comes: ${answers().join(' ')}`);
+      await page.waitForTimeout(held ? 50 : 150);
+      await press();
+    }
     // The keyboard is wherever it's worst: back on the question, as Reply would put it.
     for (let i = 0; i < 12; i++) {
       await panel.evaluate((el, yes) => (yes ? el.querySelector<HTMLElement>('.ask-option') : (el as HTMLElement))?.focus(), key !== '1');
