@@ -358,18 +358,19 @@ struct NewSessionSheet: View {
             asked, machines: hub.machines ?? machines, project: project, seenOn: MachineChoice.seen(asked, rows: hub.rows),
             holdsFiles: context.attachment != nil,
             lacks: { there in wanted.flatMap { w in MachineChoice.presets([w], on: there).isEmpty ? w.name : nil } })
+        let was = preset
         machine = choice.machine
         machineNote = choice.note
         cwd = choice.folder
-        if choice.machine != nil { machineChanged() }
+        if choice.machine != nil { machineChanged(from: was, opening: true) }
     }
 
     private func choose(machine next: String?) {
         guard next != machine, !busy, let hub, let machines, let there = machines.machine(next) else { return }
-        let from = machine ?? machines.hub.id, folder = cwd, settled = !placing
+        let from = machine ?? machines.hub.id, folder = cwd, settled = !placing, was = preset
         machine = next
         machineNote = nil
-        machineChanged()
+        machineChanged(from: was)
         placing = true
         Task {
             let project = folder.isEmpty ? nil : try? await hub.client(host: nil).projectMachines(cwd: folder)
@@ -384,7 +385,7 @@ struct NewSessionSheet: View {
         }
     }
 
-    private func machineChanged() {
+    private func machineChanged(from was: PresetDTO?, opening: Bool = false) {
         projects = []
         root = nil
         dirState = nil
@@ -392,6 +393,8 @@ struct NewSessionSheet: View {
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first {
             presetID = first.id
             applyDefaults(first)
+        } else {
+            refit(from: was, opening: opening)
         }
         if let joined, machines?.files != true, let file = context.attachment, preset?.isShell != true {
             scene.toast("\(MachineChoice.noFiles(on: joined.name)): it starts without \(file.name)")
@@ -409,9 +412,29 @@ struct NewSessionSheet: View {
         dirRefusal ?? MachineChoice.folderProblem(dirState, on: joined)
     }
 
+    /// The same agent on the machine just picked: what was chosen goes along where that one has it
+    /// too, and what it doesn't have is said.
+    private func refit(from before: PresetDTO?, opening: Bool = false) {
+        guard let p = preset, let before, before.id == p.id, before != p else { return }
+        let own = hub?.presets(host: nil).first { $0.id == p.id }
+        // Opened there, nothing chosen yet: as it was last started, read with that machine's list.
+        let last = LaunchState.remembered(scene.app.preferences.launchMemory[p.id], preset: before, hub: own)
+        if opening, customModel.isEmpty, (mode, model, effort) == (last.mode, last.model, last.effort) { return applyDefaults(p) }
+        let typed = customModel.trimmingCharacters(in: .whitespaces)
+        let fit = LaunchState.fitting(mode: mode, model: typed.isEmpty ? model : typed, effort: effort, before: before, preset: p, hub: own)
+        let listed = fit.model.map { id in (p.models ?? []).contains { $0.id == id } } ?? true
+        mode = fit.mode
+        model = listed ? fit.model : p.defaultModel
+        customModel = listed ? "" : (fit.model ?? "")
+        effort = fit.effort
+        if p.trust == nil { trust = false }
+        if p.resume == nil { resume = false }
+        if !opening, let line = MachineChoice.lackingNote(p.name, on: joined?.name ?? hub?.hostname ?? "this host", lacks: fit.lacks) { machineNote = line }
+    }
+
     /// Each agent comes back as it was last started from here (a dangerous mode never does).
     private func applyDefaults(_ p: PresetDTO) {
-        let last = LaunchState.remembered(scene.app.preferences.launchMemory[p.id], preset: p)
+        let last = LaunchState.remembered(scene.app.preferences.launchMemory[p.id], preset: p, hub: joined == nil ? nil : hub?.presets(host: nil).first { $0.id == p.id })
         mode = last.mode
         let listed = last.model.map { id in (p.models ?? []).contains { $0.id == id } } ?? true
         model = listed ? last.model : p.defaultModel

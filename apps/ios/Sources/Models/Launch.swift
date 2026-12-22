@@ -334,11 +334,31 @@ extension LaunchState {
     /// What New session remembers per agent and puts back next time: model and effort as
     /// chosen, and the permission mode unless it's a dangerous one (that's always a choice
     /// made on purpose, never a leftover).
-    static func remembered(_ memory: DevicePreferences.LaunchMemory?, preset: PresetDTO) -> (mode: String, model: String?, effort: String?) {
+    /// `hub`: the host's own preset, when `preset` is another machine's (`fitting`).
+    static func remembered(_ memory: DevicePreferences.LaunchMemory?, preset: PresetDTO, hub: PresetDTO? = nil) -> (mode: String, model: String?, effort: String?) {
         guard let memory else { return ("default", preset.defaultModel, preset.defaultEffort) }
         let mode = preset.modes?.first { $0.id == memory.mode && $0.dangerous != true }?.id ?? "default"
-        let model = memory.model.flatMap { id in (preset.models ?? []).contains { $0.id == id } || (takesCustomModel(preset) && isValidModelID(id)) ? id : nil } ?? preset.defaultModel
+        let model = memory.model.flatMap { id in (preset.models ?? []).contains { $0.id == id } || (takesCustomModel(preset) && isValidModelID(id) && hub?.models?.contains { $0.id == id } != true) ? id : nil } ?? preset.defaultModel
         return (mode, model, effort(for: model, preset: preset, chosen: memory.effortsByModel, current: preset.defaultEffort))
+    }
+
+    /// What was chosen, as `preset` takes it: an agent's on the machine just picked, and what of it
+    /// that one doesn't have, by name. A model not in its list can be one typed by hand; one that's in
+    /// the list it was picked from (`before`) or the host's own (`hub`) isn't.
+    static func fitting(mode: String, model: String?, effort: String?, before: PresetDTO?, preset: PresetDTO, hub: PresetDTO?) -> (mode: String, model: String?, effort: String?, lacks: [String]) {
+        var lacks: [String] = []
+        let modeThere = mode == "default" || preset.modes?.contains { $0.id == mode } == true
+        if !modeThere { lacks.append([before, hub].lazy.compactMap { $0?.modes?.first { $0.id == mode }?.name }.first ?? mode) }
+        let listed = [before, hub].lazy.compactMap { $0?.models?.first { $0.id == model } }.first
+        let modelThere = model.map { id in preset.models?.contains { $0.id == id } == true || (listed == nil && takesCustomModel(preset) && isValidModelID(id)) } ?? true
+        // An agent's own default gives way to the default there: nobody chose it.
+        if !modelThere, model != before?.defaultModel { lacks.append(listed?.name ?? model ?? "") }
+        let next = modelThere && model != before?.defaultModel ? model : preset.defaultModel
+        let levels = levels(preset, model: next)
+        let effortThere = effort.map(levels.contains) ?? true
+        if !effortThere, let effort, effort != before?.defaultEffort { lacks.append("\(effort) effort") }
+        let kept = effortThere && effort != before?.defaultEffort ? effort : preset.defaultEffort.flatMap { levels.contains($0) ? $0 : nil }
+        return (modeThere ? mode : "default", next, kept, lacks)
     }
 
     /// The effort that goes with a model: the one last chosen with it, else the one already

@@ -21,6 +21,24 @@ struct ExecutionHostDTO: Codable, Equatable, Sendable, Identifiable {
     var agents: [String]? = nil
     /// The folders sessions start in on a joined machine; nil for the hub.
     var roots: [String]? = nil
+    /// Those presets as they are there (`hostPresets`): its own models, efforts, modes and
+    /// defaults. Nil for the hub, and for a machine whose ah is too old to say.
+    var presets: Presets? = nil
+
+    /// Read one by one: a preset this build can't read is left out, not the machine with it.
+    struct Presets: Codable, Equatable, Sendable {
+        var list: [PresetDTO]
+
+        private struct Maybe: Decodable {
+            let preset: PresetDTO?
+            init(from decoder: any Decoder) throws { preset = try? PresetDTO(from: decoder) }
+        }
+        init(_ list: [PresetDTO]) { self.list = list }
+        init(from decoder: any Decoder) throws { list = try [Maybe](from: decoder).compactMap(\.preset) }
+        func encode(to encoder: any Encoder) throws { try list.encode(to: encoder) }
+    }
+    /// Goes up each time a joined machine connects: what `machines()` says of it may be new. Nil from an older hub.
+    var connection: Int? = nil
 }
 
 /// The joined machine a session runs on (`host` on sessions and History); nil: the hub.
@@ -39,6 +57,11 @@ struct HouseHostDTO: Codable, Equatable, Sendable, Identifiable {
         let name: String
         let available: Bool
     }
+    /// One thing that keeps it out of step with the hub, in the hub's words.
+    struct Attention: Codable, Equatable, Hashable, Sendable {
+        let kind: String
+        let text: String
+    }
     let id: String
     let name: String
     let kind: String
@@ -50,6 +73,20 @@ struct HouseHostDTO: Codable, Equatable, Sendable, Identifiable {
     var version: String? = nil
     var agents: [Agent]? = nil
     var roots: [String]? = nil
+    /// What its ah has, by name and version.
+    var features: [String: Int]? = nil
+    /// Nil for the hub, and from a hub too old to say (`hostPresets` 3); empty: in step.
+    var attention: [Attention]? = nil
+}
+
+/// The machines of a House, and the House in one line (`hostPresets` 3): who needs attention, who's away.
+struct HouseDTO: Codable, Equatable, Sendable {
+    struct Summary: Codable, Equatable, Sendable {
+        let attention: Int
+        let text: String
+    }
+    let hosts: [HouseHostDTO]
+    var summary: Summary? = nil
 }
 
 /// A one-time code a machine joins with. A secret: shown while it's needed, never kept.
@@ -151,14 +188,18 @@ extension APIClient {
 extension APIClient {
     // MARK: Settings → Hosts (`multiHostExecution` 2)
 
-    private struct Hosts: Decodable { let hosts: [HouseHostDTO] }
     private struct HostChange: Encodable {
         var name: String? = nil
         var draining: Bool? = nil
     }
     private struct HostAnswer: Decodable { let ms: Double }
 
-    func machines() async throws -> [HouseHostDTO] { try await call("GET", "/api/hosts", as: Hosts.self).hosts }
+    func machines() async throws -> HouseDTO { try await call("GET", "/api/hosts") }
+
+    /// Asks each agent's CLI on a joined machine its version again (`hostPresets` 2).
+    func checkAgents(on id: String) async throws {
+        _ = try await call("POST", "/api/harnesses/check", query: [URLQueryItem(name: "host", value: id)], timeout: 120, as: Harnesses.self)
+    }
 
     func pairMachine() async throws -> HostPairingDTO { try await call("POST", "/api/hosts/pair") }
 

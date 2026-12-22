@@ -571,7 +571,7 @@ struct JobEditor: View {
         .onChange(of: machines, initial: true) { _, machines in draft.settle(hub: machines?.hub.id) }
         .task(id: draft.machine) {
             // Alone, the host doesn't list itself: asked, it says which id is its own.
-            guard draft.machine != nil, machines?.joined.isEmpty == true, let all = try? await hub.api.machines() else { return }
+            guard draft.machine != nil, machines?.joined.isEmpty == true, let all = try? await hub.api.machines().hosts else { return }
             draft.settle(hub: all.first(where: \.isHub)?.id)
         }
         .task(id: draft.machine) { projects = (try? await hub.api.projects(on: draft.machine)) ?? [] }
@@ -717,10 +717,17 @@ struct JobEditor: View {
     /// Starts on another machine: in the project's folder there, with an agent it has.
     private func choose(_ machine: String?) {
         guard let machines, let to = machines.machine(machine) else { return }
-        let from = draft.cwd
+        let from = draft.cwd, was = preset
         draft.machine = machine
         let there = agents(on: machine)
         if !there.contains(where: { $0.id == draft.preset }) { draft.preset = there.first?.id ?? "" }
+        // What that machine's agent doesn't have goes back to its default.
+        if let was, let now = there.first(where: { $0.id == was.id }) {
+            let fit = LaunchState.fitting(mode: draft.mode ?? "default", model: draft.model, effort: draft.effort, before: was, preset: now, hub: hub.shownState?.presets.first { $0.id == now.id })
+            draft.mode = draft.mode == nil || fit.mode == "default" ? nil : fit.mode
+            if fit.model != draft.model { draft.model = nil }
+            if fit.effort != draft.effort { draft.effort = nil }
+        }
         Task {
             let folders = (try? await hub.api.projectMachines(cwd: from))?.folders ?? [:]
             // Unless you've typed another, or picked another machine, meanwhile.

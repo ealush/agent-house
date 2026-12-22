@@ -179,10 +179,17 @@ struct MachineChoice: Equatable, Sendable {
     }
 
     /// The agents to offer: the hub's, as installed and shown there; on a joined machine the ones
-    /// it can run, whether or not the hub can, with the hub's word on their models and modes.
+    /// it can run, whether or not the hub can, with its own models, efforts and modes. A machine too
+    /// old to say those has the hub's.
     static func presets(_ all: [PresetDTO], on machine: ExecutionHostDTO?) -> [PresetDTO] {
         guard let machine, !machine.isHub else { return all.filter(\.offered) }
-        return all.filter { $0.hidden != true && machine.agents?.contains($0.id) == true }
+        guard let own = machine.presets?.list else { return all.filter { $0.hidden != true && machine.agents?.contains($0.id) == true } }
+        return own.filter { $0.offered && machine.agents?.contains($0.id) == true }.map { there in there.switched(as: all.first { $0.id == there.id }) }
+    }
+
+    /// Said when the machine picked doesn't have what was chosen for its agent.
+    static func lackingNote(_ agent: String, on machine: String, lacks: [String]) -> String? {
+        lacks.isEmpty ? nil : "\(agent) on \(machine) doesn’t have \(lacks.joined(separator: " or ")): its own default is used."
     }
 
     /// Why a session can't start in the folder a machine was asked about (nil: the host itself).
@@ -199,6 +206,17 @@ struct MachineChoice: Equatable, Sendable {
 
     /// Why files can't be attached there, in a few words.
     static func noFiles(on name: String) -> String { "Files can’t go to \(name) yet" }
+}
+
+private extension PresetDTO {
+    /// With how `hub` switches it while it runs (`/model`), which a machine doesn't say: the same agent.
+    func switched(as hub: PresetDTO?) -> PresetDTO {
+        PresetDTO(
+            id: id, name: name, command: command, resume: resume, modes: modes, models: models, effort: effort,
+            defaultModel: defaultModel, defaultEffort: defaultEffort, switchModel: hub?.switchModel, switchEffort: hub?.switchEffort,
+            resetModel: hub?.resetModel, resetEffort: hub?.resetEffort, modeCycle: hub?.modeCycle, modelArgs: modelArgs,
+            settingsCommands: hub?.settingsCommands, feed: feed, available: available, hidden: hidden, trust: trust, version: version)
+    }
 }
 
 /// One start and its name (`requestId`): a press of Send names a start, and pressing again when

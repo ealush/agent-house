@@ -201,9 +201,11 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(far.online && far.draining == false && far.agents?.isEmpty == false && far.roots?.isEmpty == false)
     #expect(state.windows.filter { $0.host?.id == far.id && $0.agent == "claude" }.count == 2)
     #expect(state.history.contains { $0.host?.id == far.id })
-    struct Hosts: Decodable { let hosts: [HouseHostDTO] }
-    let listed = try decode(Hosts.self, "house-hosts.json").hosts.first { $0.id != machines.first { $0.kind == "local" }?.id }
-    #expect(listed?.agents?.isEmpty == false && listed?.version != nil && listed?.online == true)
+    #expect(far.presets?.list.first { $0.id == "codex" }?.models?.map(\.id) == ["gpt-x"], "each of its presets reads")
+    let house = try decode(HouseDTO.self, "house-hosts.json")
+    #expect(house.summary != nil)
+    let listed = house.hosts.first { $0.id != machines.first { $0.kind == "local" }?.id }
+    #expect(listed?.agents?.isEmpty == false && listed?.version != nil && listed?.online == true && listed?.attention != nil && listed?.features?["hostPresets"] != nil)
     let last = try decode(ProjectMachinesDTO.self, "house-last.json")
     #expect(last.last == far.id && last.folders[far.id] != nil)
     let plan = try decode(MovePlanDTO.self, "house-move-plan.json")
