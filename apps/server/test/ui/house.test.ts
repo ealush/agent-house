@@ -854,7 +854,8 @@ test('Usage, and Checkouts: a machine of their own choice, this ah first, one th
   await worktrees.click();
   const dialog = page.locator('dialog[open]');
   await dialog.getByRole('combobox', { name: 'Machine' }).selectOption('far');
-  await dialog.getByText('⎇ moon').first().waitFor();
+  const moon = dialog.locator('.list-row', { hasText: 'moon' });
+  await moon.waitFor();
   await shot(page, 'checkouts-desktop');
   if (SHOTS) {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -866,6 +867,13 @@ test('Usage, and Checkouts: a machine of their own choice, this ah first, one th
     starts.push(r.request().postDataJSON());
     await r.fulfill({ status: 503, json: { error: 'not now', code: 'host_unavailable' } });
   });
+  // A right click on it opens its menu over the dialog, where it can be pressed; Escape closes only that.
+  await moon.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Keep from Cleanup' }).click({ trial: true });
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  assert.equal(await dialog.count(), 1);
+  await moon.hover();
   await dialog.getByRole('button', { name: 'Shell', exact: true }).click();
   await until(async () => starts.length === 1, 5000, 'a shell asked for');
   assert.deepEqual([starts[0].preset, starts[0].cwd, starts[0].placement], ['shell', '/far/code/.worktrees/tides/moon', { hostId: farId }]);
@@ -874,7 +882,7 @@ test('Usage, and Checkouts: a machine of their own choice, this ah first, one th
     await dialog.getByRole('combobox', { name: 'Machine' }).selectOption('far');
   }
   // Another session beside it starts on that machine, in that folder.
-  await dialog.getByRole('button', { name: '+ Parallel session' }).click();
+  await dialog.getByRole('button', { name: 'New session in tides' }).click();
   await showing(page, 'far');
   assert.equal(await pathOf(page), '/far/code/tides');
   await page.context().close();

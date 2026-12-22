@@ -2616,7 +2616,7 @@ a.btn {
   padding: 20px;
 }
 
-.dialog:not(.sheet-view) h2 {
+.dialog:not(.sheet-view) h2:not(.section-label) {
   margin: 0;
   font-size: var(--type-16);
   font-weight: 600;
@@ -3968,6 +3968,43 @@ a.btn {
 }
 
 /* ---------- worktrees */
+
+/* The Worktrees dialog (Git.tsx): what's on disk in a line, then a list a repository. */
+.wt-body {
+  padding: 16px;
+}
+/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. */
+@media (min-width: 761px) {
+  .worktrees-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  .worktrees-dialog .wt-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+.wt-disk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 16px;
+  color: var(--muted);
+}
+.wt-warn {
+  color: var(--limited);
+}
+.wt-bad {
+  color: var(--danger);
+}
+.wt-gone > summary {
+  padding: 8px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
 
 .worktrees {
   list-style: none;
@@ -11556,7 +11593,8 @@ select:not([multiple]) {
 
   /* The sheet's bar has its title (SheetBar's `title`): not said again under it. */
   .sheet-bar:has(.sheet-title) ~ * .in-bar,
-  .sheet-bar:has(.sheet-title) ~ .in-bar {
+  .sheet-bar:has(.sheet-title) ~ .in-bar,
+  .capture-head:not(:has(> :not([data-in-bar], .desk-close))) {
     display: none;
   }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
