@@ -16,6 +16,11 @@ import UIKit
 /// - `notifyutil -p dev.ealush.ah.native.route` (with `AH_SNAPSHOT_DIR` set) follows the
 ///   `agenthub:` link written in `<folder>/route`, in the first window, at any time.
 /// - `cmd:review-tab:<overview|changes|conversation|history>` opens a tab of the layer on screen; `cmd:appearance:<light|dark|system>` sets the look; `cmd:<id>` in that file runs a command instead (`cmd:go-jobs`, `cmd:new-note`, `cmd:switcher`).
+/// - `cmd:close` puts away whatever sheet, palette or switcher is up.
+/// - `AH_STILL=1`: no animations. A window nobody can see (a locked Mac) gets no display ticks, so a
+///   transition never ends and a snapshot catches the page before it.
+/// - On the Mac a snapshot has the window's title bar and toolbar too, as AppKit draws them. `cmd:toolbar`
+///   lists the toolbar's items in `debug.log`, and `cmd:press:<label>` presses one.
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -44,6 +49,7 @@ enum DebugHooks {
                 trace("opening \(environment["AH_DEBUG_OPEN"] ?? "-"): \(model?.follow(link) ?? false)")
             }
         }
+        if still { UIView.setAnimationsEnabled(false) }
         if let folder = environment["AH_SNAPSHOT_DIR"] {
             snapshotFolder = URL(fileURLWithPath: folder)
             let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -57,6 +63,7 @@ enum DebugHooks {
     }
 
     private static var snapshotFolder: URL?
+    static let still = ProcessInfo.processInfo.environment["AH_STILL"] == "1"
 
     /// Notes for whoever runs it unattended, beside the snapshots (`debug.log`).
     static func trace(_ line: String) {
@@ -90,8 +97,18 @@ enum DebugHooks {
                 }
                 return
             }
+            if id == "toolbar" { return toolbar(press: nil) }
+            if id.hasPrefix("press:") { return toolbar(press: String(id.dropFirst(6))) }
             #endif
             let model = scenes.lazy.compactMap { ($0.delegate as? SceneDelegate)?.model }.first
+            if id == "close" {
+                model?.sheet = nil
+                model?.palette = nil
+                model?.switcher = nil
+                model?.showingShortcuts = false
+                trace("route close")
+                return
+            }
             // `cmd:inbox-key:down|up` moves the Inbox's keyboard highlight as the arrow keys do.
             if id.hasPrefix("inbox-key:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.inboxKey"), object: String(id.dropFirst(10)))
@@ -146,6 +163,9 @@ enum DebugHooks {
         for (index, window) in windows.enumerated() {
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                #if targetEnvironment(macCatalyst)
+                if let title = window.windowScene?.title { titlebar(titled: title)?.draw(at: .zero) }
+                #endif
             }
             try? image.pngData()?.write(to: folder.appendingPathComponent("window-\(index + 1).png"))
             // A sheet (Settings, Add a Host) is its own window on a Mac: the topmost one too.
@@ -159,5 +179,49 @@ enum DebugHooks {
             }
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// The app's windows that show sessions or settings, as AppKit has them.
+    private static var hostWindows: [NSObject] {
+        guard let application = (NSClassFromString("NSApplication") as? NSObject.Type)?.value(forKey: "sharedApplication") as? NSObject,
+              let windows = application.value(forKey: "windows") as? [NSObject] else { return [] }
+        return windows.filter { $0.value(forKey: "visible") as? Bool == true }
+    }
+
+    /// The title bar over a window's top edge (its buttons and toolbar), drawn by AppKit on nothing.
+    private static func titlebar(titled title: String) -> UIImage? {
+        guard let window = hostWindows.first(where: { $0.value(forKey: "title") as? String == title && $0.value(forKey: "toolbar") != nil }) else { return nil }
+        let button = NSSelectorFromString("standardWindowButton:")
+        typealias Button = @convention(c) (NSObject, Selector, UInt) -> NSObject?
+        guard let bar = unsafeBitCast(window.method(for: button), to: Button.self)(window, button, 0)?.value(forKeyPath: "superview.superview") as? NSObject,
+              let bounds = (bar.value(forKey: "bounds") as? NSValue)?.cgRectValue else { return nil }
+        let make = NSSelectorFromString("bitmapImageRepForCachingDisplayInRect:")
+        let cache = NSSelectorFromString("cacheDisplayInRect:toBitmapImageRep:")
+        let png = NSSelectorFromString("representationUsingType:properties:")
+        typealias Make = @convention(c) (NSObject, Selector, CGRect) -> NSObject?
+        typealias Cache = @convention(c) (NSObject, Selector, CGRect, NSObject) -> Void
+        typealias Png = @convention(c) (NSObject, Selector, UInt, NSDictionary) -> NSData?
+        guard let rep = unsafeBitCast(bar.method(for: make), to: Make.self)(bar, make, bounds) else { return nil }
+        unsafeBitCast(bar.method(for: cache), to: Cache.self)(bar, cache, bounds, rep)
+        // 4: PNG.
+        guard let data = unsafeBitCast(rep.method(for: png), to: Png.self)(rep, png, 4, NSDictionary()) else { return nil }
+        return UIImage(data: data as Data).map { UIImage(cgImage: $0.cgImage!, scale: CGFloat($0.cgImage!.width) / bounds.width, orientation: .up) }
+    }
+
+    /// `cmd:toolbar`: what the first window's toolbar holds; `cmd:press:<label>`: that item's action.
+    private static func toolbar(press label: String?) {
+        guard let toolbar = UIApplication.shared.connectedScenes.lazy.compactMap({ $0.delegate is SceneDelegate ? ($0 as? UIWindowScene)?.titlebar?.toolbar : nil }).first else { return trace("toolbar: none") }
+        for item in toolbar.items {
+            if let label {
+                guard item.label == label else { continue }
+                guard item.isEnabled, let action = item.action else { return trace("press \(label): enabled \(item.isEnabled), no action") }
+                trace("press \(label): \(UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil))")
+                return
+            }
+            trace("toolbar item '\(item.label)' enabled \(item.isEnabled) tip '\(item.toolTip ?? "")'")
+        }
+        if let label { trace("press \(label): not in the toolbar") }
+    }
+    #endif
 }
 #endif

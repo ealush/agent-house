@@ -52,7 +52,15 @@ struct Themed<Content: View>: View {
             // automatic indicator so icon-only menus don't pick up a trailing chevron.
             .menuIndicator(.hidden)
             #endif
+            #if DEBUG
+            .transaction { if Self.still { $0.disablesAnimations = true; $0.animation = nil } }
+            #endif
     }
+
+    #if DEBUG
+    /// Unattended snapshots (`AH_STILL`, `DebugHooks`): nothing animates.
+    private static var still: Bool { ProcessInfo.processInfo.environment["AH_STILL"] == "1" }
+    #endif
 }
 
 /// The root of a window. Chooses setup, sign-in or the app; presents every sheet and
