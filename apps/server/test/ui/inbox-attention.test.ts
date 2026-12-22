@@ -158,6 +158,18 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     }
   });
 
+  await t.test('a session that finishes: its ring closes into the green dot in the sidebar, once', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { Works: 'busy' });
+    await page.locator('.side-session .dot.busy').waitFor();
+    await push({ Works: 'attention' });
+    const dot = page.locator('.side-session .dot.attention');
+    await dot.waitFor();
+    assert.deepEqual(await dot.evaluate((e) => ['', '::before'].map((part) => { const c = getComputedStyle(e, part || null); return [c.animationName, c.animationDuration, c.animationIterationCount]; })), [['dot-fill', '0.14s', '1'], ['ring-out', '0.14s', '1']]);
+    assert.equal(await dot.evaluate((e) => getComputedStyle(e, '::before').opacity).then(Number) < 1, true, 'the ring is leaving');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {
     const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
     const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });
