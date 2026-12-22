@@ -125,6 +125,12 @@ test('another session that starts needing you nudges the page in front, and Open
     await card.waitFor({ timeout: 30_000 });
     assert.match(await card.innerText(), /Needs you/);
     await shot(page, 'nudge-desktop.png');
+    // In the bottom corner, with a toast above it, neither over the other.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
+    await page.locator('.toast', { hasText: 'Copied the link' }).waitFor();
+    const [low, high] = [(await page.locator('.nudge-stack').boundingBox())!, (await page.locator('.toast-stack').boundingBox())!];
+    assert.ok(low.y > 450, 'the nudge is in the bottom corner');
+    assert.ok(high.y + high.height <= low.y, 'the toast is above it');
     await page.waitForTimeout(500);
     assert.deepEqual(await made(page), [], 'the nudge says it: no notification beside it');
     await card.getByRole('button', { name: 'Open' }).click();

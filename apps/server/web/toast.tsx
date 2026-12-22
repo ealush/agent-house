@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { announce } from './announce.ts';
+import { keepPlaced, outward, place } from './corner.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
 
-// Toasts, as the app's (SceneModel.toast, Overlays.swift): a banner at the top that says what
-// happened without stopping you. Up to four at once, newest at the bottom; each with a glyph
-// for its tone, an action or a counted-down Undo, a swipe (or ×) to put it away. A failure
-// stays at least ten seconds and has ×; nothing goes while the pointer or focus is on it.
-// Every toast is said through announce() (a failure assertively).
+// Toasts: what happened, without stopping you. In the bottom corner of a window wide enough for a
+// sidebar, clear of the composer; at the top on a phone, as the app's (corner.ts). Up to four at
+// once, newest at the bottom; each with a glyph for its tone, an action or a counted-down Undo, a
+// swipe (or ×) to put it away. Gone after four seconds; a failure stays at least ten and has ×;
+// nothing goes while the pointer or focus is on it. Every toast is said through announce() (a
+// failure assertively).
 //
 //   toast('Copied the link')
 //   toast({ text: "Couldn't send", detail: reason, tone: 'error' })
@@ -28,7 +30,7 @@ export type ToastOptions = {
   action?: { label: string; run: () => void };
   /** An Undo button with a countdown ring for as long as the toast stays. */
   undo?: () => void;
-  /** How long it stays (ms); by default as long as it takes to read. */
+  /** How long it stays (ms); by default four seconds, a failure ten. */
   ms?: number;
 };
 
@@ -36,6 +38,7 @@ type Item = ToastOptions & { id: number; ms: number; tone: ToastTone; leaving: b
 
 /** The most shown at once; a fifth pushes the oldest out. */
 const MAX = 4;
+const SHOWN_MS = 4000;
 /** A failure stays at least this long. */
 const ERROR_MS = 10_000;
 /** Time to read an Undo and reach it. */
@@ -49,13 +52,11 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 let mounted = 0;
 
-/** As long as it takes to read: a short confirmation goes quickly, a failure stays. */
+/** Four seconds, whatever it says: short enough to forget, long enough to read. A failure stays. */
 function readingTime(t: ToastOptions): number {
   if (t.ms) return t.ms;
   if (t.undo) return UNDO_MS;
-  const words = `${t.text} ${t.detail ?? ''}`.length;
-  const ms = Math.min(4500, Math.max(1600, 1200 + words * 55));
-  return t.tone === 'error' ? Math.max(ERROR_MS, ms) : ms;
+  return t.tone === 'error' ? ERROR_MS : SHOWN_MS;
 }
 
 /** Show a toast; returns its id (for dismissToast). */
@@ -112,15 +113,7 @@ function topModal(): HTMLDialogElement | null {
 /** Shows the stack in the top layer: over an open sheet or dialog, which a z-index can't reach. */
 function onTop(el: HTMLElement | null) {
   if (!el) return;
-  // With a session's title bar in view the toasts sit under it, not over the title you just arrived at.
-  el.style.top = '';
-  if (!document.querySelector('dialog[open]')) {
-    const bars = [...document.querySelectorAll<HTMLElement>('.mobile-session-chrome, .session-head')]
-      .filter((h) => h.checkVisibility?.() !== false)
-      .map((h) => h.getBoundingClientRect())
-      .filter((r) => r.height > 0 && r.top < 60);
-    if (bars.length) el.style.top = `${Math.round(Math.max(...bars.map((r) => r.bottom)) + 8)}px`;
-  }
+  place(el);
   try {
     if (!el.matches(':popover-open')) el.showPopover?.();
   } catch {}
@@ -172,6 +165,8 @@ export function Toasts() {
     }, 250);
     return () => window.clearInterval(t);
   }, [host, all.length]);
+  const some = all.length > 0;
+  useEffect(() => (some ? keepPlaced(() => section.current) : undefined), [some]);
   if (!all.length) return null;
   const stack = (
     <section
@@ -213,7 +208,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     };
   }, [paused, t.leaving, t.id]);
 
-  // Swiped away: sideways or up, from anywhere on it but its buttons.
+  // Swiped away: sideways or off its own edge (corner.ts), from anywhere on it but its buttons.
   const drag = useRef<Drag | null>(null);
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest('button, a')) return;
@@ -224,9 +219,9 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     const d = drag.current;
     if (!d || !el.current) return;
     d.move(e.clientX, e.clientY, e.timeStamp);
-    const up = Math.min(0, d.dy);
-    el.current.style.transform = `translate3d(${d.dx}px, ${up}px, 0)`;
-    el.current.style.opacity = String(1 - Math.min(0.8, Math.max(Math.abs(d.dx) / 240, -up / 80)));
+    const out = outward(el.current, d.dy);
+    el.current.style.transform = `translate3d(${d.dx}px, ${out}px, 0)`;
+    el.current.style.opacity = String(1 - Math.min(0.8, Math.max(Math.abs(d.dx) / 240, Math.abs(out) / 80)));
   };
   const onUp = (e?: React.PointerEvent) => {
     const d = drag.current;
@@ -235,9 +230,9 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     if (!d || !node) return;
     const v = d.velocity(e?.timeStamp);
     const sideways = Math.abs(project(d.dx, v.x)) > node.offsetWidth * 0.4;
-    const upward = project(Math.min(0, d.dy), Math.min(0, v.y)) < -40;
-    if (sideways || upward) {
-      const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, -120%, 0)`;
+    const off = Math.abs(project(outward(node, d.dy), outward(node, v.y))) > 40;
+    if (sideways || off) {
+      const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, ${outward(node, 1) ? 120 : -120}%, 0)`;
       settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth });
       dismissToast(t.id);
       return;

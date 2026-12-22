@@ -107,6 +107,10 @@ The parts every page is made of, one component each:
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
+- **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
+  wide in the bottom corner, above the composer or any page action there (`corner.ts`); on
+  a phone, under the header. A word goes after 4 s, an Undo after 6, a failure after 10; a
+  nudge that a session needs you stays until it doesn't. None for the session on screen.
 
 The rest: buttons (primary pink, secondary outline, ghost, danger, icon, glass circle),
 segmented control (capsule, lens thumb, slide to choose), chips, status pill
