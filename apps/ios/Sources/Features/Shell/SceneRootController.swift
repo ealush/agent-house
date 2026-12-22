@@ -828,14 +828,13 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         super.init(style: .doubleColumn)
         delegate = self
         preferredSplitBehavior = .tile
-        // The sidebar draws its own ground: a floating glass panel (iPhone, iPad) or the window's
-        // edge-to-edge sidebar (Mac), in ah's colors either way. The system's `.sidebar` style lays
+        // The sidebar draws its own ground, edge to edge, in ah's colors. The system's `.sidebar` style lays
         // the detail out under the sidebar on a Mac, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
         preferredPrimaryColumnWidth = 300
         #else
-        preferredPrimaryColumnWidthFraction = 0.28
+        preferredPrimaryColumnWidth = 320
         #endif
         minimumPrimaryColumnWidth = Self.sidebarWidth.lowerBound
         maximumPrimaryColumnWidth = Self.sidebarWidth.upperBound
@@ -958,13 +957,23 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
             maximumPrimaryColumnWidth = max(maximumPrimaryColumnWidth, range.upperBound)
             minimumPrimaryColumnWidth = range.lowerBound
             maximumPrimaryColumnWidth = range.upperBound
+            #if targetEnvironment(macCatalyst)
             preferredPrimaryColumnWidth = width ?? UISplitViewController.automaticDimension
+            #else
+            preferredPrimaryColumnWidth = width ?? 320
+            #endif
         }
         if let detail, detail.additionalSafeAreaInsets != inset { detail.additionalSafeAreaInsets = inset }
     }
 
     /// The sidebar's width beside the detail, flat.
-    private static let sidebarWidth: ClosedRange<CGFloat> = 280...380
+    private static let sidebarWidth: ClosedRange<CGFloat> = {
+        #if targetEnvironment(macCatalyst)
+        280...380
+        #else
+        300...380
+        #endif
+    }()
 
     /// The phone's tab bar's top in the window, while it's on screen (a pushed session hides it).
     func visibleTabBarTop(in window: UIWindow) -> Double? {

@@ -368,8 +368,8 @@ private struct AhRowGround: ViewModifier {
     }
 }
 
-/// ah's main panel on a big screen: the surface, rounded, inset from the window over the
-/// ground (a phone's content fills the screen).
+/// ah's main panel on a big screen: the surface, edge to edge beside the sidebar (a phone's
+/// content fills the screen on its own ground).
 struct AhPanel: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -382,12 +382,7 @@ struct AhPanel: ViewModifier {
         if sizeClass == .compact {
             content
         } else {
-            content
-                .background(theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.line, lineWidth: 1))
-                .shadow(color: theme.shadow, radius: 20, y: 10)
-                .padding(8)
+            content.background(theme.surface.ignoresSafeArea())
         }
         #endif
     }

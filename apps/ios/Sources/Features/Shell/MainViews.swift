@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The iPad sidebar, as ah's design system draws it: one floating glass panel over the ground
+/// The iPad sidebar, as ah's design system draws it: the window's own, on the system's material,
 /// holding its own head (the wordmark, the host, its menus), Search or jump, the pages, every
 /// session in the web's order and groups, and New session.
 struct SidebarView: View {
@@ -13,7 +13,9 @@ struct SidebarView: View {
             Image(systemName: "plus")
             Text("New Session").font(.ah(.callout).weight(.medium)).lineLimit(1)
             Spacer(minLength: 4)
+            #if targetEnvironment(macCatalyst)
             if keys, scene.hardwareKeyboard, let chord = scene.app.keyBindings.hint("new-session") { Keycaps(chord) }
+            #endif
         }
     }
 
@@ -28,17 +30,17 @@ struct SidebarView: View {
                         Image(systemName: "magnifyingglass").foregroundStyle(theme.faint).accessibilityHidden(true)
                         Text("Search or jump to").foregroundStyle(theme.muted)
                         Spacer(minLength: 4)
+                        #if targetEnvironment(macCatalyst)
                         if scene.hardwareKeyboard, let chord = scene.app.keyBindings.hint("switcher") { Keycaps(chord) }
+                        #endif
                     }
                     .font(.ah(.subheadline))
                     .padding(.horizontal, 12)
-                    .frame(minHeight: 38)
-                    .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.line, lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .modifier(SidebarControl(sunken: true))
                 }
                 .buttonStyle(.plain)
                 .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .help(scene.app.keyBindings.hint("switcher").map { "Search or Jump To (\($0.formatted(mac: true)))" } ?? "Search or Jump To")
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
                 SessionListView(scene: scene, hub: hub, selection: scene.workspace.focusedKey)
@@ -54,12 +56,11 @@ struct SidebarView: View {
                         }
                         .foregroundStyle(theme.text)
                         .padding(.horizontal, 12)
-                        .frame(minHeight: 40)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.lineStrong, lineWidth: 1))
-                        .contentShape(Rectangle())
+                        .modifier(SidebarControl())
                     }
                     .buttonStyle(.plain)
                     .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .help(scene.app.keyBindings.hint("new-session").map { "New Session (\($0.formatted(mac: true)))" } ?? "New Session")
                     Button { scene.perform("new-note") } label: {
                         HStack(spacing: 6) {
                             #if targetEnvironment(macCatalyst)
@@ -73,9 +74,7 @@ struct SidebarView: View {
                             .fixedSize()
                             .foregroundStyle(theme.text)
                             .padding(.horizontal, 12)
-                            .frame(minHeight: 40)
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.lineStrong, lineWidth: 1))
-                            .contentShape(Rectangle())
+                            .modifier(SidebarControl())
                     }
                     .buttonStyle(.plain)
                     .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -93,6 +92,17 @@ struct SidebarView: View {
 
     private func head(_ hub: HubStore) -> some View {
         HStack(spacing: 8) {
+            #if !targetEnvironment(macCatalyst)
+            // Where the page's own button is once the sidebar is hidden: pressed twice, it opens again.
+            Button { scene.perform("toggle-sidebar") } label: {
+                Image(systemName: "sidebar.left").frame(width: Self.headButton, height: Self.headButton).contentShape(Rectangle())
+            }
+                .buttonStyle(.plain)
+                .ahHover()
+                .foregroundStyle(theme.muted)
+                .accessibilityLabel("Hide Sidebar")
+                .help("Hide Sidebar")
+            #endif
             AhWordmark()
             if let host = hub.hostname {
                 HStack(spacing: 5) {
@@ -110,24 +120,52 @@ struct SidebarView: View {
                 .accessibilityLabel("Host \(host)\(hub.phase == .live ? "" : ", reconnecting")")
             }
             Spacer(minLength: 4)
-            // Their 32 points inside the label, where touches land: outside it, only the glyph
+            // Its room is inside the label, where touches land: outside it, only the glyph
             // (18 by 6 for the ellipsis) took a tap.
-            MoreMenu(scene: scene, settings: true, square: 32)
+            MoreMenu(scene: scene, settings: true, square: Self.headButton)
                 .labelStyle(.iconOnly)
                 .tint(.primary)
-            #if !targetEnvironment(macCatalyst)
-            Button { scene.perform("toggle-sidebar") } label: {
-                Image(systemName: "sidebar.left").frame(width: 32, height: 32).contentShape(Rectangle())
-            }
-                .buttonStyle(.plain)
-                .foregroundStyle(theme.muted)
-                .accessibilityLabel("Hide Sidebar")
-                .help("Hide Sidebar")
-            #endif
         }
+        #if targetEnvironment(macCatalyst)
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
+        #else
+        .padding(.horizontal, 8)
+        .frame(minHeight: 56)
+        #endif
+    }
+
+    /// The head's buttons: a finger's on an iPad, a pointer's on a Mac.
+    private static var headButton: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        32
+        #else
+        44
+        #endif
+    }
+}
+
+/// Search, New Session and Note in the sidebar: a quiet fill on an iPad, whose sidebar has no
+/// lines around things; ah's hairline on the Mac.
+private struct SidebarControl: ViewModifier {
+    var sunken = false
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        #if targetEnvironment(macCatalyst)
+        content
+            .frame(minHeight: sunken ? 38 : 40)
+            .background(sunken ? theme.sunken : .clear, in: shape)
+            .overlay(shape.strokeBorder(sunken ? theme.line : theme.lineStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+        #else
+        content
+            .frame(minHeight: 44)
+            .background(theme.text.opacity(0.07), in: shape)
+            .contentShape(Rectangle())
+        #endif
     }
 }
 
@@ -356,16 +394,16 @@ struct DetailView: View {
         // The Mac's detail is the panel itself, edge to edge and up under the title bar, with a
         // hairline where it meets the sidebar.
         .background(theme.surface.ignoresSafeArea())
-        .overlay(alignment: .leading) { MacColumnDivider() }
+        .overlay(alignment: .leading) { ColumnDivider() }
         #else
-        .background(theme.background)
+        // Panes are panels on the ground, with it between them; anything alone is the page itself.
+        .background((kind == 0 ? theme.background : theme.surface).ignoresSafeArea())
         #endif
     }
 }
 
-#if targetEnvironment(macCatalyst)
 /// One device pixel of the theme's hairline, full height, between the sidebar and the detail.
-struct MacColumnDivider: View {
+struct ColumnDivider: View {
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
 
@@ -373,7 +411,6 @@ struct MacColumnDivider: View {
         Rectangle().fill(theme.line).frame(width: 1 / displayScale).ignoresSafeArea().allowsHitTesting(false)
     }
 }
-#endif
 
 /// One session filling the detail: drop another session (or drag the sidebar's) on an edge
 /// to split beside it.
@@ -1008,9 +1045,9 @@ private struct ScrollWhenTall: ViewModifier {
     }
 }
 
-/// What the sidebar stands on. iPhone and iPad: glass that floats over the ground, tinted,
-/// blurred, with a lit rim. The Mac: the window's own sidebar, edge to edge and under the
-/// window's buttons (the split's `.sidebar` background), as a Mac app's is.
+/// What the sidebar stands on: the window's own, edge to edge. An iPad's is the system's material
+/// in ah's tint, one hairline from the page. A Mac's goes up under the window's buttons (the
+/// split's `.sidebar` background), as a Mac app's does.
 private struct SidebarGround: ViewModifier {
     @Environment(\.theme) private var theme
 
@@ -1021,15 +1058,8 @@ private struct SidebarGround: ViewModifier {
         content.background(theme.background.ignoresSafeArea())
         #else
         content
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(theme.glassTint)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-                    .shadow(color: theme.shadow, radius: 20, y: 10)
-            }
-            .padding(8)
-            .background(theme.background.ignoresSafeArea())
+            .background { Rectangle().fill(theme.glassTint).background(.ultraThinMaterial).background(theme.background).ignoresSafeArea() }
+            .overlay(alignment: .trailing) { ColumnDivider() }
         #endif
     }
 }

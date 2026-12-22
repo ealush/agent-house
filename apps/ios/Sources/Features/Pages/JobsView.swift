@@ -228,8 +228,9 @@ struct JobDecisionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "flag.fill").foregroundStyle(theme.accent).accessibilityHidden(true)
+            // The flag in the column of the rows' marks, so the title starts where every name does.
+            HStack(alignment: .firstTextBaseline, spacing: InboxView.markGap) {
+                Image(systemName: "flag.fill").foregroundStyle(theme.accent).frame(width: InboxView.rowMark).accessibilityHidden(true)
                 Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
             }
             if !decision.body.isEmpty {

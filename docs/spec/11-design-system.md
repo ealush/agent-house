@@ -211,6 +211,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   only running never takes more room than what's new.
 - **Another device's session** is marked on its own row, a small device and "From iPad"; opening
   it goes on from there. No banner over the list.
+- **One window** (iPad): the sidebar is the window's own, 320 pt wide on the system's material, one
+  hairline from the page; the page runs edge to edge beside it. No panel is framed inside another
+  (split panes keep their frames: several are on screen). Its head is 56 pt with 44 pt buttons, and
+  the button that hides it is where the page's is that shows it. Rows are 60 pt, one line. Search,
+  New Session and Note are quiet fills, their keys in the tooltip and the ⌘ overlay.
 - **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
   has them: one round New (a tap starts a session, held it offers a note too).
 - **Selected is neutral**: the sessions and notes switch is a tint of ink, not pink.

@@ -2231,7 +2231,7 @@ extension InboxView {
         #if targetEnvironment(macCatalyst)
         return 24
         #else
-        return 32
+        return 38
         #endif
     }
 
