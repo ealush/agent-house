@@ -6,7 +6,10 @@
 //
 // A key's latency is its event's timeStamp to the first task after the next frame (a
 // requestAnimationFrame, then a message): the event's handlers, React's render and commit, style,
-// layout and paint, as a person sees it. Component counts come from a stand-in React DevTools hook
+// layout and paint, as a person sees it. That includes the wait for the frame clock: a key just
+// after a frame waits up to 16.7 ms with the page idle, however quick the page is, and a busy runner
+// has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
+// whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
@@ -25,8 +28,8 @@ const skip = chrome ? false : 'no Chromium';
 
 /** Ceilings, ms (and components), with room for a shared CI runner; each run prints the real numbers. */
 const BUDGET = {
-  /** A key to its painted frame, the 95th percentile: within one 60 Hz frame. */
-  key: 16,
+  /** A key's work (its events handled, its frame drawn), the 95th percentile; and a key to its painted frame, the median. Room left in a 60 Hz frame. */
+  key: 12,
   /** The slowest key of all. */
   keyMax: 33,
   /** Components one keystroke draws: the box (and the send button when it turns on), not its tray, chips, tiles or settings. */
@@ -141,19 +144,27 @@ const HOOK = (count: boolean) => {
         ch.port2.postMessage(0);
       }),
     );
-  // Every key's latency, from its event (the platform's timestamp) to its frame.
-  const keys: number[] = [];
+  // Every key's latency, from its event (the platform's timestamp) to its frame, and how much of it was work.
+  const keys: Key[] = [];
   w.__keys = keys;
   addEventListener(
     'keydown',
     (e) => {
-      if (st.armed) void (w.__afterFrame as (s: number) => Promise<number>)(e.timeStamp).then((ms) => keys.push(ms));
+      if (!st.armed) return;
+      // Handled once React has committed, in a microtask of the input event (its listener is below the window's).
+      let handled = 0;
+      let frame = 0;
+      addEventListener('input', () => queueMicrotask(() => (handled = performance.now())), { once: true });
+      requestAnimationFrame(() => (frame = performance.now()));
+      void (w.__afterFrame as (s: number) => Promise<number>)(e.timeStamp).then((ms) => keys.push({ ms, work: ms - (handled ? Math.max(0, frame - handled) : 0) }));
     },
     true,
   );
 };
 
-type Speed = { __cspeed: { armed: boolean; perCommit: number[]; byName: Record<string, number>; longTasks: number[] }; __keys: number[]; __afterFrame: (since: number) => Promise<number> };
+/** A key: ms to its painted frame, and the work in it (without the wait for the frame). */
+type Key = { ms: number; work: number };
+type Speed = { __cspeed: { armed: boolean; perCommit: number[]; byName: Record<string, number>; longTasks: number[] }; __keys: Key[]; __afterFrame: (since: number) => Promise<number> };
 
 const pct = (xs: number[], p: number) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -252,7 +263,8 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await page.keyboard.type('Please refactor the ranking so the inbox stays quick while typing', { delay: 60 });
   await page.waitForTimeout(500);
   const typing = await disarm(page);
-  const keys = typing.keys;
+  const keys = typing.keys.map((k) => k.ms);
+  const work = typing.keys.map((k) => k.work);
   const perKey = counts.perCommit.length ? pct(counts.perCommit, 95) : 0;
   const drawn = Object.keys(counts.byName);
   // The box growing a line at a time: Shift+Enter, then a word.
@@ -265,6 +277,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   }
   await page.waitForTimeout(300);
   const growing = await disarm(page);
+  const grew = growing.keys.map((k) => k.ms);
   await box.fill('');
   // @ and / lists.
   const at = await timed(page, 'at', uid).catch(() => NaN);
@@ -297,13 +310,15 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     keyP50: r1(pct(keys, 50)),
     keyP95: r1(pct(keys, 95)),
     keyMax: r1(Math.max(0, ...keys)),
+    workP50: r1(pct(work, 50)),
+    workP95: r1(pct(work, 95)),
     keys: keys.length,
     componentsPerKeyP95: perKey,
     commits: counts.perCommit.length,
     drawn: Object.entries(counts.byName).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(' '),
     longTasks: typing.longTasks,
-    growP50: r1(pct(growing.keys, 50)),
-    growMax: r1(Math.max(0, ...growing.keys)),
+    growP50: r1(pct(grew, 50)),
+    growMax: r1(Math.max(0, ...grew)),
     growLongTasks: growing.longTasks,
     at: r1(at),
     slash: r1(slash),
@@ -318,7 +333,8 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await ctx.close();
   assert.deepEqual(errors, []);
   assert.ok(keys.length >= 50, `keys measured: ${keys.length}`);
-  assert.ok(numbers.keyP95 <= budget.key, `${label}: a key to its frame, p95 ${numbers.keyP95} ms > ${budget.key}`);
+  assert.ok(numbers.workP95 <= budget.key, `${label}: a key's work, p95 ${numbers.workP95} ms > ${budget.key}`);
+  assert.ok(numbers.keyP50 <= budget.key, `${label}: a key to its frame, median ${numbers.keyP50} ms > ${budget.key}`);
   assert.ok(numbers.keyMax <= budget.keyMax, `${label}: the slowest key ${numbers.keyMax} ms > ${budget.keyMax}`);
   assert.ok(perKey <= budget.componentsPerKey, `${label}: ${perKey} components per keystroke > ${budget.componentsPerKey} (${numbers.drawn})`);
   const wrong = drawn.filter((n) => NOT_PER_KEY.includes(n));
