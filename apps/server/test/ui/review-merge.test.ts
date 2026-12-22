@@ -121,6 +121,31 @@ test('desktop: a stack card merges just the next layer, and the rest stays in re
   await ctx.close();
 });
 
+test('a push while the merge dialog is open: nothing is marked or merged, and the tick is for the heads it named', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await card.getByRole('button', { name: /^Merge / }).click();
+  const dialog = page.locator('dialog.review-merge-stack');
+  const optIn = dialog.getByRole('checkbox', { name: /Mark these reviewed and merge them/ });
+  await optIn.check();
+  w.g('checkout', '-q', 'docs');
+  await w.commit('README.md', '# c, and more\n', 'one more thing');
+  const pushed = w.publish('docs', 3);
+  const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  now.prs.find((p: { number: number }) => p.number === 3).headRefOid = pushed;
+  writeFileSync(w.stateFile, JSON.stringify(now));
+  await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).click();
+  await dialog.getByRole('alert').filter({ hasText: `a new commit landed on #3 (${pushed.slice(0, 7)})` }).waitFor({ timeout: 30_000 });
+  assert.deepEqual([stateOf(2), stateOf(3)], ['OPEN', 'OPEN']);
+  const layers = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json().layers as { pr: number; approved: boolean }[];
+  assert.deepEqual(layers.filter((l) => l.pr !== 1).map((l) => l.approved), [false, false], 'nothing is marked');
+  // The new head shows in the dialog, and saying yes to it is yours to do again.
+  await dialog.locator('.mark-heads li').filter({ hasText: pushed.slice(0, 7) }).waitFor({ timeout: 30_000 });
+  assert.equal(await optIn.isChecked(), false);
+  if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-moved.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: the same card merges what is left of the stack, in a sheet', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open(devices['iPhone 15 Pro'], 'dark');
   await card.getByRole('button', { name: /^Merge / }).tap();

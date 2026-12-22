@@ -55,7 +55,7 @@ export function GitHubReviewDialog({
     setBusy(true);
     setError(null);
     try {
-      const out = await api.githubReview(stack.id, layer.pr, { event: verdict, body: text, findingIds: [...ids] });
+      const out = await api.githubReview(stack.id, layer.pr, { event: verdict, body: text, findingIds: [...ids], head: layer.current?.headSha });
       if (!out.github.posted) throw new Error(out.github.error ?? 'GitHub did not take the review');
       onPosted(out.stack, out.github.url, verdict);
       onClose();

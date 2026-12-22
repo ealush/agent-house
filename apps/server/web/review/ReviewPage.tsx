@@ -453,6 +453,9 @@ function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: St
           onMerged={() => {
             api.stacks().then(setStacks, () => {});
           }}
+          onRefused={() => {
+            api.stack(merging.id).then((s) => setMerging((m) => m && s), () => {});
+          }}
         />
       )}
     </div>
@@ -1249,6 +1252,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         load();
         loadFindings();
       }}
+      onRefused={() => void load()}
       onAskAgent={(method, upTo) => setAgentMerge({ method, upTo })}
     />
   );

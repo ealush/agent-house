@@ -211,6 +211,41 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
   });
 });
 
+/** Each layer's head as a page shows it: what a merge that marks layers reviewed names. */
+const shown = (v: { layers: { pr: number; headSha: string; current: { headSha: string } | null }[] }) => Object.fromEntries(v.layers.map((l) => [l.pr, l.current?.headSha ?? l.headSha]));
+
+test('review: merging the stack marks and lands the heads you were shown, never one pushed since', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    let v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id);
+    v = await t.svc.view(v.id);
+    const heads = shown(v);
+    // The agent pushes to #4 after the page was drawn.
+    t.w.g('checkout', '-q', 'fix');
+    await t.w.commit('d.ts', 'export const d = 99;\n', 'one more thing');
+    const pushed = t.w.publish('fix', 4);
+    await t.setState((s) => {
+      s.prs.find((p) => p.number === 4)!.headRefOid = pushed;
+    });
+    const merges = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8')).match(/pr merge/g)?.length ?? 0;
+    const moved = new RegExp(`a new commit landed on #4 \\(${pushed.slice(0, 7)}\\)`);
+    await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true, heads }), moved);
+    await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4 }), /which commit you reviewed wasn't said/, 'a page that names no head marks nothing');
+    v = await t.svc.view(v.id);
+    assert.deepEqual(v.layers.map((l) => l.approved), [false, false, false, false], 'nothing is marked, the layers under it included');
+    assert.equal(await merges(), 0, 'and nothing merged');
+    // The same for one layer marked reviewed, or approved on GitHub, from that page.
+    await assert.rejects(t.svc.approve(v.id, 4, true, heads[4]), /#4 moved on/);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 4, { event: 'APPROVE', body: '', findingIds: [], head: heads[4] }), /#4 moved on/);
+    assert.equal((JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
+    // Shown the new head, it goes.
+    const out = await t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4, heads: shown(v) });
+    assert.deepEqual([out.merged, out.stopped], [[1, 4], null]);
+    assert.match(await readFile(`${t.w.stateFile}.log`, 'utf8'), new RegExp(`pr merge 4 --merge --match-head-commit ${pushed}`));
+  });
+});
+
 test('review: the whole stack merges in order, marking it reviewed if you say so, and refuses what a gate holds back', async () => {
   const t = await setup();
   await withGh(t.w, async () => {
@@ -219,16 +254,16 @@ test('review: the whole stack merges in order, marking it reviewed if you say so
     v = await t.svc.view(v.id);
     assert.deepEqual(v.layers.map((l) => l.pr), [1, 4, 2, 3]);
     const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking' });
-    await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true }), /#2: 1 blocking/, 'a blocking finding holds the whole stack back');
+    await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true, heads: shown(v) }), /#2: 1 blocking/, 'a blocking finding holds the whole stack back');
     await assert.rejects(t.svc.mergeStack(v.id, { upTo: 4 }), /#1: not marked reviewed/, 'without the review mark, nothing goes');
     // Up to #4: the layers above it stay open, findings and all.
-    let out = await t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4 });
+    let out = await t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4, heads: shown(v) });
     assert.deepEqual(out.stopped, null);
     assert.deepEqual(out.merged, [1, 4]);
     assert.equal(out.stopped, null);
     assert.equal(out.next, 2);
     await t.svc.updateFinding(v.id, f.id, { state: 'wontfix', note: 'Not this stack' });
-    out = await t.svc.mergeStack(v.id, { markReviewed: true });
+    out = await t.svc.mergeStack(v.id, { markReviewed: true, heads: shown(await t.svc.view(v.id)) });
     assert.deepEqual(out.merged, [2, 3]);
     assert.equal(out.next, null);
     v = await t.svc.view(v.id);
@@ -245,7 +280,7 @@ test('review: squashing a chain stops after the first layer, which leaves the ne
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id);
-    const out = await t.svc.mergeStack(v.id, { method: 'squash', markReviewed: true });
+    const out = await t.svc.mergeStack(v.id, { method: 'squash', markReviewed: true, heads: shown(await t.svc.view(v.id)) });
     assert.deepEqual(out.merged, [1]);
     assert.deepEqual(out.restack.sort(), [2, 4]);
     assert.deepEqual(out.stopped, { pr: 4, why: 'it needs a restack onto main first' });
@@ -263,7 +298,7 @@ test('review: a stack on GitHub merges a run of its layers in one step, and a la
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id, true);
-    const out = await t.svc.mergeStack(v.id, { markReviewed: true });
+    const out = await t.svc.mergeStack(v.id, { markReviewed: true, heads: shown(await t.svc.view(v.id)) });
     assert.deepEqual(out.merged, [1, 4, 2, 3]);
     assert.equal(out.stopped, null);
     const log = await readFile(`${t.w.stateFile}.log`, 'utf8');

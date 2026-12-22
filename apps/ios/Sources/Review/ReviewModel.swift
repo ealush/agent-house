@@ -551,9 +551,11 @@ final class ReviewModel {
     /// Requested changes leave the layer waiting on its author until a new head arrives.
     func reviewOnGitHub(event: String, body: String, findings ids: [Int]) async -> DispatchResult.GitHubPost? {
         guard let id = stack?.id, let pr = selectedPR ?? activeOpenLayer?.pr else { return nil }
+        let shown = stack?.layers.first { $0.pr == pr }
+        let head = shown?.current?.headSha ?? shown?.headSha
         var result: DispatchResult.GitHubPost?
         await load("github-review") {
-            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids)
+            let out = try await review.githubReview(id, pr: pr, event: event, body: body, findings: ids, head: head)
             result = out.github
             try await reload(id)
         }

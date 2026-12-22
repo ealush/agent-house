@@ -1956,11 +1956,13 @@ export class ReviewService {
    * arrives. An approval marks the layer reviewed here too. GitHub refuses Approve and
    * Request changes on your own PR: those are refused before anything is posted.
    */
-  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[] }): Promise<{ github: GitHubPost; stack: StackView }> {
+  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[]; head?: string }): Promise<{ github: GitHubPost; stack: StackView }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     if (l.state !== 'open') throw new ReviewError(409, `#${pr} is ${l.state}`);
     if (!l.currentRevId || !validSha(l.headSha)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    // Your verdict is on the head you were shown (`head`), never on one pushed since.
+    if (input.head && input.event !== 'COMMENT' && input.head !== l.headSha) throw new ReviewError(409, `#${pr} moved on (${l.headSha.slice(0, 7)}) — refresh and review it first`);
     const viewer = input.event === 'COMMENT' ? null : await ghViewer(s.repoRoot);
     if (viewer && l.author && viewer.toLowerCase() === l.author.toLowerCase())
       throw new ReviewError(409, `GitHub doesn't let you ${input.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request: post it as a comment`);
@@ -2181,12 +2183,14 @@ export class ReviewService {
    * step re-checked by merge() against a fresh sync. Before the first step
    * every layer must pass its gates, bar merge order, the layers under it and
    * targeting a layer below it (the steps take care of those) and, with
-   * markReviewed, your review mark, which it then sets at the current heads.
+   * markReviewed, your review mark, which it then sets at `heads`: the head of each layer as
+   * you were shown it. One that has moved on since refuses the whole merge before anything is
+   * marked or merged, and a layer whose head wasn't named is never marked.
    * It stops at the first step that fails, that GitHub hasn't finished, or that
    * leaves the next layer to restack (squash or rebase on a chain: ah doesn't
    * rewrite branches).
    */
-  async mergeStack(id: string, opts: { method?: string; markReviewed?: boolean; upTo?: number } = {}): Promise<StackMergeOutcome> {
+  async mergeStack(id: string, opts: { method?: string; markReviewed?: boolean; upTo?: number; heads?: Record<number, string> } = {}): Promise<StackMergeOutcome> {
     if (opts.method) await this.update(id, { mergeMethod: opts.method });
     await this.sync(id, true);
     const v = await this.view(id);
@@ -2194,6 +2198,15 @@ export class ReviewService {
     const end = opts.upTo === undefined ? open.length - 1 : open.findIndex((l) => l.pr === opts.upTo);
     if (end < 0) throw new ReviewError(opts.upTo === undefined ? 409 : 404, opts.upTo === undefined ? 'nothing left to merge' : `#${opts.upTo} is not an open layer of this stack`);
     const todo = open.slice(0, end + 1);
+    const toMark = new Map<number, string>();
+    for (const l of todo) {
+      const seen = opts.heads?.[l.pr];
+      const head = l.current?.headSha ?? l.headSha;
+      if (seen && seen !== head) throw new ReviewError(409, `a new commit landed on #${l.pr} (${head.slice(0, 7)}) — refresh and review it first`);
+      if (!opts.markReviewed || !l.gates.some((g) => g.key === 'reviewed' && !g.ok)) continue;
+      if (!seen) throw new ReviewError(409, `${label(l)}: which commit you reviewed wasn't said — reload the page and try again`);
+      toMark.set(l.pr, seen);
+    }
     const heads = new Set<string>();
     for (const l of todo) {
       const bad = l.gates.find((g) => !g.ok && g.key !== 'order' && g.key !== 'below' && g.key !== 'reviewed' && !(g.key === 'base' && heads.has(l.baseRef)));
@@ -2201,7 +2214,7 @@ export class ReviewService {
       if (!opts.markReviewed && l.gates.some((g) => g.key === 'reviewed' && !g.ok)) throw new ReviewError(409, `${label(l)}: not marked reviewed at its current head`);
       heads.add(l.headRef);
     }
-    if (opts.markReviewed) for (const l of todo) if (l.gates.some((g) => g.key === 'reviewed' && !g.ok)) await this.approve(id, l.pr, true);
+    for (const [pr, head] of toMark) await this.approve(id, pr, true, head);
     const out: StackMergeOutcome = { merged: [], restack: [], waiting: null, stopped: null, next: null };
     for (let i = 0; i < todo.length; ) {
       let j = i;
