@@ -29,6 +29,7 @@ GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
+GET /api/capabilities.features.hostPresets: number
 GET /api/capabilities.features.houseUpdate: number
 GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
@@ -119,6 +120,7 @@ GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
+GET /api/hello.features.hostPresets: number
 GET /api/hello.features.houseUpdate: number
 GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
@@ -250,6 +252,7 @@ GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
+GET /api/state.features.hostPresets: number
 GET /api/state.features.houseUpdate: number
 GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
@@ -512,6 +515,22 @@ House GET /api/hosts.hosts[].lastSeenAt: null
 House GET /api/hosts.hosts[].name: string
 House GET /api/hosts.hosts[].online: boolean
 House GET /api/hosts.hosts[].os: string
+House GET /api/hosts.hosts[].presets: array
+House GET /api/hosts.hosts[].presets[].available: boolean
+House GET /api/hosts.hosts[].presets[].command: string
+House GET /api/hosts.hosts[].presets[].effort.levels: array
+House GET /api/hosts.hosts[].presets[].effort.levels[]: string
+House GET /api/hosts.hosts[].presets[].effort: object
+House GET /api/hosts.hosts[].presets[].feed: string
+House GET /api/hosts.hosts[].presets[].id: string
+House GET /api/hosts.hosts[].presets[].models: array
+House GET /api/hosts.hosts[].presets[].models[].id: string
+House GET /api/hosts.hosts[].presets[].models[].name: string
+House GET /api/hosts.hosts[].presets[].models[]: object
+House GET /api/hosts.hosts[].presets[].name: string
+House GET /api/hosts.hosts[].presets[].resume: string
+House GET /api/hosts.hosts[].presets[].version: null
+House GET /api/hosts.hosts[].presets[]: object
 House GET /api/hosts.hosts[].problem: null
 House GET /api/hosts.hosts[].roots: array
 House GET /api/hosts.hosts[].roots[]: string
@@ -540,6 +559,22 @@ House GET /api/state.executionHosts[].lastSeenAt: null
 House GET /api/state.executionHosts[].name: string
 House GET /api/state.executionHosts[].online: boolean
 House GET /api/state.executionHosts[].os: string
+House GET /api/state.executionHosts[].presets: array
+House GET /api/state.executionHosts[].presets[].available: boolean
+House GET /api/state.executionHosts[].presets[].command: string
+House GET /api/state.executionHosts[].presets[].effort.levels: array
+House GET /api/state.executionHosts[].presets[].effort.levels[]: string
+House GET /api/state.executionHosts[].presets[].effort: object
+House GET /api/state.executionHosts[].presets[].feed: string
+House GET /api/state.executionHosts[].presets[].id: string
+House GET /api/state.executionHosts[].presets[].models: array
+House GET /api/state.executionHosts[].presets[].models[].id: string
+House GET /api/state.executionHosts[].presets[].models[].name: string
+House GET /api/state.executionHosts[].presets[].models[]: object
+House GET /api/state.executionHosts[].presets[].name: string
+House GET /api/state.executionHosts[].presets[].resume: string
+House GET /api/state.executionHosts[].presets[].version: null
+House GET /api/state.executionHosts[].presets[]: object
 House GET /api/state.executionHosts[].problem: null
 House GET /api/state.executionHosts[].roots: array
 House GET /api/state.executionHosts[].roots[]: string
@@ -555,6 +590,7 @@ House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
 House GET /api/state.features.fleet: number
 House GET /api/state.features.folderFiles: number
+House GET /api/state.features.hostPresets: number
 House GET /api/state.features.houseUpdate: number
 House GET /api/state.features.interruptions: number
 House GET /api/state.features.jobs: number
@@ -943,6 +979,7 @@ SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
+SSE /api/events state.features.hostPresets: number
 SSE /api/events state.features.houseUpdate: number
 SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number

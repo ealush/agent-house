@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fakePresets } from './fake-agents.ts';
 import { http } from './helpers.ts';
 import { hostNamed, identityOf, startHouse, windowOf } from './hosts-bed.ts';
 import { until } from './helpers.ts';
@@ -104,6 +105,51 @@ test('two folders with the same name are two projects', async () => {
     await start(farWeb, farId);
     assert.equal((await last(web)).last, farId);
     assert.deepEqual(await last(api), none);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a host’s models, efforts, modes and versions are its own, and what changes there is heard here', async () => {
+  const late = (bin: string) => ({ id: 'late', name: 'Late', command: `${bin}/late --key sk-secret` });
+  const house = await startHouse({
+    farPresets: (bin) => [
+      ...fakePresets(bin).map((p) => (p.id === 'codex' ? { ...p, models: [{ id: 'gpt-far', name: 'GPT Far', args: ['--model', 'gpt-far'] }], effort: { ...p.effort, levels: ['low'] }, modes: [{ id: 'default', name: 'Ask' }, { id: 'plan', name: 'Plan', args: ['--plan'] }] } : p)),
+      late(bin),
+    ],
+  });
+  try {
+    const { hub, far, farId, farBin } = house;
+    const presets = async (): Promise<any[]> => (await hostNamed(hub, 'far')).presets;
+    const of = async (id: string) => (await presets()).find((p) => p.id === id);
+    const codex = await of('codex');
+    assert.deepEqual([codex.models, codex.effort, codex.modes.map((m: any) => m.id), codex.command, codex.available], [[{ id: 'gpt-far', name: 'GPT Far' }], { levels: ['low'] }, ['default', 'plan'], 'codex', true]);
+    // This ah's own are what they were, and Settings → Hosts has the same.
+    const here = (await http(hub, 'GET', '/api/state')).json();
+    assert.deepEqual(here.presets.find((p: any) => p.id === 'codex').models.map((m: any) => m.id), ['gpt-x']);
+    assert.equal(here.features.hostPresets, 1);
+    assert.ok(!('presets' in here.executionHosts.find((h: any) => h.kind === 'local')), 'its own are the state’s');
+    const listed = (await http(hub, 'GET', '/api/hosts')).json().hosts.find((h: any) => h.id === farId);
+    assert.deepEqual(listed.presets, await presets());
+
+    // An agent installed there while it's connected, then its version once that ah asks it.
+    assert.equal((await of('late')).available, false);
+    writeFileSync(join(farBin, 'late'), '#!/bin/sh\necho "late 2.0.0"\n', { mode: 0o755 });
+    await until(async () => (await of('late')).available, 10_000, 'installed there');
+    assert.ok((await hostNamed(hub, 'far')).agents.includes('late'));
+    await http(far, 'POST', '/api/harnesses/check', { body: {} });
+    await until(async () => (await of('late')).version === 'late 2.0.0', 10_000, 'its version');
+    assert.ok(!JSON.stringify(await presets()).includes('sk-secret'), 'never how it’s run');
+
+    // Kept out of New session here: there too.
+    await http(hub, 'POST', '/api/harnesses/codex', { body: { hidden: true } });
+    assert.equal((await of('codex')).hidden, true);
+
+    // Away, it's as it last said; and after this ah restarts too.
+    house.wire.cut();
+    await until(async () => !(await hostNamed(hub, 'far')).online, 10_000, 'away');
+    const after = await house.restartHub();
+    assert.equal((await hostNamed(after, 'far')).presets.find((p: any) => p.id === 'late').version, 'late 2.0.0');
   } finally {
     await house.close();
   }

@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { DomainError, errorReply } from '../errors.ts';
 import type { Ask } from './asks.ts';
 import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type Answer, type HostInfo, type Inventory, type ToHub, type Welcome } from './protocol.ts';
+import type { HostPreset } from './offers.ts';
 import { HostError } from './store.ts';
 import type { Joined } from './joined.ts';
 
@@ -41,6 +42,13 @@ const namesWindow = (body: unknown) => {
   return (typeof b.id === 'string' && b.id.startsWith('@')) || b.resumed === true || b.state === 'started' || [b.terminal, b.operation].some((x) => !!x && typeof x === 'object');
 };
 
+/** What a host says of itself, without its presets when they'd be too much for a frame: one too large ends the connection. */
+const fitting = (info: HostInfo): HostInfo => {
+  if (Buffer.byteLength(JSON.stringify(info)) <= FRAME_MAX / 2) return info;
+  const { presets: _, ...rest } = info;
+  return rest;
+};
+
 export class Runner {
   private deps: RunnerDeps;
   private ws: WebSocket | null = null;
@@ -53,6 +61,8 @@ export class Runner {
   private protocol = 0;
   private asks = new Map<string, (a: Answer | null) => void>();
   private said = '';
+  /** What this host can start, as last said: with the hello, then whenever it changes. */
+  private offered = '';
   private tooMuch = false;
   /** The latest of what runs here, not said because the connection was behind. */
   private behind: string | null = null;
@@ -172,6 +182,19 @@ export class Runner {
     ws.send(frame);
   }
 
+  /** What this host can start now. When that's not what the hub was told, it's told all this host says of itself again. */
+  async tellOffers(presets: HostPreset[]): Promise<void> {
+    const ws = this.ws;
+    const now = JSON.stringify(presets);
+    if (!this.welcome || !ws || now === this.offered) return;
+    const before = this.offered;
+    this.offered = now;
+    const info = await this.deps.info().catch((err) => void console.error('hub: what this host is:', err));
+    // Not said: the next pass tries again. A connection made meanwhile said its own.
+    if (!info) return void (this.offered === now && (this.offered = before));
+    if (ws === this.ws && this.welcome) this.tell(ws, { t: 'info', info: fitting(info) });
+  }
+
   private async dial(): Promise<void> {
     const info = await this.deps.info().catch((err) => void console.error('hub: what this host is:', err));
     if (this.stopped) return;
@@ -190,7 +213,8 @@ export class Runner {
     let unanswered: NodeJS.Timeout | null = null;
     ws.on('open', () => {
       unanswered = setTimeout(() => ws.terminate(), WELCOME_MS);
-      this.tell(ws, { t: 'hello', protocol: RUNNER_PROTOCOL, info });
+      this.offered = JSON.stringify(info.presets ?? null);
+      this.tell(ws, { t: 'hello', protocol: RUNNER_PROTOCOL, info: fitting(info) });
     });
     ws.on('ping', alive);
     ws.on('unexpected-response', (_req, res) => {

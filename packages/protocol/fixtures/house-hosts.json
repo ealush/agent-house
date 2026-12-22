@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "db85eede-f8e7-45e2-b329-9d70fe61b9e9",
+      "id": "6d9cb007-39e4-4eeb-8976-305999f60667",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1797921304,
+      "createdAt": 1797925437,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "4126fd2a-5c35-40b0-997f-f88d5ed1da43",
+      "id": "78c1291b-4d8f-4b18-8a56-36e27674f917",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -44,8 +44,48 @@
       "roots": [
         "/home/me/far-host/files"
       ],
-      "createdAt": 1797921304,
-      "version": "d27f8770",
+      "presets": [
+        {
+          "id": "shell",
+          "name": "Shell",
+          "command": "",
+          "version": null,
+          "available": true
+        },
+        {
+          "id": "claude",
+          "name": "Claude Code",
+          "command": "claude",
+          "version": null,
+          "available": true,
+          "resume": "claude",
+          "feed": "claude"
+        },
+        {
+          "id": "codex",
+          "name": "Codex",
+          "command": "codex",
+          "version": null,
+          "available": true,
+          "models": [
+            {
+              "id": "gpt-x",
+              "name": "GPT X"
+            }
+          ],
+          "effort": {
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "resume": "codex",
+          "feed": "codex"
+        }
+      ],
+      "createdAt": 1797925438,
+      "version": "11141586f",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -70,6 +110,7 @@
         "interruptions": 2,
         "resumeInPlace": 1,
         "multiHostExecution": 9,
+        "hostPresets": 1,
         "relaunchInterrupt": 1,
         "voice": 3,
         "notes": 2,

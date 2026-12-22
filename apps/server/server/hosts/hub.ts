@@ -7,7 +7,8 @@ import type { WebSocket } from 'ws';
 import { errorReply } from '../errors.ts';
 import { crosses, parseAsk, type Ask } from './asks.ts';
 import { fromResponse } from './pipe.ts';
-import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, parseInventory, parseResult, RUNNER_PROTOCOL, type Answer, type Inventory, type Result, type ToRunner } from './protocol.ts';
+import type { HostPreset } from './offers.ts';
+import { CLOSE, FRAME_MAX, negotiate, parseFrame, parseHello, parseInfo, parseInventory, parseResult, RUNNER_PROTOCOL, type Answer, type Inventory, type Result, type ToRunner } from './protocol.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 
 /** How often a host is asked whether it's still there. Away when two in a row go unanswered. */
@@ -36,6 +37,8 @@ type Link = {
   streams: Set<WebSocket>;
   /** What it said it runs, not looked at yet: a later word replaces it, so a flood of them is one. */
   unread: { frame: Record<string, unknown> } | null;
+  /** What it says of itself now, not looked at yet; the same. */
+  unreadInfo: Record<string, unknown> | null;
   /** It has said what it runs, on this connection. */
   told: boolean;
 };
@@ -55,6 +58,8 @@ export type HostView = {
   /** What a joined host said it can run, and the folders sessions start in there; absent for this one. */
   agents?: string[];
   roots?: string[];
+  /** What it can start, by its own CLIs: its models, efforts, modes, defaults and versions. Absent when its ah is too old to say. */
+  presets?: HostPreset[];
 };
 
 export class HostLinks {
@@ -65,6 +70,8 @@ export class HostLinks {
   private listed = false;
   /** Connected, and not introduced yet: one per host, so they can't pile up. */
   private waiting = new Map<string, WebSocket>();
+  /** Whether this ah keeps an agent out of New session (Settings → Agents): then it's kept out on every machine. */
+  hidden: (agent: string) => boolean = () => false;
   /** Told when a host comes, goes or changes. */
   changed: () => void = () => {};
   /** What a host says it runs. Later frames wait for it. */
@@ -92,7 +99,7 @@ export class HostLinks {
 
   view(h: HostRow): HostView {
     const online = h.kind === 'local' || this.online(h.id);
-    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null), ...(h.kind === 'runner' ? { agents: (h.info?.agents ?? []).filter((a) => a.available).map((a) => a.id), roots: h.info?.roots ?? [] } : {}) };
+    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null), ...(h.kind === 'runner' ? { agents: (h.info?.agents ?? []).filter((a) => a.available).map((a) => a.id), roots: h.info?.roots ?? [], ...(h.info?.presets ? { presets: h.info.presets.map((p) => (p.hidden || !this.hidden(p.id) ? p : { ...p, hidden: true })) } : {}) } : {}) };
   }
 
   /**
@@ -144,7 +151,7 @@ export class HostLinks {
     if (!holds()) return ws.close(CLOSE.revoked, 'revoked');
     const prior = this.links.get(host.id);
     if (prior && prior.generation > generation) return ws.close(CLOSE.replaced, 'replaced');
-    const link: Link = { ws, generation, protocol, asks: new Set(), calls: new Map(), awaited: new Map(), streams: new Set(), unread: null, told: false };
+    const link: Link = { ws, generation, protocol, asks: new Set(), calls: new Map(), awaited: new Map(), streams: new Set(), unread: null, unreadInfo: null, told: false };
     let turn = Promise.resolve();
     this.links.set(host.id, link);
     this.problems.delete(host.id);
@@ -174,6 +181,17 @@ export class HostLinks {
         then(() => {
           if (link.unread === unread) link.unread = null;
           return this.hear(host.id, link, unread.frame);
+        });
+        return;
+      }
+      if (f?.t === 'info' && f.info && typeof f.info === 'object' && !Array.isArray(f.info)) {
+        const waiting = link.unreadInfo !== null;
+        link.unreadInfo = f.info as Record<string, unknown>;
+        if (waiting) return;
+        then(async () => {
+          const info = parseInfo(link.unreadInfo!);
+          link.unreadInfo = null;
+          if (this.links.get(host.id) === link && (await this.store.described(host.id, link.generation, info))) this.changed();
         });
         return;
       }

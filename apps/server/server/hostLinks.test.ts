@@ -29,7 +29,7 @@ async function hub() {
   const row: HostRow = { id: 'far', kind: 'runner', name: 'far', os: 'linux', createdAt: 0, lastSeenAt: null, revokedAt: null, draining: false, generation: 0, info: null };
   const cred = { now: 1, slow: Promise.resolve() };
   const holding = () => { const had = cred.now; return () => !row.revokedAt && cred.now === had; };
-  const store = { get: () => row, list: () => (row.revokedAt ? [] : [row]), connected: async () => (await cred.slow, ++row.generation), seen: async () => {} } as unknown as HostStore;
+  const store = { get: () => row, list: () => (row.revokedAt ? [] : [row]), connected: async (_id: string, info: HostRow['info']) => (await cred.slow, (row.info = info), ++row.generation), described: async (_id: string, _generation: number, info: HostRow['info']) => JSON.stringify(info) !== JSON.stringify(row.info) && ((row.info = info), true), seen: async () => {} } as unknown as HostStore;
   const links = new HostLinks(store);
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1', maxPayload: FRAME_MAX });
   server.on('connection', (ws) => {
@@ -287,4 +287,101 @@ test('an answer whose status isn’t one is a 502, whatever the host meant by it
   } finally {
     h.close();
   }
+});
+
+const claude = (more = {}) => ({ id: 'claude', name: 'Claude Code', command: 'claude', version: '2.1.300 (Claude Code)', available: true, models: [{ id: 'opus', name: 'Opus' }], ...more });
+const offering = (presets?: unknown) => ({ ...hello(), info: { ...hello().info, ...(presets === undefined ? {} : { presets }) } });
+
+test('a host’s presets are what it said last; one too old to say has none, and this ah’s hidden agents are hidden there', async () => {
+  const h = await hub();
+  let told = 0;
+  h.links.changed = () => told++;
+  try {
+    const old = await h.dial(offering());
+    await until(() => h.links.online('far'), 'connected');
+    assert.ok(!('presets' in h.links.view(h.row)), 'an older host says nothing of them, and clients are told nothing');
+    old.ws.close();
+    await until(() => !h.links.online('far'), 'away');
+
+    const far = await h.dial(offering([claude()]));
+    await until(() => h.links.online('far'), 'connected');
+    assert.deepEqual(h.links.view(h.row).presets, [claude()]);
+    told = 0;
+    const next = [claude({ version: '2.1.400 (Claude Code)', models: [{ id: 'opus', name: 'Opus' }, { id: 'fable', name: 'Fable' }] })];
+    const say = (presets: unknown) => far.ws.send(JSON.stringify({ t: 'info', info: { ...hello().info, presets } }));
+    say(next);
+    await until(() => told, 'clients told');
+    assert.deepEqual(h.links.view(h.row).presets, next);
+    // The same again changes nothing; what isn't an account of itself is dropped, and it stays connected.
+    say(next);
+    far.ws.send(JSON.stringify({ t: 'info', info: [] }));
+    far.ws.send(JSON.stringify({ t: 'info' }));
+    say([...next, { id: 'codex', name: 'Codex', command: 'codex', version: null, available: true }]);
+    await until(() => h.links.view(h.row).presets?.length === 2, 'and the one after it');
+    assert.equal(told, 2);
+    h.links.hidden = (agent) => agent === 'codex';
+    assert.deepEqual(h.links.view(h.row).presets?.map((p) => [p.id, !!p.hidden]), [['claude', false], ['codex', true]]);
+  } finally {
+    h.close();
+  }
+});
+
+test('a joined host says what it can start with its hello and again when that changes, and not otherwise', async () => {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((r) => server.once('listening', r));
+  let presets: any[] = [claude()];
+  const said: any[] = [];
+  server.on('connection', (ws) => ws.on('message', (m) => {
+    const f = JSON.parse(m.toString());
+    said.push(f);
+    if (f.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', protocol: 1, hostId: 'far', generation: 1, pingMs: 1000 }));
+  }));
+  let up = 0;
+  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => ({ ...hello().info, presets }), connected: () => up++, ops: {} } as unknown as ConstructorParameters<typeof Runner>[0]);
+  runner.start();
+  try {
+    await until(() => up, 'connected');
+    assert.deepEqual(said.map((f) => [f.t, f.info.presets]), [['hello', presets]]);
+    await runner.tellOffers(presets);
+    presets = [claude({ version: '3.0.0' })];
+    await runner.tellOffers(presets);
+    await runner.tellOffers(presets);
+    // More than a frame can carry would end the connection: the rest is said without it.
+    presets = [claude({ name: 'x'.repeat(FRAME_MAX) })];
+    await runner.tellOffers(presets);
+    await until(() => said.length >= 3, 'said');
+    assert.deepEqual(said.slice(1).map((f) => [f.t, f.info.name, f.info.presets?.[0].version]), [['info', 'far', '3.0.0'], ['info', 'far', undefined]]);
+  } finally {
+    runner.stop();
+    for (const c of server.clients) c.terminate();
+    server.close();
+  }
+});
+
+test('what a replaced connection still says doesn’t undo what the new one said it is, while that’s being written down', async () => {
+  const path = join(tmpdir(), `ah-links-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
+  await ensureMigrated(path);
+  const real = getDb(path);
+  // The database holds each write until it's let go.
+  let hold: Promise<void> | null = null;
+  const db = { host: { findMany: real.host.findMany, findUnique: real.host.findUnique, create: real.host.create, update: async (a: Parameters<typeof real.host.update>[0]) => (await hold, real.host.update(a)) }, $transaction: real.$transaction.bind(real) } as unknown as typeof real;
+  const store = new HostStore(db);
+  await store.load();
+  const said = (version: string) => ({ ...hello().info, version }) as unknown as NonNullable<HostRow['info']>;
+  const { host } = await store.enroll({ name: 'far', os: 'linux' });
+  const first = await store.connected(host.id, said('old'));
+  let write = () => {};
+  hold = new Promise((r) => (write = r));
+  const second = store.connected(host.id, said('new'));
+  const late = store.described(host.id, first, said('old, again'));
+  const third = store.connected(host.id, said('newest'));
+  write();
+  assert.equal(await late, false);
+  assert.deepEqual([await second, await third], [first + 1, first + 2], 'each connection has a number of its own');
+  assert.equal(store.get(host.id)!.info!.version, 'newest');
+  hold = null;
+  assert.equal(await store.described(host.id, first + 2, said('newest, changed')), true);
+  const restarted = new HostStore(real);
+  await restarted.load();
+  assert.equal(restarted.get(host.id)!.info!.version, 'newest, changed');
 });

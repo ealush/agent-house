@@ -91,6 +91,16 @@ and is described as that.
   checked and bounded, its answers are never served as a page of the hub, and what it calls a
   conversation never stands for one here: a session elsewhere is named by its uid.
 
+- **What a host can start is its own word** (`hostPresets` 1). It says each agent's models, efforts,
+  modes and defaults, as its own CLIs and config describe them, and the version each CLI gave: as it
+  connects, and again whenever that changes (an agent installed, updated or hidden there). The hub
+  keeps it and serves it as the host's `presets`, in the state's `executionHosts` and `GET
+  /api/hosts`, also while the host is away. How an agent is run never crosses: not its command line,
+  its flags or its environment, which on that machine may hold a key; only the program's name. An
+  agent hidden on the hub (Settings → Agents) is hidden on every machine. A host too old to say
+  has no `presets`: clients go by its `agents` and the hub's own presets, as before. A hub too old
+  to know the message ignores it.
+
 ## HSE-4 Coordination
 
 - A session on a joined host uses `ah` and its tools as one on the hub does. It talks to its own
