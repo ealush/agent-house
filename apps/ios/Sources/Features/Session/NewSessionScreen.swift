@@ -599,10 +599,14 @@ struct NewSessionScreen: View {
     var inNavigationBar = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// The box at rest, as tall as a session's (`ComposerView`): a touch taller than its controls.
-    @ScaledMetric(relativeTo: .body) private var least: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var least: CGFloat = ComposerSize.box
+    #if targetEnvironment(macCatalyst)
+    @ScaledMetric(relativeTo: .body) private var chipHeight: CGFloat = 28
+    #else
     @ScaledMetric(relativeTo: .body) private var chipHeight: CGFloat = 36
+    #endif
     @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 62
     /// Each ask for the keyboard (the box's text takes it on a change).
     @State private var keyboardAsk = 0
@@ -611,13 +615,20 @@ struct NewSessionScreen: View {
     @State private var typedFolder = ""
     @State private var showingMore = false
 
+    #if targetEnvironment(macCatalyst)
+    private static let isMac = true
+    #else
+    private static let isMac = false
+    #endif
+
     private var agentName: String { draft.preset?.name ?? "the agent" }
 
     var body: some View {
         VStack(spacing: 0) {
-            #if !targetEnvironment(macCatalyst)
+            #if targetEnvironment(macCatalyst)
+            desk
+            #else
             if !inNavigationBar { header }
-            #endif
             conversation
                 .frame(maxHeight: .infinity)
                 // The / @ # suggestions or dictation's word just above the box, over the stage, as
@@ -627,6 +638,7 @@ struct NewSessionScreen: View {
             box
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
+            #endif
         }
         .frame(maxWidth: SessionScreen.readableWidth)
         .frame(maxWidth: .infinity)
@@ -677,7 +689,76 @@ struct NewSessionScreen: View {
         }
     }
 
-    // MARK: Header (iPad and Mac)
+    #if targetEnvironment(macCatalyst)
+    // MARK: The Mac's
+
+    /// One group in the window's middle: which agent, where, what to say, how. It shares the box's
+    /// left edge. Once it starts, the choices go and the box is where a session's is.
+    @ViewBuilder private var desk: some View {
+        let choosing = draft.sent == nil && draft.phase != .starting
+        if choosing {
+            Spacer(minLength: MacSpace.l)
+            VStack(alignment: .leading, spacing: MacSpace.m) {
+                if let error = draft.error { Banner(text: error, tone: .error) }
+                FlowLayout(alignment: .leading, spacing: MacSpace.xs) {
+                    ForEach(draft.presets, id: \.id) { macAgent($0) }
+                }
+                HStack(spacing: MacSpace.xs) {
+                    folderLine
+                    if let machines = draft.machines { machineLine(machines) }
+                }
+                hint
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.bottom, MacSpace.s)
+            .transition(.opacity)
+        } else {
+            conversation.frame(maxHeight: .infinity)
+        }
+        box
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            // The / @ # suggestions and dictation's word stand on the box, over the choices.
+            .overlay(alignment: .top) {
+                float.fixedSize(horizontal: false, vertical: true).alignmentGuide(.top) { $0[.bottom] }
+            }
+            .zIndex(1)
+        if choosing {
+            Group { if let preset = draft.preset { settings(preset) } else { Color.clear.frame(height: chipHeight) } }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.top, MacSpace.xs)
+                .transition(.opacity)
+            // The group stands a little over the middle, where a page is read from.
+            Spacer(minLength: MacSpace.l)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func macAgent(_ p: PresetDTO) -> some View {
+        let on = p.id == draft.presetID
+        let name = p.isShell ? "Shell" : p.name
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Button { draft.choose(preset: p) } label: {
+            HStack(spacing: MacSpace.s) {
+                AgentMark(agent: p.isShell ? nil : p.id, size: 22)
+                Text(name).font(.ah(.body).weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.text : theme.text2).lineLimit(1)
+            }
+            .padding(.leading, 7)
+            .padding(.trailing, MacSpace.m)
+            .frame(height: 36)
+            .background(on ? theme.text.opacity(0.1) : .clear, in: shape)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+    #endif
+
+    // MARK: Header (iPad)
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -777,15 +858,6 @@ struct NewSessionScreen: View {
         let tiles = HStack(spacing: 10) {
             ForEach(draft.presets, id: \.id) { p in agentTile(p) }
         }
-        #if targetEnvironment(macCatalyst)
-        // A Mac's window has the room: the tiles wrap into rows, no sideways scroll (its bar drew
-        // over the names under the tiles). Centered under the title, as close as a phone's: an
-        // adaptive grid spread five tiles over a wide window's first columns, off to the left.
-        return FlowLayout(alignment: .center, spacing: 12) {
-            ForEach(draft.presets, id: \.id) { p in agentTile(p) }
-        }
-        .padding(.horizontal, 24)
-        #else
         return ViewThatFits(in: .horizontal) {
             tiles.padding(.horizontal, 20)
             ScrollViewReader { reader in
@@ -797,7 +869,6 @@ struct NewSessionScreen: View {
                 .onChange(of: draft.presetID) { _, id in withAnimation(.smooth) { reader.scrollTo(id, anchor: .center) } }
             }
         }
-        #endif
     }
 
     private func agentTile(_ p: PresetDTO) -> some View {
@@ -839,20 +910,20 @@ struct NewSessionScreen: View {
             } else if draft.dirState == .new {
                 Label("Starting makes \(draft.folderName) in \((draft.cwd as NSString).deletingLastPathComponent)", systemImage: "folder.badge.plus")
                     .foregroundStyle(theme.text2)
-            } else {
+            } else if !Self.isMac {
                 Text(draft.preset?.isShell == true ? "Send starts it, with a command or without." : "Send starts it, with a message or without.")
                     .foregroundStyle(theme.muted)
             }
         }
         .font(.ah(.callout))
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(Self.isMac ? .leading : .center)
     }
 
     /// Model, effort, permissions and More, centered under the rest: as many to a row as fit,
     /// each at its own width, never squeezed into a cut-off or wrapped label.
     private func settings(_ preset: PresetDTO) -> some View {
         GlassEffectContainer {
-            FlowLayout(alignment: .center, spacing: 8) {
+            FlowLayout(alignment: Self.isMac ? .leading : .center, spacing: Self.isMac ? 6 : 8) {
                 if !preset.isShell { settingChips(preset) }
                 moreChip
             }
@@ -862,8 +933,9 @@ struct NewSessionScreen: View {
         #if targetEnvironment(macCatalyst)
         .menuStyle(.button)
         .buttonStyle(.plain)
-        #endif
+        #else
         .padding(.horizontal, 20)
+        #endif
     }
 
     /// "in orbit-web", the folder's name a menu of the host's projects and the ways to another.
@@ -894,17 +966,14 @@ struct NewSessionScreen: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text("in").foregroundStyle(theme.muted)
+                if !Self.isMac { Text("in").foregroundStyle(theme.muted) }
                 Image(systemName: draft.dirState == .new ? "folder.badge.plus" : "folder")
                     .imageScale(.small)
-                    .foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.accent)
-                Text(draft.folderName).foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.accent).lineLimit(1)
+                    .foregroundStyle(draft.dirProblem != nil ? theme.danger : Self.isMac ? theme.text : theme.accent)
+                Text(draft.folderName).foregroundStyle(draft.dirProblem != nil ? theme.danger : Self.isMac ? theme.text : theme.accent).lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(theme.muted)
             }
-            .font(.ah(.title3).weight(.medium))
-            .padding(.horizontal, 12)
-            .frame(minHeight: control)
-            .contentShape(Rectangle())
+            .modifier(PlaceLine(control: control))
         }
         .menuOrder(.fixed)
         // A Mac's pull-down drew only the label's first words and picture ("in" and the
@@ -925,17 +994,14 @@ struct NewSessionScreen: View {
             Section("Start on") { MachineOptions(machines: machines.all, selected: draft.machine ?? machines.hub.id) { draft.choose(machine: $0 == machines.hub.id ? nil : $0) } }
         } label: {
             HStack(spacing: 5) {
-                Text("on").foregroundStyle(theme.muted)
+                if !Self.isMac { Text("on").foregroundStyle(theme.muted) }
                 Image(systemName: "desktopcomputer")
                     .imageScale(.small)
-                    .foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent)
-                Text(name).foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent).lineLimit(1)
+                    .foregroundStyle(draft.machineProblem != nil ? theme.danger : Self.isMac ? theme.text : theme.accent)
+                Text(name).foregroundStyle(draft.machineProblem != nil ? theme.danger : Self.isMac ? theme.text : theme.accent).lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(theme.muted)
             }
-            .font(.ah(.title3).weight(.medium))
-            .padding(.horizontal, 12)
-            .frame(minHeight: control)
-            .contentShape(Rectangle())
+            .modifier(PlaceLine(control: control))
         }
         .menuOrder(.fixed)
         #if targetEnvironment(macCatalyst)
@@ -986,7 +1052,7 @@ struct NewSessionScreen: View {
                     }
                 }
             } label: {
-                chip("Permissions", current?.dangerous == true ? "exclamationmark.shield.fill" : "lock.shield", current?.name, danger: current?.dangerous == true)
+                chip("Permissions", current?.dangerous == true ? "exclamationmark.shield.fill" : "lock.shield", current?.name, danger: current?.dangerous == true, changed: draft.mode != "default")
             }
             .menuOrder(.fixed)
             .tint(.primary)
@@ -1065,22 +1131,29 @@ struct NewSessionScreen: View {
 
     /// A setting's chip: its glyph, a quiet label and the value in force ("Model Opus 5.5"),
     /// glass as a running session's are.
-    private func chip(_ name: String, _ symbol: String, _ value: String?, danger: Bool = false, quiet: Bool = false) -> some View {
+    private func chip(_ name: String, _ symbol: String, _ value: String?, danger: Bool = false, quiet: Bool = false, changed: Bool = true) -> some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).imageScale(.small).foregroundStyle(value == nil ? theme.muted : theme.text2)
             // At its default it says what it sets ("Model"); chosen, the value ("Opus 5.5").
             if quiet || value == nil {
                 Text(name).foregroundStyle(theme.muted).lineLimit(1)
             } else if let value {
-                Text(value).foregroundStyle(danger ? theme.danger : theme.text).lineLimit(1)
+                Text(value).foregroundStyle(danger ? theme.danger : Self.isMac && !changed ? theme.muted : theme.text).lineLimit(1)
             }
         }
         .font(.ah(.footnote).weight(.medium))
         .padding(.horizontal, 11)
         .frame(minHeight: chipHeight)
+        #if targetEnvironment(macCatalyst)
+        // Quiet until it's changed: then it has a ground, and its value.
+        .background(danger ? theme.danger.opacity(0.14) : value == nil || !changed ? .clear : theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .contentShape(Rectangle())
+        .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        #else
         .glassEffect(danger ? .regular.tint(theme.danger.opacity(0.22)).interactive() : .regular.interactive(), in: Capsule())
         .contentShape(Capsule())
         .ahHover(mac: Capsule())
+        #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(value ?? "Default")")
         .accessibilityAddTraits(.isButton)
@@ -1161,6 +1234,27 @@ struct NewSessionScreen: View {
         // The keyboard goes down with the choices (the box gives it up as it starts): what
         // comes next is the conversation.
         Task { await draft.start(animated: !reduceMotion) }
+    }
+}
+
+/// The folder's and the machine's menus: a title's size under an agent, a control's on a Mac.
+private struct PlaceLine: ViewModifier {
+    let control: CGFloat
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+            .font(.ah(.body))
+            .padding(.horizontal, MacSpace.s)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+            .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        #else
+        content
+            .font(.ah(.title3).weight(.medium))
+            .padding(.horizontal, 12)
+            .frame(minHeight: control)
+            .contentShape(Rectangle())
+        #endif
     }
 }
 

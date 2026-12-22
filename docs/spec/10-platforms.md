@@ -213,6 +213,11 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     frames, and the one the keys go to has a line along its top.
   - A side panel starts on the same line: its name (a menu of the other panels), its
     own actions, close.
+- **New Session** is one group in the window's middle, on the composer's left edge
+  and within its width: the agents (one 36 pt row, the one picked on a neutral
+  tint), the folder and machine, the composer, then the options, where one that
+  isn't at its default shows its value on a tint. It explains only a problem, or a
+  folder it will make. Sent, the choices go and the composer is where a session's is.
 - **Reading width.** A conversation and its composer are at most 760 pt wide. The
   composer is 44 pt tall at rest with 28 pt controls.
 - Every control's tooltip names its keys. No keycaps rest on a button.
