@@ -155,12 +155,14 @@ describe('turns after the first', { concurrency: true }, () => {
   // its way (`delivering`), not sent, or in the conversation.
   const places = async (uid: string, text: string) => {
     // Read in the order a message moves, so one can't move past the reading; and the queue again
-    // last, as one the agent swallowed goes back there.
+    // last, as one the agent swallowed goes back there. It can be typed again within 10 ms, so what's
+    // on its way is read once more after that.
     const queued = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue?unsent=1`)).json().filter((q: any) => q.text === text).length;
     const before = await queued();
-    const w = await win(uid);
+    const onItsWay = async () => ((await win(uid)).delivering?.text === text ? 1 : 0);
+    const going = await onItsWay();
     const inQueue = before || (await queued());
-    return { inQueue, delivering: w.delivering?.text === text ? 1 : 0, said: (await said(uid)).filter((t: string) => t === text).length };
+    return { inQueue, delivering: going || (await onItsWay()), said: (await said(uid)).filter((t: string) => t === text).length };
   };
 
   test('messages sent in a row during a turn keep their order, each in sight until the conversation has it', async () => {
