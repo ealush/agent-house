@@ -39,7 +39,7 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   let state = stateOf(sessions);
-  if (from) state.focus = { client: from.client, device: from.device, at: Date.now(), key: `${state.windows.find((w: { title: string }) => w.title === from.title).key}` };
+  if (from) state.focus = { client: from.client, device: from.device, at: Date.now(), key: state.windows.find((w: { title: string }) => w.title === from.title).uid };
   await page.addInitScript(() => {
     const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
     w.feeds = [];

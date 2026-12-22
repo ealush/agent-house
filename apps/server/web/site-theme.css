@@ -108,8 +108,9 @@ body,
 }
 
 .side-label {
+  padding-top: var(--space-16);
   font-size: var(--type-12);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -480,7 +481,7 @@ button.pill {
   padding: 16px;
 }
 .tabbar button.on {
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--accent);
 }
 
@@ -828,6 +829,7 @@ a.card-title {
 }
 [data-touch] .quiet-toggle {
   min-height: var(--row);
+  margin-top: var(--space-8);
 }
 /* Its hairline runs from the headings' edge to the times', as the requests' do. */
 .app:not(.narrow) .rows .session-entry-link {
@@ -886,10 +888,17 @@ a.card-title {
 .narrow .mission-inbox .section-label:not(.first) {
   margin-top: 24px;
 }
+/* Plain rows between hairlines, as the requests are: only the open one has a surface. */
+.narrow .mission-inbox .rows {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
 /* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
   grid-template-columns: 24px minmax(0, 1fr) auto;
-  padding: 9px 15px;
+  min-height: 60px;
+  padding: 8px 16px;
   gap: 12px;
 }
 .narrow .session-entry-link > .chip {

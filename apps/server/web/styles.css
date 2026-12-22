@@ -79,7 +79,6 @@ li,
 .badge,
 .when,
 .card-age,
-.cmd-count,
 .msg-time,
 .pill,
 kbd {
@@ -2484,7 +2483,8 @@ a.btn {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 0;
   /* Concentric with the card: 12px corner less its 4px inset. */
   border-radius: 8px;
@@ -5453,14 +5453,14 @@ a.btn {
   display: inline-flex;
 }
 
-.side-row:has(> .row-more[aria-expanded='true']) .side-model {
+.side-row:has(> .row-more[aria-expanded='true']) :is(.side-model, .from-device) {
   display: none;
 }
 
 /* The actions take the model's place, like History's times, so the title
    keeps its width under the pointer. */
-:where(:root:not([data-touch])) .side-row:hover .side-model,
-.side-row:focus-within .side-model {
+:where(:root:not([data-touch])) .side-row:hover :is(.side-model, .from-device),
+.side-row:focus-within :is(.side-model, .from-device) {
   display: none;
 }
 
@@ -9124,17 +9124,6 @@ li:first-child > .palette-section {
   font-size: var(--type-15);
 }
 
-.cmd-count {
-  font-size: var(--type-12);
-  /* Small text needs more than the faint grey it inherited (3.9:1). */
-  color: var(--muted);
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--line);
-  text-align: center;
-}
-
 .cmd-row.on .cmd-more {
   color: var(--text);
 }
@@ -10990,7 +10979,7 @@ select:not([multiple]) {
 
 .tabbar > .glide {
   border-radius: 999px;
-  background: var(--accent-bg);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 /* Disclosures unfold rather than snap (where the browser can animate to auto). */

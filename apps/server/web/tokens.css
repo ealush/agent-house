@@ -43,7 +43,6 @@
   --accent-bg: rgba(233, 30, 99, 0.12);
   --accent-line: rgba(233, 30, 99, 0.45);
   /* What waits on you: the ground and edge of its card, and the quieter one of its line. */
-  --need-bg: rgba(233, 30, 99, 0.12);
 
   /* status */
   --run: #4dd9ea; /* working */
@@ -252,7 +251,6 @@
   --accent-ink: #ffffff;
   --accent-bg: rgba(233, 30, 99, 0.07);
   --accent-line: rgba(233, 30, 99, 0.35);
-  --need-bg: rgba(233, 30, 99, 0.045);
 
   --run: #00737d;
   --done: #276b2b;

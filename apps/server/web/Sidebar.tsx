@@ -472,18 +472,25 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
     api.setMenuKey(null);
     fn();
   };
+  /** One of the session's own commands: it opens, then the command runs there. */
+  const inSession = (id: Parameters<typeof runCommandSoon>[0], label = commandLabel(id)): MenuEntry => ({
+    id,
+    label,
+    onAction: go(() => {
+      api.select(w.key);
+      runCommandSoon(id);
+    }),
+  });
   const away = menu ? elsewhere() : null;
   const items: MenuEntry[] = menu
     ? [
         { id: 'open', label: 'Open', onAction: go(() => api.select(w.key)) },
-        ...([...(there ? (['panel-terminal'] as const) : []), 'rename', 'pin', ...(w.agent ? (['send-to'] as const) : [])] as const).map((id) => ({
-          id,
-          label: id === 'pin' && w.pinned ? 'Unpin' : commandLabel(id),
-          onAction: go(() => {
-            api.select(w.key);
-            runCommandSoon(id);
-          }),
-        })),
+        ...(there ? [inSession('panel-terminal')] : []),
+        { separator: true },
+        inSession('rename'),
+        inSession('pin', w.pinned ? 'Unpin' : undefined),
+        { separator: true },
+        ...(w.agent ? [inSession('send-to')] : []),
         ...(away ? [{ id: 'elsewhere', label: away.label, onAction: go(() => away.open(w.key)) }] : []),
         // To paste into another session's box.
         { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
