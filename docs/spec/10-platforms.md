@@ -215,11 +215,13 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     frames, and the one the keys go to has a line along its top.
   - A side panel starts on the same line: its name (a menu of the other panels), its
     own actions, close.
-- **New Session** is one group in the window's middle, on the composer's left edge
-  and within its width: the agents (one 36 pt row, the one picked on a neutral
-  tint), the folder and machine, the composer, then the options, where one that
-  isn't at its default shows its value on a tint. It explains only a problem, or a
-  folder it will make. Sent, the choices go and the composer is where a session's is.
+- **New Session** is one group at most 720 pt wide: the agents (one 32 pt row, the one
+  picked on a neutral tint), the folder and machine, the composer. The composer's
+  middle stands at 49% of the window's height, and stays there. Every option, with its
+  value, is in the menu of one control in the composer; only those that aren't at the
+  agent's default stand under it, as their value ("Opus 5.6", "High effort", "Plan
+  mode"), each a menu to change it. It explains only a problem, or a folder it will
+  make. Sent, the choices go and the composer is where a session's is.
 - **Reading width.** A conversation, its cards and its composer share one column of at
   most 752 pt, their edges the same, and at least 16 pt from the pane's.
 - **The composer** is 48 pt tall at rest, 12 pt from the window's foot, with 32 pt
