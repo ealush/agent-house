@@ -398,6 +398,11 @@ final class HubStore {
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
     /// Runs waiting for your decision: the Inbox's decision cards.
     var jobDecisions: [JobsStateDTO.Waiting] { jobs?.waiting ?? [] }
+    /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
+    var notices: NoticesStateDTO? {
+        guard shownState?.supports("notices") == true, let notices = shownState?.notices, !notices.open.isEmpty else { return nil }
+        return notices
+    }
 
     /// Sessions cut off together on this host (`interruptions`), each incident with its sessions
     /// from History, the ones that were working first: the Inbox's interrupted cards. Empty from a

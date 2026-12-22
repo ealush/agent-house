@@ -49,9 +49,14 @@ final class JobsModel {
         }
     }
 
-    /// A decision's answer: going ahead runs its follow-up.
-    func decide(run: String, approve: Bool, note: String? = nil) async -> Bool {
-        await guarded(run) { [api] in _ = try await api.decideRun(run, approve: approve, note: note) } then: { [self] in await load() }
+    /// Dismisses notices, on every device.
+    func dismiss(notices ids: [String]) async -> Bool {
+        await guarded(ids.first ?? "") { [api] in try await api.dismissNotices(ids) } then: {}
+    }
+
+    /// A decision's answer: going ahead runs its follow-up; an agent's question goes back to it.
+    func decide(run: String, _ answer: DecisionAnswer) async -> Bool {
+        await guarded(run) { [api] in _ = try await api.decideRun(run, answer) } then: { [self] in await load() }
     }
 
     /// A run not sure to have arrived: send it again, or leave it.

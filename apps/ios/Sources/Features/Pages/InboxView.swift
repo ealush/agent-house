@@ -180,6 +180,11 @@ struct InboxView: View {
                         AhSectionHeader(title: "Needs you", count: inbox.waiting.count + inbox.reviews.count + decisions.count + interrupted.count)
                     }
                 }
+                if let notices = hub.notices, let jobs {
+                    NoticesSection(notices: notices, model: jobs) { uid in
+                        hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
+                    }
+                }
                 // In the session list's blocks, as the setting asks: what a phone's Sessions tab
                 // was, here instead of a page of its own. What needs you stays on top either way.
                 if scene.app.preferences.inboxGrouping == .project {

@@ -65,6 +65,7 @@ private struct HubStatePatchDTO: Decodable {
     let features: PatchField<[String: Int]>
     let notes: PatchField<NotesStateDTO>
     let jobs: PatchField<JobsStateDTO>
+    let notices: PatchField<NoticesStateDTO>
     let spaces: PatchField<SpacesStateDTO>
     let fleet: PatchField<FleetStateDTO>
     let checkouts: PatchField<CheckoutsStateDTO>
@@ -85,7 +86,7 @@ private struct HubStatePatchDTO: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, spaces, fleet, checkouts, interruptions, executionHosts, windowsDelta
+        case api, hostname, hosts, home, defaultSession, sessions, windows, history, presets, omarchy, focus, review, features, notes, jobs, notices, spaces, fleet, checkouts, interruptions, executionHosts, windowsDelta
     }
 
     init(from decoder: any Decoder) throws {
@@ -106,6 +107,7 @@ private struct HubStatePatchDTO: Decodable {
         features = (try? container.patch(.features)) ?? .unchanged
         notes = (try? container.patch(.notes)) ?? .unchanged
         jobs = (try? container.patch(.jobs)) ?? .unchanged
+        notices = (try? container.patch(.notices)) ?? .unchanged
         spaces = (try? container.patch(.spaces)) ?? .unchanged
         fleet = (try? container.patch(.fleet)) ?? .unchanged
         checkouts = (try? container.patch(.checkouts)) ?? .unchanged
@@ -132,6 +134,7 @@ private struct HubStatePatchDTO: Decodable {
         next.features = features.optional(previous.features)
         next.notes = notes.optional(previous.notes)
         next.jobs = jobs.optional(previous.jobs)
+        next.notices = notices.optional(previous.notices)
         next.spaces = spaces.optional(previous.spaces)
         next.fleet = fleet.optional(previous.fleet)
         next.checkouts = checkouts.optional(previous.checkouts)
