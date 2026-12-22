@@ -6,7 +6,7 @@
 // its runtime as narrow callbacks: the registry on one side, Core's input path
 // on the other.
 import { IMAGE_PATH } from './imagePaths.ts';
-import { needleFor, type ConversationMark } from './feed/landed.ts';
+import { linesFor, type ConversationMark } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
@@ -191,7 +191,7 @@ type NotSent = { item: QueueItem; mark: ConversationMark };
 const UNSEEN_RETRIES = 1;
 
 /** Slash commands answer on screen and may never reach the transcript as typed. */
-export const confirmable = (item: QueueItem) => item.enter && !/^\/[\w-]+(\s|$)/.test(item.text.trimStart()) && needleFor(item.text) !== null;
+export const confirmable = (item: QueueItem) => item.enter && !/^\/[\w-]+(\s|$)/.test(item.text.trimStart()) && linesFor(item.text) !== null;
 
 /** How many delivered message ids a session remembers (QueueManager.noteDelivered). */
 export const DELIVERED_KEEP = 64;
