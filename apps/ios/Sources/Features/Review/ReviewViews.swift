@@ -1379,7 +1379,7 @@ struct LayerView: View {
             // ⌘⌥↓ / ⌘⌥↑ walk the layers from anywhere on the page. They live here, on buttons that are
             // always built: a shortcut on an item inside the dock's menu isn't registered until the
             // menu has been opened, so from the page the chord did nothing.
-            .background { layerChords }
+            .background { if !MacCheck.on { layerChords } }
             .onChange(of: layer.pr, initial: true) {
                 selectedLines = nil
                 folded = []
@@ -2576,14 +2576,10 @@ struct LayerView: View {
         withTransaction(quiet) { scene.reviewPath[scene.reviewPath.count - 1] = ReviewRoute(stack: id, pr: pr) }
     }
 
-    #if targetEnvironment(macCatalyst)
-    // The rail has `main` at the bottom: the next layer to read is the one above.
-    private static let nextKey = KeyEquivalent.upArrow, previousKey = KeyEquivalent.downArrow
-    #else
     private static let nextKey = KeyEquivalent.downArrow, previousKey = KeyEquivalent.upArrow
-    #endif
 
-    /// Hidden buttons carrying the layer chords (the visible ones only display them).
+    /// Hidden buttons carrying the layer chords (the visible ones only display them). The Mac's
+    /// are its Review menu's.
     private var layerChords: some View {
         ZStack {
             if let next = model.neighbor(1) {

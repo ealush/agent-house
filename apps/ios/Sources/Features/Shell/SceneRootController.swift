@@ -636,6 +636,15 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         scene.open(in: opener)
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Review ▸ an item (`ReviewMenuItem`).
+    @objc func runReviewItem(_ sender: UICommand) {
+        guard let item = (sender.propertyList as? String).flatMap(ReviewMenuItem.init) else { return }
+        if item == .github, let url = scene.shownStack?.layer.flatMap({ URL(string: $0.url) }) { UIApplication.shared.open(url) }
+        scene.perform(item)
+    }
+    #endif
+
     /// File ▸ Close (⌘W, the Mac): the focused pane when the window is split, else the window.
     @objc func closePaneOrWindow(_ sender: Any?) {
         #if targetEnvironment(macCatalyst)
@@ -684,6 +693,12 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             guard case .main = phase, !scene.modalShown, let number = ((sender as? UICommand)?.propertyList as? String).flatMap(Int.init) else { return false }
             return scene.numberedSessions.indices.contains(number - 1)
         }
+        #if targetEnvironment(macCatalyst)
+        if action == #selector(runReviewItem(_:)) {
+            guard case .main = phase, let item = ((sender as? UICommand)?.propertyList as? String).flatMap(ReviewMenuItem.init) else { return false }
+            return scene.allows(item)
+        }
+        #endif
         if action == #selector(openFolderIn(_:)) {
             guard case .main = phase, !scene.modalShown else { return false }
             return scene.localFolder != nil

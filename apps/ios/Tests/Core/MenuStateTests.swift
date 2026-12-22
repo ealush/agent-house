@@ -49,3 +49,11 @@ private func scene(_ name: String) throws -> SceneModel {
     scene.openNumberedSession(1)
     #expect(scene.workspace.selected == nil && scene.route == .inbox)
 }
+
+@MainActor
+@Test func theReviewMenuIsDimmedWithNoStackToActOn() throws {
+    let scene = try scene("review")
+    #expect(ReviewMenuItem.allCases.filter(scene.allows).isEmpty, "no host, nothing to review")
+    scene.perform(.merge)
+    #expect(scene.reviewAsked == nil)
+}

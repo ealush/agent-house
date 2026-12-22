@@ -257,6 +257,24 @@ enum MenuCommands {
         ])
     }
 
+    #if targetEnvironment(macCatalyst)
+    static let reviewAction = #selector(SceneRootController.runReviewItem(_:))
+
+    /// The Review menu: what its page's bar, rail and buttons do. These aren't commands (a
+    /// session and a pane have those), so `placed` doesn't name them.
+    static func review() -> UIMenu {
+        UIMenu(title: "Review", identifier: UIMenu.Identifier("dev.ealush.ah.native.review"), children: ReviewMenuItem.groups.map { group in
+            UIMenu(title: "", options: .displayInline, children: group.map { item in
+                let image = UIImage(systemName: item.symbol)
+                guard let chord = item.chord else {
+                    return UICommand(title: item.title, image: image, action: reviewAction, propertyList: item.rawValue)
+                }
+                return UIKeyCommand(title: item.title, image: image, action: reviewAction, input: chord.keyCommandInput, modifierFlags: chord.modifierFlags, propertyList: item.rawValue)
+            })
+        })
+    }
+    #endif
+
     /// File ▸ Close (⌘W): the focused pane when the window is split, else the window, as the
     /// system's Close does (`SceneRootController.closePaneOrWindow`).
     static func close() -> UIMenu {

@@ -132,6 +132,12 @@ enum DebugHooks {
             }
             // `cmd:review-about` shows the stack's details, as the rail's first row does.
             if id == "review-about" { model?.reviewAbout = true; return trace("route review about") }
+            // `cmd:review-item:next` picks that item of the Review menu, if it isn't dimmed.
+            if id.hasPrefix("review-item:"), let item = ReviewMenuItem(rawValue: String(id.dropFirst(12))), let model {
+                trace("route review item \(item.rawValue): \(model.allows(item)); now \(ReviewMenuItem.allCases.filter(model.allows).map(\.rawValue).joined(separator: " "))")
+                model.perform(item)
+                return
+            }
             // `cmd:review-tab:changes` opens that tab of the layer on screen (after a review/<stack>/<pr> route).
             if id.hasPrefix("review-tab:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.reviewTab"), object: String(id.dropFirst(11)))
@@ -167,6 +173,11 @@ enum DebugHooks {
            let items = application.value(forKeyPath: "mainMenu.itemArray") as? [NSObject], let appMenu = items.first {
             let titles = (appMenu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []).filter { !$0.isEmpty }
             trace("app menu \(appMenu.value(forKey: "title") ?? "-"): \(titles.joined(separator: " | "))")
+            trace("menu bar \(items.compactMap { $0.value(forKey: "title") as? String }.joined(separator: " | "))")
+            for menu in items where menu.value(forKey: "title") as? String == "Review" {
+                let own = menu.value(forKeyPath: "submenu.itemArray.title") as? [String] ?? []
+                trace("review menu \(own.map { $0.isEmpty ? "—" : $0 }.joined(separator: " | "))")
+            }
         }
         #endif
         #if targetEnvironment(macCatalyst)

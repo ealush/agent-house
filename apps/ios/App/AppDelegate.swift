@@ -169,6 +169,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         // The system's View ▸ Show Sidebar (⌃⌘S) is Toggle Sidebar where it's there: the split
         // view tells the window when it shows or hides its sidebar.
         let leaving: Set<CommandID> = builder.menu(for: .sidebar) != nil ? ["toggle-sidebar"] : []
+        #if targetEnvironment(macCatalyst)
+        // First in, so last of the app's menus: Go, Session, Workspace, Review.
+        builder.insertSibling(MenuCommands.review(), afterMenu: .view)
+        #endif
         // The app's own menus each after View, last first, so a menu UIKit refuses can't take
         // the ones after it along; the Mac's File, View and Help get theirs at the top.
         for (home, menu) in MenuCommands.menus(bindings: app.keyBindings, taken: MenuCommands.systemChords(builder), leaving: leaving, folderOpeners: { [weak app] in app?.folderOpeners ?? [] }).reversed() {
