@@ -1246,11 +1246,12 @@ struct LayerView: View {
                     // on each tap), and the file being read keeps its name, its counts and
                     // its Viewed box pinned at the top.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        header(layer).padding(.bottom, stack.layers.count > 1 ? 10 : 14)
-                        if stack.layers.count > 1 {
-                            ReviewOrientationStrip(stack: stack, layer: layer, openLayer: { go(to: $0) }).padding(.bottom, 14)
+                        header(layer).padding(.bottom, 10)
+                        // Beside the stack's rail its place is there already.
+                        if stack.layers.count > 1, scene.narrow || overSession {
+                            ReviewOrientationStrip(stack: stack, layer: layer, openLayer: { go(to: $0) }).padding(.bottom, 6)
                         }
-                        verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 24)
+                        verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 16)
                         if hostContext {
                             Picker("Layer sections", selection: $contextSection) {
                                 ForEach(ContextSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -1411,47 +1412,40 @@ struct LayerView: View {
         Task { await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext, force: force) }
     }
 
+    /// What it is and how it stands, short: the code starts right under it. Its page on GitHub is
+    /// in the menu, who wrote it and when are in Overview.
     private func header(_ layer: Layer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(layer.role.isEmpty ? "#\(String(layer.pr))" : "#\(String(layer.pr)) · \(layer.role)")
-                        .font(.ahMono(.caption).weight(.semibold))
-                        .foregroundStyle(theme.muted)
-                    StatusTag(text: layer.status.word, color: LayerColor.tag(layer.status, theme))
-                    if layer.draft { StatusTag(text: "Draft", color: theme.muted) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(layer.title)
+                .font(.ah(.title2).weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                Text(layer.role.isEmpty ? "#\(String(layer.pr))" : "#\(String(layer.pr)) · \(layer.role)").monospacedDigit().foregroundStyle(theme.muted)
+                Text("·").foregroundStyle(theme.faint)
+                Text(layer.status.word).foregroundStyle(LayerColor.tag(layer.status, theme))
+                if layer.draft {
+                    Text("·").foregroundStyle(theme.faint)
+                    Text("Draft").foregroundStyle(theme.muted)
                 }
-                Text(layer.title)
-                    .font(.ah(.title2).weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(layer.headRef) → \(layer.baseRef)")
-                    .font(.ahMono(.caption))
-                    .foregroundStyle(theme.muted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("by \(layer.author) · head \(layer.headSha.prefix(7))")
-                    .font(.ah(.caption))
-                    .foregroundStyle(theme.faint)
-            }
-            .accessibilityElement(children: .combine)
-            if let url = URL(string: layer.url) {
-                Button {
-                    openURL(url)
-                } label: {
-                    Label("Open on GitHub", systemImage: "arrow.up.right")
+                if let cur = layer.current, cur.files > 0 || cur.additions > 0 || cur.deletions > 0 {
+                    Text("·").foregroundStyle(theme.faint)
+                    Text("\(cur.files) file\(cur.files == 1 ? "" : "s")").foregroundStyle(theme.muted)
+                    Text("+\(cur.additions)").foregroundStyle(theme.done)
+                    Text("−\(cur.deletions)").foregroundStyle(theme.danger)
                 }
-                .font(.ah(.caption))
-                .buttonStyle(.plain)
-                .foregroundStyle(theme.accent)
-                .accessibilityIdentifier("open-on-github")
             }
+            .font(.ah(.footnote).weight(.medium).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
+        .accessibilityElement(children: .combine)
     }
 
-    /// At-a-glance decision card above the diff: linked session, CI checks, open/blocking
-    /// findings, diff size, merge readiness, and one-tap Reviewer / Send shortcuts.
+    /// What's in its way, what its checks and findings say, each a tap from the whole of it, and
+    /// the session it came from. That it needs your review is its state, and the button below.
     private func verdictStrip(_ layer: Layer, _ confidence: LayerConfidence, _ stack: ReviewStack, _ proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let linked = model.linkedSession {
                 SessionLinkChip(prefix: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes" : "Session", owner: linked) {
                     Haptics.selection()
@@ -1463,14 +1457,10 @@ struct LayerView: View {
             // past the card's edge on a phone and its sliver didn't take a tap.
             FlowLayout(spacing: 8) {
                     // Merge readiness badge
-                    if layer.state == "merged" {
-                        verdictPill("Merged", symbol: "checkmark.circle.fill", color: theme.done)
-                    } else if layer.state == "closed" {
-                        verdictPill("Closed", symbol: "xmark.circle.fill", color: theme.muted)
+                    if layer.state != "open" || confidence.onlyNeedsReview {
+                        EmptyView()
                     } else if confidence.readyToMerge {
                         verdictPill("Ready for \(layer.baseRef)", symbol: "checkmark.seal.fill", color: theme.done)
-                    } else if confidence.onlyNeedsReview {
-                        verdictPill("Clean · Needs your review", symbol: "checkmark.seal", color: theme.accent)
                     } else if let blocker = confidence.missing.first {
                         verdictPill(blocker, symbol: "exclamationmark.circle", color: theme.limited)
                     }
@@ -1528,66 +1518,9 @@ struct LayerView: View {
                         .buttonStyle(.plain)
                         .accessibilityHint("Shows the layer's findings")
                     }
-
-                    // Diff size badge
-                    if let cur = layer.current, cur.files > 0 || cur.additions > 0 || cur.deletions > 0 {
-                        HStack(spacing: 4) {
-                            Text("\(cur.files)f").foregroundStyle(theme.muted)
-                            Text("+\(cur.additions)").foregroundStyle(theme.done)
-                            Text("−\(cur.deletions)").foregroundStyle(theme.danger)
-                        }
-                        .font(.ah(.caption).weight(.semibold).monospacedDigit())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(theme.tile, in: Capsule())
-                    }
                 }
-
-            if layer.state == "open" {
-                HStack(spacing: 8) {
-                    Button {
-                        Haptics.selection()
-                        showingReviewer = true
-                    } label: {
-                        let count = model.thread.filter { $0.pr == nil || $0.pr == layer.pr }.count
-                        Label(count > 0 ? "Reviewer (\(count))" : "Ask Reviewer", systemImage: "sparkles")
-                            .font(.ah(.caption).weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(theme.accent)
-
-                    if toAuthor(layer) {
-                        // Nobody here made it: your review goes to its author, on GitHub.
-                        Button {
-                            Haptics.selection()
-                            reviewingOnGitHub = true
-                        } label: {
-                            Label(layer.open > 0 ? "Request Changes (\(layer.open))" : "Review on GitHub", systemImage: "arrow.triangle.pull")
-                                .font(.ah(.caption).weight(.semibold))
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(layer.open > 0 ? theme.brand : theme.text2)
-                        .accessibilityIdentifier("review-on-github")
-                    } else {
-                        let sessionTitle = model.linkedSession?.title ?? "Session"
-                        Button {
-                            Haptics.selection()
-                            dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "")
-                        } label: {
-                            Label(layer.open > 0 ? "Send \(layer.open) to \(sessionTitle)" : "Send to \(sessionTitle)", systemImage: "paperplane")
-                                .font(.ah(.caption).weight(.semibold))
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(layer.open > 0 ? theme.brand : theme.text2)
-                    }
-                }
-            }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.raised.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func verdictPill(_ text: String, symbol: String, color: Color) -> some View {
@@ -2271,12 +2204,14 @@ struct LayerView: View {
 
         if layer.state == "open" {
             let openCount = model.findings(for: layer.pr).filter(\.isOpen).count
+            // Nobody here made it: your review goes to its author, on GitHub.
+            let author = toAuthor(layer)
             Button {
                 Haptics.selection()
-                dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "")
+                if author { reviewingOnGitHub = true } else { dispatchRequest = LayerDispatchRequest(kind: nil, initialExtra: "") }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "paperplane")
+                    Image(systemName: author ? "arrow.triangle.pull" : "paperplane")
                     if openCount > 0 {
                         Text("\(openCount)").monospacedDigit()
                     }
@@ -2285,7 +2220,8 @@ struct LayerView: View {
                 .padding(.vertical, 6)
             }
             .buttonStyle(.glass)
-            .accessibilityLabel(openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
+            .accessibilityIdentifier(author ? "review-on-github" : "send-to-session")
+            .accessibilityLabel(author ? (layer.open > 0 ? "Request Changes on GitHub, \(layer.open) open" : "Review on GitHub") : openCount > 0 ? "Send \(openCount) findings to session" : "Send feedback to session")
         }
 
         if let next = model.neighbor(1) {

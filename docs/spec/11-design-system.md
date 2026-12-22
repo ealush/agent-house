@@ -264,3 +264,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **Stack details** is closed under it: drafts to mark ready, who started it and why, a decision to
   pin, the plan. Decisions already pinned stay in sight, over it.
 - An account GitHub no longer has ("ghost") isn't named.
+- **A pull request's page starts with its title and one line**: its number, how it stands and its
+  size. What's in its way and the session it came from follow, with no box; then the code. Its
+  branches and commit are in Overview, its page on GitHub in the menu. Its place in the stack is a
+  row of segments, and only where the stack's rail isn't beside it.
