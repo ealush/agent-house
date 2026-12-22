@@ -190,7 +190,7 @@ test('a session tells you something: there until you dismiss it, through a resta
     const { open } = await shown(3);
     assert.deepEqual(open.map((n: any) => [n.text, n.level, n.from?.uid]).sort(), [['From you', 'info', undefined], ['Reading the logs', 'info', worker.uid], ['The build is red', 'attention', worker.uid]]);
     const row = (text: string) => {
-      const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+      const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
       try { return db.prepare('SELECT held FROM Notice WHERE text = ?').get(text) as { held: number }; } finally { db.close(); }
     };
     assert.deepEqual([row('The build is red').held, row('Reading the logs').held], [1, 0], 'its supervisor has it before your phone does');
