@@ -680,7 +680,7 @@ final class ConversationLayoutUITests: XCTestCase {
         transcript.swipeDown()
         settle(1.5)
 
-        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '.*, Done( in .*)?'")).allElementsBoundByIndex
+        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '.*, Done( in .*)?' OR identifier == 'tool-steps'")).allElementsBoundByIndex
         let step = steps.last { $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.width > 0 }
         let tool = try XCTUnwrap(step, "no tool's step on screen to swipe: \(steps.map { "\($0.elementType.rawValue) \($0.frame) \($0.label)" })")
         let from = tool.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))

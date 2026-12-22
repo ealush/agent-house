@@ -571,22 +571,6 @@ enum InlineText {
     }
 }
 
-/// Proposes its child at most `limit` wide even when its parent proposes nothing (a horizontal
-/// scroll view does), so a long cell wraps there instead of running to its one-line width.
-struct CappedWidth: ViewModifier {
-    let limit: CGFloat
-    func body(content: Content) -> some View { CappedLayout(limit: limit) { content } }
-    private struct CappedLayout: Layout {
-        let limit: CGFloat
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? limit, limit), height: proposal.height))
-        }
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
-        }
-    }
-}
-
 extension View {
     /// A horizontal scroll view's edge fades where there is more to scroll to (as the web's tables
     /// do), so a cut-off column reads as more, not as the end.
@@ -621,35 +605,43 @@ private struct TableBlock: View {
     @Environment(\.selectsAcross) private var selectsAcross
     /// Tells this table's cells from another's, in what a selection copies.
     @State private var key = Int.random(in: 0..<Int.max)
-    /// A cell wraps past this width, so one long sentence doesn't push every column off the screen.
-    /// (An equal share of the table's own width, never under 140 pt; a one-column table gets all of it.)
     @State private var width: CGFloat = 0
-    private var widest: CGFloat {
-        let n = CGFloat(max(1, header.count))
-        return width > 0 ? max(140, (width - 20 - 14 * (n - 1)) / n) : 240
+
+    /// Pictures keep their columns side by side, a before beside its after.
+    private var least: CGFloat {
+        guard !rows.contains(where: { $0.contains { $0.contains { $0.picture != nil } } }) else { return 0 }
+        let lengths = header.indices.map { c in ([header] + rows).map { $0.indices.contains(c) ? $0[c].map(\.plain).joined().count : 0 } }
+        return TableFit.width(columns: lengths, spacing: 14) + 20
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                GridRow {
+        FittedTable(columns: header.count, rows: rows.count, least: least) {
+            ScrollView(.horizontal) {
+                TableLayout(room: width > 0 ? width - 20 : 480, alignments: header.indices.map(alignment)) {
                     ForEach(header.indices, id: \.self) { i in
-                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).gridColumnAlignment(alignment(i))
+                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
                     }
-                }
-                Divider()
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow {
+                    ForEach(rows.indices, id: \.self) { r in
                         ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2)
+                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
                         }
                     }
+                    Divider()
                 }
+                .padding(10)
             }
-            .padding(10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .scrollEdgeFade()
+        } cell: { row, column in
+            if let row {
+                if rows[row].indices.contains(column) {
+                    cell(rows[row][column], row: row + 1, column: column).font(.ah(.callout)).foregroundStyle(theme.text2)
+                }
+            } else {
+                words(header[column]).font(.ah(.footnote)).foregroundStyle(theme.muted)
+            }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .scrollEdgeFade()
+        .padding(.horizontal, 2)
         .background(theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
@@ -669,7 +661,6 @@ private struct TableBlock: View {
         if pictures.isEmpty {
             words(inlines)
                 .background { mark(inlines, row: row, column: column) }
-                .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }

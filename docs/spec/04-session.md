@@ -180,7 +180,9 @@ edit, a question) marks the call it is about.
   what it was for (its own description, else the command or the file), and how it
   stands: a shape (✓, ×, a dot while it runs, a ring when it never finished) and
   words ("Done in 6s", "Failed after 2s", "Waiting for you"). A tap shows the command
-  and its output. One command is one row: the script Codex wraps it in is read for what
+  and its output. In the app, finished is the shape alone, how long it took is with the
+  details, and finished steps in a row are one line ("Read 3 files, ran 2 commands",
+  DS-13). One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".

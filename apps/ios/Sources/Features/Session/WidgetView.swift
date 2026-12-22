@@ -12,7 +12,13 @@ struct WidgetView: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.hostFiles) private var hostFiles
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Int?
+    #if targetEnvironment(macCatalyst)
+    private static let choiceHeight: CGFloat = 36
+    #else
+    private static let choiceHeight: CGFloat = 48
+    #endif
     @State private var asTable = false
 
     var body: some View {
@@ -54,33 +60,44 @@ struct WidgetView: View {
                 }
             }
         case .choices(let prompt, let options):
-            VStack(alignment: .leading, spacing: 8) {
-                if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
-                ForEach(Array(options.enumerated()), id: \.offset) { i, option in
-                    Button {
-                        guard picked == nil else { return }
-                        picked = i
-                        Haptics.selection()
-                        reply(option.reply)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            if i < 9 { Text("\(i + 1)").font(.ahMono(.caption).weight(.bold)).foregroundStyle(theme.muted) }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label).foregroundStyle(theme.text)
-                                if let d = option.description { Text(d).font(.ah(.caption)).foregroundStyle(theme.muted) }
-                            }
-                            Spacer()
-                            if picked == i { Image(systemName: "checkmark").foregroundStyle(theme.done) }
-                        }
-                        .padding(10)
-                        .background(picked == i ? theme.accent.opacity(0.15) : theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if answered || picked != nil {
+                // Answered: one line says what was asked, and what you chose (from another device,
+                // or before now, what there was to choose from).
+                VStack(alignment: .leading, spacing: 2) {
+                    if !prompt.isEmpty { Text(prompt).font(.ah(.subheadline)).foregroundStyle(theme.muted) }
+                    if let picked, options.indices.contains(picked) {
+                        Label(options[picked].label, systemImage: "checkmark").font(.ah(.subheadline).weight(.medium)).foregroundStyle(theme.text2)
+                    } else {
+                        Text(options.map(\.label).joined(separator: " · ")).font(.ah(.subheadline)).foregroundStyle(theme.faint)
                     }
-                    .buttonStyle(.plain)
-                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .disabled(answered || (picked != nil && picked != i))
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
+                    // Each is an answer sent at once: a plain row, as a permission's are.
+                    VStack(spacing: 0) {
+                        ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                            Button {
+                                guard picked == nil else { return }
+                                Haptics.selection()
+                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { picked = i }
+                                reply(option.reply)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.label).foregroundStyle(theme.text)
+                                    if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.muted) }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: Self.choiceHeight, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .ahHover()
+                            if i < options.count - 1 { Rectangle().fill(theme.line).frame(height: 0.5) }
+                        }
+                    }
                 }
             }
-            .opacity(answered && picked == nil ? 0.55 : 1)
         case .table(let title, let columns, let rows):
             tableView(title: title, columns: columns, rows: rows)
         case .checklist(let title, let items):
@@ -194,38 +211,42 @@ struct WidgetView: View {
         let numeric = (0..<width).map { Self.isNumeric(column: $0, rows: rows) }
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
-            ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
-                    if !columns.isEmpty {
-                        GridRow {
+            let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? $0[c].count : 0 } }
+            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4, named: columns.contains { !$0.isEmpty }) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    let top = columns.isEmpty ? 0 : 1
+                    TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
+                        if !columns.isEmpty {
                             ForEach(0..<width, id: \.self) { c in
                                 Text(c < columns.count ? columns[c] : "")
                                     .font(.ah(.caption).weight(.semibold))
                                     .foregroundStyle(theme.muted)
-                                    .gridColumnAlignment(numeric[c] ? .trailing : .leading)
+                                    .layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: c))
                             }
                         }
-                        .padding(.bottom, 6)
-                    }
-                    ForEach(rows.indices, id: \.self) { r in
-                        Divider().gridCellUnsizedAxes(.horizontal).overlay(theme.faint.opacity(0.2))
-                        GridRow {
+                        ForEach(rows.indices, id: \.self) { r in
                             ForEach(0..<width, id: \.self) { c in
-                                let cell = c < rows[r].count ? rows[r][c] : ""
-                                Text(cell)
-                                    .modifier(CappedWidth(limit: tableWidth > 0 ? max(140, (tableWidth - 4 - 20 * CGFloat(width - 1)) / CGFloat(width)) : 240))
+                                Text(c < rows[r].count ? rows[r][c] : "")
                                     .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
                                     .fontWeight(c == 0 ? .medium : .regular)
                                     .foregroundStyle(theme.text)
+                                    .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
+                            }
+                            if r + top > 0 {
+                                Divider().overlay(theme.faint.opacity(0.2)).layoutValue(key: TableLayout.Rule.self, value: r + top - 1)
                             }
                         }
-                        .padding(.vertical, 7)
                     }
+                    .padding(.horizontal, 2)
                 }
-                .padding(.horizontal, 2)
+                .scrollEdgeFade()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
+            } cell: { row, c in
+                let cells = row.map { rows[$0] } ?? columns
+                Text(c < cells.count ? cells[c] : "")
+                    .font(row == nil ? .ah(.footnote) : .ah(.callout))
+                    .foregroundStyle(row == nil ? theme.muted : theme.text)
             }
-            .scrollEdgeFade()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         }
     }
 
