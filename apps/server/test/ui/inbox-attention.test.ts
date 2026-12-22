@@ -327,6 +327,16 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await page.keyboard.press('Tab');
     await usage.focus();
     await tip.filter({ hasText: 'Usage' }).waitFor();
+    // Something new under the pointer, which lies still: the keyboard's tooltip stays.
+    await page.evaluate(() => new Promise<void>((done) => {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:600px;top:500px;width:200px;height:200px;z-index:9';
+      el.addEventListener('pointerover', () => done(), { once: true });
+      document.body.append(el);
+    }));
+    assert.equal(await tip.isVisible(), true, 'still said to the keyboard');
+    await page.mouse.move(300, 400);
+    await tip.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
     await ctx.close();
   });
