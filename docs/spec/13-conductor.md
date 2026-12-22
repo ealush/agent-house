@@ -381,11 +381,17 @@ one, and records which (`sessionUid`).
 
 **Policy** `{ maxRuns?, retries? (≤ 10), backoffSeconds? (60), timeoutSeconds? (6 h),
 until?: 'finished' | 'delivered', concurrencyKey?, notify?, allowDangerous?, autoRecover?,
-skipIfBusy?, ifLive? }`.
+skipIfBusy?, ifLive?, waitIfBusy? }`.
 A permission mode the agent marks dangerous needs `allowDangerous` (400 `dangerous_mode`).
 `skipIfBusy` skips a `send` run when the target session is busy, waiting, or already has
 queued messages; `ifLive` skips it when the target session is not currently running so
-periodic heartbeats never resurrect terminated sessions. Harnesses without a transcript
+periodic heartbeats never resurrect terminated sessions. `waitIfBusy` (it wins over
+`skipIfBusy`) never drops a `send` for its session being at work: to one that's working it
+goes to its queue, as any send does; to one at a prompt, where typed words could answer it,
+the run waits (looked at again every few seconds, up to `timeoutSeconds`) and goes in once
+the prompt is gone. An event that waited and is no longer so by then isn't told: the prompt
+it told of was answered or replaced, the session it said had finished is at work again, or a
+later run tells of the same session (`skippedBecause`). Harnesses without a transcript
 reader settle once their queue drains and the session settles (or immediately for
 `until: 'delivered'`).
 

@@ -1106,6 +1106,156 @@ test('scheduler: excludeRoles prevents two-Chief wake loops and skips waking a C
   assert.equal(b.sent.length, 0);
 });
 
+/** A Space with a Chief and its workers, as the Chief's own watches see it (server/main.ts ensureChiefSubscriptions). */
+async function chiefBed() {
+  // Room for every run at once: the test looks at all that wait in each pass, where the host looks at the oldest first.
+  const b = await bed({ maxConcurrent: 20, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
+  const add = (uid: string) => b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
+  for (const uid of ['chief', 'w1', 'w2']) add(uid);
+  const asks = new Map<string, string>();
+  const replies = new Map<string, { text: string; at: number }>();
+  const windows = (): WindowView[] =>
+    [...b.sessions.values()].map((s) => ({
+      uid: s.uid,
+      title: s.uid,
+      name: s.uid,
+      agent: 'claude',
+      feed: 'claude',
+      status: s.status,
+      space: 'Ops',
+      supervision: s.uid === 'chief' ? { role: 'chief', space: 'Ops' } : { role: 'worker', managedBy: 'chief', space: 'Ops' },
+      activity: 1,
+      queued: s.queue.length,
+      ask: s.status === 'waiting' ? { kind: 'command', text: asks.get(s.uid) ?? 'npm test' } : null,
+      askId: s.status === 'waiting' ? `ask-${asks.get(s.uid) ?? s.uid}` : null,
+      answerable: s.status === 'waiting',
+      reply: replies.has(s.uid) ? { role: 'assistant', ...replies.get(s.uid)! } : null,
+    }) as WindowView);
+  /** Passes until it settles; what waits is looked at again at once rather than in five seconds. */
+  const settle = async () => {
+    for (let i = 0; i < 8; i++) {
+      await b.db.jobRun.updateMany({ where: { state: 'eligible' }, data: { scheduledFor: 1 } });
+      await b.sched.tick(windows());
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  const policy = { ifLive: true, waitIfBusy: true, until: 'delivered' };
+  const watch = (on: 'waiting' | 'idle', text: string) =>
+    b.sched.create({ name: `Chief watch ${on}`, action: { kind: 'send', target: 'chief', text, about: '{{trigger.session}}', event: on }, trigger: { kind: 'session', uid: '*', space: 'Ops', managedBy: 'chief', on, repeat: true, exclude: ['chief'], excludeRoles: ['chief'] }, policy, createdBy: 'system:chief:chief' });
+  const runs = async (jobId: string) =>
+    (await b.db.jobRun.findMany({ where: { jobId }, orderBy: { seq: 'asc' } })).map((r) => [r.state, (JSON.parse(r.outcomeJson || '{}') as { skippedBecause?: string }).skippedBecause ?? r.error ?? ''].filter(Boolean).join(': '));
+  const told = () => b.sent.filter((x) => x.uid === 'chief').map((x) => x.text);
+  const set = (uid: string, status: FakeSession['status']) => (b.sessions.get(uid)!.status = status);
+  return { ...b, add, asks, replies, windows, settle, watch, runs, told, set };
+}
+
+test('scheduler: a worker that waits while its Chief is at work is told to the Chief, in its queue, never dropped', async () => {
+  const b = await chiefBed();
+  const watch = await b.watch('waiting', 'Waiting: {{trigger.ask}}');
+  await b.settle();
+  // As a real send does to a session at work: it waits in its queue for the turn's end.
+  b.deps.send = async (target, text, id) => {
+    const s = b.sessions.get(target)!;
+    b.sent.push({ uid: target, text, id });
+    if (s.status === 'busy') s.queue.push(id);
+    return { outcome: s.status === 'busy' ? 'queued' : 'delivered', uid: target };
+  };
+  b.set('chief', 'busy');
+  b.set('w1', 'waiting');
+  await b.settle();
+  assert.deepEqual(b.told(), ['Waiting: npm test'], 'sent on, for the queue to hold');
+  // A second worker, with the first still queued there: told too (skipIfBusy dropped it for the queue alone).
+  b.set('w2', 'waiting');
+  await b.settle();
+  assert.deepEqual(b.told(), ['Waiting: npm test', 'Waiting: npm test']);
+  assert.deepEqual((await b.runs(watch.id)).filter((r) => r.startsWith('skipped')), []);
+});
+
+test('scheduler: a worker that waits while its Chief is at a prompt is told once the prompt is gone, and never typed into it', async () => {
+  const b = await chiefBed();
+  const watch = await b.watch('waiting', 'Waiting: {{trigger.ask}}');
+  await b.settle();
+  b.set('chief', 'waiting');
+  b.set('w1', 'waiting');
+  await b.settle();
+  assert.deepEqual(b.told(), [], 'words typed at a prompt could answer it');
+  assert.deepEqual(await b.runs(watch.id), ['eligible: waiting for chief to be past its prompt']);
+  b.set('chief', 'idle');
+  await b.settle();
+  assert.deepEqual(b.told(), ['Waiting: npm test']);
+  assert.deepEqual(await b.runs(watch.id), ['succeeded']);
+  await b.settle();
+  assert.equal(b.told().length, 1, 'once');
+  // The policy by itself, on a job of your own: the same, with neither ifLive nor skipIfBusy beside it.
+  b.set('chief', 'waiting');
+  const own = await b.sched.create({ name: 'Mine', action: { kind: 'send', target: 'chief', text: 'Mine' }, trigger: { kind: 'manual' }, policy: { waitIfBusy: true, until: 'delivered' }, createdBy: 't' });
+  await b.sched.runNow(own.id);
+  await b.settle();
+  assert.equal(b.told().length, 1, 'never typed at a prompt');
+  b.set('chief', 'idle');
+  await b.settle();
+  assert.deepEqual(b.told().slice(1), ['Mine']);
+});
+
+test('scheduler: what waited for a Chief and is no longer so by then isn’t told', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T22:00:00Z') });
+  t.after(() => t.mock.timers.reset());
+  const chief = await chiefBed();
+  // Each step a few seconds on: a turn is one that took two at least.
+  const b = { ...chief, settle: async () => (t.mock.timers.setTime(Date.now() + 3000), chief.settle()) };
+  const says = (uid: string, text: string) => b.replies.set(uid, { text, at: Date.now() });
+  const waiting = await b.watch('waiting', 'Waiting: {{trigger.ask}}');
+  const finished = await b.watch('idle', 'Finished: {{trigger.reply}}');
+  await b.settle();
+  b.set('chief', 'waiting');
+  // w1 asks, and you answer it yourself before the Chief is free.
+  b.set('w1', 'waiting');
+  await b.settle();
+  b.set('w1', 'busy');
+  await b.settle();
+  // w2 asks one thing, is answered, and asks another: the second is the news.
+  b.set('w2', 'waiting');
+  await b.settle();
+  b.asks.set('w2', 'rm -rf build');
+  await b.settle();
+  // w1 finishes, goes on (you wrote to it), and finishes again: the last finish is the news.
+  says('w1', 'First pass done');
+  b.set('w1', 'idle');
+  await b.settle();
+  b.set('w1', 'busy');
+  await b.settle();
+  says('w1', 'Second pass done');
+  b.set('w1', 'idle');
+  await b.settle();
+  assert.deepEqual(b.told(), [], 'nothing while the Chief is at its prompt');
+  b.set('chief', 'idle');
+  await b.settle();
+  assert.deepEqual(b.told().sort(), ['Finished: Second pass done', 'Waiting: rm -rf build']);
+  // w1's: answered. w2's first: its second tells of w2 now.
+  assert.deepEqual(await b.runs(waiting.id), ['skipped: the prompt it told of is gone', 'skipped: a later event tells of the same session', 'succeeded']);
+  assert.deepEqual((await b.runs(finished.id)).sort(), ['skipped: a later event tells of the same session', 'succeeded']);
+});
+
+test('scheduler: a Chief hears of its own workers’ prompts only: not another Chief’s workers’, not a session nobody supervises', async () => {
+  const b = await chiefBed();
+  await b.watch('waiting', 'Waiting: {{trigger.session}}');
+  for (const uid of ['theirs', 'nobodys']) b.add(uid);
+  const windows = () => b.windows().map((w) => (w.uid === 'theirs' ? { ...w, supervision: { role: 'worker', managedBy: 'other-chief', space: 'Ops' } } : w.uid === 'nobodys' ? { ...w, supervision: undefined } : w) as WindowView);
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) {
+      await b.sched.tick(windows());
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  await settle();
+  for (const uid of ['theirs', 'nobodys']) b.set(uid, 'waiting');
+  await settle();
+  assert.deepEqual(b.told(), []);
+  b.set('w1', 'waiting');
+  await settle();
+  assert.deepEqual(b.told(), ['Waiting: w1']);
+});
+
 test('scheduler: a start another machine never answered for is asked about as the same run, never started as a new one', async () => {
   const b = await bed();
   const asked: string[] = [];

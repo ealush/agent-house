@@ -854,6 +854,8 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
       j.action.kind === 'send' &&
       !!j.action.about &&
       (j.trigger.space ?? null) === wantSpace &&
+      j.trigger.managedBy === uid &&
+      j.policy.waitIfBusy === true &&
       Array.isArray(j.trigger.excludeRoles) &&
       j.trigger.excludeRoles.includes('chief'),
   );
@@ -865,6 +867,7 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
       !!j.action.about &&
       (j.trigger.space ?? null) === wantSpace &&
       j.trigger.managedBy === uid &&
+      j.policy.waitIfBusy === true &&
       Array.isArray(j.trigger.excludeRoles) &&
       j.trigger.excludeRoles.includes('chief'),
   );
@@ -881,8 +884,10 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
       about: '{{trigger.session}}',
       event: 'waiting',
     },
-    trigger: { kind: 'session', uid: '*', ...trigScope, on: 'waiting', repeat: true, exclude: [uid], excludeRoles: ['chief'] },
-    policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
+    // Its own workers only: another Chief's are that Chief's to answer, and a session nobody
+    // supervises asks its person. Told once the Chief can take it, never dropped for its being at work.
+    trigger: { kind: 'session', uid: '*', ...trigScope, managedBy: uid, on: 'waiting', repeat: true, exclude: [uid], excludeRoles: ['chief'] },
+    policy: { ifLive: true, waitIfBusy: true, until: 'delivered' },
     createdBy: owner,
   });
   await scheduler.create({
@@ -895,7 +900,7 @@ async function ensureChiefSubscriptions({ uid, space }: { uid: string; space: st
       event: 'idle',
     },
     trigger: { kind: 'session', uid: '*', ...trigScope, managedBy: uid, on: 'idle', repeat: true, exclude: [uid], excludeRoles: ['chief'] },
-    policy: { ifLive: true, skipIfBusy: true, until: 'delivered' },
+    policy: { ifLive: true, waitIfBusy: true, until: 'delivered' },
     createdBy: owner,
   });
 }

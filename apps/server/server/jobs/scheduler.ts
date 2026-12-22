@@ -68,6 +68,13 @@ export type Policy = {
   skipIfBusy?: boolean;
   /** Skip a send run cleanly when the target session is not currently running (never resurrects ended sessions). */
   ifLive?: boolean;
+  /**
+   * A send to a session that's at work is never skipped for that: working, it goes to its queue
+   * (as any send does); at a prompt, where typed words could answer it, it waits here and goes in
+   * once the prompt is gone. An event (`event`) that's no longer so by then isn't told. Wins over
+   * `skipIfBusy`.
+   */
+  waitIfBusy?: boolean;
 };
 
 export { JobError };
@@ -138,6 +145,8 @@ const TELL_AGAIN_SECONDS = 3;
 
 /** How often one that waits for another machine to be back is tried. */
 const HOLD_SECONDS = 15;
+/** How soon a send that waits for its session to be past a prompt is looked at again. */
+const WAIT_SECONDS = 5;
 
 /** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
 export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
@@ -200,7 +209,7 @@ export type SessionEventOutcome = {
   files?: string[];
   sessions?: string[];
 };
-export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: number; queuedAt?: number; typedAt?: number; observedAt?: number; finishedAt?: number; outcome?: string; launchedAt?: number; /** Asked of another machine, and what became of it isn't known: when it was last asked. */ unsureAt?: number };
+export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: number; queuedAt?: number; typedAt?: number; observedAt?: number; finishedAt?: number; outcome?: string; launchedAt?: number; /** Asked of another machine, and what became of it isn't known: when it was last asked. */ unsureAt?: number; /** It waited for its session to be past a prompt (`waitIfBusy`): since when. */ waitedAt?: number };
 /**
  * What a run asks for, as it was first asked: the words filled in, the session found, the machine.
  * Kept with the run before anything is done, and asked again word for word: a job changed
@@ -380,7 +389,7 @@ export class Scheduler {
     for (const k of ['maxRuns', 'retries', 'backoffSeconds', 'timeoutSeconds'] as const) {
       if (p[k] !== undefined && (!Number.isInteger(p[k]) || p[k]! < 0)) bad('invalid_policy', `${k} must be a whole number`);
     }
-    for (const k of ['skipIfBusy', 'ifLive'] as const) {
+    for (const k of ['skipIfBusy', 'ifLive', 'waitIfBusy'] as const) {
       if (p[k] !== undefined && typeof p[k] !== 'boolean') bad('invalid_policy', `${k} must be true or false`);
     }
     if ((p.retries ?? 0) > 10) bad('invalid_policy', 'at most 10 retries');
@@ -601,7 +610,7 @@ export class Scheduler {
         this.announce(run, job, put);
         return;
       }
-      if (action.kind === 'send' && (policy.ifLive || policy.skipIfBusy)) {
+      if (action.kind === 'send' && (policy.ifLive || policy.skipIfBusy || policy.waitIfBusy)) {
         const target = await this.fill(action.target, run);
         const uid = await this.deps.resolveTarget(target);
         const w = uid ? windows.find((x) => x.uid === uid) : undefined;
@@ -609,13 +618,25 @@ export class Scheduler {
           await this.skip(run, 'target session is not running');
           return;
         }
-        // Never type an automated event wake into a session blocked on a permission/question prompt.
+        // Never type an automated event wake into a session blocked on a permission/question prompt:
+        // it's skipped, or (waitIfBusy) kept for when the prompt is gone.
+        if (w && w.status === 'waiting' && policy.waitIfBusy) {
+          if (await this.wait(run, policy, `waiting for ${w.uid} to be past its prompt`)) return;
+          await this.skip(run, 'target session stayed at its prompt');
+          return;
+        }
         if (policy.ifLive && w && w.status === 'waiting') {
           await this.skip(run, 'target session is waiting on a prompt');
           return;
         }
-        if (policy.skipIfBusy && w && (w.status === 'busy' || w.status === 'waiting' || w.queued > 0 || this.deps.queueIds(w.uid).length > 0)) {
+        if (policy.skipIfBusy && !policy.waitIfBusy && w && (w.status === 'busy' || w.status === 'waiting' || w.queued > 0 || this.deps.queueIds(w.uid).length > 0)) {
           await this.skip(run, 'target session is busy');
+          return;
+        }
+        // It waited: what it was to tell may have passed, or been told since by a later one.
+        const passed = parse<Delivery>(run.deliveryJson, {}).waitedAt !== undefined ? await this.passed(run, windows) : null;
+        if (passed) {
+          await this.skip(run, passed);
           return;
         }
       }
@@ -826,6 +847,39 @@ export class Scheduler {
       if (notNow(err) && decided(run) && this.askerOf(job, putTo(run, actionOf(job.actionJson)))) return this.later(run, (err as Error).message);
       await this.fail(run.id, (err as Error).message, !decided(run) && !(err instanceof JobError && err.code === 'missing_input'));
     }
+  }
+
+  /**
+   * A send whose session is at a prompt goes back in line, to be looked at again shortly: false
+   * once it has waited as long as a run may (`timeoutSeconds`, 6 h).
+   */
+  private async wait(run: RunRow, policy: Policy, why: string): Promise<boolean> {
+    if (now() - run.createdAt > (policy.timeoutSeconds ?? 6 * 3600)) return false;
+    const d = parse<Delivery>(run.deliveryJson, {});
+    const { count } = await this.db.jobRun.updateMany({
+      where: { id: run.id, state: 'running' },
+      data: { state: 'eligible', owner: null, scheduledFor: now() + WAIT_SECONDS, deliveryJson: JSON.stringify({ ...d, waitedAt: d.waitedAt ?? now() }), error: why, updatedAt: now() },
+    });
+    return count > 0;
+  }
+
+  /**
+   * Why an event that waited isn't news any more, or null while it is: the session it's about is
+   * past the prompt it was at (or at another), is at work again after finishing (its next finish
+   * is told), or a later run tells of the same session.
+   */
+  private async passed(run: RunRow, windows: WindowView[]): Promise<string | null> {
+    const event = parse<{ event?: SessionEventOutcome }>(run.outcomeJson, {}).event;
+    if (!event || (event.kind !== 'waiting' && event.kind !== 'idle')) return null;
+    const later = await this.db.jobRun.findFirst({ where: { jobId: run.jobId, triggeredBy: run.triggeredBy, seq: { gt: run.seq }, state: { in: ['eligible', 'running', 'succeeded'] } } });
+    if (later) return 'a later event tells of the same session';
+    const about = windows.find((x) => x.uid === event.uid);
+    if (event.kind === 'waiting') {
+      if (!about || about.status !== 'waiting' || (event.askId && about.askId && about.askId !== event.askId)) return 'the prompt it told of is gone';
+      return null;
+    }
+    if (about && (about.status === 'busy' || about.status === 'waiting')) return 'the session it told of is at work again';
+    return null;
   }
 
   private async skip(run: RunRow, reason: string): Promise<void> {
