@@ -841,6 +841,18 @@ button.pill {
   gap: 4px;
 }
 .narrow .session-title .eyebrow .pill { margin-right: 0; }
+/* Its status and where it works share the line: on a line of its own, the status took the header's
+   height with it whenever the session finished. */
+.narrow .session-title .eyebrow:has(> .state-label) {
+  flex-wrap: nowrap;
+}
+.narrow .session-title .eyebrow > :is(.state-label, .working-time) {
+  flex: none;
+}
+.narrow .session-title .eyebrow > .state-label {
+  min-height: 0;
+  padding-block: 0;
+}
 .narrow .session-location {
   overflow: hidden;
   white-space: nowrap;
