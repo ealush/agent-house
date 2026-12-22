@@ -75,6 +75,8 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   await page.locator('h1.page-title', { hasText: 'Jobs' }).waitFor();
   await page.getByRole('button', { name: 'New job' }).click();
   await page.getByLabel('What to ask').fill('Run the tests and report');
+  // It's named by what it asks; another name is in Options.
+  await page.getByText('Options', { exact: true }).click();
   await page.getByLabel('Name').fill('Nightly tests');
   await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Another folder…' });
   await page.getByLabel('Folder').fill(ah.project);

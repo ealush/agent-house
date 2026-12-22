@@ -2724,7 +2724,7 @@ a.btn {
 .field input,
 .field select,
 .field textarea,
-.job-line > :is(input, select) {
+.job-line > :is(input, select, textarea) {
   width: 100%;
   padding: 9px 10px;
   border-radius: 10px;
@@ -2749,7 +2749,7 @@ a.btn {
 /* A focused field lights its own border and a soft halo, as macOS and iOS
    fields do; the page-wide 2px outline drew a second ring 2px outside it. */
 .field :is(input, select, textarea):focus-visible,
-.job-line > :is(input, select):focus-visible {
+.job-line > :is(input, select, textarea):focus-visible {
   outline: none;
   border-color: var(--accent-line);
   box-shadow: 0 0 0 3px var(--accent-bg);
@@ -2771,7 +2771,7 @@ a.btn {
   .field input,
   .field select,
   .field textarea,
-  .job-line > :is(input, select),
+  .job-line > :is(input, select, textarea),
   .path-tail {
     font-size: var(--type-13);
   }
@@ -12760,15 +12760,71 @@ label:has(> input[type='checkbox'][switch]) {
   align-items: center;
   gap: 8px 12px;
 }
-/* New and Edit Job (web/JobEditor.tsx): what it does, when, how it runs, a section each. It
+/* New and Edit Job (web/JobEditor.tsx): a sentence, every word at one edge and every field at another. It
    scrolls inside (taller than a laptop's screen), its answer always in reach at its foot. */
 .dialog.job-editor {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.app:not(.narrow) .dialog.job-editor {
+  width: min(560px, calc(100vw - 24px));
+}
+/* On a phone it's as tall as what's in it, up to the screen, and stands on the keyboard. */
+.narrow .dialog.job-editor {
+  --sheet-safe: 0px;
+  inset: auto 0 calc(100% - var(--keyboard-vh, 100%) - var(--keyboard-top, 0px));
+  height: auto;
+  max-height: calc(var(--vh) - var(--safe-top) - 8px);
+}
+.narrow .job-editor form {
+  gap: 8px;
+  padding: 4px 16px 16px;
+}
+.narrow .job-editor textarea {
+  resize: none;
+}
+/* A pick is its value at the row's end; what's typed keeps its box. */
+.narrow .job-line > select {
+  min-height: 44px;
+  padding-inline: 8px 22px;
+  border-color: transparent;
+  background-color: transparent;
+  background-position: right 4px center;
+  text-align-last: right;
+}
+.narrow .job-line > .job-word:first-child + select {
+  margin-inline: auto -4px;
+}
+.narrow .job-kind select {
+  color: var(--text);
+  font-size: var(--type-16);
+  font-weight: 500;
+}
+/* Options opens like the rows over it: its word at their edge, its mark at the end. */
+.narrow .job-more-options summary {
+  min-height: 44px;
+  font-size: inherit;
+  font-weight: 400;
+}
+.narrow .job-more-options summary svg {
+  order: 1;
+  margin-inline-start: auto;
+}
+/* The bar's × is the way out. */
+.narrow .job-editor .actions > .ghost {
+  display: none;
+}
+.narrow .job-editor .actions > .primary {
+  flex: 1;
+  justify-content: center;
+  min-height: 48px;
+}
 .job-editor form {
   display: grid;
-  gap: 16px;
+  gap: 12px;
+}
+.app:not(.narrow) .job-editor form {
+  padding: 24px;
 }
 /* More under the foot shows as the fields fade into it; the last one stands clear of the fade. */
 .job-editor .actions::before {
@@ -12785,7 +12841,7 @@ label:has(> input[type='checkbox'][switch]) {
 .job-editor .actions {
   position: sticky;
   bottom: 0;
-  margin: 0 -20px -20px;
+  margin: 12px -20px -20px;
   padding: 12px 20px max(12px, var(--safe-bottom, 0px));
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -12803,7 +12859,13 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .job-line > .job-word:first-child {
   flex: none;
-  width: 48px;
+  width: 60px;
+}
+.job-line > textarea {
+  flex: 1 1 200px;
+}
+.job-line:has(> textarea) {
+  align-items: baseline;
 }
 .job-line > :is(select, input) {
   width: auto;
@@ -12820,7 +12882,7 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .job-line > .hint {
   flex-basis: 100%;
-  margin-inline-start: 56px;
+  margin-inline-start: 68px;
 }
 /* What it does, beside the title: quiet, since it's nearly always the first. */
 .job-kind {
