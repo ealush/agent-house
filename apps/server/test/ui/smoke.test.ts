@@ -168,7 +168,8 @@ test('desktop: Review opens from the keyboard and says what it needs', { skip, t
   await page.keyboard.press('Control+Shift+4');
   await page.locator('h1.page-title', { hasText: 'Review' }).waitFor();
   assert.equal(await page.evaluate(() => location.hash), '#review');
-  await page.getByText(/Paste a GitHub PR link or local repository path above/).waitFor();
+  await page.getByText(/Review reads your pull requests one at a time/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'New stack' }).count(), 1, 'one way to start, in the empty page itself');
   // A link to a stack that isn't there says so, with a way back.
   await page.goto(`${url}#review/nope1234/7`);
   await page.getByText('stack not found').waitFor();

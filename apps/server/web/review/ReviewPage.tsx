@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePullRefresh } from '../pull.ts';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parsePullLink, parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Candidates, type Finding, type Layer, type OwnerSuggestion, type Stack, type StackSummary } from '../reviewApi.ts';
+import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
-import { Swipe, type SwipeAction } from '../Swipe.tsx';
+import { ListRow } from '../ListRow.tsx';
+import { SectionLabel } from '../PageHead.tsx';
+import { SettingRow } from '../SettingRow.tsx';
 import { Popover } from '../ModelPicker.tsx';
 import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
 import { canShare } from '../share.ts';
@@ -14,9 +15,10 @@ import { AgentLogo } from '../logos.tsx';
 import { Thread } from './Thread.tsx';
 import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
-import { Compose, rememberRoot } from './Compose.tsx';
-import { Dot, Spine, SpineBar, SpineColumn, layerLine } from './Spine.tsx';
+import { Compose } from './Compose.tsx';
+import { SpineColumn, layerLine } from './Spine.tsx';
 import { StackAbout } from './Context.tsx';
+import { byRank, StackList } from './StackList.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
 import { ReviewerSheet } from './ReviewerSheet.tsx';
 import { planStackMerge, type Method } from './stackMerge.ts';
@@ -27,8 +29,6 @@ import { toast } from '../toast.tsx';
 const api = reviewApi();
 const STATUS_WORDS: Record<string, string> = { busy: 'working', waiting: 'needs you', attention: 'done', idle: 'idle' };
 const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
-const SHORT: Record<Layer['status'], string> = { unreviewed: 'To review', changes: 'To send', fixing: 'Agent fixing', rereview: 'Came back', approved: 'Reviewed', merged: 'Merged', closed: 'Closed', skipped: 'Skipped' };
-const ALERT_WORD: Record<ReviewAlert['kind'], string> = { rereview: 'came back', nopush: 'finished without a push', restack: 'needs a restack', ready: 'is ready to merge' };
 
 function useRoute() {
   const [route, setRoute] = useState(() => parseReviewHash(location.hash));
@@ -50,416 +50,6 @@ function useRoute() {
     setRoute({ stack, pr, pick: !!opts.pick });
   }, []);
   return { ...route, go };
-}
-
-// ---------- the list
-
-// A project's open PRs, kept a minute: the list asks for every project at once.
-const cands = new Map<string, { at: number; v: Promise<Candidates> }>();
-function candidatesOf(root: string): Promise<Candidates> {
-  const hit = cands.get(root);
-  if (hit && Date.now() - hit.at < 60_000) return hit.v;
-  const v = api.candidates(root);
-  cands.set(root, { at: Date.now(), v });
-  v.catch(() => cands.delete(root));
-  return v;
-}
-
-function ProjectCard({ root, repo, onPick }: { root: string; repo: string; onPick: () => void }) {
-  const [c, setC] = useState<Candidates | null>(null);
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    candidatesOf(root).then(setC, () => setErr(true));
-  }, [root]);
-  const name = repo.split('/').pop() ?? repo;
-  const lines: string[] = [];
-  let open = 0;
-  if (c) {
-    const size = (t: Candidates['trees'][number]): number => 1 + t.children.reduce((n, x) => n + size(x), 0);
-    const free = (t: Candidates['trees'][number]): boolean => !t.pr.inStack && t.children.every(free);
-    open = c.trees.reduce((n, t) => n + size(t), 0);
-    for (const t of c.trees.filter((t) => t.children.length && free(t)).slice(0, 2)) lines.push(`Chain of ${size(t)} on #${t.pr.number}`);
-    const single = c.trees.filter((t) => !t.children.length && !t.pr.inStack).length;
-    if (single) lines.push(`${single} on their own`);
-    for (const s of c.stacks.slice(0, 2)) {
-      const n = [...c.trees].flatMap(function all(t): Candidates['trees'] {
-        return [t, ...t.children.flatMap(all)];
-      }).filter((t) => t.pr.inStack === s.id).length;
-      if (n) lines.push(`${n} in ${s.title}`);
-    }
-  }
-  return (
-    <button className="project-card" onClick={onPick}>
-      <span className="project-top">
-        <span className="project-mark" aria-hidden>
-          {name.slice(0, 1)}
-        </span>
-        <span className="stack">
-          <span className="name">{name}</span>
-          <span className="sub">{repo}</span>
-        </span>
-        <span className="project-n" aria-label={c ? `${open} open pull requests` : undefined}>
-          {c ? open : err ? '–' : ''}
-        </span>
-      </span>
-      <span className="project-lines">
-        {!c && !err && <span className="hint">Asking GitHub…</span>}
-        {err && <span className="hint">Couldn't ask GitHub</span>}
-        {c && open === 0 && <span className="hint">No open pull requests</span>}
-        {lines.map((l) => (
-          <span key={l}>{l}</span>
-        ))}
-      </span>
-    </button>
-  );
-}
-
-const ALERT_RANK: ReviewAlert['kind'][] = ['rereview', 'nopush', 'restack', 'ready'];
-const byRank = (alerts: ReviewAlert[]) => [...alerts].sort((a, b) => ALERT_RANK.indexOf(a.kind) - ALERT_RANK.indexOf(b.kind));
-
-function stackPill(s: StackSummary, alerts: ReviewAlert[]): { tone: string; text: string } | null {
-  const a = byRank(alerts)[0];
-  if (a) return { tone: 'needs', text: `${a.role || `#${a.pr}`} ${ALERT_WORD[a.kind]}` };
-  const busy = s.spine.find((x) => x.status === 'fixing');
-  if (busy) return { tone: 'busy', text: `Fixing ${busy.role || `#${busy.pr}`}` };
-  const next = s.spine.find((x) => x.pr === s.next);
-  if (next) return { tone: 'todo', text: `Next: ${next.role || `#${next.pr}`}` };
-  return null;
-}
-
-function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { state: State; narrow: boolean; onOpen: (id: string, pr?: number | null) => void; onPick: () => void; onOpenSession: (uid: string) => void }) {
-  const [stacks, setStacks] = useState<StackSummary[] | null>(null);
-  const [repos, setRepos] = useState<{ root: string; repo: string; trunk: string }[] | null>(null);
-  const [removing, setRemoving] = useState<Set<string>>(() => new Set());
-  /** The stack whose merge dialog is up, read in full (its layers' gates) when its card's Merge was clicked. */
-  const [merging, setMerging] = useState<Stack | null>(null);
-  const [fetching, setFetching] = useState<string | null>(null);
-  const [quickInput, setQuickInput] = useState('');
-  const [openingQuick, setOpeningQuick] = useState(false);
-  const openQuick = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = quickInput.trim();
-    if (!raw || openingQuick) return;
-    const pull = parsePullLink(raw);
-    if (pull) {
-      setOpeningQuick(true);
-      try {
-        const res = await api.openPull(pull.repo, pull.pr);
-        setQuickInput('');
-        onOpen(res.stack.id, res.pr);
-      } catch (err) {
-        showError(err, `Couldn't open ${pull.repo}#${pull.pr}`);
-      } finally {
-        setOpeningQuick(false);
-      }
-      return;
-    }
-    rememberRoot(raw);
-    setQuickInput('');
-    onPick();
-  };
-  // A read that failed is said as one, never as an empty list; what was read before stays.
-  const [listError, setListError] = useState<{ stacks: string | null; repos: string | null }>({ stacks: null, repos: null });
-  const [retrying, setRetrying] = useState(false);
-  const readStacks = () =>
-    api.stacks().then(
-      (v) => (setStacks(v), setListError((x) => ({ ...x, stacks: null }))),
-      (e) => setListError((x) => ({ ...x, stacks: failed(e) })),
-    );
-  const readRepos = () =>
-    api.repos().then(
-      (v) => (setRepos(v), setListError((x) => ({ ...x, repos: null }))),
-      (e) => setListError((x) => ({ ...x, repos: failed(e) })),
-    );
-  const reviewKey = JSON.stringify(state.review?.alerts ?? []);
-  useEffect(() => {
-    void readStacks();
-  }, [reviewKey]);
-  useEffect(() => {
-    void readRepos();
-  }, []);
-  const retryList = () => {
-    setRetrying(true);
-    void Promise.all([listError.stacks ? readStacks() : null, listError.repos ? readRepos() : null]).finally(() => setRetrying(false));
-  };
-  const listFailed = listError.stacks ?? listError.repos;
-  // Pulled down from its top on a phone: the stacks and repositories, asked again (pull.ts).
-  const listRef = useRef<HTMLDivElement>(null);
-  usePullRefresh(listRef, () => Promise.all([readStacks(), readRepos()]));
-  const removeStack = async (s: StackSummary) => {
-    if (removing.has(s.id)) return;
-    const ok = await askConfirm({
-      title: `Remove "${s.title}" from Review?`,
-      body: 'Its findings, threads and pinned revisions are removed from Review. Nothing changes on GitHub.',
-      confirm: 'Remove',
-      danger: true,
-    });
-    if (!ok) return;
-    setRemoving((prev) => new Set([...prev, s.id]));
-    try {
-      await api.remove(s.id);
-      setStacks((prev) => (prev ? prev.filter((x) => x.id !== s.id) : prev));
-      toast(`Removed "${s.title}"`);
-    } catch (e) {
-      showError(e, "Couldn't remove from Review");
-    } finally {
-      setRemoving((prev) => {
-        const next = new Set(prev);
-        next.delete(s.id);
-        return next;
-      });
-    }
-  };
-  const startMerge = async (s: StackSummary) => {
-    if (fetching) return;
-    setFetching(s.id);
-    try {
-      setMerging(await api.stack(s.id));
-    } catch (e) {
-      showError(e, "Couldn't read the stack");
-    } finally {
-      setFetching(null);
-    }
-  };
-  const alerts = state.review?.alerts ?? [];
-  const open = stacks?.filter((s) => s.state === 'open') ?? [];
-  const done = stacks?.filter((s) => s.state !== 'open') ?? [];
-  // No stacks and no GitHub repository to start one from.
-  const nothing = !listFailed && stacks !== null && repos?.length === 0 && open.length === 0 && done.length === 0;
-  return (
-    <div className="page review-list" data-title="Review" data-rove="button.stack-card, button.project-card" ref={listRef}>
-      <header className="page-head">
-        <div className="grow">
-          <h1 className="page-title">
-            Review<span className="period">.</span>
-          </h1>
-          <p className="tagline">
-            {stacks === null ? (listError.stacks ? 'Not read' : 'Loading…') : open.length ? (
-              <>
-                {open.length} stack{open.length > 1 ? 's' : ''} in review
-                {alerts.length > 0 && (
-                  <>
-                    {' · '}
-                    <span className="accent">
-                      {alerts.length} need{alerts.length === 1 ? 's' : ''} you
-                    </span>
-                  </>
-                )}
-              </>
-            ) : (
-              'Your pull requests, one layer at a time.'
-            )}
-          </p>
-        </div>
-        <button className="btn light new-stack" onClick={onPick}>
-          <Icon name="plus" size={16} /> New stack
-        </button>
-      </header>
-      <form className="quick-open-bar" onSubmit={openQuick}>
-        <Icon name="pull" size={15} />
-        <input
-          value={quickInput}
-          onChange={(e) => setQuickInput(e.target.value)}
-          placeholder="Paste a GitHub PR link (owner/repo#123 or URL) or local repository path…"
-          aria-label="Open a pull request link or local repository"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-        />
-        <button type="submit" className="btn small" disabled={!quickInput.trim() || openingQuick}>
-          {openingQuick ? 'Opening…' : parsePullLink(quickInput) ? 'Open PR' : 'Browse repo'}
-        </button>
-      </form>
-      {listFailed && <ReadFailed what={listError.stacks ? "Couldn't read your reviews." : "Couldn't read your repositories."} error={listFailed} stale={listError.stacks ? stacks !== null : repos !== null} busy={retrying} onRetry={retryList} />}
-      {nothing && (
-        <div className="empty-state">
-          <p className="empty-title">Nothing to review yet.</p>
-          <p className="hint">Paste a GitHub PR link or local repository path above, or start a session in a GitHub repository with gh signed in.</p>
-        </div>
-      )}
-      {open.length > 0 && (
-        <section className="list-section">
-          <h2 className="section-label first">In review</h2>
-          <ul className="stack-cards">
-            {open.map((s) => {
-              const mine = alerts.filter((a) => a.stackId === s.id);
-              const pill = stackPill(s, mine);
-              const sess = s.origin ?? s.owner ?? null;
-              const checks = s.checks;
-              const isRemoving = removing.has(s.id);
-              const allReviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview' || x.status === 'fixing');
-              const stackReady = !!s.readyToMerge && allReviewed;
-              // Swiped left on a phone, as the app's rows: Merge (while something is open to merge) and Remove.
-              const swipes: SwipeAction[] = [
-                ...(s.merged < s.layers && !isRemoving && fetching === null ? [{ label: 'Merge', icon: 'branch' as const, tone: 'accent' as const, run: () => void startMerge(s) }] : []),
-                ...(isRemoving ? [] : [{ label: 'Remove', icon: 'trash' as const, tone: 'danger' as const, run: () => void removeStack(s) }]),
-              ];
-              return (
-                <li key={s.id} className={`stack-card-wrap${isRemoving ? ' removing' : ''}`}>
-                  <Swipe actions={swipes}>
-                  <button className="stack-card" disabled={isRemoving} onClick={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)}>
-                    <span className="stack">
-                      <span className="name">{s.title}</span>
-                      <span className="sub">
-                        {s.repo} · {s.source === 'manual' ? 'picked by hand' : s.source === 'native' ? `GitHub stack #${s.ghStack} into ${s.trunk}` : `into ${s.trunk}`} · {s.merged} of {s.layers} merged
-                      </span>
-                      <span className="stack-glance">
-                        {stackReady && <span className="glance-pill ok">Ready for {s.trunk}</span>}
-                        {checks && (checks.fail > 0 ? <span className="glance-pill bad">{checks.fail} check{checks.fail === 1 ? '' : 's'} failing</span> : checks.pending > 0 ? <span className="glance-pill run">{checks.pending} running</span> : checks.pass > 0 ? <span className="glance-pill ok">Checks pass</span> : null)}
-                        {(s.blockingFindings ?? 0) > 0 ? (
-                          <span className="glance-pill bad">{s.blockingFindings} blocking</span>
-                        ) : (s.openFindings ?? 0) > 0 ? (
-                          <span className="glance-pill warn">{s.openFindings} comment{s.openFindings === 1 ? '' : 's'}</span>
-                        ) : null}
-                        {(s.files ?? 0) > 0 && (
-                          <span className="glance-stat mono">
-                            {s.files}f <span className="add-n">+{s.additions ?? 0}</span> <span className="del-n">−{s.deletions ?? 0}</span>
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    {!narrow && (
-                      <span className="stack-progress">
-                        <SpineBar spine={s.spine} />
-                        <span className="roles mono">{s.spine.map((x) => x.role || `#${x.pr}`).join(' · ')}</span>
-                      </span>
-                    )}
-                    <span className="stack-state">
-                      {pill && <span className={`tone-pill ${pill.tone}`}>{pill.text}</span>}
-                      <span className="fwd" aria-hidden><Icon name="back" size={16} /></span>
-                    </span>
-                    {narrow && <SpineBar spine={s.spine} />}
-                  </button>
-                  <div className="stack-card-foot">
-                    {sess ? (
-                      <button
-                        type="button"
-                        className="session-link-chip"
-                        onClick={() => onOpenSession(sess.uid)}
-                        title={`Open linked session "${sess.title}"`}
-                      >
-                        <AgentLogo id={sess.agent} size={13} />
-                        <span className="ellipsis">{sess.title}</span>
-                        <span className={`dot-mini ${sess.live ? 'live' : 'off'}`} aria-hidden />
-                      </button>
-                    ) : (
-                      <span className="hint small-note">No linked session</span>
-                    )}
-                    <span className="stack-card-actions">
-                      {s.merged < s.layers && (
-                        <button
-                          type="button"
-                          className={`btn small stack-merge-btn ${stackReady ? 'primary' : 'ghost'}`}
-                          disabled={isRemoving || fetching !== null}
-                          onClick={() => void startMerge(s)}
-                          aria-label={`Merge ${s.title}`}
-                          title={`Merge the next layer or the whole stack into ${s.trunk}`}
-                        >
-                          <Icon name="branch" size={13} />
-                          {fetching === s.id ? 'Reading…' : 'Merge…'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn ghost small stack-link-btn"
-                        onClick={() => copyReviewLink(s.id)}
-                        aria-label={`Copy a link to ${s.title}`}
-                        title="Copy a link to this review, to paste in a session or open on another device"
-                      >
-                        <Icon name="copy" size={13} />
-                        Copy link
-                      </button>
-                      {canShare && (
-                        <button type="button" className="btn ghost small stack-link-btn" onClick={() => shareReviewLink(s.id, s.title)} aria-label={`Share a link to ${s.title}`} title="Share a link to this review">
-                          <Icon name="share" size={13} />
-                          Share
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn ghost small danger-text stack-remove-btn"
-                        disabled={isRemoving}
-                        onClick={() => void removeStack(s)}
-                        aria-label={`Remove ${s.title} from Review`}
-                        title="Remove from Review (nothing changes on GitHub)"
-                      >
-                        <Icon name="trash" size={13} />
-                        {isRemoving ? 'Removing…' : 'Remove'}
-                      </button>
-                    </span>
-                  </div>
-                  </Swipe>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {!nothing && <section className="list-section">
-        <div className="section-head">
-          <h2 className={`section-label ${open.length ? '' : 'first'}`}>Start from a repository</h2>
-          <span className="hint">Open pull requests in your repositories and Spaces</span>
-        </div>
-        {repos === null && !listError.repos && <p className="hint">Looking at your Spaces…</p>}
-        {repos?.length === 0 && <p className="hint">No GitHub repository among your sessions' Spaces. Start a session in one, with gh signed in.</p>}
-        {repos && repos.length > 0 && (
-          <div className="project-cards">
-            {repos.map((r) => (
-              <ProjectCard key={r.root} root={r.root} repo={repos.filter((x) => x.repo === r.repo).length > 1 ? `${r.repo} · ${r.root.replace(/^\/home\/[^/]+/, '~')}` : r.repo} onPick={() => (rememberRoot(r.root), onPick())} />
-            ))}
-          </div>
-        )}
-      </section>}
-      {done.length > 0 && (
-        <section className="list-section">
-          <h2 className="section-label">Done</h2>
-          <ul className="rows">
-            {done.map((s) => {
-              const isRemoving = removing.has(s.id);
-              return (
-                <li key={s.id} className="done-row-wrap">
-                  <button className="row quiet grow" disabled={isRemoving} onClick={() => onOpen(s.id)}>
-                    <span className="chip">
-                      <Icon name="check" size={14} />
-                    </span>
-                    <span className="stack">
-                      <span className="name">{s.title}</span>
-                      <span className="sub">
-                        {s.repo} · {s.merged} merged
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn done-remove-btn"
-                    disabled={isRemoving}
-                    onClick={() => void removeStack(s)}
-                    aria-label={`Remove ${s.title} from Review`}
-                    title="Remove from Review"
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {merging && (
-        <StackMergeDialog
-          api={api}
-          stack={merging}
-          onClose={() => setMerging(null)}
-          onMerged={() => {
-            api.stacks().then(setStacks, () => {});
-          }}
-          onRefused={() => {
-            api.stack(merging.id).then((s) => setMerging((m) => (m?.id === s.id ? s : m)), () => {});
-          }}
-        />
-      )}
-    </div>
-  );
 }
 
 // ---------- one stack
@@ -513,32 +103,26 @@ function OwnerItems({ stack, close, onStack }: { stack: Stack; close: () => void
   );
 }
 
-function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 'origin'; stack: Stack; onStack: (s: Stack) => void; onOpenSession: (uid: string) => void }) {
+function SessionRow({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 'origin'; stack: Stack; onStack: (s: Stack) => void; onOpenSession: (uid: string) => void }) {
   const [opts, setOpts] = useState<OwnerSuggestion[] | null>(null);
   useEffect(() => {
     api.owners(stack.id).then(setOpts, () => setOpts([]));
   }, [stack.id, stack.origin?.key]);
   const o = kind === 'owner' ? stack.owner : stack.origin;
-  const empty = kind === 'owner' ? { name: 'No agent yet', sub: 'The first findings you send choose it' } : { name: 'Not recorded', sub: 'Pick the session that built it: the reviewer reads its conversation' };
+  const agent = o && look(o.agent).name;
+  const sub = o
+    ? [o.title, agent !== o.title && agent, o.live ? (STATUS_WORDS[o.status] ?? o.status) : kind === 'owner' ? 'ended; sending resumes it' : 'ended', o.branch && `on ${o.branch}`].filter(Boolean).join(' · ')
+    : kind === 'owner'
+      ? 'No agent yet. The first findings you send choose it'
+      : 'Not recorded. The reviewer reads the conversation of the session you pick';
   return (
-    <section className="cockpit-card">
-      <h3 className="card-label">{kind === 'owner' ? 'Fixes go to' : 'Made in'}</h3>
-      <div className="owner-line">
-        <span className="chip" style={{ '--agent': look(o?.agent ?? null).color } as React.CSSProperties}>
-          {o ? <AgentLogo id={o.agent} /> : <Icon name="sessions" size={14} />}
-        </span>
-        <span className="stack">
-          <span className="name">{o ? o.title : empty.name}</span>
-          <span className="sub">{o ? [look(o.agent).name, o.live ? (STATUS_WORDS[o.status] ?? o.status) : kind === 'owner' ? 'ended; sending resumes it' : 'ended', o.branch ? `on ${o.branch}` : ''].filter(Boolean).join(' · ') : empty.sub}</span>
-        </span>
-      </div>
-      <div className="card-actions">
-        {o && (o.live || kind === 'origin') && (
-          <button className="btn small" onClick={() => onOpenSession(o.uid)} title={o.live ? undefined : 'Its conversation, read-only; you can resume it there'}>
-            {o.live ? 'Open session' : 'Read the conversation'}
-          </button>
-        )}
-        <Popover label="Change" className="btn ghost small" align="left" up={false} menu={kind === 'owner' ? 'Change the owner' : 'Change where it came from'}>
+    <SettingRow name={kind === 'owner' ? 'Fixes go to' : 'Made in'} sub={sub}>
+      {o && (o.live || kind === 'origin') && (
+        <button className="btn small" onClick={() => onOpenSession(o.uid)} title={o.live ? undefined : 'Its conversation, read-only; you can resume it there'}>
+          {o.live ? 'Open session' : 'Read the conversation'}
+        </button>
+      )}
+        <Popover label="Change…" className="btn small" align="right" up={false} menu={kind === 'owner' ? 'Change the owner' : 'Change where it came from'}>
           {(close) => (
             <div className="review-menu">
               {opts === null && <p className="hint pad">Looking…</p>}
@@ -566,12 +150,11 @@ function SessionCard({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | 
             </div>
           )}
         </Popover>
-      </div>
-    </section>
+    </SettingRow>
   );
 }
 
-type Next = { tone: 'needs' | 'busy' | 'ready' | 'todo' | 'done'; eyebrow: string; title: string; body: string; pr: number | null; action: string | null; merge?: boolean };
+type Next = { tone: 'needs' | 'busy' | 'ready' | 'todo' | 'done'; title: string; body: string; pr: number | null; action: string | null; merge?: boolean };
 
 /** The one thing to do next on the stack, and the button that does it. */
 function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
@@ -590,49 +173,44 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
       const partly = v?.items.filter((i) => i.verdict !== 'addressed').length ?? 0;
       return {
         tone: 'needs',
-        eyebrow: 'Up next',
         title: `${name(al)} came back from ${who(al)}`,
         body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : "It changed since your review. The diff shows what's new.",
         pr: al.pr,
         action: `Re-review ${name(al)}`,
       };
     }
-    if (a.kind === 'nopush') return { tone: 'needs', eyebrow: 'Up next', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };
+    if (a.kind === 'nopush') return { tone: 'needs', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };
     if (a.kind === 'restack')
-      return { tone: 'needs', eyebrow: 'Up next', title: `${name(al)} needs a restack`, body: al.ghStack !== null ? `It no longer sits on top of ${al.baseRef}. GitHub won't merge the stack until it does.` : `The layer under it merged. Its own commits need moving onto ${stack.trunk}.`, pr: al.pr, action: `Open ${name(al)}` };
-    return { tone: 'ready', eyebrow: 'Up next', title: `${name(al)} is ready to merge`, body: al.title, pr: al.pr, action: `Open ${name(al)}` };
+      return { tone: 'needs', title: `${name(al)} needs a restack`, body: al.ghStack !== null ? `It no longer sits on top of ${al.baseRef}. GitHub won't merge the stack until it does.` : `The layer under it merged. Its own commits need moving onto ${stack.trunk}.`, pr: al.pr, action: `Open ${name(al)}` };
+    return { tone: 'ready', title: `${name(al)} is ready to merge`, body: al.title, pr: al.pr, action: `Open ${name(al)}` };
   }
   const changes = open.find((l) => l.status === 'changes');
   // Every layer reviewed and nothing holding any back: the stack goes in one go.
   const plan = planStackMerge(stack, stack.mergeMethod);
   if (open.length > 1 && !changes && plan.lands.length === open.length && !plan.review.length)
-    return { tone: 'ready', eyebrow: 'Up next', title: 'The stack is ready to merge', body: `${open.length} layers into ${stack.trunk}, bottom up.`, pr: null, action: 'Merge the stack', merge: true };
-  if (changes) return { tone: 'needs', eyebrow: 'Up next', title: `${name(changes)} has ${changes.open} finding${changes.open === 1 ? '' : 's'} to send`, body: changes.title, pr: changes.pr, action: `Open ${name(changes)}` };
+    return { tone: 'ready', title: 'The stack is ready to merge', body: `${open.length} layers into ${stack.trunk}, bottom up.`, pr: null, action: 'Merge the stack', merge: true };
+  if (changes) return { tone: 'needs', title: `${name(changes)} has ${changes.open} finding${changes.open === 1 ? '' : 's'} to send`, body: changes.title, pr: changes.pr, action: `Open ${name(changes)}` };
   const first = open.find((l) => l.status !== 'skipped');
   const todo = open.find((l) => l.status === 'unreviewed');
   if (todo) {
     const r = todo.current;
-    return { tone: 'todo', eyebrow: 'Up next', title: `Review ${name(todo)}`, body: `${todo.title}${r ? ` · ${r.files} file${r.files === 1 ? '' : 's'}, +${r.additions} −${r.deletions}` : ''}`, pr: todo.pr, action: `Review ${name(todo)}` };
+    return { tone: 'todo', title: todo.title, body: r ? `${r.files} file${r.files === 1 ? '' : 's'} +${r.additions} −${r.deletions}` : '', pr: todo.pr, action: `Review ${name(todo)}` };
   }
-  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', eyebrow: 'Up next', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
+  if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   const fixing = open.find((l) => l.status === 'fixing');
-  if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
-  if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', eyebrow: 'Waiting', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
-  if (fixing) return { tone: 'busy', eyebrow: 'Waiting', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
-  if (first) return { tone: 'todo', eyebrow: 'Up next', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
-  return { tone: 'done', eyebrow: 'Done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
+  if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
+  if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
+  if (fixing) return { tone: 'busy', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
+  if (first) return { tone: 'todo', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
+  return { tone: 'done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
 }
 
 function UpNext({ next, onOpen, onMerge }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void }) {
   return (
-    <section className={`up-next ${next.tone}`}>
-      <span className="up-mark" aria-hidden>
-        <Icon name={next.tone === 'needs' ? 'reload' : next.tone === 'busy' ? 'sessions' : next.tone === 'done' || next.tone === 'ready' ? 'check' : 'diff'} size={20} />
-      </span>
+    <section className={`up-next ${next.tone}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
       <div className="grow">
-        <span className="eyebrow">{next.eyebrow}</span>
         <h2>{next.title}</h2>
-        <p>{next.body}</p>
+        {next.body && <p>{next.body}</p>}
       </div>
       {next.action && (next.pr !== null || next.merge) && (
         <ConfirmButton className="btn primary" onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
@@ -668,101 +246,63 @@ async function readyDrafts(stack: Stack, onStack: (s: Stack) => void) {
   }
 }
 
-function MergeTable({ stack, onOpen, onMerge, onReady }: { stack: Stack; onOpen: (pr: number) => void; onMerge: () => void; onReady: () => void }) {
-  const drafts = draftsOf(stack).length;
-  const counts = new Map<string, number>();
-  for (const l of stack.layers) counts.set(toneOf(l.status), (counts.get(toneOf(l.status)) ?? 0) + 1);
-  const said = [
-    ['merged', 'merged'],
-    ['ready', 'reviewed'],
-    ['needs', 'need you'],
-    ['busy', 'fixing'],
-    ['todo', 'to review'],
-  ]
-    .filter(([k]) => counts.get(k))
-    .map(([k, w]) => `${counts.get(k)} ${w}`)
-    .join(' · ');
+/** The stack's layers in merge order: a row each, with what it changes and what it waits on. */
+function Layers({ stack, narrow, onOpen, onMerge }: { stack: Stack; narrow: boolean; onOpen: (pr: number) => void; onMerge: () => void }) {
+  const name = (l: Layer) => l.role || `#${l.pr}`;
+  const open = stack.layers.some((l) => l.state === 'open');
   return (
-    <section className="merge-order">
-      <div className="section-head">
-        <h2 className="section-label first">Merge order</h2>
-        <span className="hint grow">{said}</span>
-        {drafts > 0 && (
-          <button className="btn small ready-all" onClick={onReady} title="Take them out of draft on GitHub">
-            {drafts === 1 ? 'Ready for review' : `Ready for review (${drafts})`}
-          </button>
-        )}
-        {stack.layers.some((l) => l.state === 'open') && (
-          <button className="btn small merge-all" onClick={onMerge}>
-            Merge the stack…
-          </button>
-        )}
-      </div>
-      <div className="merge-table" role="table" aria-label="Layers in merge order">
-        <div className="mt-row head" role="row">
-          <span role="columnheader">Layer</span>
-          <span role="columnheader">Pull request</span>
-          <span role="columnheader">Status</span>
-          <span role="columnheader" className="mt-f">
-            Findings
-          </span>
-          <span role="columnheader" className="mt-c">
-            Checks
-          </span>
-        </div>
+    <section aria-label="Layers in merge order">
+      <SectionLabel
+        first
+        count={stack.layers.length}
+        action={
+          open && (
+            <button className="btn small ghost merge-all" onClick={onMerge}>
+              Merge the stack…
+            </button>
+          )
+        }
+      >
+        Merge order
+      </SectionLabel>
+      <ul className="list-rows layer-rows" data-rove=".list-row-main">
         {stack.layers.map((l, i) => {
           const tone = toneOf(l.status);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
           // A layer that doesn't sit on the row above it: the stack branches here.
           const under = stack.layers.find((x) => x.headRef === l.baseRef);
-          const fork = i > 0 && !!under && under.pr !== stack.layers[i - 1].pr;
+          const fork = i > 0 && under && under.pr !== stack.layers[i - 1].pr ? under : null;
+          const waits = <span className={tone === 'needs' && !narrow ? 'tone-pill needs' : `stack-says ${tone}`}>{layerLine(l)}</span>;
+          const facts: ReactNode[] = [
+            narrow && waits,
+            l.role && `#${l.pr}`,
+            fork && <span className="fork">on {name(fork)}, not {name(stack.layers[i - 1])}</span>,
+            l.checks.fail > 0 ? <span className="bad">{l.checks.fail} check{l.checks.fail === 1 ? '' : 's'} failing</span> : l.checks.pending > 0 && `${l.checks.pending} check${l.checks.pending === 1 ? '' : 's'} running`,
+            sent > 0 && !l.open && `${sent} finding${sent === 1 ? '' : 's'} sent`,
+            l.current && `${l.current.files} file${l.current.files === 1 ? '' : 's'} +${l.current.additions} −${l.current.deletions}`,
+          ].filter(Boolean);
           return (
-            <button key={l.pr} className={`mt-row ${tone}`} role="row" onClick={() => onOpen(l.pr)}>
-              <span className="mono role" role="cell">
-                {fork && <span className="fork-mark" title={`Branches off ${under!.role || `#${under!.pr}`}`}>↳</span>}
-                {l.role || i + 1}
-              </span>
-              <span className="mt-title" role="cell">
-                <span className="t" title={l.title}>{l.title}</span>
-                <span className="mt-meta">
-                  <span className="mono faint">#{l.pr}</span>
-                  {l.current && (
-                    <span className="mt-size mono">
-                      {l.current.files}f <span className="add-n">+{l.current.additions}</span> <span className="del-n">−{l.current.deletions}</span>
-                    </span>
-                  )}
-                  {fork && <span className="mt-fork">on {under!.role || `#${under!.pr}`}, not {stack.layers[i - 1].role || `#${stack.layers[i - 1].pr}`}</span>}
-                  {(l.open > 0 || sent > 0) && (
-                    <span className="mt-meta-f">{l.open ? `${l.open} open` : `${sent} sent`}</span>
-                  )}
-                  {(l.checks.fail > 0 || l.checks.pending > 0 || l.checks.pass > 0) && (
-                    <span className={`mt-meta-c ${l.checks.fail ? 'bad' : l.checks.pending ? 'run' : 'ok'}`}>
-                      {l.checks.fail ? `${l.checks.fail} failing` : l.checks.pending ? `${l.checks.pending} running` : `${l.checks.pass} pass`}
-                    </span>
-                  )}
-                </span>
-              </span>
-              <span role="cell">
-                <span className={`tone-pill ${tone}`}>
-                  <Dot tone={tone} size="sm" />
-                  {l.status === 'fixing' && l.dispatch?.kind === 'merge' ? 'Agent merging' : l.status === 'fixing' && l.dispatch?.kind === 'github' ? 'Author fixing' : SHORT[l.status]}
-                </span>
-              </span>
-              <span className="mt-f" role="cell">
-                {l.open ? `${l.open} open` : sent ? `${sent} sent` : '—'}
-              </span>
-              <span className={`mt-c ${l.checks.fail ? 'bad' : l.checks.pending ? 'run' : ''}`} role="cell">
-                {l.checks.fail ? `${l.checks.fail} failing` : l.checks.pending ? `${l.checks.pending} running` : l.checks.pass ? 'Pass' : '—'}
-              </span>
-            </button>
+            <ListRow
+              key={l.pr}
+              lead={<span className="layer-name">{name(l)}</span>}
+              title={<span title={l.title}>{l.title}</span>}
+              sub={facts.map((f, n) => (
+                <Fragment key={n}>
+                  {n > 0 && ' · '}
+                  {f}
+                </Fragment>
+              ))}
+              trail={narrow ? undefined : waits}
+              onOpen={() => onOpen(l.pr)}
+            />
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 }
 
-function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onPick, onMerge }: { stack: Stack; alerts: ReviewAlert[]; narrow: boolean; onStack: (s?: Stack) => void; onOpen: (pr: number | null) => void; onOpenSession: (uid: string) => void; onPick: () => void; onMerge: () => void }) {
+function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerge }: { stack: Stack; alerts: ReviewAlert[]; narrow: boolean; onStack: (s?: Stack) => void; onOpen: (pr: number | null) => void; onOpenSession: (uid: string) => void; onMerge: () => void }) {
   const [plan, setPlan] = useState<{ path: string | null; text: string | null } | null>(null);
   const [reading, setReading] = useState(false);
   useEffect(() => {
@@ -791,78 +331,53 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onPick
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
       <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
-      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onOpen={(pr) => onOpen(pr)} onPlan={() => setReading(true)} />
-      {narrow ? (
-        <Spine stack={stack} pr={null} onPick={onOpen} />
-      ) : (
-        <MergeTable stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} onReady={() => void readyDrafts(stack, onStack)} />
-      )}
-      {stack.state === 'open' && (
-        <button className="add-prs" onClick={onPick}>
-          <Icon name="plus" size={15} /> Add pull requests
-        </button>
-      )}
-      <div className="cockpit-cards">
-        <SessionCard kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <SessionCard kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <section className="cockpit-card">
-          <h3 className="card-label">Plan</h3>
-          {stack.planPath ? (
-            <>
-              <p className="plan-path" title={stack.planPath}>
-                {stack.planPath.split('/').pop()}
-              </p>
-              <p className="hint">Names the layers and their owners. The reviewer reads it with every question.</p>
-            </>
-          ) : (
-            <p className="hint">{plan?.text ? "Using the first PR's description. A plan file gives the reviewer your contracts and labels the layers." : 'None yet. A plan gives the reviewer your contracts and labels the layers.'}</p>
-          )}
-          <div className="card-actions">
-            {plan?.text && (
-              <button className="btn small" onClick={() => setReading(true)}>
-                Read
-              </button>
-            )}
-            <button className="btn ghost small" onClick={choosePlan}>
-              {stack.planPath ? 'Change' : 'Choose a file'}
+      <Layers stack={stack} narrow={narrow} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
+      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} />
+      <section>
+        <SectionLabel>Details</SectionLabel>
+        <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+        <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+        <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
+          {plan?.text && (
+            <button className="btn small" onClick={() => setReading(true)}>
+              Read
             </button>
-          </div>
-        </section>
-        <section className="cockpit-card">
-          <h3 className="card-label">Decisions{stack.decisions.length ? ` · ${stack.decisions.length}` : ''}</h3>
-          {stack.decisions.length ? (
-            <ul className="decisions">
-              {stack.decisions.map((d) => (
-                <li key={d.id}>
-                  <span className="grow">{d.text}</span>
-                  <button
-                    className="icon-btn"
-                    aria-label="Unpin decision"
-                    onClick={async () => {
-                      if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
-                      try {
-                        onStack(await api.removeDecision(stack.id, d.id));
-                        toast('Decision unpinned');
-                      } catch (e) {
-                        showError(e, "Couldn't unpin decision");
-                      }
-                    }}
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="hint">What you've settled: an invariant, who owns what. The reviewer and the agent are held to it.</p>
           )}
-          <div className="card-actions">
-            <button className="btn ghost small accent-link" onClick={addDecision}>
-              Pin a decision
-            </button>
-          </div>
-        </section>
-      </div>
+          <button className="btn small" onClick={choosePlan}>
+            {stack.planPath ? 'Change…' : 'Choose a file…'}
+          </button>
+        </SettingRow>
+        <SettingRow name="Decisions" sub={stack.decisions.length ? undefined : 'None. The reviewer and the agent are held to what you pin here'}>
+          <button className="btn small" onClick={addDecision}>
+            Pin a decision…
+          </button>
+        </SettingRow>
+        {stack.decisions.length > 0 && (
+          <ul className="decisions">
+            {stack.decisions.map((d) => (
+              <li key={d.id}>
+                <span className="grow">{d.text}</span>
+                <button
+                  className="icon-btn small"
+                  aria-label="Unpin decision"
+                  data-tip="Unpin"
+                  onClick={async () => {
+                    if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
+                    try {
+                      onStack(await api.removeDecision(stack.id, d.id));
+                      toast('Decision unpinned');
+                    } catch (e) {
+                      showError(e, "Couldn't unpin decision");
+                    }
+                  }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -885,7 +400,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     if (on) opener.current = from ?? (document.activeElement as HTMLElement | null);
     setAsking(on);
   };
-  const [panel, setPanel] = stored<'open' | 'closed'>('ah.review.panel', 'open');
+  const [panel, setPanel] = stored<'open' | 'closed'>('ah.review.panel', 'closed');
   // Under 900px there's no room beside the page: the reviewer floats over it when asked for, and folds back.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(1200);
@@ -1323,9 +838,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       </button>
       <div className="grow">
         <h1 className="review-title">{stack.title}</h1>
-        <p className="tagline">
-          {stack.repo} · {stack.source === 'manual' ? 'picked by hand' : `into ${stack.trunk}`}
-          {ghStacks.length === 1 ? ` · GitHub stack #${ghStacks[0]}` : ghStacks.length > 1 ? ` · ${ghStacks.length} GitHub stacks` : ''} · {merged} of {counted} merged · {stack.syncError ? <span className="bad">{stack.syncError}</span> : stack.syncing || syncing ? 'refreshing…' : `checked ${ago(stack.syncedAt)}`}
+        <p className="tagline" title={ghStacks.length ? `GitHub stack${ghStacks.length > 1 ? 's' : ''} ${ghStacks.map((n) => `#${n}`).join(', ')}` : undefined}>
+          {stack.repo} into {stack.trunk} · {merged} of {counted} merged · {stack.syncError ? <span className="bad">{stack.syncError}</span> : stack.syncing || syncing ? 'refreshing…' : `checked ${ago(stack.syncedAt)}`}
         </p>
       </div>
       {targetSession && !narrow && (
@@ -1397,7 +911,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       <div className="review-stack page phone" data-title={stack.title}>
         {head}
         {stale}
-        <Cockpit stack={stack} alerts={alerts} narrow onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onPick={() => go(stack.id, null, { pick: true })} onMerge={() => setMergingAll(true)} />
+        <Cockpit stack={stack} alerts={alerts} narrow={narrow} onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onMerge={() => setMergingAll(true)} />
         {asking && (
           <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
             {reviewer}
@@ -1413,14 +927,14 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   return (
     <div ref={setBox} className={`review-stack ${layer ? 'layer-mode' : ''}`} data-title={layer ? `${layer.role || `#${layer.pr}`} · ${stack.title}` : stack.title}>
       <div className={`review-grid ${layer ? '' : 'overview'} panel-${shown && !compact ? 'open' : 'closed'}`}>
-        {layer ? <SpineColumn stack={stack} pr={pr} onPick={open} /> : <Spine stack={stack} pr={null} onPick={open} />}
+        <SpineColumn stack={stack} pr={pr} onPick={open} />
         {layer ? (
           layerView
         ) : (
           <div className="review-main">
             {head}
             {stale}
-            <Cockpit stack={stack} alerts={alerts} narrow={false} onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onPick={() => go(stack.id, null, { pick: true })} onMerge={() => setMergingAll(true)} />
+            <Cockpit stack={stack} alerts={alerts} narrow={narrow} onStack={(s) => (s ? setStack(s) : load())} onOpen={open} onOpenSession={onOpenSession} onMerge={() => setMergingAll(true)} />
           </div>
         )}
         {side}

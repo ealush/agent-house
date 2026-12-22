@@ -26,8 +26,11 @@ const state = (n: number) => host.prs().find((p) => p.number === n)!;
 
 test('desktop: every draft goes ready for review in one go', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, `review/${host.stackId}`);
-  const ready = page.getByRole('button', { name: 'Ready for review (2)' });
-  await ready.waitFor({ timeout: 20_000 });
+  // In the stack's ···, and gone from it once nothing is a draft.
+  const more = page.getByRole('button', { name: 'More for the stack' }).first();
+  await more.click({ timeout: 20_000 });
+  const ready = page.getByRole('menuitem', { name: 'Ready for review (all 2)…' });
+  await ready.waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'desktop-drafts.png') });
   await ready.click();
   const confirm = page.getByRole('dialog').filter({ hasText: 'Mark all 2 drafts ready for review?' });
@@ -36,7 +39,13 @@ test('desktop: every draft goes ready for review in one go', { skip, timeout: 12
   await confirm.getByRole('button', { name: 'Ready all 2' }).click();
   await until(async () => !state(2).isDraft && !state(3).isDraft, 20_000, 'both out of draft');
   assert.match(host.ghLog(), /pr ready 2\n[\s\S]*pr ready 3\n/, 'bottom up');
-  await ready.waitFor({ state: 'detached', timeout: 20_000 });
+  await until(async () => {
+    await more.click();
+    await page.getByRole('menuitem').first().waitFor();
+    const left = await page.getByRole('menuitem', { name: /^Ready for review/ }).count();
+    await page.keyboard.press('Escape');
+    return left === 0;
+  }, 20_000, 'no drafts left to ready');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

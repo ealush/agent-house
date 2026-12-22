@@ -113,15 +113,60 @@
 
 /* ---- the list: stacks in review, projects to start from */
 
+.review-list {
+  --page-measure: var(--measure-list);
+}
+
+/* A stack's row (StackList.tsx) is a list row; its layers' bar and the word for what it waits on
+   sit at its end. */
+.stack-row {
+  position: relative;
+}
+.stack-row.removing {
+  opacity: 0.5;
+}
+.stack-row .spine-bar {
+  width: 72px;
+}
+.stack-says:is(.merged, .off) {
+  color: var(--faint);
+}
+.layer-rows .layer-name {
+  min-width: 36px;
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+.layer-rows .bad {
+  color: var(--danger);
+}
+.layer-rows .fork {
+  color: var(--text);
+}
+.stack-says.bad {
+  color: var(--danger);
+}
+.stack-says.needs {
+  color: var(--accent);
+}
+.stack-says.ready {
+  color: var(--done);
+}
+.stack-says.busy {
+  color: var(--run);
+}
+.stack-row + .stack-row {
+  margin-top: 2px;
+}
+
 .quick-open-bar {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 20px;
-  padding: 6px 8px 6px 14px;
-  border-radius: 12px;
+  margin-bottom: 24px;
+  padding: 2px 4px 2px 12px;
+  border-radius: 10px;
   border: 1px solid var(--line-2);
-  background: var(--surface);
+  background: var(--sunken);
   color: var(--muted);
 }
 
@@ -272,21 +317,12 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--muted) 14%, transparent);
   color: var(--muted);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
 }
 
 .review-list .accent {
   color: var(--accent);
-}
-
-/* The page's "make one" button: Inbox's New session, the same light button. */
-.review-list .new-stack {
-  flex: none;
-}
-
-.list-section + .list-section {
-  margin-top: 28px;
 }
 
 .section-head {
@@ -298,85 +334,6 @@
 
 .section-head .section-label {
   margin-bottom: 10px;
-}
-
-.stack-cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stack-card {
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 340px) auto;
-  align-items: center;
-  gap: 24px;
-  padding: 16px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--elev-0);
-  text-align: left;
-  transition:
-    border-color var(--dur-1) var(--ease),
-    background var(--dur-1) var(--ease);
-}
-
-:where(:root:not([data-touch])) .stack-card:hover {
-  border-color: var(--line-2);
-  background: var(--raised);
-}
-
-.stack-card .stack,
-.project-card .stack {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.stack-card .name {
-  font-size: var(--type-16);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stack-card .sub,
-.project-card .sub {
-  font-size: var(--type-13);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stack-progress {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stack-progress .roles {
-  font-size: var(--type-12);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stack-state {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  color: var(--muted);
 }
 
 .spine-bar {
@@ -413,88 +370,7 @@
   box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
-.project-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-}
-
-.project-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  text-align: left;
-  transition:
-    border-color var(--dur-1) var(--ease),
-    background var(--dur-1) var(--ease);
-}
-
-:where(:root:not([data-touch])) .project-card:hover {
-  border-color: var(--line-2);
-  background: var(--raised);
-}
-
-.project-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.project-top .stack {
-  flex: 1;
-}
-
-.project-card .name {
-  font-size: var(--type-15);
-  font-weight: 600;
-}
-
-.project-mark {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  font-weight: 700;
-  text-transform: lowercase;
-}
-
-.project-n {
-  font-size: var(--type-22);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.project-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.project-lines > span:not(.hint)::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 8px 1px 0;
-  border-radius: 999px;
-  background: var(--line-2);
-}
-
-.project-lines > span:first-child:not(.hint)::before {
-  background: var(--accent);
-}
-
-/* ---- a stack: header, the spine beside the overview (or the label column beside a layer) */
+/* ---- a stack: header, the column of layers, the overview or a layer, the reviewer */
 
 .review-stack {
   flex: 1;
@@ -537,8 +413,7 @@
   white-space: nowrap;
 }
 
-.review-head .bad,
-.mt-c.bad {
+.review-head .bad {
   color: var(--danger);
 }
 
@@ -558,31 +433,20 @@
     inset 0 0 0 1px var(--accent-line);
 }
 
+/* The layers, what you're looking at, and the reviewer beside it (or the rail it folds to): the
+   same columns on the overview and on a layer, so nothing moves as you go between them. */
 .review-grid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr);
-}
-
-/* Spine, what you're looking at, and the reviewer beside it (or the rail it folds to). */
-.review-grid.panel-open {
-  grid-template-columns: 268px minmax(0, 1fr) minmax(320px, 360px);
-}
-
-.review-grid.panel-closed {
-  grid-template-columns: 268px minmax(0, 1fr) 56px;
-}
-
-.layer-mode .review-grid {
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
-.layer-mode .review-grid.panel-open {
+.review-grid.panel-open {
   grid-template-columns: 76px minmax(0, 1fr) minmax(320px, 360px);
 }
 
-.layer-mode .review-grid.panel-closed {
+.review-grid.panel-closed {
   grid-template-columns: 76px minmax(0, 1fr) 56px;
 }
 
@@ -592,45 +456,6 @@
   overflow-y: auto;
 }
 
-.spine {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 10px 24px;
-  border-right: 1px solid var(--line);
-}
-
-.spine-top {
-  width: 100%;
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--muted);
-  font-size: var(--type-14);
-  font-weight: 500;
-}
-
-:where(:root:not([data-touch])) .spine-top:hover {
-  background: var(--raised);
-}
-
-.spine-top.on {
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--text);
-}
-
-.spine-top .grow {
-  flex: 1;
-  text-align: left;
-}
-
-.spine-trunk,
 .order-trunk {
   display: flex;
   align-items: center;
@@ -641,7 +466,6 @@
   color: var(--faint);
 }
 
-.spine-list,
 .order-list {
   list-style: none;
   margin: 0;
@@ -658,7 +482,6 @@
   place-items: center;
 }
 
-.spine-list .spine-rail::before,
 .order-item .spine-rail::before {
   content: '';
   position: absolute;
@@ -670,95 +493,12 @@
   background: var(--line-2);
 }
 
-.spine-list li:last-child .spine-rail::before,
 .order-item:last-child .spine-rail::before {
   bottom: 50%;
 }
 
 .spine-rail > * {
   position: relative;
-}
-
-.spine-row {
-  width: 100%;
-  min-height: 52px;
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  text-align: left;
-}
-
-:where(:root:not([data-touch])) .spine-row:hover {
-  background: var(--raised);
-}
-
-.spine-row.on {
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-.spine-row.needs:not(.on) {
-  background: var(--accent-bg);
-}
-
-.spine-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 7px 0;
-}
-
-.spine-name {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--type-13);
-}
-
-.spine-name .role-chip {
-  margin-top: 1px;
-}
-
-.spine-name .t {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  line-height: 1.3;
-}
-
-.spine-sub {
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.spine-row.needs .spine-sub {
-  color: var(--accent);
-}
-
-.spine-row.busy .spine-sub {
-  color: var(--run);
-}
-
-.spine-row.ready .spine-sub {
-  color: var(--done);
-}
-
-.spine-row.merged .t,
-.spine-row.off .t {
-  color: var(--muted);
-}
-
-.spine-row.off .t {
-  text-decoration: line-through;
 }
 
 /* Beside a layer, the spine folds to its labels. */
@@ -793,7 +533,7 @@
   border: 1px solid var(--line-2);
   background: none;
   color: var(--text);
-  font: 600 var(--type-11) var(--mono);
+  font: 600 var(--type-12) var(--mono);
   font-variant-ligatures: none;
   transition:
     background var(--dur-1) var(--ease),
@@ -821,7 +561,7 @@
 }
 
 .spine-chip .chip-pr {
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 400;
   color: var(--muted);
   line-height: 1.1;
@@ -872,68 +612,47 @@
   text-decoration: line-through;
 }
 
-.spine-chip.on {
+.spine-chip.top.on {
+  outline: 0;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.spine-chip.on:not(.top) {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
-/* ---- the overview: what's next, the merge order, who fixes, the plan, decisions */
+/* ---- the overview: what's next, the layers, what it's for, who fixes, the plan, decisions */
 
 .cockpit {
-  max-width: 1100px;
-  padding: 22px 28px 40px;
+  max-width: 976px;
+  padding: 24px 28px 48px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 32px;
 }
 
+/* What's next: words and the one button. Only what needs you is a tinted card, as in the Inbox. */
 .up-next {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 18px 20px;
-  border-radius: 16px;
-  border: 1px solid var(--line-2);
-  background: var(--surface);
-  box-shadow: var(--elev-0);
+}
+
+.cockpit .set-row {
+  padding-block: 6px;
+}
+
+.cockpit .merge-all {
+  margin-inline-end: -10px;
 }
 
 .up-next.needs {
-  border-color: var(--accent-line);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), var(--surface));
-}
-
-.up-next.ready {
-  border-color: color-mix(in srgb, var(--done) 35%, transparent);
-}
-
-.up-next.busy {
-  border-color: color-mix(in srgb, var(--run) 30%, transparent);
-}
-
-.up-mark {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--raised);
-  color: var(--muted);
-}
-
-.up-next.needs .up-mark {
+  padding: 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius);
   background: var(--accent-bg);
-  color: var(--accent);
-}
-
-.up-next.ready .up-mark,
-.up-next.done .up-mark {
-  color: var(--done);
-}
-
-.up-next.busy .up-mark {
-  color: var(--run);
 }
 
 .up-next .grow {
@@ -941,20 +660,8 @@
   min-width: 0;
 }
 
-.up-next .eyebrow {
-  font-size: var(--type-12);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.up-next.needs .eyebrow {
-  color: var(--accent);
-}
-
 .up-next h2 {
-  margin: 2px 0 4px;
+  margin: 0 0 4px;
   font-size: var(--type-17);
   font-weight: 600;
 }
@@ -976,201 +683,11 @@
   padding: 0 18px;
 }
 
-.merge-table {
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.mt-row {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 114px 76px 84px;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 8px 14px;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: none;
-  text-align: left;
-  font-size: var(--type-14);
-}
-
-.mt-row.head {
-  min-height: 34px;
-  padding: 0 14px;
-  border-top: 0;
-  background: var(--surface);
-  font-size: var(--type-12);
-  font-weight: 600;
-  color: var(--muted);
-}
-
-:where(:root:not([data-touch])) button.mt-row:hover {
-  background: var(--raised);
-}
-
-.mt-row .role {
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.mt-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.mt-title .t {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  line-height: 1.3;
-}
-
-.mt-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.mt-meta-f,
-.mt-meta-c {
-  display: none;
-}
-
-.mt-meta-c.bad {
-  color: var(--danger);
-}
-
-.mt-meta-c.run {
-  color: var(--run);
-}
-
-.mt-meta-c.ok {
-  color: var(--done);
-}
-
-.mt-row.merged .t {
-  color: var(--muted);
-}
-
-.mt-f,
-.mt-c {
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.mt-c.run {
-  color: var(--run);
-}
-
-.add-prs {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  margin-top: -12px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px dashed var(--line-2);
-  background: none;
-  color: var(--muted);
-  font-size: var(--type-13);
-}
-
-:where(:root:not([data-touch])) .add-prs:hover {
-  color: var(--text);
-  border-color: var(--faint);
-}
-
-.cockpit-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.cockpit-card {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-
 .card-label {
   margin: 0;
   font-size: var(--type-12);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
-}
-
-.cockpit-card .accent-link {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.cockpit-card p {
-  margin: 0;
-  font-size: var(--type-13);
-}
-
-.cockpit-card .card-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: auto;
-  margin-left: -10px;
-}
-
-.cockpit-card .card-actions .btn.small:not(.ghost) {
-  margin-left: 10px;
-}
-
-.owner-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.owner-line .stack {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.owner-line .name {
-  font-size: var(--type-14);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.owner-line .sub {
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.plan-path {
-  font-size: var(--type-14);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The reviewer: always beside the overview and every layer, full height, one conversation for the stack. */
@@ -1252,7 +769,6 @@
 .reviewer-head .hint {
   font-size: var(--type-12);
 }
-
 
 /* In the composer: the layer you're on, then what you attached. */
 .ctx-chips {
@@ -1458,28 +974,6 @@
 .pick-row.on .pos {
   background: var(--accent);
   color: var(--accent-ink);
-}
-
-.pick-elsewhere {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1px dashed var(--line-2);
-  color: var(--muted);
-  font-size: var(--type-13);
-  text-decoration: none;
-}
-
-.pick-elsewhere b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.pick-elsewhere .grow {
-  flex: 1;
 }
 
 .pick-side {
@@ -2181,13 +1675,8 @@
 
 @container review (max-width: 1180px) {
   .review-grid.panel-open {
-    grid-template-columns: 240px minmax(0, 1fr) 340px;
-  }
-
-  .layer-mode .review-grid.panel-open {
     grid-template-columns: 64px minmax(0, 1fr) 340px;
   }
-
 }
 
 @container review (max-width: 960px) {
@@ -2195,36 +1684,14 @@
     display: none;
   }
 
-  .review-grid {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-
-  .review-grid.panel-closed {
-    grid-template-columns: 220px minmax(0, 1fr) 56px;
-  }
-
-  .review-grid.overview.panel-open {
-    grid-template-columns: minmax(0, 1fr) 320px;
-  }
-
-  .review-grid.overview.panel-open > .spine {
-    display: none;
-  }
-
-  .layer-mode .review-grid.panel-open {
+  .review-grid.panel-open {
     grid-template-columns: 76px minmax(0, 1fr) 320px;
   }
 }
 
-/* The overview shares its width with the reviewer: its table and cards answer to the room they have. */
+/* The overview shares its width with the reviewer: its rows answer to the room they have. */
 .review-main {
   container: cockpit / inline-size;
-}
-
-@container cockpit (max-width: 860px) {
-  .cockpit-cards {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 
 @container cockpit (max-width: 720px) {
@@ -2232,42 +1699,9 @@
     padding: 18px 18px 36px;
   }
 
-  .mt-f,
-  .mt-c {
-    display: none;
-  }
-
-  .mt-meta-f,
-  .mt-meta-c {
-    display: inline;
-  }
-
-  .mt-row {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 8px 12px;
-  }
-
-  .mt-row.head {
-    padding: 0 12px;
-  }
-}
-
-@container cockpit (max-width: 520px) {
-  .cockpit-cards {
-    grid-template-columns: 1fr;
-  }
 }
 
 @container page (max-width: 900px) {
-  .stack-card {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .stack-card .stack-progress {
-    display: none;
-  }
-
   .pick-body {
     grid-template-columns: minmax(0, 1fr) 320px;
   }
@@ -2278,20 +1712,6 @@
 }
 
 /* ---- phone: pages that scroll, a bar of glass above the tab bar for the one action */
-
-.review-list.narrow .stack-card,
-.narrow .review-list .stack-card {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 12px;
-}
-
-.narrow .review-list .stack-card .spine-bar {
-  grid-column: 1 / -1;
-}
-
-.narrow .review-list .new-stack {
-  min-height: 44px;
-}
 
 .review-stack.phone {
   display: block;
@@ -2315,11 +1735,6 @@
 
 .review-stack.phone .up-next {
   flex-wrap: wrap;
-  padding: 14px 16px;
-}
-
-.review-stack.phone .up-next .up-mark {
-  display: none;
 }
 
 .review-stack.phone .up-next .grow {
@@ -2333,33 +1748,6 @@
 .layer.phone .band-sha,
 .layer.phone .band-line .hint {
   display: none;
-}
-
-.review-stack.phone .spine {
-  padding: 0;
-  border: 0;
-  overflow: visible;
-}
-
-.review-stack.phone .spine-top {
-  display: none;
-}
-
-.review-stack.phone .spine-row {
-  min-height: 56px;
-}
-
-.review-stack.phone .add-prs {
-  margin-top: -8px;
-  min-height: 44px;
-}
-
-.review-stack.phone .cockpit-cards {
-  grid-template-columns: 1fr;
-}
-
-.review-stack.phone .card-actions .btn {
-  min-height: 44px;
 }
 
 .review-sheet .review-thread {
@@ -2593,7 +1981,6 @@
     animation: none;
   }
 }
-
 
 .review-diff .fold-mark {
   display: inline-grid;
@@ -2840,10 +2227,8 @@ button.findings-label {
 .sev-chip {
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--accent);
   background: var(--accent-bg);
 }
@@ -2977,7 +2362,7 @@ button.findings-label {
 .finding-head .pill {
   flex: none;
   padding: 1px 8px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
 }
 
 .finding-meta {
@@ -3042,13 +2427,11 @@ button.findings-label {
   margin-top: 6px;
 }
 
-
 .ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 
 .decisions {
   list-style: none;
@@ -3062,19 +2445,10 @@ button.findings-label {
 
 .decisions li {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  min-height: var(--control);
   gap: 6px;
 }
-
-.decisions li::before {
-  content: '•';
-  color: var(--accent);
-}
-
-.decisions .icon-btn {
-  margin: -8px -8px -8px 0;
-}
-
 
 .review-menu {
   display: flex;
@@ -3119,7 +2493,6 @@ button.findings-label {
   padding: 8px 10px;
 }
 
-
 .review-dispatch textarea {
   font: var(--type-14)/1.5 var(--ui);
 }
@@ -3141,7 +2514,6 @@ button.findings-label {
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
-
 
 .review-plan .plan-text {
   max-height: 60vh;
@@ -3554,7 +2926,7 @@ button.findings-label {
 .ctx-chip.small {
   min-height: 20px;
   padding: 0 6px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
 }
 .ctx-chip .ellipsis {
   min-width: 0;
@@ -3659,7 +3031,7 @@ button.findings-label {
 .stack-land .land-step {
   flex: none;
   min-width: 44px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
   text-align: right;
   color: var(--muted);
@@ -3927,7 +3299,7 @@ button.findings-label {
   border-radius: 999px;
   background: var(--accent-strong);
   color: var(--accent-ink);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   line-height: 16px;
   font-weight: 600;
 }
@@ -4000,45 +3372,13 @@ button.findings-label {
 
 /* ---------- Review v2: at-a-glance stack cards, session linkage, direct removal, verdict strip */
 
-.stack-card-wrap {
-  display: grid;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  overflow: hidden;
-  transition: opacity var(--dur-fade) ease, border-color var(--dur-fade) ease;
-}
-
-:where(:root:not([data-touch])) .stack-card-wrap:hover {
-  border-color: var(--border-strong, var(--border));
-}
-
-.stack-card-wrap.removing {
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-.stack-card-wrap > .stack-card {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.stack-glance {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-
 .glance-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text-2, var(--muted));
@@ -4061,18 +3401,8 @@ button.findings-label {
 }
 
 .glance-stat {
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   color: var(--muted);
-}
-
-.stack-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: color-mix(in srgb, var(--text) 2%, transparent);
 }
 
 .session-link-chip {
@@ -4119,50 +3449,11 @@ button.findings-label {
   color: var(--danger, #ff3b30);
 }
 
-.stack-remove-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-/* Merge and Remove, at the card's right. */
-.stack-card-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.stack-merge-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.done-row-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.done-remove-btn {
-  flex: none;
-  color: var(--muted);
-}
-
-:where(:root:not([data-touch])) .done-remove-btn:hover {
-  color: var(--danger, #ff3b30);
-}
-
 .session-jump {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 220px;
-}
-
-.small-note {
-  font-size: var(--type-12);
 }
 
 /* Layer at-a-glance verdict strip & session connection bar */
@@ -4193,7 +3484,6 @@ button.findings-label {
   opacity: 0.45;
   transition: opacity var(--dur-fade) ease;
 }
-
 
 /* Rejecting a layer: what you want for it, one of three. */
 .review-reject .reject-choices {
@@ -4738,7 +4028,7 @@ button.findings-label {
   padding: 0 6px;
   border-radius: 6px;
   border: 1px solid var(--line-2);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 500;
   color: var(--muted);
 }
@@ -4860,29 +4150,10 @@ button.findings-label {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 0 0 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.stack-strip {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  gap: 3px;
-}
-
-.stack-strip li {
-  flex-basis: 0;
-  min-width: 24px;
+  max-width: var(--measure-prose);
 }
 
 .purpose-src {
-  text-transform: none;
-  letter-spacing: 0;
   font-weight: 500;
 }
 
@@ -4890,60 +4161,9 @@ button.findings-label {
   margin-bottom: 6px;
 }
 
-.strip-seg {
-  width: 100%;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  padding: 0 2px;
-  border: 0;
-  border-radius: 6px;
-  font-size: var(--type-11);
-  font-weight: 600;
-  color: var(--text);
-  background: color-mix(in srgb, var(--muted) 16%, transparent);
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.strip-seg.ready,
-.strip-seg.merged {
-  background: color-mix(in srgb, var(--done) 22%, transparent);
-}
-
-.strip-seg.needs {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.strip-seg.busy {
-  background: color-mix(in srgb, var(--run) 24%, transparent);
-}
-
-:where(:root:not([data-touch])) .strip-seg:hover {
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-.stack-purpose {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-
 .stack-purpose .ctx-desc {
   border-top: 0;
   padding-top: 0;
-}
-
-.fork-mark {
-  margin-right: 3px;
-  color: var(--accent);
-}
-
-.mt-size {
-  font-size: var(--type-12);
-}
-
-.mt-fork {
-  color: var(--accent);
 }
 
 /* ---------- Review on GitHub: a verdict straight to the PR's author ---------- */
@@ -5007,9 +4227,8 @@ button.findings-label {
 }
 
 .gh-finding .sev {
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -5458,7 +4677,7 @@ button.findings-label {
 .arch-node-sub {
   overflow: hidden;
   color: var(--faint);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -5468,7 +4687,7 @@ button.findings-label {
   gap: 14px;
   margin: 0;
   color: var(--muted);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
 }
 
 .arch-legend span::before {
@@ -5523,7 +4742,7 @@ button.findings-label {
   flex: none;
   padding: 2px 6px;
   border-radius: 999px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
 }
 
@@ -5553,7 +4772,7 @@ button.findings-label {
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
 }
 
 .arch-line .sign.added {
