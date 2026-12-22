@@ -899,6 +899,8 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
     await page.waitForTimeout(150);
   };
   const shift = () => over.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m41);
+  // Let go: until it has come to rest, however long this machine takes to draw it.
+  const rest = () => over.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => undefined));
   // In from the edge: its right edge stays under the finger, over a page dimmed as far.
   await to(4, 90);
   const w = await over.evaluate((e) => (e as HTMLElement).offsetWidth);
@@ -911,14 +913,14 @@ test('iPad in portrait: the sidebar follows the finger, and the release settles 
   // Most of the way out: it opens, and stays put.
   await to(4, w - 40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await rest();
   assert.equal(await over.count(), 1);
   assert.equal(await shift(), 0);
   // Pushed back a little and let go: still open. A flick: gone.
   await to(200, 150);
   assert.ok((await shift()) < -40);
   await touch('touchEnd');
-  await page.waitForTimeout(400);
+  await rest();
   assert.equal(await shift(), 0);
   await touch('touchStart', 200);
   for (const x of [190, 170, 140]) {
@@ -1105,8 +1107,10 @@ test('phone: a session row swipes left to Pin and Terminate, and a full swipe as
     const y = b.y + b.height / 2;
     const x0 = b.x + b.width - 30;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y, id: 1 }] });
+    // Past the 10 px that make it a drag with the first move: a finger that takes half a second over them is
+    // held, which opens the row's menu, and a busy machine took that long.
     for (let i = 1; i <= 12; i++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - (dist * i) / 12, y, id: 1 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - Math.max(12, (dist * i) / 12), y, id: 1 }] });
       await page.waitForTimeout(20);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
