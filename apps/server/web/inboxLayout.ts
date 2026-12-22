@@ -76,6 +76,8 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     const out = (e: FocusEvent) => {
       // Gone because its row went, not because you left it: the layout effect below finds it again.
       const left = e.target as HTMLElement;
+      // Or because its card lets no press through for a moment (Inbox.tsx OpenNeed).
+      if (left.closest('[inert]')) return;
       queueMicrotask(() => {
         if (left.isConnected && !el.contains(document.activeElement)) on.current = null;
       });
@@ -87,11 +89,13 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
       el.removeEventListener('focusout', out);
     };
   }, [box]);
-  useLayoutEffect(() => {
+  const follow = useCallback(() => {
     if (!on.current || document.activeElement !== document.body) return;
     const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"]`);
     // A row, a card's title, or a request's one line, which is itself the button.
-    const stop = to?.matches('.need-line') ? to : to?.querySelector<HTMLElement>('a.row, .card-title:is(a, button)');
+    const stop = to?.matches('.need-line') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
     stop?.focus({ preventScroll: true });
-  }, [box, order]);
+  }, [box]);
+  useLayoutEffect(follow, [follow, order]);
+  return follow;
 }
