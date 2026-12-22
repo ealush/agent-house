@@ -163,6 +163,10 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - Another machine's folder is the one sessions on the project used there, else the same path
   where that host allows it, else the first folder it was given. Suggestions, the check, browsing
   and `@` are that machine's (`/api/hosts/:id/…`), and only the agents it has are offered.
+- So are its agents' models, efforts and modes (web, `hostPresets` 1): in New session, a job, Start
+  Chief of Staff, Fork, Continue in, and changing a session that runs there. What you chose goes along
+  to the machine picked where it has it; what it doesn't have is named, and its own default is used.
+  A host too old to say has this ah's, as before, and refuses for itself what it lacks.
 - A press of Start has one `requestId`, kept when its answer was lost or is `launch_uncertain`:
   pressed again, it says what became of it and starts nothing new.
 - What's attached goes to the machine the session runs on, whose agent reads it there (web,

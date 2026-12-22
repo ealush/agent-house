@@ -3,8 +3,9 @@ import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyRetry } from './hostReach.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
+import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
-import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type State, type Win } from './api.ts';
+import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type Preset, type State, type Win } from './api.ts';
 import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
@@ -1334,7 +1335,11 @@ export function App({ onLock }: { onLock: () => void }) {
     refresh(h.host);
   };
 
-  const presetFor = (host: string, id: string | null) => (id ? hostState(host)?.presets.find((p) => p.id === id) : undefined);
+  const presetsFor = (host: string, on?: { id: string } | null): Preset[] => {
+    const s = hostState(host);
+    return s ? catalogOf(s, on && s.executionHosts?.find((m) => m.id === on.id)) : [];
+  };
+  const presetFor = (host: string, id: string | null, on?: { id: string } | null) => (id ? presetsFor(host, on).find((p) => p.id === id) : undefined);
 
   // On a phone Settings is a sheet over the page it was opened from, which stays put under it.
   const sheetBase = useRef<Page>('inbox');
@@ -1511,7 +1516,7 @@ export function App({ onLock }: { onLock: () => void }) {
           touch={touch}
           onOpenHit={openSearchHit}
           onForget={forget}
-          onFork={(h) => setForking({ ref: h.ref, host: h.host, harness: h.harness, title: h.title })}
+          onFork={(h) => setForking({ ref: h.ref, host: h.host, runsOn: h.runsOn, harness: h.harness, title: h.title })}
           onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title, live: false, on: h.runsOn?.id, copies: !h.runsOn })}
           onCancelSearch={narrow ? cancelSearchTab : undefined}
         />
@@ -1590,7 +1595,7 @@ export function App({ onLock }: { onLock: () => void }) {
             });
           }}
           onKill={terminate}
-          onFork={(w) => setForking({ ref: w.uid, host: w.host, harness: w.agent, title: w.title })}
+          onFork={(w) => setForking({ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title })}
         />
   );
   // What a list row's held-finger menu does in place (PressMenu.tsx).
@@ -1604,7 +1609,7 @@ export function App({ onLock }: { onLock: () => void }) {
   const sessionActions: SessionActions = {
     open: (w) => open(w.key),
     pin: (w) => void clientFor(w.host).pin(w.uid, !w.pinned).then(() => refresh(w.host), (e) => showError(e, "Couldn't pin")),
-    fork: (w) => setForking({ ref: w.uid, host: w.host, harness: w.agent, title: w.title }),
+    fork: (w) => setForking({ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title }),
     kill: terminate,
     works: (x, version) => worksFor(x, hostState(x.host)?.features, version),
     agentsOn: (x) => (x.runsOn ? (hostState(x.host)?.executionHosts?.find((h) => h.id === x.runsOn!.id)?.agents ?? []) : null),
@@ -1641,7 +1646,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   return (
     <PresetsContext.Provider value={presetFor}>
-    <HostPresetsContext.Provider value={(host) => hostState(host)?.presets ?? []}>
+    <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>

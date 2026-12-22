@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { ForkInfo, HostApi, Win } from './api.ts';
-import { ModelPicker, Popover, effectiveModel, effortsFor, usePreset, type Pick } from './ModelPicker.tsx';
+import { ModelPicker, Popover, usePreset, type Pick } from './ModelPicker.tsx';
+import { effectiveModel, effortsFor } from './presets.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { Presses } from './newPlace.ts';
 import { Loading } from './states.tsx';
 
-export type ForkTarget = { ref: string; host: string; harness: string | null; title: string };
+export type ForkTarget = { ref: string; host: string; /** The machine it runs on, joined to that host. */ runsOn?: { id: string } | null; harness: string | null; title: string };
 
 type Props = {
   client: HostApi;
@@ -37,7 +38,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
   const [busy, setBusy] = useState(false);
   const presses = useRef(new Presses());
   const [error, setError] = useState<string | null>(null);
-  const preset = usePreset(target.host, target.harness);
+  const preset = usePreset(target.host, target.harness, target.runsOn);
 
   useEffect(() => dialog.current?.showModal(), []);
   useEffect(() => {

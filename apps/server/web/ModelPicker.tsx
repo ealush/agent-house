@@ -1,29 +1,21 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { ModelChoice, Preset } from './api.ts';
+import type { Preset } from './api.ts';
+import { effectiveModel, effortsFor } from './presets.ts';
 import type { CommandId } from './shortcuts.ts';
 import { shortcutTitle, useCommand } from './shortcuts.tsx';
 import { focusFirst } from './rove.ts';
 
-/** Resolves an agent's preset (with its live model catalog) on a given host. */
-export const PresetsContext = createContext<(host: string, id: string | null) => Preset | undefined>(() => undefined);
-export const usePreset = (host: string, id: string | null) => useContext(PresetsContext)(host, id);
-/** Every preset a host offers (to start or continue a conversation in another agent). */
-export const HostPresetsContext = createContext<(host: string) => Preset[]>(() => []);
+/** The machine joined to a host that something runs on; none when it's the host itself. */
+type On = { id: string } | null;
+/** Resolves an agent's preset (with its live model catalog) on a given host, or a machine joined to it. */
+export const PresetsContext = createContext<(host: string, id: string | null, on?: On) => Preset | undefined>(() => undefined);
+export const usePreset = (host: string, id: string | null, on?: On) => useContext(PresetsContext)(host, id, on);
+/** Every preset a host, or a machine joined to it, offers (to start or continue a conversation in another agent). */
+export const HostPresetsContext = createContext<(host: string, on?: On) => Preset[]>(() => []);
 /** What each host supports (its state's `features`): a host without an entry doesn't have it. */
 export const HostFeaturesContext = createContext<(host: string) => Record<string, number> | undefined>(() => undefined);
 
 export type Pick = { model?: string; effort?: string };
-
-/** Effort levels a model accepts: its own list, else the preset's. */
-export function effortsFor(preset: Preset, model: ModelChoice | undefined): string[] {
-  return model?.efforts ?? preset.effort?.levels ?? [];
-}
-
-/** The model actually in effect: the chosen one, else the harness default. */
-export function effectiveModel(preset: Preset, id: string | undefined | null): ModelChoice | undefined {
-  const models = preset.models ?? [];
-  return models.find((m) => m.id === id) ?? (id && id !== 'default' ? { id, name: id, args: [] } : models.find((m) => m.isDefault));
-}
 
 const EFFORT_HINT: Record<string, string> = {
   none: 'No extra reasoning',

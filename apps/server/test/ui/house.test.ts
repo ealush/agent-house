@@ -13,13 +13,17 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
-import { bedDir, say, withHost } from '../fake-agents.ts';
+import { bedDir, fakePresets, say, withHost } from '../fake-agents.ts';
 import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 const SHOTS = process.env.AH_HOUSE_SHOTS;
+
+/** Far's Codex is an older one: other models, fewer efforts, and no way to skip permissions. */
+const older = (bin: string) =>
+  fakePresets(bin).map((p) => (p.id === 'codex' ? { ...p, models: [{ id: 'gpt-far', name: 'GPT Far', args: ['--model', 'gpt-far'] }], effort: { ...p.effort, levels: ['low'] }, modes: [{ id: 'default', name: 'Ask' }, { id: 'plan', name: 'Plan', args: ['--plan'] }] } : p));
 
 let house: House;
 let browser: Browser;
@@ -37,7 +41,7 @@ before(async () => {
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
-    house = await withHost('desk', () => startHouse());
+    house = await withHost('desk', () => startHouse({ farPresets: older }));
   } finally {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
@@ -161,6 +165,56 @@ test('New session: pick the machine, start there, and the project opens on it ne
   await showing(third, 'desk');
   assert.equal(await pathOf(third), project, "this ah's folder for a project opened by far's path");
   for (const p of [page, again, third]) await p.context().close();
+});
+
+test('New session: a machine’s own models, efforts and modes, what it lacks of your choice said, and one too old to say as before', { skip, timeout: 90_000 }, async () => {
+  const { hub, farId, project } = house;
+  const page = await device(project);
+  await openNew(page);
+  await pick(page, 'desk');
+  await form(page).getByRole('radio', { name: 'Codex' }).click();
+  const chip = (name: string) => form(page).locator('.ns-chips button.tool-chip', { hasText: name });
+  const choose = async (at: string, what: string) => {
+    await chip(at).click();
+    await form(page).locator('.ns-chips .picker').getByRole('button', { name: new RegExp(`^${what}`) }).click();
+  };
+  await choose('Model', 'GPT X');
+  await choose('Effort', 'High');
+  assert.equal(await chip('Permissions').count(), 0, 'this one has none');
+
+  await pick(page, 'far');
+  await form(page).getByText("Codex on far doesn't have GPT X or high effort: its own default is used.").waitFor();
+  await chip('Model').click();
+  const models = (await form(page).locator('.ns-chips .picker').textContent()) ?? '';
+  assert.match(models, /GPT Far/);
+  assert.doesNotMatch(models, /GPT X/);
+  await shot(page, 'catalog-desktop');
+  if (SHOTS) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot(page, 'catalog-phone');
+    await page.setViewportSize({ width: 1280, height: 860 });
+  }
+  await form(page).locator('.ns-chips .picker').getByRole('button', { name: /^GPT Far/ }).click();
+  assert.equal(await form(page).getByText(/doesn't have/).count(), 0, 'said until you choose');
+  await choose('Permissions', 'Plan');
+  await form(page).getByRole('textbox', { name: 'Message' }).fill('count the gulls');
+  await form(page).getByRole('button', { name: /^Start/ }).click();
+  const uid = await opened(page);
+  const w = await until(async () => { const x = await windowOf(hub, uid); return x?.host && x; }, 15_000, 'listed on far');
+  assert.deepEqual([w.host.id, w.launchModel, w.launchMode], [farId, 'gpt-far', 'plan']);
+  // Running there, it's still that machine's models.
+  await page.getByPlaceholder(/^Message Codex.*GPT Far/).waitFor();
+  await page.context().close();
+
+  // An ah there from before it said them: this one's, for the agents it has.
+  const old = await device(project);
+  await withState(old, (s) => { for (const h of s.executionHosts) delete h.presets; });
+  await openNew(old);
+  await pick(old, 'far');
+  await form(old).getByRole('radio', { name: 'Codex' }).click();
+  await form(old).locator('.ns-chips button.tool-chip', { hasText: 'Model' }).click();
+  await form(old).locator('.ns-chips .picker').getByRole('button', { name: /^GPT X/ }).waitFor();
+  await old.context().close();
 });
 
 test('New session: below 6, files attached here are let go for another machine; an agent it lacks isn’t offered', { skip, timeout: 60_000 }, async () => {
@@ -770,6 +824,10 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await editor.getByLabel('Folder').fill(project);
   await editor.getByRole('combobox', { name: 'Machine' }).selectOption('far');
   await page.waitForFunction((at) => (document.querySelector('.job-editor input[placeholder="~/code/project"]') as HTMLInputElement).value.endsWith(at), farProject.split('/').pop()!);
+  // Its agents' models there, and not this ah's.
+  await editor.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
+  assert.deepEqual(await editor.getByRole('combobox', { name: 'Model' }).locator('option').allTextContents(), ['Default', 'GPT Far']);
+  await editor.getByRole('combobox', { name: 'Agent' }).selectOption('claude');
   await editor.getByLabel('What to ask', { exact: true }).fill('Count the boats');
   await shot(page, 'job-desktop');
   await editor.getByRole('button', { name: 'Start' }).click();

@@ -4,7 +4,7 @@
 // (retries, a time limit, a cap on runs, notifications, recovery, a dangerous mode allowed).
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExecutionHost, HostApi, Job, State } from './api.ts';
-import { effortsFor } from './ModelPicker.tsx';
+import { catalogOf, effortsFor, fitting } from './presets.ts';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
@@ -35,7 +35,7 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   useEffect(() => dialog.current?.showModal(), []);
   const sessions = state.windows.filter((w) => w.agent && (!w.host || w.host === state.hostname));
   const others = jobs.filter((j) => j.id !== job?.id);
-  const agentsOn = (m: ExecutionHost | undefined) => state.presets.filter((p) => (m ? m.agents?.includes(p.id) : p.available) && !p.hidden && p.command && p.id !== 'shell');
+  const agentsOn = (m: ExecutionHost | undefined) => catalogOf(state, m).filter((p) => p.available && !p.hidden && p.command && p.id !== 'shell');
   const [d, setDraft] = useState<JobDraft>(() => (job && draftFromJob(job)) || emptyDraft(agentsOn(undefined)[0]?.id ?? '', state.windows.find((w) => w.agent && !w.runsOn)?.cwd ?? '~'));
   const set = (patch: Partial<JobDraft>) => setDraft((x) => ({ ...x, ...patch }));
   // Where it starts: this ah, or a machine joined to it, with what that one can run.
@@ -57,7 +57,10 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     const hub = machines.find((m) => m.kind === 'local')?.id ?? '';
     const from = { machine: d.machine || hub, cwd: d.cwd };
     const there = agentsOn(id ? to : undefined);
-    set({ machine: id, ...(there.some((p) => p.id === d.preset) ? {} : { preset: there[0]?.id ?? '', model: null, effort: null, mode: null }) });
+    // What that machine's agent doesn't have goes back to its default.
+    const same = there.find((p) => p.id === d.preset);
+    const c = same && fitting(same, { mode: d.mode ?? undefined, model: d.model ?? undefined, effort: d.effort ?? undefined }, state.presets.find((p) => p.id === d.preset)).choice;
+    set({ machine: id, preset: same?.id ?? there[0]?.id ?? '', model: c?.model ?? null, effort: c?.effort ?? null, mode: c?.mode ?? null });
     const folders = await lastPlace(client, d.cwd).then((p) => p.folders, () => ({}));
     const cwd = await folderOn(id || hub, from, folders, id ? onMachine(client, id) : client, to?.roots ?? []);
     // Unless you've typed another, or picked another machine, meanwhile.

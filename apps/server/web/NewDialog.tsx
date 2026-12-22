@@ -12,7 +12,8 @@ import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine,
 import { showError } from './ask.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
-import { EffortPicker, ModelPicker, Popover, effectiveModel, effortsFor, type Pick } from './ModelPicker.tsx';
+import { EffortPicker, ModelPicker, Popover, type Pick } from './ModelPicker.tsx';
+import { catalogOf, effectiveModel, effortsFor, fitting } from './presets.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
@@ -210,7 +211,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const there = useMemo(() => (machine ? onMachine(client, machine) : client), [client, machine]);
   const where = `${host}/${machine}`;
   // What's installed there, less what Settings → Agents keeps out of the way.
-  const presets = state.presets.filter((p) => (machine ? on?.agents?.includes(p.id) : p.available) && !p.hidden);
+  const presets = machine && !on ? [] : catalogOf(state, on).filter((p) => p.available && !p.hidden);
   // Shell or agent first; then which agent: the most used have buttons, the rest a menu.
   const shellPreset = presets.find((p) => !p.command);
   const agents = presets.filter((p) => p.command);
@@ -342,6 +343,13 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [ownershipConflict, setOwnershipConflict] = useState(false);
   const [mode, setMode] = useState('default');
   const [pick, setPick] = useState<Pick>({});
+  // You picked one of those here, on this agent; and what of it the machine you then picked doesn't have.
+  const chose = useRef(false);
+  const [lacks, setLacks] = useState<{ on: string; agent: string; what: string[] } | null>(null);
+  const choosing = () => {
+    chose.current = true;
+    setLacks(null);
+  };
   // Supervision choice when launched inside a Space with a Chief of Staff (or explicit role):
   // '' = independent, 'chief' = Chief of Staff for this Space, or '<chiefUid>' = worker supervised by that chief.
   const [supChoice, setSupChoice] = useState<string>(() => {
@@ -466,15 +474,21 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // Per-agent memory of the last launch choices. A dangerous mode is never restored.
   useEffect(() => {
     if (!preset) return;
-    const mem = remembered(preset.id);
-    const m = preset.modes?.find((x) => x.id === mem.mode);
-    setMode(m && !m.dangerous ? m.id : 'default');
-    const model = effectiveModel(preset, mem.model);
-    const rememberedModel = preset.models?.some((m) => m.id === mem.model) || (preset.modelArgs && /^[A-Za-z0-9][\w.:/@-]{0,79}$/.test(mem.model ?? ''));
-    setPick({ model: rememberedModel ? mem.model : undefined, effort: mem.effort && effortsFor(preset, model).includes(mem.effort) ? mem.effort : undefined });
+    chose.current = false;
     setExtraArgs('');
     setResume(false);
   }, [host, preset?.id]);
+  // Each machine's agent has its own models and modes: what you chose goes along where it's there too,
+  // and what isn't is said. The same when they change under the form (its CLI was updated).
+  const offered = preset ? JSON.stringify([preset.modes, preset.models, preset.effort]) : '';
+  useEffect(() => {
+    if (!preset) return;
+    const yours = chose.current;
+    const { choice, lacks } = fitting(preset, yours ? { mode, ...pick } : remembered(preset.id), on ? state.presets.find((p) => p.id === preset.id) : undefined);
+    setMode(choice.mode && (yours || !preset.modes?.find((m) => m.id === choice.mode)?.dangerous) ? choice.mode : 'default');
+    setPick({ model: choice.model, effort: choice.effort });
+    setLacks(yours && lacks.length ? { on: machine, agent: preset.name, what: lacks } : null);
+  }, [host, machine, preset?.id, offered]);
 
   const modes = preset?.modes ?? [];
   const models = preset?.models ?? [];
@@ -977,6 +991,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ) : (
           shown && DIR_PROBLEM[shown] && <p className="hint dir-note">{DIR_PROBLEM[shown]}</p>
         )}
+        {lacks && lacks.on === machine && (
+          <p className="hint" role="status">
+            {lacks.agent} on {on?.name ?? hub?.name ?? host} doesn't have {lacks.what.join(' or ')}: its own default is used.
+          </p>
+        )}
         {preset && (
           <div className="ns-chips" role="group" aria-label="Settings">
             {!isShell && (models.length > 0 || preset.modelArgs) && (
@@ -986,6 +1005,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                     preset={preset}
                     value={pick}
                     onPick={(p) => {
+                      choosing();
                       setPick(p);
                       close();
                     }}
@@ -1009,6 +1029,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                     levels={levels}
                     value={pick.effort}
                     onPick={(effort) => {
+                      choosing();
                       setPick({ ...pick, effort });
                       close();
                     }}
@@ -1033,6 +1054,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
                           className="picker-name"
                           title={m.description}
                           onClick={() => {
+                            choosing();
                             setMode(m.id);
                             close();
                           }}
@@ -1168,7 +1190,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               <label className="check">
                 <input type="checkbox" switch="" checked={resume} onChange={(e) => setResume(e.target.checked)} />
                 <span>
-                  Continue the last conversation in this folder <span className="hint">— {preset.resume}</span>
+                  Continue the last conversation in this folder{on ? null : <span className="hint"> — {preset.resume}</span>}
                 </span>
               </label>
             )}

@@ -55,7 +55,12 @@ export type ExecutionHost = {
   /** The agents it can run, by preset id, and the folders its sessions start in. A joined host's only. */
   agents?: string[];
   roots?: string[];
+  /** Those agents as they are there: its models, efforts, modes and CLI versions (`hostPresets` 1). None from one too old to say. */
+  presets?: HostPreset[];
 };
+
+/** An agent as a joined host has it, without how it's run there. */
+export type HostPreset = Pick<Preset, 'id' | 'name' | 'command' | 'available' | 'hidden' | 'modes' | 'effort' | 'defaultModel' | 'defaultEffort' | 'modelArgs' | 'resume' | 'feed'> & { version: string | null; models?: Array<Omit<ModelChoice, 'args'>> };
 
 /** A machine as Settings → Hosts has it (GET /api/hosts), with what it said of itself as it last connected. */
 export type HouseHost = Omit<ExecutionHost, 'agents'> & {
