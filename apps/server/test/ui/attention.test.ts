@@ -313,7 +313,7 @@ async function notifications(o: { permission?: NotificationPermission; chosen?: 
   );
   const page = await ctx.newPage();
   await page.goto(`${url}#settings/notifications`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('Needs you', { exact: true }).waitFor();
+  await toggle(page, 'Needs you').waitFor();
   const host = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json();
   return { ctx, page, endpoint, host };
 }

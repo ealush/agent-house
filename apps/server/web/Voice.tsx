@@ -174,10 +174,10 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
         </p>
       )}
       <section className="sec-card">
-        <h2>Speech to Text</h2>
+        <h2>Speech to text</h2>
         <div className="voice-fields">
-          <Choice label="Hears You" value={s.speech?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void hearWith(id)}>
-            <option value={NONE}>This Browser</option>
+          <Choice label="Hears you" value={s.speech?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void hearWith(id)}>
+            <option value={NONE}>This browser</option>
             {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </Choice>
           {s.speech && (
@@ -188,22 +188,22 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
         </div>
         {!s.speech && !hasKey && (
           <a className="btn" href="#settings/subscriptions">
-            <Icon name="plus" size={14} /> Add a Groq Key…
+            <Icon name="plus" size={14} /> Add a Groq key…
           </a>
         )}
         <p className="hint">
           {s.speech
             ? `Recordings go through your host to ${s.speech.name}. Its key stays on the host.`
             : canDictate
-              ? 'This browser writes down what you say: free, and the words show as you speak. A Groq or OpenAI key on the host hears more languages and code words better.'
+              ? 'Free. A Groq or OpenAI key hears more languages, and code words better.'
               : 'This browser can’t write down what you say. A Groq or OpenAI key on the host can.'}
         </p>
       </section>
 
       <section className="sec-card">
-        <h2>Tidy Up</h2>
+        <h2>Tidy up</h2>
         <div className="voice-fields">
-          <Choice label="Tidied By" value={s.cleanup?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void save({ cleanup: id ? { subscriptionId: id, model: '' } : null }, true)}>
+          <Choice label="Tidied by" value={s.cleanup?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void save({ cleanup: id ? { subscriptionId: id, model: '' } : null }, true)}>
             <option value={NONE}>Nobody</option>
             {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </Choice>
@@ -219,7 +219,7 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
             </>
           )}
         </div>
-        <p className="hint">{s.cleanup && s.style !== 'verbatim' ? `${style.summary} It never adds or answers anything. If it can’t tidy them, your words go in as said.` : 'Your words go in as said.'}</p>
+        <p className="hint">{s.cleanup && s.style !== 'verbatim' ? `${style.summary} It never adds or answers anything.` : 'Your words go in as said.'}</p>
       </section>
 
       <section className="sec-card">
@@ -230,27 +230,22 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
             {languages(s.language).map((code) => <option key={code} value={code}>{languageName(code)}</option>)}
           </Choice>
         </div>
-        <p className="hint">What the speech model listens for. Automatic hears any language; this browser then listens for {here}.</p>
+        {s.language === 'auto' && !s.speech && <p className="hint">This browser listens for {here}.</p>}
       </section>
 
       <Words words={s.vocabulary} disabled={busy} onChange={(vocabulary) => void save({ vocabulary })} />
 
       <section className="sec-card">
-        <h2>On This Device</h2>
+        <h2>On this device</h2>
         <WordsAsYouSpeak />
-        <p className="hint">
-          A long dictation is heard in parts of about ten seconds while you speak. On, each goes into the box as soon as it’s heard, and everything is tidied once you’re done; off,
-          the words go in when you’re done.
-        </p>
         <Microphone />
-        <p className="hint">{s.speech ? `This browser writes it down when ${s.speech.name} can’t be reached.` : 'Dictation is written down by this browser’s own speech recognition.'}</p>
       </section>
 
       {level.reads && (
         <section className="sec-card">
-          <h2>Read Aloud</h2>
+          <h2>Read aloud</h2>
           <div className="voice-fields">
-            <Choice label="Read By" value={reading?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void readWith(id)}>
+            <Choice label="Read by" value={reading?.subscriptionId ?? NONE} disabled={busy} onChange={(id) => void readWith(id)}>
               <option value={NONE}>Off</option>
               {subs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </Choice>
@@ -278,13 +273,13 @@ export function VoicePanel({ features }: { features: Record<string, number> | un
           </div>
           {reading && (
             <button type="button" className="btn" onClick={() => void hear(reading)}>
-              <Icon name="speaker" size={14} /> Hear a Sample
+              <Icon name="speaker" size={14} /> Hear a sample
             </button>
           )}
           <p className="hint">
             {reading
-              ? `Open an agent’s message menu (its ⋯, or a long press), then Read Aloud. The words go through your host to ${reading.name}, a few sentences at a time, each asked for as the one before it plays; its key stays on the host.${reading.languages.length ? ` It reads ${reading.languages.map((l) => languageName(l)).join(', ')} only; the rest is left out.` : ''}${narrations.length ? ' Narration is how the voice reads: warm, friendly, calm or professional.' : ''}`
-              : 'Pick a Groq or OpenAI subscription to read agents’ messages aloud. Add one under Hears You.'}
+              ? `Open an agent’s message menu, then Read aloud. The words go through your host to ${reading.name}.${reading.languages.length ? ` It reads ${reading.languages.map((l) => languageName(l)).join(', ')} only.` : ''}`
+              : 'A Groq or OpenAI subscription can read agents’ messages to you.'}
           </p>
         </section>
       )}
@@ -334,7 +329,7 @@ function Words({ words, disabled, onChange }: { words: string[]; disabled: boole
   };
   return (
     <section className="sec-card">
-      <h2>Words to Spell Right</h2>
+      <h2>Words to spell right</h2>
       {words.length > 0 && (
         <ul className="voice-words">
           {words.map((w) => (
@@ -348,11 +343,11 @@ function Words({ words, disabled, onChange }: { words: string[]; disabled: boole
         </ul>
       )}
       <label className="field voice-word">
-        <span className="sr-only">Add a Word</span>
+        <span className="sr-only">Add a word</span>
         <input
           value={word}
-          placeholder="Add a Word"
-          aria-label="Add a Word"
+          placeholder="Add a word"
+          aria-label="Add a word"
           disabled={disabled}
           spellCheck={false}
           autoCapitalize="off"
@@ -418,7 +413,7 @@ function Microphone() {
 
 // dictation.ts reads it (WORDS_AS_YOU_SPEAK); not imported, so this page keeps clear of the entry's modules.
 const LIVE_KEY = 'ah.wordsAsYouSpeak';
-/** Words as You Speak: this device's, on unless turned off. */
+/** Words as you speak: this device's, on unless turned off. */
 function WordsAsYouSpeak() {
   const [on, setOn] = useState(() => {
     try {
@@ -440,7 +435,7 @@ function WordsAsYouSpeak() {
           } catch {}
         }}
       />
-      <span>Words as You Speak</span>
+      <span>Words as you speak</span>
     </label>
   );
 }

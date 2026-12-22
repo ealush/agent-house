@@ -225,11 +225,11 @@ test('desktop: the palette opens and closes from the keyboard', { skip, timeout:
   await ctx.close();
 });
 
-test('desktop: Settings shows this device, and says sign-in is off', { skip, timeout: 60_000 }, async () => {
+test('desktop: Settings → Security shows this device, and says sign-in is off', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const { page, errors } = await open(ctx, '#settings');
+  const { page, errors } = await open(ctx, '#settings/security');
   await page.locator('.sec-card h2', { hasText: 'This device' }).waitFor();
-  assert.match(await page.locator('.settings-intro').innerText(), /Sign-in is off/);
+  assert.match(await page.locator('.security > .warn').innerText(), /Sign-in is off/);
   assert.equal(await page.getByRole('button', { name: 'Lock now' }).count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1156,10 +1156,10 @@ test("phone: Settings is iOS Settings' list, a section is a page with Back, and 
   await sheet.locator('.ios-list').first().waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
-  // A desktop's #settings is still Security beside the section list.
+  // A desktop's #settings is the first section beside the section list.
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page: dp } = await open(desk, '#settings');
-  await dp.locator('.settings-nav .nav-item.on', { hasText: 'Security' }).waitFor();
+  await dp.locator('.settings-nav .nav-item.on', { hasText: 'Appearance' }).waitFor();
   assert.equal(await dp.locator('.ios-list').count(), 0);
   await desk.close();
 });

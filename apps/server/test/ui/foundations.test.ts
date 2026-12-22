@@ -793,7 +793,7 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   const faded = () => page.waitForFunction(() => !document.getAnimations().some((a) => ((a.effect as KeyframeEffect | null)?.pseudoElement ?? '').startsWith('::view-transition')), null, { timeout: 3000 });
   await faded();
   assert.equal(await group.getByRole('radio', { name: 'Everforest' }).getAttribute('aria-checked'), 'true');
-  await page.getByText('Wearing Everforest on this device').waitFor();
+  await group.getByRole('radio', { name: 'Everforest', checked: true }).waitFor();
   // A light one turns the page light.
   await group.getByRole('radio', { name: /Latte|Light/ }).first().click();
   await until(async () => (await painted()).theme === 'light', 3000, 'light');

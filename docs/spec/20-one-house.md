@@ -207,7 +207,8 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
 - **Settings → Hosts says what's out of step** (`hostPresets` 3): the summary (at the top on the web,
   under the machines in the app), and on
-  each machine what needs attention, or that it's in step with this one. **Check agents** (the app's
+  each machine what needs attention (nothing on one that's in step). A machine's actions are in its ···
+  (web: a right click too). **Check agents** (the app's
   Check Agents Again) asks that
   machine's CLIs their versions again (`hostPresets` 2, on both).
 - **Settings → Hosts** (`multiHostExecution` 2, on every hub: it's where the first machine is

@@ -218,7 +218,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
           <input
             autoFocus={focusSearch}
             value={query}
-            placeholder="Search commands and keybindings"
+            placeholder="Search commands and keys"
             enterKeyHint="search"
             autoCapitalize="off"
             autoCorrect="off"
@@ -240,13 +240,11 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
       </div>
       <div className="keymap-scroll">
         <table className="keymap-table">
-          <thead>
+          <thead className="sr-only">
             <tr>
               <th>Command</th>
-              <th>Keybinding</th>
-              <th>When</th>
-              <th>Source</th>
-              <th />
+              <th>Change</th>
+              <th>Keys</th>
             </tr>
           </thead>
           <tbody>
@@ -265,41 +263,15 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                 <Fragment key={cmd.id}>
                   {head && (
                     <tr className="keymap-group">
-                      <td colSpan={5}>{cmd.group}</td>
+                      <td colSpan={3}>{cmd.group}</td>
                     </tr>
                   )}
                   <tr className={[live && 'recording', off && 'unavailable'].filter(Boolean).join(' ') || undefined}>
                     <td>
-                      <div className="keymap-cmd">
-                        <Icon name={COMMAND_ICONS[cmd.id]} size={16} />
-                        <div>
-                          <div className="keymap-name">{cmd.label}</div>
-                          <div className="hint">{commandDetail(cmd.id)}</div>
-                        </div>
-                      </div>
+                      <div className="keymap-name">{cmd.label}</div>
+                      <div className="hint">{commandDetail(cmd.id)}</div>
+                      {off && <div className="keymap-when">Not available here</div>}
                     </td>
-                    <td>
-                      {live ? (
-                        <div className="keymap-record">
-                          {pending ? <Keycaps chord={pending} /> : <span className="hint">Press a shortcut (a second key right after makes a two-key chord), then Enter</span>}
-                          <span className="hint keymap-how">
-                            <Keycaps keys={[returnKey()]} /> saves
-                            <Keycaps keys={['Esc']} /> cancels
-                            <Keycaps keys={['Backspace']} /> clears
-                          </span>
-                          {error && <span className="keymap-error">{error}</span>}
-                        </div>
-                      ) : (
-                        <button type="button" className="keymap-bind" onClick={() => start(cmd.id)} title={`Change ${cmd.label}`}>
-                          {chords.length ? chords.map((c, i) => <Keycaps key={i} chord={c} />) : <span className="hint">Record</span>}
-                        </button>
-                      )}
-                    </td>
-                    <td className="keymap-when">
-                      {whenLabel(cmd.id)}
-                      {off && <span className="keymap-off"> · Not available here</span>}
-                    </td>
-                    <td className="keymap-source">{user ? 'This device' : 'Default'}</td>
                     <td className="keymap-actions">
                       {user && (
                         <button
@@ -318,7 +290,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                           type="button"
                           className="btn ghost small"
                           aria-label={`Clear ${cmd.label}`}
-                          title="Clear keybinding"
+                          title="Take its keys away"
                           onClick={() => {
                             setOverride(cmd.id, null);
                             setError(null);
@@ -328,13 +300,30 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
                         </button>
                       )}
                     </td>
+                    <td className="keymap-keys">
+                      {live ? (
+                        <div className="keymap-record">
+                          {pending ? <Keycaps chord={pending} /> : <span className="hint">Press a shortcut (a second key right after makes a two-key chord), then Enter</span>}
+                          <span className="hint keymap-how">
+                            <Keycaps keys={[returnKey()]} /> saves
+                            <Keycaps keys={['Esc']} /> cancels
+                            <Keycaps keys={['Backspace']} /> clears
+                          </span>
+                          {error && <span className="keymap-error">{error}</span>}
+                        </div>
+                      ) : (
+                        <button type="button" className="keymap-bind" onClick={() => start(cmd.id)} title={`Change ${cmd.label} (${whenLabel(cmd.id)})`}>
+                          {chords.length ? chords.map((c, i) => <Keycaps key={i} chord={c} />) : <span className="hint">Record</span>}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 </Fragment>
               );
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="hint">
+                <td colSpan={3} className="hint">
                   No shortcuts match.
                 </td>
               </tr>

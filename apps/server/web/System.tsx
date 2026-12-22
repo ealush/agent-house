@@ -5,6 +5,7 @@ import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { clearUploads, rebuildServer, restartServer } from './settingsMenu.ts';
 import { age, look } from './agents.ts';
+import { SettingRow } from './SettingRow.tsx';
 
 // Settings → System: host-level actions. A restart bounces the daemon while
 // tmux and the sessions keep running; this page reconnects on its own.
@@ -40,13 +41,9 @@ export function SystemPanel() {
 
   return (
     <div className="system-panels">
-      <HooksCard />
-      <DesktopCard />
+      <VersionCard />
       <div className="sec-card">
         <h2>Server</h2>
-        <p className="hint">
-          Restart the ah server on this host after updating it or changing its config. Rebuild and restart clears the old build, builds the UI again from this checkout, and then restarts. Reload page loads the app again on this device only. Sessions keep running, and this page reconnects by itself.
-        </p>
         {phase === 'restart' && <p className="panel-msg">Restarting… this page reconnects when the server is back.</p>}
         {phase === 'rebuild' && <p className="panel-msg">Clearing the old build and rebuilding… the server restarts when the build finishes, and this page reconnects.</p>}
         {buildLog !== null && (
@@ -64,21 +61,19 @@ export function SystemPanel() {
           <button className="btn" disabled={busy || phase !== null} onClick={() => void rebuild()}>
             Rebuild and restart
           </button>
-          <button className="btn" onClick={() => window.location.reload()}>
+          <button className="btn" title="Load the app again on this device" onClick={() => window.location.reload()}>
             Reload page
           </button>
         </div>
+        <SettingRow name="Uploads folder" sub={uploadsNote ?? 'Pasted and dropped files, in ~/.cache/ah/uploads'}>
+          <button className="btn" aria-label="Clear uploads folder" disabled={busy || phase !== null} onClick={() => void clear()}>
+            Clear…
+          </button>
+        </SettingRow>
       </div>
-      <VersionCard />
+      <HooksCard />
+      <DesktopCard />
       <DeveloperCard />
-      <div className="sec-card">
-        <h2>Uploads</h2>
-        <p className="hint">Pasted and dropped files are stored in ~/.cache/ah/uploads on this host.</p>
-        {uploadsNote && <p className="hint">{uploadsNote}</p>}
-        <button className="btn" disabled={busy || phase !== null} onClick={() => void clear()}>
-          Clear uploads folder
-        </button>
-      </div>
     </div>
   );
 }
@@ -246,13 +241,14 @@ function VersionCard() {
   return (
     <div className="sec-card">
       <h2>Version</h2>
-      <ul className="hook-status">
-        <li>
-          <span className="mono">{short(version.commit)}</span> on {version.branch ?? 'a detached commit'}, {when(version.committedAt)}: {version.subject}
-          {!version.clean && ' (with local changes)'}
-        </li>
-        {version.appReleases.length > 0 && <li>Built with or after the app {version.appReleases.length === 1 ? 'release' : 'releases'} {version.appReleases.join(', ')}</li>}
-      </ul>
+      <div className="version-now">
+        <span>
+          <span className="mono">{short(version.commit)}</span>, {when(version.committedAt)}, on {version.branch ?? 'a detached commit'}
+          {!version.clean && ', with local changes'}
+        </span>
+        <span className="hint">{version.subject}</span>
+        {version.appReleases.length > 0 && <span className="hint">Has the app {version.appReleases.length === 1 ? 'release' : 'releases'} {version.appReleases.join(', ')}</span>}
+      </div>
       {others.length > 0 && (
         <>
           <h3 className="house-machines-title">Other machines</h3>
@@ -324,18 +320,14 @@ function HooksCard() {
   return (
     <div className="sec-card">
       <h2>Agent hooks</h2>
-      <p className="hint">
-        With hooks, Claude Code and Codex tell ah exactly when they are working, waiting for you, or done, and Claude's questions arrive whole. Without them, ah reads the screen,
-        which is slower and can miss a prompt. Installing adds entries that run ah's hook script; your own hooks are kept, and each file is backed up first.
-      </p>
+      {status && !on && <p className="hint">With these, Claude Code and Codex tell ah at once when they’re working, waiting for you or done. Your own hooks are kept.</p>}
       {status && (
         <ul className="hook-status">
-          <li>
-            <span className={`dot ${on ? 'online' : 'offline'}`} /> Claude Code: {status.claude.wired}/{status.claude.of} events <span className="mono hint">{status.claude.file}</span>
+          <li title={status.claude.file}>
+            <span className={`dot ${on ? 'online' : 'offline'}`} /> Claude Code: {on ? 'on' : status.claude.wired ? `${status.claude.wired} of ${status.claude.of} events` : 'not installed'}
           </li>
-          <li>
-            <span className={`dot ${status.codex.wired ? 'online' : 'offline'}`} /> Codex: {status.codex.wired ? 'wired' : status.codex.otherNotify ? 'another notify program is set' : 'not wired'}{' '}
-            <span className="mono hint">{status.codex.file}</span>
+          <li title={status.codex.file}>
+            <span className={`dot ${status.codex.wired ? 'online' : 'offline'}`} /> Codex: {status.codex.wired ? 'on' : status.codex.otherNotify ? 'another notify program is set' : 'not installed'}
           </li>
         </ul>
       )}
@@ -346,8 +338,7 @@ function HooksCard() {
       ))}
       <ScreenRules audit={status?.audit} onReset={() => void api.resetScreenAudit().then(() => api.hooks().then(setStatus), (e) => showError(e, "Couldn't reset the check"))} />
       <div className="system-actions">
-        {/* The accent marks what's left to do: installed, reinstalling is upkeep, not the next step. */}
-        <button className={on ? 'btn' : 'btn primary'} disabled={busy} onClick={() => void change('install')}>
+        <button className="btn" disabled={busy} onClick={() => void change('install')}>
           {on ? 'Reinstall hooks' : 'Install hooks'}
         </button>
         {(status?.claude.wired || status?.codex.wired) && (
@@ -369,9 +360,9 @@ function ScreenRules({ audit, onReset }: { audit: HooksStatus['audit']; onReset:
   const rows = Object.entries(audit ?? {}).filter(([, a]) => a.checked > 0);
   if (!rows.length) return null;
   return (
-    <div className="screen-rules">
-      <h3>Screen rules</h3>
-      <p className="hint">Every prompt a hook reports also tests the screen reading that sessions without hooks rely on.</p>
+    <details className="screen-rules" open={rows.some(([, a]) => a.missed)}>
+      <summary>Sessions without hooks</summary>
+      <p className="hint">Each prompt a hook reports also checks that ah would have read it off the screen.</p>
       <ul className="hook-status">
         {rows.map(([id, a]) => (
           <li key={id}>
@@ -395,7 +386,7 @@ function ScreenRules({ audit, onReset }: { audit: HooksStatus['audit']; onReset:
           Start counting again
         </button>
       )}
-    </div>
+    </details>
   );
 }
 
@@ -425,13 +416,10 @@ function DesktopCard() {
   return (
     <div className="sec-card">
       <h2>Desktop app</h2>
-      <p className="hint">
-        Open ah from the app launcher{status.omarchy ? ' (Super+Space)' : ''} in a window of its own, without browser tabs or toolbars{status.omarchy ? ', like every other Omarchy web app' : ''}. It opens{' '}
-        <span className="mono">{status.url}</span>.
-      </p>
+      <p className="hint">ah in a window of its own, from the app launcher{status.omarchy ? ' (Super+Space)' : ''}.</p>
       <ul className="hook-status">
-        <li>
-          <span className={`dot ${status.installed ? 'online' : 'offline'}`} /> {status.installed ? 'In the app launcher' : 'Not in the app launcher'} <span className="mono hint">{status.file}</span>
+        <li title={status.file}>
+          <span className={`dot ${status.installed ? 'online' : 'offline'}`} /> {status.installed ? 'In the app launcher' : 'Not in the app launcher'}
         </li>
       </ul>
       {notes.map((n) => (
@@ -440,7 +428,7 @@ function DesktopCard() {
         </p>
       ))}
       <div className="system-actions">
-        <button className={status.installed ? 'btn' : 'btn primary'} disabled={busy} onClick={() => void change('install')}>
+        <button className="btn" disabled={busy} onClick={() => void change('install')}>
           {status.installed ? 'Update launcher' : 'Add to app launcher'}
         </button>
         {status.installed && (
@@ -449,13 +437,16 @@ function DesktopCard() {
           </button>
         )}
       </div>
-      <p className="hint">For a key of its own, add this to ~/.config/hypr/bindings.conf:</p>
-      <div className="bind-line">
-        <code className="mono" tabIndex={0} aria-label="The binding to add">{status.bind}</code>
-        <button className="btn small ghost" onClick={() => void copyText(status.bind)}>
-          Copy
-        </button>
-      </div>
+      <details className="give-key">
+        <summary>Give it a key</summary>
+        <p className="hint">Add this to ~/.config/hypr/bindings.conf:</p>
+        <div className="bind-line">
+          <code className="mono" tabIndex={0} aria-label="The binding to add">{status.bind}</code>
+          <button className="btn small ghost" onClick={() => void copyText(status.bind)}>
+            Copy
+          </button>
+        </div>
+      </details>
     </div>
   );
 }
@@ -551,17 +542,15 @@ function DeveloperCard() {
   return (
     <div className="sec-card">
       <h2>Developer</h2>
-      <p className="hint">Logs for finding out what went wrong: what was sent, the requests made and the ones that failed, restarts and errors. Each is off until you turn it on.</p>
-      <h3 className="log-part">This host</h3>
+      <p className="hint">Logs for finding out what went wrong. Never passwords, tokens or cookies.</p>
       <label className="search-toggle">
         <input type="checkbox" switch="" checked={!!status?.server} disabled={busy || !status} onChange={(e) => void setHost(e.target.checked)} />
-        <span>Keep a log on this host</span>
+        <span>
+          Keep a log on this host
+          <small>Messages sent, requests, restarts and errors, for {status?.keepDays ?? 3} days.</small>
+        </span>
       </label>
-      <p className="hint">
-        A folder a day; folders older than the last {status?.keepDays ?? 3} days are deleted. It holds the messages sent (their words, and their attachments' sizes but never the
-        files), every request, the queue, restarts and errors. Never passwords, tokens or cookies.
-      </p>
-      {status && (
+      {status && (status.server || !!status.days.length) && (
         <div className="bind-line">
           <code className="mono" tabIndex={0} aria-label="The folder">{status.dir}</code>
           <button className="btn small ghost" onClick={() => void copyText(status.dir)}>
@@ -578,12 +567,13 @@ function DeveloperCard() {
           ))}
         </ul>
       )}
-      <h3 className="log-part">This device</h3>
       <label className="search-toggle">
         <input type="checkbox" switch="" checked={mine} onChange={(e) => clientLog.set(e.target.checked)} />
-        <span>Keep a log on this device</span>
+        <span>
+          Keep a log on this device
+          <small>The same from this browser’s side, for 3 days.</small>
+        </span>
       </label>
-      <p className="hint">Kept in this browser for 3 days: messages sent and their attachments' sizes, each request and why one failed, the live connection dropping, errors.</p>
       {(mine || count > 0) && (
         <>
           <div className="seg" role="radiogroup" aria-label="Time to include">
@@ -624,7 +614,7 @@ function DeveloperCard() {
             </>
           )}
           <div className="system-actions">
-            <button className="btn primary" disabled={busy || badRange || !picked.length} onClick={() => void sendBundle()}>
+            <button className="btn" disabled={busy || badRange || !picked.length} onClick={() => void sendBundle()}>
               Send to host
             </button>
             <button className="btn" disabled={badRange || !picked.length} onClick={download}>

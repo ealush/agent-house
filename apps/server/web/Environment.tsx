@@ -86,14 +86,10 @@ export function EnvironmentPanel() {
   return (
     <div className="env-panels">
       <div className="sec-card" data-confirm>
-        <h2>Session environment</h2>
-        <p className="hint">
-          Every session ah starts on this host gets these variables: new sessions, resumes and restarts. Use them for keys and settings your agents' tools need, like an
-          image API key for a CLI the agent runs. Secret values stay on this host, alongside ah's other secrets, and once saved show only their first and last few characters.
-        </p>
+        <h2 className="sr-only">Environment</h2>
         {error && <p className="form-error" role="alert">{error}</p>}
         {!state && !error && <Loading />}
-        {empty && !form && <p className="hint">No variables yet.</p>}
+        {empty && !form && <p className="hint">Variables every session starts with, like a key for a CLI your agents run. Secrets stay on this host.</p>}
         {state && !empty && (
           <ul className="worktrees">
             {state.vars.map((v) => (
@@ -113,13 +109,13 @@ export function EnvironmentPanel() {
                   </span>
                 </div>
                 <button
-                  className="btn small"
+                  className="btn ghost small quiet-act"
                   disabled={busy}
                   onClick={() => setForm({ editing: true, name: v.name, value: v.value ?? '', hint: v.hint ?? '', secret: v.secret, secretTouched: true })}
                 >
                   Edit
                 </button>
-                <button className="btn ghost small danger" disabled={busy} onClick={() => remove(v)}>
+                <button className="btn ghost small danger quiet-act" disabled={busy} onClick={() => remove(v)}>
                   Delete
                 </button>
               </li>
@@ -130,7 +126,7 @@ export function EnvironmentPanel() {
                   <span className="mono">{x.name}</span>
                   <span className="sub">Key of the “{x.subscription}” subscription</span>
                 </div>
-                <button className="btn small" onClick={() => (location.hash = 'settings/subscriptions')}>
+                <button className="btn ghost small quiet-act" onClick={() => (location.hash = 'settings/subscriptions')}>
                   Edit
                 </button>
               </li>
@@ -199,8 +195,7 @@ export function EnvironmentPanel() {
         <div className="sec-card">
           <h2>Running sessions</h2>
           <p className="hint">
-            {state.stale.length === 1 ? 'This session started' : 'These sessions started'} before the last change and still {state.stale.length === 1 ? 'has' : 'have'}{' '}
-            the old values. Restarting resumes the same conversation in a fresh process. Shells pick up changes in new windows.
+            {state.stale.length === 1 ? 'Still has' : 'Still have'} the old values. A restart picks the same conversation up again with the new ones.
           </p>
           <ul className="worktrees">
             {state.stale.map((s) => (

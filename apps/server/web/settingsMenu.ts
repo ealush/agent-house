@@ -11,31 +11,36 @@ import type { PaletteNode } from './palette.ts';
 import { hasHostsPage } from './machines.ts';
 import { getMode, setThemeMode, type ThemeMode } from './theme.ts';
 
+// In the order people come for them: what this device keeps, then what the host does for every
+// device. The desktop's list, the phone's and the palette's are all this one.
 export const SECTIONS = [
-  { id: 'security', label: 'Security', icon: 'shield', detail: 'Devices, passkeys and sign-in' },
-  { id: 'hosts', label: 'Hosts', icon: 'home', detail: 'The machines sessions run on: add, rename, pause, remove' },
-  { id: 'appearance', label: 'Appearance', icon: 'view', detail: 'Theme and pictures on this device' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard', detail: 'Rebind keys on this device' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
-  { id: 'agents', label: 'Agents', icon: 'model', detail: 'Which agents New session offers, kept current with their CLIs' },
-  { id: 'subscriptions', label: 'Subscriptions', icon: 'chat', detail: 'Chat providers for side chats' },
-  { id: 'voice', label: 'Voice', icon: 'mic', detail: 'Who hears your dictation, tidies it, and reads messages aloud' },
-  { id: 'environment', label: 'Environment', icon: 'terminal', detail: 'Variables every session starts with' },
-  { id: 'spaces', label: 'Spaces', icon: 'files', detail: 'The Spaces folder, and removed Spaces to restore' },
-  { id: 'search', label: 'Search', icon: 'search', detail: 'Content search and its index' },
-  { id: 'system', label: 'System', icon: 'gear', detail: 'Agent hooks, desktop app, server, uploads, logs' },
-] as const satisfies ReadonlyArray<{ id: string; label: string; icon: IconName; detail: string }>;
+  { id: 'appearance', group: 'This device', label: 'Appearance', icon: 'view', detail: 'Theme, palettes, pictures and the sidebar' },
+  { id: 'notifications', group: 'This device', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
+  { id: 'shortcuts', group: 'This device', label: 'Shortcuts', icon: 'keyboard', detail: 'Every key, and changing one' },
+  { id: 'agents', group: 'This host', label: 'Agents', icon: 'model', detail: 'Which agents New session offers' },
+  { id: 'subscriptions', group: 'This host', label: 'Subscriptions', icon: 'chat', detail: 'Chat providers for side chats and Review' },
+  { id: 'voice', group: 'This host', label: 'Voice', icon: 'mic', detail: 'Dictation, and reading messages aloud' },
+  { id: 'environment', group: 'This host', label: 'Environment', icon: 'terminal', detail: 'Variables every session starts with' },
+  { id: 'spaces', group: 'This host', label: 'Spaces', icon: 'files', detail: 'The Spaces folder, and removed Spaces to restore' },
+  { id: 'hosts', group: 'This host', label: 'Hosts', icon: 'home', detail: 'The machines sessions run on: add, rename, pause, remove' },
+  { id: 'security', group: 'This host', label: 'Security', icon: 'shield', detail: 'Devices, passkeys and sign-in' },
+  { id: 'search', group: 'This host', label: 'Search', icon: 'search', detail: 'Content search and its index' },
+  { id: 'system', group: 'This host', label: 'System', icon: 'gear', detail: 'Updates, restart, agent hooks, logs' },
+] as const satisfies ReadonlyArray<{ id: string; group: string; label: string; icon: IconName; detail: string }>;
+
+export const GROUPS = ['This device', 'This host'] as const;
 
 export type Section = (typeof SECTIONS)[number]['id'];
 
 /** The sections an ah has. */
 export const sectionsOf = (features: Record<string, number> | undefined) => SECTIONS.filter((s) => s.id !== 'hosts' || hasHostsPage(features));
 
-export const sectionHash = (id: Section) => (id === 'security' ? 'settings' : `settings/${id}`);
+export const sectionHash = (id: Section) => `settings/${id}`;
 
-/** The section a hash names (#settings/agents), or null for bare #settings (Security on a desktop, the list on a phone). */
+/** The section a hash names (#settings/agents, or the older #security), or null for bare #settings (the first section on a desktop, the list on a phone). */
 export function sectionPart(hash = typeof location === 'undefined' ? '' : location.hash): Section | null {
   const h = hash.replace(/^#/, '');
+  if (h === 'security') return h;
   const part = h.startsWith('settings/') ? h.slice('settings/'.length) : '';
   return SECTIONS.some((s) => s.id === part) ? (part as Section) : null;
 }

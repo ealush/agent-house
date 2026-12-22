@@ -203,7 +203,7 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   const row = page.locator('.sec-card', { hasText: 'Removed' }).locator('li', { hasText: 'Release' });
   await row.waitFor();
   await row.getByRole('button', { name: 'Restore' }).click();
-  await page.locator('.sec-card', { hasText: 'Removed' }).getByText('Nothing removed.').waitFor();
+  await page.locator('.sec-card', { hasText: 'Removed' }).waitFor({ state: 'detached' });
   assert.ok(existsSync(join(dir, 'memory', 'decisions.md')), 'back with its memory');
   assert.deepEqual((await list()).spaces.find((x: any) => x.name === 'Release')?.projects?.length, 1, 'and its project');
   assert.deepEqual(errors, []);

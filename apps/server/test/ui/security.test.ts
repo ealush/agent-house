@@ -139,7 +139,9 @@ test('desktop: an API token is made with its name and its secret shown once; Rev
   await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
 
   const tokens = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'API tokens' }) });
-  await tokens.getByRole('button', { name: 'New token…' }).click();
+  // None yet: a line of its own among the other ways in, not a card saying there's none.
+  assert.equal(await tokens.count(), 0);
+  await page.getByRole('button', { name: 'New token…' }).click();
   const ask = page.getByRole('dialog').filter({ hasText: 'New API token' });
   await ask.getByRole('textbox').fill('backup script');
   await ask.getByRole('button', { name: 'Make token' }).click();

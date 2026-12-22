@@ -941,8 +941,6 @@ button.pill {
 .stop-btn { gap: 5px; align-items: center; }
 .stop-btn .icon { flex: none; }
 
-.sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
-
 /* A session's title is what the row is for: it wraps to a second line before it is cut off. */
 .side-session .name {
   display: -webkit-box;

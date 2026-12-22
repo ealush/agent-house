@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { age } from './agents.ts';
+import { AhMenu } from './AhMenu.tsx';
+import { contextMenu } from './contextMenu.ts';
+import { Icon } from './icons.tsx';
 import { api, type HouseHost, type State } from './api.ts';
 import { askConfirm, askText } from './ask.tsx';
 import { authApi } from './auth.ts';
@@ -43,8 +46,7 @@ export function HostsPanel({ state }: { state: State }) {
   return (
     <div className="system-panels">
       <section className="sec-card">
-        <h2>Hosts</h2>
-        <p className="hint">The machines sessions run on. All of them show up here, and New session asks which one to use.</p>
+        <h2 className="sr-only">Hosts</h2>
         {error && <p className="form-error" role="alert">{error}</p>}
         {!hosts && !error && <Loading />}
         {summary && (
@@ -59,11 +61,7 @@ export function HostsPanel({ state }: { state: State }) {
             ))}
           </ul>
         )}
-      </section>
-      <section className="sec-card">
-        <h2>Add a machine</h2>
-        <p className="hint">A Mac or Linux machine that joins this one runs sessions for it. They're listed, messaged and opened from here like the rest.</p>
-        <button className="btn primary" onClick={() => setAdding(true)}>
+        <button className="btn" onClick={() => setAdding(true)}>
           Add a machine…
         </button>
       </section>
@@ -75,6 +73,8 @@ export function HostsPanel({ state }: { state: State }) {
 function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; state: State; onChanged: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
   const local = h.kind === 'local';
   const agents = local ? state.presets.filter((p) => p.available && !p.hidden && p.id !== 'shell').map((p) => p.name) : h.agents.filter((a) => a.available && a.id !== 'shell').map((a) => a.name);
   const roots = (local ? here.roots : h.roots) ?? [];
@@ -123,11 +123,11 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
     });
 
   return (
-    <li className="sec-row" data-host={h.name}>
+    <li className="sec-row" data-host={h.name} {...(local ? {} : contextMenu(() => setMenu(true)))}>
       <span className="stack">
         <span className="name">
           <bdi>{h.name}</bdi>
-          {local && <span className="pill attention">this host</span>}
+          {local && <span className="dim">this host</span>}
           {!h.online && <span className="pill">Unavailable</span>}
           {h.draining && <span className="pill waiting">Paused</span>}
         </span>
@@ -145,34 +145,33 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
             ))}
           </ul>
         )}
-        {h.attention?.length === 0 && h.online && <span className="sub">All in step with this one.</span>}
         {said && (
           <span className={said.bad ? 'form-error' : 'sub'} role="status">
             {said.text}
           </span>
         )}
-        {!local && (
-          <span className="system-actions">
-            <button className="btn ghost small" disabled={busy} onClick={() => void rename()}>
-              Rename…
-            </button>
-            <button className="btn ghost small" disabled={busy} onClick={() => void pause()}>
-              {h.draining ? 'Take sessions again' : 'Pause new sessions'}
-            </button>
-            <button className="btn ghost small" disabled={busy} onClick={() => void test()}>
-              Test
-            </button>
-            {checks && (
-              <button className="btn ghost small" disabled={busy} onClick={() => void check()}>
-                Check agents
-              </button>
-            )}
-            <button className="btn ghost small danger" disabled={busy} onClick={() => void remove()}>
-              Remove…
-            </button>
-          </span>
-        )}
       </span>
+      {!local && (
+        <span className="menu-wrap">
+          <button ref={more} className="icon-btn" aria-label={`Actions for ${h.name}`} title="More" aria-haspopup="menu" aria-expanded={menu} disabled={busy} onClick={() => setMenu(!menu)}>
+            <Icon name="more" size={16} />
+          </button>
+          <AhMenu
+            label={h.name}
+            trigger={more}
+            open={menu}
+            onOpenChange={setMenu}
+            sheet={!!more.current?.closest('.settings-page')}
+            items={[
+              { id: 'rename', label: 'Rename…', onAction: () => void rename() },
+              { id: 'pause', label: h.draining ? 'Take sessions again' : 'Pause new sessions', onAction: () => void pause() },
+              { id: 'test', label: 'Test', onAction: () => void test() },
+              ...(checks ? [{ id: 'check', label: 'Check agents', onAction: () => void check() }] : []),
+              { id: 'remove', label: 'Remove…', danger: true, onAction: () => void remove() },
+            ]}
+          />
+        </span>
+      )}
     </li>
   );
 }

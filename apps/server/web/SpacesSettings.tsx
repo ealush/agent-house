@@ -35,11 +35,12 @@ export function SpacesPanel() {
   return (
     <div className="env-panels">
       <div className="sec-card">
-        <h2>Spaces</h2>
-        <p className="hint">
-          A Space is one you make, for the sessions about one thing: its agents share its preferences and memory. The folders they work in are projects, which you can attach to it. Spaces are folders in{' '}
-          <code>{list?.root ?? '~/spaces'}</code> (<code>spaces.root</code> in the host's config). Make one from the Inbox's title menu.
-        </p>
+        <h2 className="sr-only">Spaces</h2>
+        {list && (
+          <p className="hint" title="spaces.root in the host's config">
+            Kept in <code>{list.root}</code>
+          </p>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
         {!list && !error && <Loading />}
         {list && (plain.length ? (
@@ -57,14 +58,13 @@ export function SpacesPanel() {
             ))}
           </ul>
         ) : (
-          <p className="hint">No Spaces yet.</p>
+          <p className="hint">No Spaces yet. Make one from the Inbox’s title menu, for sessions about one thing: they share its preferences and memory.</p>
         ))}
       </div>
-      <div className="sec-card">
-        <h2>Removed</h2>
-        <p className="hint">Spaces taken off the Inbox. Their conversations are only hidden, and a plain Space's folder waits in the archive: Restore puts both back.</p>
-        {list && !list.removed.length && <p className="hint">Nothing removed.</p>}
-        {list && list.removed.length > 0 && (
+      {list && list.removed.length > 0 && (
+        <div className="sec-card">
+          <h2>Removed</h2>
+          <p className="hint">Restore brings back the folder and the conversations.</p>
           <ul className="worktrees">
             {list.removed.map((r) => (
               <li key={r.name}>
@@ -86,8 +86,8 @@ export function SpacesPanel() {
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
