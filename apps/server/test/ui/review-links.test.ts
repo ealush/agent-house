@@ -35,7 +35,7 @@ test("a review's link in an answer is a chip with its title, opening it here", {
   if (shots) await answer.screenshot({ path: join(shots, 'answer.png') });
   await chip.click();
   await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
-  await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+  await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 20_000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -73,7 +73,7 @@ test("Copy link copies a stack's link from Review's list, and a layer's from its
   await page.getByText('Copied the link').first().waitFor({ timeout: 5_000 });
 
   await page.goto(link(2));
-  await page.getByText('Add c').first().waitFor({ timeout: 20_000 });
+  await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 20_000 });
   await page.locator('button[title="Layer"]').first().click();
   await page.getByRole('menuitem', { name: 'Copy link to #2' }).click();
   await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === link(2), 5_000, "the layer's link");

@@ -187,7 +187,6 @@ export function ReviewDiff({
             key={f.path}
             f={f}
             fi={fi}
-            count={files.length}
             seen={!!viewed?.has(f.path)}
             isFolded={folded.has(f.path)}
             isUnfolded={unfolded.has(f.path)}
@@ -224,7 +223,7 @@ export function ReviewDiff({
           <div className="pick-bar-touch" role="toolbar" aria-label={`Lines ${p.start} to ${p.end} of ${p.path}`}>
             <div className="ptb-head">
               <span className="ptb-what">
-                <span className="ptb-title">{p.removed ? 'Removed lines' : 'Lines'} {p.start === p.end ? p.start : `${p.start}–${p.end}`}</span>
+                <span className="ptb-title">{p.start === p.end ? (p.removed ? 'Removed line' : 'Line') : p.removed ? 'Removed lines' : 'Lines'} {p.start === p.end ? p.start : `${p.start}–${p.end}`}</span>
                 <span className="hint">{p.path.split('/').pop()} · tap another line to stretch</span>
               </span>
               <button type="button" className="icon-btn round" aria-label="Clear the selection" onClick={() => setOpen(null)}>
@@ -271,7 +270,6 @@ type Ctl = {
 const FileBlock = memo(function FileBlock({
   f,
   fi,
-  count,
   seen,
   isFolded,
   isUnfolded,
@@ -298,7 +296,6 @@ const FileBlock = memo(function FileBlock({
 }: {
   f: FileDiff;
   fi: number;
-  count: number;
   seen: boolean;
   isFolded: boolean;
   isUnfolded: boolean;
@@ -347,11 +344,18 @@ const FileBlock = memo(function FileBlock({
           <span className={`fold-mark ${shut ? 'shut' : ''}`} aria-hidden>
             <Icon name="chevron-down" size={14} />
           </span>
-          <span className="grow">{f.path}</span>
+          <span className="grow file-path" title={f.path}>
+            {touch ? (
+              <>
+                <b>{f.path.split('/').pop()}</b> {f.path.includes('/') && <span className="file-dir">{f.path.slice(0, f.path.lastIndexOf('/'))}</span>}
+              </>
+            ) : (
+              f.path
+            )}
+          </span>
           {generated && <span className="file-tag">generated</span>}
           <span className="add-n">+{f.add}</span>
           <span className="del-n">−{f.del}</span>
-          {count > 1 && <span className="file-n">{`${fi + 1} of ${count}`}</span>}
         </button>
         {onViewed && (
           <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
@@ -370,7 +374,7 @@ const FileBlock = memo(function FileBlock({
                 if (on && section && section.getBoundingClientRect().top < 0) requestAnimationFrame(() => section.scrollIntoView({ block: 'start' }));
               }}
             />
-            <span>Viewed</span>
+            {!touch && <span>Viewed</span>}
           </label>
         )}
         {onAskFile && (
@@ -385,6 +389,7 @@ const FileBlock = memo(function FileBlock({
         </button>
       ) : (
         <>
+          <div className="diff-lines">
           {shown.map((l, i) => {
             const here = l.kind !== 'hunk' && l.kind !== 'del' && l.n !== null ? marks.get(`${f.path}:${l.n}`) : undefined;
             // A finding goes on a line of the new side; a question can be about any line, removed ones too.
@@ -509,6 +514,7 @@ const FileBlock = memo(function FileBlock({
               </div>
             );
           })}
+          </div>
           {shown.length < f.lines.length && (
             <button type="button" className="diff-fold more" onClick={() => setWhole((s) => new Set([...s, f.path]))}>
               Show all {f.lines.length} lines ({f.lines.length - shown.length} more)

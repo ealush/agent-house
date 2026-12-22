@@ -1,10 +1,10 @@
-// The stack drawn as a spine: trunk at the top, the layers under it in merge
-// order, each with one dot in the shared status vocabulary: a column of labels
-// beside the overview and a layer, a bar on the list.
+// The stack drawn as a line, each layer with one dot in the shared status vocabulary: a rail beside
+// the overview and a layer, with the trunk at the bottom; a phone's list of them over a layer's title; a bar on the list.
 import { useEffect, useRef } from 'react';
 import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { look } from '../agents.ts';
+import { Popover } from '../ModelPicker.tsx';
 
 /** What a layer is waiting on, in a few words. */
 export function layerLine(l: Layer): string {
@@ -42,36 +42,78 @@ function useIntoView<T extends HTMLElement>(on: boolean) {
   return ref;
 }
 
-function Chip({ l, on, onPick }: { l: Layer; on: boolean; onPick: () => void }) {
+/** A layer's second line in the rail: its number, and only what's out of the ordinary (a hollow mark says it's unread). */
+function railFacts(l: Layer, under: Layer | null): { text: string; tone?: string }[] {
+  const name = (x: Layer) => x.role || `#${x.pr}`;
+  return [
+    ...(l.role ? [{ text: `#${l.pr}` }] : []),
+    ...(under ? [{ text: `on ${name(under)}` }] : []),
+    ...(l.state === 'open' && l.checks.fail > 0 ? [{ text: `${l.checks.fail} check${l.checks.fail === 1 ? '' : 's'} failing`, tone: 'bad' }] : []),
+    ...(l.status === 'unreviewed' ? (l.draft ? [{ text: 'Draft' }] : []) : [{ text: layerLine(l), tone: toneOf(l.status) }]),
+  ];
+}
+
+function RailRow({ l, under, on, onPick }: { l: Layer; under: Layer | null; on: boolean; onPick: () => void }) {
   const ref = useIntoView<HTMLButtonElement>(on);
-  const tone = toneOf(l.status);
+  const label = l.role || `#${l.pr}`;
+  const facts = railFacts(l, under);
   return (
     <li>
-      <button ref={ref} className={`spine-chip ${tone} ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={`${l.role ? `${l.role} #${l.pr}` : `#${l.pr}`}: ${l.title} · ${layerLine(l)}`} title={`${l.role ? `${l.role} ` : ''}#${l.pr} · ${l.title} · ${layerLine(l)}`} onClick={onPick}>
-        <span className="chip-top">
-          <Dot tone={tone} size="sm" />
-          <span className="chip-name">{l.role || `#${l.pr}`}</span>
+      <button ref={ref} className={`rail-row ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={`${l.role ? `${l.role} #${l.pr}` : label}: ${l.title} · ${layerLine(l)}${l.checks.fail && l.state === 'open' ? ` · ${l.checks.fail} failing` : ''}`} title={`${label} · ${l.title} · ${layerLine(l)}`} onClick={onPick}>
+        <span className="rail-node">
+          <Dot tone={toneOf(l.status)} size="sm" />
         </span>
-        {l.role && <span className="chip-pr">#{l.pr}</span>}
+        <span className="rail-short mono">{label}</span>
+        <span className="rail-text">
+          <span className="rail-title">{l.title}</span>
+          <span className="rail-facts">
+            {!l.role && <span className="mono">#{l.pr}</span>}
+            {l.role && <span className="mono">{l.role}</span>}
+            {facts.map((f) => (
+              <span key={f.text} className={f.tone}>
+                {f.text}
+              </span>
+            ))}
+          </span>
+        </span>
       </button>
     </li>
   );
 }
 
-/** Beside the overview and every layer: the stack as a column of labels, in the same place as you move. */
-export function SpineColumn({ stack, pr, onPick }: { stack: Stack; pr: number | null; onPick: (pr: number | null) => void }) {
+/**
+ * Beside the overview and every layer, in the same place as you move: the stack from its top layer
+ * down to the branch it lands in. You review upwards. Where there's no room for titles it's the
+ * marks and labels alone.
+ */
+export function StackRail({ stack, pr, onPick }: { stack: Stack; pr: number | null; onPick: (pr: number | null) => void }) {
   return (
-    <nav className="spine-col" aria-label="Layers" data-rove="button">
-      <button className={`spine-chip top ${pr === null ? 'on' : ''}`} aria-current={pr === null ? 'page' : undefined} aria-label="Stack overview" title="Stack overview" onClick={() => onPick(null)}>
-        <Icon name="queue" size={15} />
+    <nav className="stack-rail" aria-label="Layers" data-rove="button">
+      <button className={`rail-row top ${pr === null ? 'on' : ''}`} aria-current={pr === null ? 'page' : undefined} aria-label="Stack overview" title="Stack overview" onClick={() => onPick(null)}>
+        <span className="rail-node">
+          <Icon name="queue" size={14} />
+        </span>
+        <span className="rail-text">Overview</span>
       </button>
-      <ol>
-        {stack.layers.map((l) => (
-          <Chip key={l.pr} l={l} on={l.pr === pr} onPick={() => onPick(l.pr)} />
+      <ol reversed>
+        {stack.layers.map((l, i) => ({ l, under: forkUnder(stack, i) })).reverse().map(({ l, under }) => (
+          <RailRow key={l.pr} l={l} under={under} on={l.pr === pr} onPick={() => onPick(l.pr)} />
         ))}
       </ol>
+      <p className="rail-trunk">
+        <span className="rail-node" aria-hidden>
+          <Icon name="branch" size={13} />
+        </span>
+        <span className="mono ellipsis">{stack.trunk}</span>
+      </p>
     </nav>
   );
+}
+
+/** The layer this one sits on, when it isn't the one before it: the stack branches here. */
+export function forkUnder(stack: Stack, i: number): Layer | null {
+  const under = stack.layers.find((x) => x.headRef === stack.layers[i].baseRef);
+  return i > 0 && under && under.pr !== stack.layers[i - 1].pr ? under : null;
 }
 
 /** On the list: one segment per layer, so a stack's progress reads at a glance. */
@@ -85,44 +127,51 @@ export function SpineBar({ spine }: { spine: { pr: number; role: string; status:
   );
 }
 
-/**
- * Where you are, in sight under a phone's layer header whatever you're reading: the stack as a
- * row of segments in merge order (this one taller, each coloured by where it stands), each a
- * tap from opening, and a line saying what it sits on and what's built on it. The app's
- * ReviewOrientationStrip.
- */
-export function LayerStrip({ stack, layer, onNavigate }: { stack: Stack; layer: Layer; onNavigate: (pr: number) => void }) {
+/** A phone's place in the stack, over the layer's title: which one, of how many, on what. It opens them all, trunk at the bottom. */
+export function LayerPicker({ stack, layer, onNavigate }: { stack: Stack; layer: Layer; onNavigate: (pr: number | null) => void }) {
   const order = stack.layers.filter((l) => l.state !== 'closed');
-  if (order.length < 2) return null;
   const name = (l: Layer) => l.role || `#${l.pr}`;
   const at = order.findIndex((l) => l.pr === layer.pr);
   const under = stack.layers.find((l) => l.headRef === layer.baseRef);
-  const above = stack.layers.filter((l) => l.baseRef === layer.headRef && l.pr !== layer.pr);
-  const line = [at >= 0 ? `${name(layer)} · ${at + 1} of ${order.length}` : null, `on ${under ? name(under) : layer.baseRef}`, above.length ? `${above.map(name).join(', ')} ${above.length === 1 ? 'builds' : 'build'} on it` : null].filter(Boolean).join(' · ');
+  if (order.length < 2) return <p className="crumb">{name(layer)}</p>;
   return (
-    <nav className="layer-strip" aria-label="Layers in this stack">
-      <span className="ls-segs">
-        {order.map((l) => {
-          const here = l.pr === layer.pr;
-          return (
-            <a
-              key={l.pr}
-              href={`#${reviewHash(stack.id, l.pr)}`}
-              className={`ls-seg ${toneOf(l.status)} ${here ? 'here' : ''}`}
-              aria-current={here ? 'page' : undefined}
-              aria-label={here ? `${name(l)}, this layer` : `${name(l)}: ${l.title}`}
-              title={`${name(l)} · ${l.title}`}
-              onClick={(e) => {
-                e.preventDefault();
-                if (!here) onNavigate(l.pr);
-              }}
-            >
-              <span aria-hidden />
-            </a>
-          );
-        })}
-      </span>
-      <span className="ls-line hint">{line}</span>
-    </nav>
+    <div className="crumb">
+      <Popover
+        label={
+          <>
+            <span className="ellipsis">
+              {name(layer)}
+              {at >= 0 && ` · ${at + 1} of ${order.length}`} · on {under ? name(under) : layer.baseRef}
+            </span>
+            <Icon name="chevron-down" size={12} />
+          </>
+        }
+        className="layer-picker"
+        up={false}
+        title="Layers in this stack"
+        menu="Layers in this stack"
+      >
+        {(close) => (
+          <div className="review-menu layer-menu">
+            {order.toReversed().map((l) => (
+              <button key={l.pr} role="menuitemradio" aria-checked={l.pr === layer.pr} onClick={() => (close(), l.pr !== layer.pr && onNavigate(l.pr))}>
+                <Dot tone={toneOf(l.status)} size="sm" />
+                <span className="grow">
+                  <span className="t">{l.title}</span>
+                  <span className="hint">
+                    {name(l)}
+                    {railFacts(l, null)
+                      .filter((f) => f.text !== `#${l.pr}`)
+                      .map((f) => ` · ${f.text}`)}
+                  </span>
+                </span>
+                {l.pr === layer.pr && <Icon name="check" size={14} />}
+              </button>
+            ))}
+            <p className="hint mono">{stack.trunk}</p>
+          </div>
+        )}
+      </Popover>
+    </div>
   );
 }

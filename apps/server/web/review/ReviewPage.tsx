@@ -16,7 +16,7 @@ import { Thread } from './Thread.tsx';
 import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
 import { Compose } from './Compose.tsx';
-import { SpineColumn, layerLine } from './Spine.tsx';
+import { StackRail, forkUnder, layerLine } from './Spine.tsx';
 import { StackAbout } from './Context.tsx';
 import { byRank, StackList } from './StackList.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
@@ -154,7 +154,7 @@ function SessionRow({ kind, stack, onStack, onOpenSession }: { kind: 'owner' | '
   );
 }
 
-type Next = { tone: 'needs' | 'busy' | 'ready' | 'todo' | 'done'; title: string; body: string; pr: number | null; action: string | null; merge?: boolean };
+type Next = { /** Its title is only its size: the button says which. */ bare?: boolean; tone: 'needs' | 'busy' | 'ready' | 'todo' | 'done'; title: string; body: string; pr: number | null; action: string | null; merge?: boolean };
 
 /** The one thing to do next on the stack, and the button that does it. */
 function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
@@ -194,7 +194,10 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   const todo = open.find((l) => l.status === 'unreviewed');
   if (todo) {
     const r = todo.current;
-    return { tone: 'todo', title: todo.title, body: r ? `${r.files} file${r.files === 1 ? '' : 's'} +${r.additions} −${r.deletions}` : '', pr: todo.pr, action: `Review ${name(todo)}` };
+    const size = r ? `${r.files} file${r.files === 1 ? '' : 's'} +${r.additions} −${r.deletions}` : '';
+    // The stack's title is over it already.
+    const same = todo.title === stack.title && !!size;
+    return { tone: 'todo', bare: same, title: same ? size : todo.title, body: same ? '' : size, pr: todo.pr, action: `Review ${name(todo)}` };
   }
   if (first?.status === 'approved' && first.gates.every((g) => g.ok)) return { tone: 'ready', title: `${name(first)} is ready to merge`, body: first.title, pr: first.pr, action: `Open ${name(first)}` };
   const fixing = open.find((l) => l.status === 'fixing');
@@ -207,16 +210,53 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
 
 function UpNext({ next, onOpen, onMerge }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void }) {
   return (
-    <section className={`up-next ${next.tone}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
+    <section className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
       <div className="grow">
         <h2>{next.title}</h2>
         {next.body && <p>{next.body}</p>}
       </div>
       {next.action && (next.pr !== null || next.merge) && (
-        <ConfirmButton className="btn primary" onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
+        <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
           {next.action}
         </ConfirmButton>
       )}
+    </section>
+  );
+}
+
+/** On a desktop: what still holds the stack from its trunk, each a press from the layer it's on. How many are reviewed is said over it. */
+function Readiness({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number) => void; onMerge: () => void }) {
+  const name = (l: Layer) => l.role || `#${l.pr}`;
+  const open = stack.layers.filter((l) => l.state === 'open');
+  if (!open.length) return null;
+  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  // A line a layer, what's failing in its colour.
+  const holds = open.flatMap((l) => {
+    const why: ReactNode[] = [
+      l.checks.fail > 0 && <span className="bad">{many(l.checks.fail, 'check')} failing</span>,
+      l.checks.pending > 0 && `${many(l.checks.pending, 'check')} running`,
+      l.open > 0 && many(l.open, 'open finding'),
+      l.draft && 'Draft',
+    ].filter(Boolean);
+    if (!why.length) return [];
+    const text = [<>{name(l)}</>, ...why].map((w, i) => <Fragment key={i}>{i > 0 && ' · '}{w}</Fragment>);
+    return [{ pr: l.pr, text }];
+  });
+  return (
+    <section aria-label="Before it merges">
+      <SectionLabel first>Before it merges</SectionLabel>
+      {holds.length ? (
+        <ul className="list-rows" data-rove=".list-row-main">
+          {holds.map((h) => (
+            <ListRow key={h.pr} title={h.text} onOpen={() => onOpen(h.pr)} />
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">{open.some((l) => l.status === 'unreviewed') ? 'Only your review.' : 'Nothing holds it back.'}</p>
+      )}
+      <button className="btn small merge-all" onClick={onMerge}>
+        Merge the stack…
+      </button>
     </section>
   );
 }
@@ -246,8 +286,8 @@ async function readyDrafts(stack: Stack, onStack: (s: Stack) => void) {
   }
 }
 
-/** The stack's layers in merge order: a row each, with what it changes and what it waits on. */
-function Layers({ stack, narrow, onOpen, onMerge }: { stack: Stack; narrow: boolean; onOpen: (pr: number) => void; onMerge: () => void }) {
+/** On a phone, where there's no rail: the stack's layers, top to trunk, a row each, with what it changes and what it waits on. */
+function Layers({ stack, onOpen, onMerge }: { stack: Stack; onOpen: (pr: number) => void; onMerge: () => void }) {
   const name = (l: Layer) => l.role || `#${l.pr}`;
   const open = stack.layers.some((l) => l.state === 'open');
   return (
@@ -263,18 +303,15 @@ function Layers({ stack, narrow, onOpen, onMerge }: { stack: Stack; narrow: bool
           )
         }
       >
-        Merge order
+        Layers
       </SectionLabel>
       <ul className="list-rows layer-rows" data-rove=".list-row-main">
-        {stack.layers.map((l, i) => {
+        {stack.layers.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => {
           const tone = toneOf(l.status);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
-          // A layer that doesn't sit on the row above it: the stack branches here.
-          const under = stack.layers.find((x) => x.headRef === l.baseRef);
-          const fork = i > 0 && under && under.pr !== stack.layers[i - 1].pr ? under : null;
-          const waits = <span className={tone === 'needs' && !narrow ? 'tone-pill needs' : `stack-says ${tone}`}>{layerLine(l)}</span>;
+          const fork = forkUnder(stack, i);
           const facts: ReactNode[] = [
-            narrow && waits,
+            l.status !== 'unreviewed' ? <span className={`stack-says ${tone}`}>{layerLine(l)}</span> : l.draft && 'Draft',
             l.role && `#${l.pr}`,
             fork && <span className="fork">on {name(fork)}, not {name(stack.layers[i - 1])}</span>,
             l.checks.fail > 0 ? <span className="bad">{l.checks.fail} check{l.checks.fail === 1 ? '' : 's'} failing</span> : l.checks.pending > 0 && `${l.checks.pending} check${l.checks.pending === 1 ? '' : 's'} running`,
@@ -292,7 +329,6 @@ function Layers({ stack, narrow, onOpen, onMerge }: { stack: Stack; narrow: bool
                   {f}
                 </Fragment>
               ))}
-              trail={narrow ? undefined : waits}
               onOpen={() => onOpen(l.pr)}
             />
           );
@@ -327,14 +363,17 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
     }
   };
   const next = upNext(stack, alerts);
+  const about = <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} />;
   return (
     <div className="cockpit">
       {reading && <PlanDialog path={stack.planPath} text={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onClose={() => setReading(false)} />}
+      {!narrow && about}
       <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
-      <Layers stack={stack} narrow={narrow} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />
-      <StackAbout api={api} stack={stack} plan={plan?.text ?? null} image={(src) => api.imageUrl(stack.id, src)} onPlan={() => setReading(true)} />
-      <section>
-        <SectionLabel>Details</SectionLabel>
+      {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />}
+      {narrow && about}
+      {!narrow && <Readiness stack={stack} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} />}
+      <details className="stack-details">
+        <summary>Stack details</summary>
         <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
         <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
         <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
@@ -377,7 +416,7 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
             ))}
           </ul>
         )}
-      </section>
+      </details>
     </div>
   );
 }
@@ -466,17 +505,18 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const layer = stack && pr !== null ? stack.layers.find((l) => l.pr === pr) : null;
   const open = (p: number | null) => go(id, p, { replace: !narrow || p !== null });
 
-  // j / k walk the layers, like a list; so do ⌘⌥↓ / ⌘⌥↑ (Ctrl+Alt off a Mac), as the app's. Not while typing.
+  // j / k are the next and previous layer. ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt off a Mac) go the way they point: the
+  // trunk is at the bottom, so up is the next one. Not while typing.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const chord = (e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
       if (e.defaultPrevented || pick || (!chord && (e.metaKey || e.ctrlKey || e.altKey))) return;
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
-      const down = chord ? e.key === 'ArrowDown' : e.key === 'j';
+      const forward = chord ? e.key === 'ArrowUp' : e.key === 'j';
       if (!chord && e.key !== 'j' && e.key !== 'k') return;
       const i = pr === null ? -1 : order.indexOf(pr);
-      const next = down ? order[i + 1] : i <= 0 ? null : order[i - 1];
+      const next = forward ? order[i + 1] : i <= 0 ? null : order[i - 1];
       if (next === undefined) return;
       e.preventDefault();
       go(id, next ?? null, { replace: true });
@@ -807,37 +847,30 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
     />
   );
 
-  // Beside the overview and every layer: the reviewer, or the rail it folds to (and, when narrow, floats over from).
-  const rail = (
-    <aside className="reviewer-rail" aria-label="Reviewer">
-      <button className="icon-btn round" onClick={() => showPanel(true)} aria-label="Show the reviewer" title="Show the reviewer" aria-expanded={shown}>
-        <Icon name="sparkle" size={18} />
-      </button>
-      {attached.length > 0 && <span className="count">{attached.length}</span>}
-    </aside>
+  // The reviewer, beside the overview and every layer once you ask for it (over the page where there's no room).
+  // Its button is in both headers, by the ···, with what you've brought it and not asked about yet.
+  const reviewerButton = !narrow && (
+    <button type="button" className="icon-btn reviewer-toggle" onClick={() => showPanel(!shown)} aria-label={attached.length ? `Reviewer, ${attached.length} to ask about` : 'Reviewer'} title={shown ? 'Hide the reviewer' : 'Ask the reviewer'} aria-expanded={shown}>
+      <Icon name="sparkle" size={18} />
+      {attached.length > 0 && <span className="badge" aria-hidden>{attached.length}</span>}
+    </button>
   );
-  const side = !shown ? (
-    rail
-  ) : compact ? (
-    <>
-      {rail}
-      <aside className="reviewer-panel floating" aria-label="Reviewer" onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && showPanel(false)}>
-        {reviewer}
-      </aside>
-    </>
-  ) : (
-    <aside className="reviewer-panel" aria-label="Reviewer">
+  const side = shown && (
+    <aside className={`reviewer-panel ${compact ? 'floating' : ''}`} aria-label="Reviewer" onKeyDown={compact ? (e) => e.key === 'Escape' && !e.defaultPrevented && showPanel(false) : undefined}>
       {reviewer}
     </aside>
   );
 
   const head = (
     <header className="review-head">
-      <button className="icon-btn round" onClick={() => go(null, null)} aria-label="All stacks">
+      <button className={`icon-btn ${narrow ? 'round' : ''}`} onClick={() => go(null, null)} aria-label="All stacks" title="All stacks">
         <Icon name="back" size={20} />
       </button>
       <div className="grow">
-        <h1 className="review-title">{stack.title}</h1>
+        <h1 className="review-title">
+          {stack.title}
+          <span className="period">.</span>
+        </h1>
         <p className="tagline" title={ghStacks.length ? `GitHub stack${ghStacks.length > 1 ? 's' : ''} ${ghStacks.map((n) => `#${n}`).join(', ')}` : undefined}>
           {stack.repo} into {stack.trunk} · {merged} of {counted} merged · {stack.syncError ? <span className="bad">{stack.syncError}</span> : stack.syncing || syncing ? 'refreshing…' : `checked ${ago(stack.syncedAt)}`}
         </p>
@@ -853,7 +886,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           <Icon name="sparkle" size={16} />
         </button>
       )}
-      <Popover label={<Icon name="more" size={18} />} className="icon-btn round" align="right" up={false} title="More for the stack" menu="More for the stack">
+      {reviewerButton}
+      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack">
         {(close) => (
           <div className="review-menu">
             <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>
@@ -882,6 +916,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       notice={stale}
       narrow={narrow}
       menu={layerItems(layer)}
+      reviewerButton={reviewerButton}
       onBack={() => (narrow ? history.back() : open(null))}
       onStack={(s) => (s ? setStack(s) : load())}
       onRemoved={() => go(null, null)}
@@ -927,7 +962,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   return (
     <div ref={setBox} className={`review-stack ${layer ? 'layer-mode' : ''}`} data-title={layer ? `${layer.role || `#${layer.pr}`} · ${stack.title}` : stack.title}>
       <div className={`review-grid ${layer ? '' : 'overview'} panel-${shown && !compact ? 'open' : 'closed'}`}>
-        <SpineColumn stack={stack} pr={pr} onPick={open} />
+        <StackRail stack={stack} pr={pr} onPick={open} />
         {layer ? (
           layerView
         ) : (
