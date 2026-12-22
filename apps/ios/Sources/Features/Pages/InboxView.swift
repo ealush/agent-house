@@ -565,6 +565,9 @@ struct InboxTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
         .padding(.bottom, 2)
+        // Alone in its row (no line beside it, no notes), the list made the row and the title one
+        // element, and activating it by its middle opened nothing: as a container it opens.
+        .accessibilityElement(children: .contain)
     }
 }
 
