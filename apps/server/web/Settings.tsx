@@ -69,7 +69,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
         <div className="settings-content">
           {section === 'security' && <Security onLocked={onLocked} />}
           {section === 'hosts' && state && <HostsPanel state={state} />}
-          {section === 'appearance' && <AppearancePanel />}
+          {section === 'appearance' && <AppearancePanel narrow={phone} />}
           {section === 'shortcuts' && <ShortcutsPanel />}
           {section === 'notifications' && (
             <div className="sec-card">

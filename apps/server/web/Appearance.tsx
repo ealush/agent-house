@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { calm } from './motion.ts';
 import { getOmarchyPalette, getPalette, setPalette, setThemeMode, type BuiltinPalette } from './theme.ts';
 import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
@@ -32,7 +33,7 @@ function crossFade(apply: () => void) {
   document.startViewTransition(apply).ready.catch(() => {});
 }
 
-export function AppearancePanel() {
+export function AppearancePanel({ narrow }: { narrow: boolean }) {
   const { mode } = useTheme();
   const look = usePictureLook();
   const sort = useSessionSort();
@@ -44,15 +45,15 @@ export function AppearancePanel() {
         <SettingRow name="Theme" sub={mode === 'omarchy' && !getOmarchyPalette() ? 'No Omarchy theme found on the host yet.' : undefined}>
           <Seg label="Appearance" options={THEMES} value={mode} onPick={(id) => setThemeMode(id, crossFade)} />
         </SettingRow>
-        <Palettes on={mode === 'palette' ? getPalette()?.id : undefined} />
+        <Palettes narrow={narrow} on={mode === 'palette' ? getPalette()?.id : undefined} />
         <SettingRow name="Pictures in messages">
           <Seg label="Pictures in messages" options={PICTURES} value={look} onPick={setPictureLook} />
         </SettingRow>
         <SettingRow name="Group sessions">
-          <Seg label="Group sessions" options={SORTS} value={sort} onPick={setSessionSort} />
+          <Few narrow={narrow} label="Group sessions" options={SORTS} value={sort} onPick={setSessionSort} />
         </SettingRow>
         <SettingRow name="Order sessions" sub={order === 'manual' ? 'Drag a session in the sidebar to place it.' : undefined}>
-          <Seg label="Order sessions" options={ORDERS} value={order} onPick={setSessionOrder} />
+          <Few narrow={narrow} label="Order sessions" options={ORDERS} value={order} onPick={setSessionOrder} />
         </SettingRow>
         <WindowButtons />
       </div>
@@ -73,11 +74,32 @@ function Seg<T extends string>({ label, options, value, onPick }: { label: strin
   );
 }
 
-/** The palettes both clients carry (packages/design/palettes.json), as in the app's Appearance. */
-function Palettes({ on }: { on?: string }) {
+/** The same on a phone where the choices don't fit a line: the one picked, which opens the device's own list of them. */
+function Few<T extends string>({ narrow, label, options, value, onPick }: { narrow: boolean; label: string; options: readonly { id: T; label: string }[]; value: string; onPick: (id: T) => void }) {
+  if (!narrow) return <Seg label={label} options={options} value={value} onPick={onPick} />;
   return (
+    <select className="set-pick" aria-label={label} value={value} onChange={(e) => onPick(e.target.value as T)}>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** On a phone the first few palettes, and the one in use: the rest on asking. */
+const FIRST_PALETTES = 4;
+
+/** The palettes both clients carry (packages/design/palettes.json), as in the app's Appearance. */
+function Palettes({ on, narrow }: { on?: string; narrow: boolean }) {
+  const every = palettes.palettes as BuiltinPalette[];
+  const [all, setAll] = useState(!narrow);
+  const shown = all ? every : every.filter((p, i) => i < FIRST_PALETTES || p.id === on);
+  return (
+    <>
     <div className="palettes" role="radiogroup" aria-label="Palette">
-      {(palettes.palettes as BuiltinPalette[]).map((p) => (
+      {shown.map((p) => (
         <button
           key={p.id}
           role="radio"
@@ -95,6 +117,12 @@ function Palettes({ on }: { on?: string }) {
         </button>
       ))}
     </div>
+    {!all && (
+      <button type="button" className="btn ghost palettes-all" onClick={() => setAll(true)}>
+        Show all themes
+      </button>
+    )}
+    </>
   );
 }
 

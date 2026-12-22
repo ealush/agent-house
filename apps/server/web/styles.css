@@ -129,20 +129,21 @@ code,
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   gap: 8px;
 }
-/* On a phone fifteen of them are two rows to slide along, so what's under them stays in reach. */
+/* On a phone, two whole columns. */
 .narrow .palettes {
-  grid: repeat(2, auto) / auto-flow 9.5rem;
-  margin-inline: -20px;
-  padding-inline: 20px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  align-self: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings .palettes-all.palettes-all {
+  margin: 0 0 8px;
+  padding-inline: 0;
 }
 .palette {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--hit);
-  padding: 8px 10px;
+  height: 48px;
+  padding: 0 10px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-sm);
   background: var(--p-bg);
@@ -4197,16 +4198,6 @@ a.btn {
   flex-direction: column;
   gap: 10px;
   align-items: flex-start;
-  padding: 16px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--raised);
-}
-
-/* A phone's section is a page of its own, on the sheet's ground: its cards are the list's
-   white (surface), as iOS Settings' groups are, not --raised, which all but vanished on it. */
-.settings-page .sec-card {
-  background: var(--surface);
 }
 
 /* A card lines its contents up at the start without stretching them; none may grow past it. */
@@ -4293,19 +4284,6 @@ label:has(> input[type='checkbox'][switch]) small {
   }
 }
 
-/* A desktop's sections are flat groups on the page, a line between them. */
-.settings:not(.settings-page) .sec-card {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
-.settings:not(.settings-page) .sec-card + .sec-card {
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
-}
-
 /* A row's action reads as text at its trailing edge, in line with the times and the
    hairlines, its button padding hanging past. */
 .sec-row > .btn.ghost:last-child {
@@ -4321,21 +4299,49 @@ label:has(> input[type='checkbox'][switch]) small {
   width: 100%;
 }
 
-/* A phone's are cards of their own, closer together. */
-.settings-page :is(.security, .system-panels, .env-panels) {
-  gap: 16px;
-}
-
-/* Settings → Voice: each card's pickers side by side where there's room, one under another on a phone. */
-.voice-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-  gap: 12px;
-  align-self: stretch;
-}
-
-.voice-settings a.btn {
+/* A setting picked from a list, at the end of its row. */
+.set-pick {
+  flex: none;
+  width: 224px;
+  max-width: 100%;
+  height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
   color: var(--text);
+  font: inherit;
+  font-size: var(--type-14);
+  text-overflow: ellipsis;
+}
+.set-pick:focus-visible {
+  outline: none;
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+/* On a phone the pick is its value at the end of the row; only what you type in keeps a box. */
+.narrow .set-pick {
+  width: 176px;
+  font-size: var(--type-16);
+}
+.narrow select.set-pick {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 62%;
+  margin-right: -4px;
+  padding-inline: 8px 22px;
+  border-color: transparent;
+  background-color: transparent;
+  background-position: right 4px center;
+  text-align: right;
+  text-align-last: right;
+  field-sizing: content;
+}
+.settings-page .set-row {
+  min-height: 48px;
+}
+.voice-sample {
+  margin-left: -10px;
 }
 
 .voice-error {
@@ -4372,21 +4378,8 @@ label:has(> input[type='checkbox'][switch]) small {
   height: 28px;
 }
 
-.voice-word {
-  align-self: stretch;
-  max-width: 320px;
-}
-
 .voice-toggle {
   margin: 0;
-}
-
-.voice-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  align-self: stretch;
-  min-height: 36px;
 }
 
 .system-actions {
@@ -4396,6 +4389,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .keymap {
+  container: keymap / inline-size;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4437,6 +4431,7 @@ label:has(> input[type='checkbox'][switch]) small {
 
 .keymap-table td:first-child {
   width: 100%;
+  max-width: 0;
   padding-left: 0;
 }
 
@@ -4446,11 +4441,22 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .keymap-table .hint {
-  margin: 2px 0 0;
+  max-width: none;
+  margin: 0;
+}
+
+/* What a command does, up to its keys and on two lines at most; all of it in the tooltip. */
+.keymap-table td:first-child > .hint {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 18px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .keymap-name {
-  font-weight: 500;
+  font-size: var(--type-14);
 }
 
 .keymap-group td {
@@ -4461,15 +4467,15 @@ label:has(> input[type='checkbox'][switch]) small {
   color: var(--muted);
 }
 
-.keymap-table tr.recording td {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+.keymap-table tr.recording {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .keymap-bind {
   display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 6px 10px;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
   padding: 0;
   border: 0;
   background: none;
@@ -4493,6 +4499,7 @@ label:has(> input[type='checkbox'][switch]) small {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  text-align: left;
   gap: 4px;
 }
 
@@ -4570,7 +4577,6 @@ label:has(> input[type='checkbox'][switch]) small {
 .settings-content {
   flex: 1;
   min-width: 0;
-  container: keymap / inline-size;
 }
 
 /* The settings page is the size container, so an iPad with the sidebar open
@@ -9077,74 +9083,25 @@ li:first-child > .palette-section {
   }
 }
 
-/* The shortcut table on a phone, or in a settings column too narrow for four
-   columns (an iPad beside the sidebar): one block per command. "when" and
-   "source" stay on the wide layout. The viewport query matches `narrow`. */
-@media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .keymap-scroll {
-    max-height: none;
-  }
-
-  .keymap-table thead {
-    display: none;
-  }
-
-  .keymap-table,
-  .keymap-table tbody {
-    display: block;
-  }
-
-  .keymap-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px 10px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .keymap-table td {
-    display: block;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-
-  .keymap-table td:first-child,
-  .keymap-group td {
-    grid-column: 1 / -1;
-  }
-
-  .keymap-table tr.keymap-group {
-    padding: 14px 0 2px;
-    border-bottom: 0;
-  }
-
-  .keymap-bind {
-    flex-wrap: wrap;
-  }
-}
-
+/* The shortcut table where it's narrow: a phone, or a settings column beside the sidebar. */
 @container keymap (max-width: 640px) {
   .keymap-scroll {
     max-height: none;
   }
 
-  .keymap-table thead {
-    display: none;
-  }
-
   .keymap-table,
   .keymap-table tbody {
     display: block;
   }
 
+  /* A command is one line: its name, and its keys at the end. */
   .keymap-table tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 6px 10px;
-    padding: 10px 0;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 0;
     border-bottom: 1px solid var(--line);
   }
 
@@ -9155,18 +9112,23 @@ li:first-child > .palette-section {
     min-width: 0;
   }
 
-  .keymap-table td:first-child,
-  .keymap-group td {
+  .keymap-table td:first-child {
+    max-width: none;
+  }
+
+  .keymap-table td:first-child > .hint {
+    display: none;
+  }
+
+  .keymap-group td,
+  .keymap-table .recording .keymap-keys {
     grid-column: 1 / -1;
   }
 
   .keymap-table tr.keymap-group {
-    padding: 14px 0 2px;
+    min-height: 0;
+    padding: 24px 0 4px;
     border-bottom: 0;
-  }
-
-  .keymap-bind {
-    flex-wrap: wrap;
   }
 }
 

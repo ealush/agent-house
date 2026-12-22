@@ -37,12 +37,17 @@ Theme, this device: System, Dark, Light, **Omarchy** (wear the host's current
 Omarchy theme and monospace font on every device, terminal included, and
 follow it when the desktop switches themes).
 
+The palettes are under it; on a phone the first four and the one in use, the rest under *Show all
+themes*. Sessions are grouped **By Space** or not at all, and ordered by the latest message, your
+latest, or as arranged: picked in place, or on a phone from a list.
+
 Pictures in messages, this device: **Stack** (the default: several in a
 message sit in a pile) or **Grid** (side by side as tiles).
 
 ## SET-3 · Shortcuts — shipped
 
-The shortcut table (KEY-8).
+The shortcut table (KEY-8): a command, what it does on one line, and its keys; where it's narrow (a
+phone) its name and keys.
 
 ## SET-4 · Notifications — shipped
 
