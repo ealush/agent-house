@@ -567,7 +567,12 @@ test('what was said in a session there is found from the hub, and opens by its u
     assert.deepEqual((await found(`/api/search?q=walrus&lineage=${uid}`)).results.map((h: any) => h.uid), [uid]);
     assert.equal(own?.uid === uid, false);
     wire.cut();
-    const away = await until(async () => { const r = await found('/api/search?q=walrus'); return r.notes.length && r; }, 10_000, 'said to be away');
+    // Asked before the hub has noticed, it's a machine that didn't answer; from then on, one that's away.
+    const away = await until(async () => {
+      const r = await found('/api/search?q=walrus');
+      if (r.notes[0]?.error !== 'unreachable') return r.notes.length && r;
+      assert.deepEqual([r.results.map((h: any) => h.uid), r.notes], [[here], [{ host: 'far', error: 'unreachable' }]]);
+    }, 10_000, 'said to be away');
     assert.deepEqual([away.results.map((h: any) => h.uid), away.notes], [[here], [{ host: 'far', error: 'offline' }]]);
   } finally {
     await house.close();
