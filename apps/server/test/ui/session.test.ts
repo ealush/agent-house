@@ -811,7 +811,7 @@ test('phone: a tap on a reply opens its menu; words selected in it are quoted by
 
 for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
   test(`iPad ${width}x${height}: the header is the title row and one quiet line under it, as the app's; a desktop pointer keeps its one row`, { skip, timeout: 90_000 }, async () => {
-    // On a branch, so its line has a chip: an idle session has no word for its state.
+    // On a branch (its own, made from its name), so its line has a chip: an idle session has no word for its state.
     const folder = `${ah.dir}/files/iPad-header`;
     mkdirSync(folder, { recursive: true });
     execFileSync('git', ['init', '-q', '-b', 'quiet-line', folder]);
@@ -838,7 +838,7 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
         };
       });
     const { ctx, page, errors } = await open({ viewport: { width, height }, hasTouch: true, isMobile: true }, uid);
-    await page.locator('.session-head .session-meta .pill', { hasText: 'quiet-line' }).waitFor();
+    await page.locator('.session-head .session-meta .pill.mono', { hasText: /quiet-line|ipad-header/ }).waitFor();
     assert.equal(await page.locator('.session-meta .state-label').count(), 0, 'idle says nothing');
     const tablet = await geometry();
     assert.equal(tablet.below, true, 'the quiet line is under the title');
