@@ -1364,13 +1364,10 @@
 /* ---------- live state */
 
 .gui .approval {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--accent-line);
-  background: var(--accent-bg);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  background: var(--ask-ground);
 }
 
 .gui .approval .actions {
