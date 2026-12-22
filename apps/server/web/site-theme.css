@@ -661,14 +661,14 @@ button.pill {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: var(--type-12);
+  font-size: var(--type-13);
 }
 .card-from .linkish {
   font-size: inherit;
 }
 .card-until {
   color: var(--muted);
-  font-size: var(--type-12);
+  font-size: var(--type-13);
   margin-inline-start: auto;
 }
 a.card-title {
@@ -800,7 +800,7 @@ a.card-title {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: var(--type-12);
+  font-size: var(--type-13);
 }
 .session-entry-link .when {
   display: flex;

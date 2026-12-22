@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
+import { PAUSE_MS } from '../../web/askGuard.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -183,6 +184,8 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
   await t.test('an answer is never given by a key meant for something else', async () => {
     const settled = (page: Page, name: string) => page.locator('.need-open:not([inert])').filter({ has: page.locator('.card-title', { hasText: new RegExp(`^${name}$`) }) });
     const on = (page: Page) => page.evaluate(() => document.activeElement?.className ?? '');
+    // Presses closer together than this are one burst, which belongs to what was there when it began (web/askGuard.ts).
+    const pause = (page: Page) => page.waitForTimeout(PAUSE_MS + 50);
 
     // A decision opened with Enter, pressed twice: the second finds its title, not Go ahead.
     let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
@@ -190,6 +193,9 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     assert.match(await on(page), /card-title/);
+    // Nor does a third, already on Go ahead.
+    await page.locator('.card-decision').getByRole('button', { name: 'Go ahead' }).press('Enter');
+    await pause(page);
     assert.deepEqual(sent, []);
     await page.locator('.card-decision').getByRole('button', { name: 'Go ahead' }).press('Enter');
     await until(() => sent.length === 1, 'pressed on purpose, it goes ahead');
@@ -205,7 +211,9 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await settled(page, 'B').locator('.ask-option').focus();
     for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
-    assert.equal(sent.length, 1, 'the next one is not answered by the same press');
+    await page.keyboard.press('Enter');
+    await pause(page);
+    assert.equal(sent.length, 1, 'the next one is not answered by the same press, nor by one right after it');
     await page.keyboard.press('Enter');
     await until(() => sent.length === 2, 'a new press answers it');
     await ctx.close();
@@ -227,13 +235,15 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await page.waitForFunction(() => document.activeElement?.classList.contains('card-title'));
     for (let i = 0; i < 5; i++) await page.keyboard.down('1');
     await page.keyboard.up('1');
-    assert.equal(sent.length, 1, 'the new question is not answered by the old press');
+    await page.keyboard.press('1');
+    await pause(page);
+    assert.equal(sent.length, 1, 'the new question is not answered by the old press, nor by one right after it');
     await page.keyboard.press('1');
     await until(() => sent.length === 2, 'a new press answers it');
     assert.deepEqual(errors, []);
     await ctx.close();
 
-    // The first request to come up while you use the page takes no press at first either.
+    // One that comes up where nothing was takes a click at once: it moved under nobody's finger.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'busy' }));
     await page.locator('main .rows .row', { hasText: 'A' }).waitFor();
     const first = await page.evaluate(async (s) => {
@@ -241,10 +251,23 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       while (!document.querySelector('.need-open')) await new Promise(requestAnimationFrame);
       return document.querySelector('.need-open')!.hasAttribute('inert');
     }, stateOf({ A: 'waiting' }));
-    assert.equal(first, true);
-    await settled(page, 'A').waitFor();
+    assert.equal(first, false);
+    await settled(page, 'A').locator('.ask-option').click();
+    await until(() => sent.length === 1, 'a click answers it');
     assert.deepEqual(errors, []);
     await ctx.close();
+
+    // A finger's first tap answers, with the keyboard anywhere else: on a prompt, and on a go-ahead.
+    for (const [card, more] of [['A', undefined], ['Ship it', { decision: 'Ship it' }]] as const) {
+      ({ ctx, page, errors, push, sent } = await open(browser, dist, { width: 393, height: 852 }, more ? { B: 'idle' } : { A: 'waiting' }, more));
+      const choice = settled(page, card).locator(more ? 'button:has-text("Go ahead")' : '.ask-option').first();
+      await choice.waitFor();
+      assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.need-open')), false, 'the keyboard is elsewhere');
+      await choice.tap();
+      await until(() => sent.length === 1, `one tap answers ${card}`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
   });
 
   await t.test('a session that finishes: its ring closes into the green dot in the sidebar, once', async () => {

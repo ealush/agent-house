@@ -1,4 +1,5 @@
 import { workingSince } from './activity.ts';
+import { mayAnswer, useAskShown } from './askGuard.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
@@ -674,8 +675,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   useCommand('terminate', () => {
     void kill();
   }, active);
-  useCommand('approve', () => onAnswer(w, 'approve'), active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => onAnswer(w, 'deny'), active && w.answerable && w.status === 'waiting');
+  // The chord pressed twice doesn't answer the prompt that came in between.
+  const shown = useAskShown(w);
+  useCommand('approve', () => { if (mayAnswer(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswer(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 

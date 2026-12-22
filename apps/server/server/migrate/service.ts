@@ -20,7 +20,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { Peer } from '../peers.ts';
 import { peerFetch } from '../peers.ts';
 import { REHOME, nativeFile, writeNative, realFolder } from '../fork.ts';
-import { bundleUnpushed, hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
+import { bundleUnpushed, commitsBetween, hasCommit, headInfo, onRemote, remoteUrl, toplevel } from '../git.ts';
 import { resumeSelection } from '../launch.ts';
 import { streamToFile, type UploadLimits } from '../uploads.ts';
 import { conversationId } from '../portable/extract.ts';
@@ -29,7 +29,7 @@ import type { PortableStore } from '../portable/store.ts';
 import type { Resolved } from '../portable/service.ts';
 import { MANIFEST_VERSION, ManifestError, validManifest, type Manifest, type ManifestFile, type Preflight, type Requirement } from './manifest.ts';
 import { resolveDestination, type PathRule } from './paths.ts';
-import { applyCommits, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
+import { applyCommits, branchHead, described, hasBranch, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
 
 export class MigrateError extends DomainError {
@@ -554,17 +554,26 @@ export class MigrationService {
       if (offer.kind !== 'folder' && m.project.head && !has) reqs.push(travel
         ? { code: 'commits_travel', blocking: false, message: `commits on ${m.project.branch ?? 'its branch'} up to ${m.project.head.slice(0, 7)} aren't on ${m.project.remote ?? 'its origin'}: they go with it, from ${m.from.host}, and nothing is pushed` }
         : { code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't on ${m.project.remote ?? 'its remote'}: push it from ${m.from.host} first, or the agent will see older files` });
+      // A worktree is made on its branch as that is here already, wherever that stands (addWorktree).
+      if (offer.kind === 'worktree' && m.project.head && has) {
+        const at = await branchHead(offer.repo, offer.worktree.branch);
+        if (at && at !== m.project.head) reqs.push({ code: 'commit_differs', blocking: false, message: `${offer.worktree.branch} in ${offer.repo} here is at ${await this.apart(offer.repo, m.project.head, at)}` });
+      }
     } else if (!dest.cwd) {
       reqs.push({ code: 'missing_project', blocking: true, message: cwd ? `${cwd} isn't a folder inside ${this.deps.host()}'s project folders` : offer ? `no folder for it on ${this.deps.host()} yet: ${described(offer, this.deps.host())}, or name a folder` : `no checkout of ${m.project.remote ?? 'the project'} in ${this.deps.host()}'s project folders (and ${m.session.cwd} isn't there): clone it, or name the folder` });
     } else if (m.project.head || m.project.branch) {
       const root = await toplevel(dest.cwd).catch(() => null);
       if (!root) reqs.push({ code: 'not_a_repository', blocking: false, message: `${dest.cwd} isn't a git checkout here; the files won't match what the conversation saw` });
       else {
-        if (m.project.head && !(await hasCommit(root, m.project.head))) reqs.push({ code: 'commit_missing', blocking: false, message: `commit ${m.project.head.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files` });
+        const has = !m.project.head || (await hasCommit(root, m.project.head));
+        if (!has) reqs.push({ code: 'commit_missing', blocking: false, message: `commit ${m.project.head!.slice(0, 7)} isn't in ${root} here: push it from ${m.from.host} and pull, or the agent will see older files` });
         const here = await headInfo(root).catch(() => null);
-        // A different branch at the very commit the session left is the same files (an ah worktree
-        // branch nothing was committed on): nothing to confirm.
-        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !(m.project.head && here.head === m.project.head)) reqs.push({ code: 'branch_differs', blocking: false, message: `${root} here is on ${here.branch}; the session worked on ${m.project.branch}` });
+        // Having the commit isn't being at it. A different branch at the very commit the session left
+        // is the same files (an ah worktree branch nothing was committed on): nothing to confirm.
+        const same = !!m.project.head && here?.head === m.project.head;
+        if (m.project.branch && here?.branch && here.branch !== m.project.branch && !same) reqs.push({ code: 'branch_differs', blocking: false, message: `${root} here is on ${here.branch}; the session worked on ${m.project.branch}` });
+        else if (m.project.head && here?.head && has && !same) reqs.push({ code: 'commit_differs', blocking: false, message: `${root} here is at ${await this.apart(root, m.project.head, here.head)}` });
+        if (here?.dirty) reqs.push({ code: 'checkout_dirty', blocking: false, message: `${root} here has ${here.dirty} uncommitted change${here.dirty === 1 ? '' : 's'} the session never saw: the agent will work on top of ${here.dirty === 1 ? 'it' : 'them'}` });
       }
     }
     if (m.project.dirty > 0) reqs.push({ code: 'uncommitted_changes', blocking: false, message: `${m.project.dirty} uncommitted change${m.project.dirty === 1 ? '' : 's'} on ${m.from.host} ${m.project.dirty === 1 ? 'stays' : 'stay'} there: only the conversation moves, files move through git` });
@@ -584,6 +593,14 @@ export class MigrationService {
       if (existing === 'conflict') reqs.push({ code: 'conflict', blocking: true, message: `${this.deps.host()} already has this conversation (${found.file}); nothing is overwritten. Remove that copy first to move this one over it.` });
     }
     return { ok: !reqs.some((r) => r.blocking), destCwd: preparing ? offer!.cwd : dest.cwd, resolvedBy: preparing ? 'prepared' : dest.by, requirements: reqs, existing, host: this.deps.host(), prepare: offer && { kind: offer.kind, cwd: offer.cwd, message: described(offer, this.deps.host()) } };
+  }
+
+  /** Where a checkout stands against the commit the session left, in words: "abc1234, 2 commits behind def5678, …". */
+  private async apart(dir: string, left: string, here: string): Promise<string> {
+    const n = await commitsBetween(dir, left, here);
+    const commits = (k: number) => `${k} commit${k === 1 ? '' : 's'}`;
+    const how = !n ? 'not' : n.behind && n.ahead ? `${commits(n.behind)} behind and ${commits(n.ahead)} past` : n.behind ? `${commits(n.behind)} behind` : `${commits(n.ahead)} past`;
+    return `${here.slice(0, 7)}, ${how} ${left.slice(0, 7)}, where the session left it: the agent will see other files`;
   }
 
   private checked(input: unknown): Manifest {
