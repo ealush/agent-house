@@ -32,7 +32,7 @@ test('claude model selection', () => {
 test('claude dangerous + model', () => {
   const p = buildLaunch(claude, { mode: 'dangerous', model: 'opus' });
   assert.equal(p.command, 'claude --dangerously-skip-permissions --model opus');
-  assert.equal(p.summary, 'Opus 5.5 · Skip permissions');
+  assert.equal(p.summary, 'Opus 5.6 · Skip permissions');
 });
 
 test('claude resume preserves flags', () => {

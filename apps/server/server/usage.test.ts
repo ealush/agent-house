@@ -43,6 +43,8 @@ test('prices: list price with its basis, your price over it, and no price for wh
   const opus = priceOf('claude-opus-5-5');
   assert.equal(opus?.basis, 'list_price');
   assert.equal(estimate(t, opus), 4 + 20 + 0.2 + 5);
+  assert.deepEqual(priceOf('claude-opus-5-6')?.price, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 });
+  assert.deepEqual(priceOf('claude-sonnet-5-6')?.price, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
   assert.equal(priceOf('claude-opus-4-8-20260101')?.price.input, 5, 'a dated id names its model');
   assert.equal(priceOf('claude-fable-5-2')?.price.input, 8);
   assert.equal(priceOf('gpt-6.3-astra')?.price.output, 40);

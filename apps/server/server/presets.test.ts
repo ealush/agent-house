@@ -70,8 +70,8 @@ test('effort levels match each CLI', () => {
 
 test('latest models, settings, resume commands and newly promoted harnesses are wired', async () => {
   const { opencodeCatalog } = await import('./catalog.ts');
-  // Claude: Haiku 5.5 and Don't ask mode.
-  assert.equal(byId('claude').models?.find((m) => m.id === 'haiku')?.name, 'Haiku 5.5');
+  // Claude: each alias named for the model it runs today, and Don't ask mode.
+  assert.deepEqual(byId('claude').models?.map((m) => [m.id, m.name]), [['fable', 'Fable 5.2'], ['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['haiku', 'Haiku 5.5']]);
   assert.deepEqual(byId('claude').modes?.find((m) => m.id === 'dont-ask')?.args, ['--permission-mode', 'dontAsk']);
   // Codex: GPT-6.3 Astra fallback with persistent effort, plus --approve-for-me mode.
   const astra = byId('codex').models?.find((m) => m.id === 'gpt-6.3-astra');
@@ -84,6 +84,8 @@ test('latest models, settings, resume commands and newly promoted harnesses are 
   assert.deepEqual(byId('muse').models?.map((m) => m.id), ['muse-wonder', 'muse-spark-1.3', 'muse-ember-1.1']);
   // Copilot, pi, Goose: feed adapters wired; opencode catalog wired.
   assert.equal(byId('copilot').feed, 'copilot');
+  // Copilot's own ids: a Claude version takes a dot there.
+  assert.deepEqual(byId('copilot').models?.map((m) => m.args), ['auto', 'gpt-6.3-astra', 'claude-opus-5.6', 'claude-sonnet-5.6'].map((id) => ['--model', id]));
   assert.deepEqual(byId('copilot').modes?.find((m) => m.id === 'autopilot')?.args, ['--autopilot']);
   assert.equal(byId('pi').feed, 'pi');
   assert.equal(byId('goose').feed, 'goose');
