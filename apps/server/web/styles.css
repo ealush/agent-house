@@ -12843,40 +12843,37 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-13);
 }
 
-/* Usage (UsageView): stat tiles, one chart, plain tables. */
+/* Usage (UsageView): what's left first, then the totals, one chart, plain tables. */
+.app:not(.narrow) .page.usage-page {
+  padding-inline: max(32px, calc((100% - 920px) / 2));
+}
 .stat-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-  margin: 0 0 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 32px 0;
 }
 .stat-tile {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: var(--radius);
-  background: var(--raised);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .stat-label {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
   color: var(--muted);
   font-size: var(--type-13);
 }
 .stat-value {
+  margin: 0;
   font-size: var(--type-24);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.stat-hint {
-  color: var(--muted);
-  font-size: var(--type-12);
-}
 .usage-section {
-  margin: 0 0 24px;
+  margin: 0 0 32px;
+}
+/* The section's own margin is the gap before it; its heading sits close to what it heads. */
+.usage-section .section-label {
+  margin: 0 0 8px;
 }
 .usage-section-head {
   display: flex;
@@ -12884,6 +12881,7 @@ label:has(> input[type='checkbox'][switch]) {
   justify-content: space-between;
 }
 .usage-chart {
+  position: relative;
   margin: 8px 0 0;
 }
 .usage-chart svg:focus-visible {
@@ -12898,11 +12896,12 @@ label:has(> input[type='checkbox'][switch]) {
   height: auto;
   display: block;
 }
+/* Quiet bars: pink is for what needs you. The day being read stands out. */
 .usage-chart .mark {
-  fill: var(--chart-1);
+  fill: color-mix(in srgb, var(--text) 34%, transparent);
 }
 .usage-chart .mark.on {
-  opacity: 0.8;
+  fill: var(--text);
 }
 .usage-chart .grid {
   stroke: var(--line);
@@ -12918,11 +12917,24 @@ label:has(> input[type='checkbox'][switch]) {
   justify-content: space-between;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
+  font-variant-numeric: tabular-nums;
+}
+/* What the chart's top line stands for, just over its end. */
+.usage-top {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  color: var(--muted);
+  font-size: var(--type-12);
   font-variant-numeric: tabular-nums;
 }
 .usage-tip {
   min-height: 20px;
+  margin: 0 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-2);
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
@@ -12944,22 +12956,86 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
 }
+/* Numbers line up on their right, under a heading that does too. */
+.usage-table :is(th, td):not(:first-child) {
+  text-align: end;
+}
+.usage-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+.usage-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
 .usage-limits {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 20px 32px;
 }
 .usage-limits li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  align-items: center;
-  font-size: var(--type-14);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
 }
-.usage-limits li > .grow {
-  min-width: min(100%, 12rem);
+.usage-number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.usage-limits .usage-number {
+  font-weight: 600;
+}
+.usage-note {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+.usage-sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.usage-sessions li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 72px;
+  gap: 12px;
+  align-items: center;
+  min-height: 34px;
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 8px;
+}
+.narrow .usage-sessions li {
+  min-height: 44px;
+}
+:where(:root:not([data-touch])) .usage-sessions li:has(.usage-open):hover {
+  background: var(--raised);
+}
+.usage-sessions .usage-number {
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+.usage-open {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The whole row opens it. */
+.usage-sessions .usage-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.usage-basis {
+  max-width: 72ch;
 }
 /* A phone: each row of a table a card (its name, then each number with its own), as the app's
    rows stack; nothing wider than the screen. */
@@ -13012,8 +13088,8 @@ label:has(> input[type='checkbox'][switch]) {
 }
 /* How much of a limit window is used: a bar, as the app's. */
 .usage-bar {
-  flex: 0 0 72px;
-  height: 6px;
+  grid-column: 1 / -1;
+  height: 8px;
   overflow: hidden;
   border-radius: var(--radius-full);
   background: var(--sunken);
@@ -13022,13 +13098,19 @@ label:has(> input[type='checkbox'][switch]) {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: color-mix(in srgb, var(--text) 55%, transparent);
+}
+.usage-bar[data-level='high'] > span {
+  background: var(--limited);
+}
+.usage-bar[data-level='full'] > span {
+  background: var(--danger);
 }
 .usage-foot {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0 24px;
+  margin: 8px -12px 24px;
 }
 /* One conversation's usage (web/SessionUsage.tsx). */
 .dialog.session-usage .sheet-body {
@@ -13076,18 +13158,6 @@ label:has(> input[type='checkbox'][switch]) {
   grid-column: 1 / -1;
   color: var(--muted);
   font-size: var(--type-12);
-}
-.usage-limits .meta {
-  color: var(--muted);
-  font-size: var(--type-12);
-}
-.usage-limits .link {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent);
-  text-align: left;
-  cursor: pointer;
 }
 
 /* Subagents (web/Subagents.tsx): the tree beside the chosen one's conversation; under it on a phone. */

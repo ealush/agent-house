@@ -824,12 +824,11 @@ test('Usage, and Checkouts: a machine of their own choice, this ah first, one th
   });
   const choice = page.getByRole('combobox', { name: 'Machine' });
   await page.goto(url('#usage'), { waitUntil: 'domcontentloaded' });
-  await page.getByText('What the agents on desk used').waitFor();
+  await choice.waitFor();
   assert.deepEqual(await choice.locator('option').evaluateAll((l) => (l as HTMLOptionElement[]).map((o) => [o.text, o.disabled])), [['desk', false], ['far', false], ['attic (unavailable)', true]]);
   await page.getByText('claude-on-desk').first().waitFor();
   await page.getByRole('link', { name: 'Download CSV' }).first().waitFor();
   await choice.selectOption('far');
-  await page.getByText('What the agents on far used').waitFor();
   await page.getByText('claude-on-far').first().waitFor();
   assert.equal(await page.getByText('claude-on-desk').count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Download CSV' }).count(), 0, 'the file is this ah’s own');

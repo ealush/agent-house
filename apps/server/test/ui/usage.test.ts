@@ -61,13 +61,18 @@ test('desktop: Usage shows estimates as estimates, a chart with a readout and a 
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     await page.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
     await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'networkidle' });
-    const tile = page.locator('.stat-tile', { hasText: 'Estimated API cost' });
-    await tile.waitFor();
-    assert.match(await tile.innerText(), /estimate/i);
-    assert.match(await tile.innerText(), /plan bills differently/);
+    // An estimate says so on its number, and what it's based on once, at the foot of the page.
+    await page.locator('.stat-tile', { hasText: 'Estimated cost' }).waitFor();
+    assert.match(await page.locator('.usage-basis').innerText(), /estimates at list price, not your bill: your plan bills differently/);
+    assert.equal((await page.locator('.usage-page').innerText()).match(/estimate/gi)?.length, 2);
     await page.locator('.usage-chart .mark').first().hover();
     assert.match(await page.locator('.usage-tip').innerText(), /tokens · in/);
-    assert.match(await page.locator('.usage-limits').first().innerText(), /reported by the provider/);
+    // Each limit: how long its window is, how much is used, and a bar of it.
+    const limit = page.locator('.usage-limits li').first();
+    assert.match(await limit.innerText(), /^Codex, \d+ (hours?|days?)\n\d+% used/);
+    assert.equal(await limit.getAttribute('title'), 'Reported by the provider');
+    const [bar, row] = [await limit.getByRole('meter').boundingBox(), await limit.boundingBox()];
+    assert.ok(bar!.width >= row!.width - 1, 'the bar has the row');
     await shot(page, `usage-${theme}.png`);
     if (theme === 'light') {
       await page.getByRole('button', { name: 'Show table' }).click();
@@ -102,7 +107,7 @@ for (const width of [320, 390]) {
     const card = page.locator('.usage-table tbody tr').first();
     assert.deepEqual(
       await card.locator('td').evaluateAll((tds) => tds.map((td) => getComputedStyle(td, '::before').content)),
-      ['none', '"In"', '"Out"', '"Cache reads"', '"Sessions"', '"Estimate"'],
+      ['none', '"In"', '"Out"', '"Cache reads"', '"Sessions"', '"Cost"'],
     );
     await shot(page, `usage-phone-${width}.png`);
     await ctx.close();
@@ -127,7 +132,7 @@ test('desktop: the chart steps day by day from the keyboard, the readout saying 
   const chart = page.getByRole('slider', { name: /Tokens per day/ });
   await chart.focus();
   await page.keyboard.press('End');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date()));
   await page.locator('.usage-tip', { hasText: `${today}:` }).waitFor();
   assert.match(await page.locator('.usage-tip').innerText(), /tokens · in/);
   await page.keyboard.press('ArrowLeft');
@@ -197,12 +202,12 @@ test('phone: a finger drawn across the chart reads each day it passes', { skip, 
     assert.match(await page.locator('.usage-tip').innerText(), shows, what);
   };
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 4, y, id: 1 }] });
-  await tip(/^\d{4}-\d{2}-\d{2}: /, 'a day under the finger as it lands');
+  await tip(/^[A-Z][a-z]{2} \d{1,2}: /, 'a day under the finger as it lands');
   for (let i = 1; i <= 10; i++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x + 4 + ((b.width - 8) * i) / 10, y, id: 1 }] });
     await page.waitForTimeout(16);
   }
-  await tip(new RegExp(`^${new Date().toISOString().slice(0, 10)}: `), 'today at the right edge');
+  await tip(new RegExp(`^${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date())}: `), 'today at the right edge');
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await ctx.close();
 });
