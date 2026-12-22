@@ -841,7 +841,7 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         // the detail out under the sidebar on a Mac, which every page's margins would have to undo.
         primaryBackgroundStyle = .none
         #if targetEnvironment(macCatalyst)
-        preferredPrimaryColumnWidth = 264
+        preferredPrimaryColumnWidth = 260
         #else
         preferredPrimaryColumnWidthFraction = 0.28
         #endif

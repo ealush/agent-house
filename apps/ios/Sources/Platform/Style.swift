@@ -992,6 +992,8 @@ struct Keycaps: View {
 struct AgentMark: View {
     let agent: String?
     var size: CGFloat = 22
+    /// The mark alone, no tile behind it: in a list of them, on one line each.
+    var bare = false
     @Environment(\.theme) private var theme
     /// Grows with the text beside it (Dynamic Type), as list icons do.
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -1007,8 +1009,8 @@ struct AgentMark: View {
                     // White single-color marks are template images: drawn in ink.
                     Image("Agents/\(key)").resizable().scaledToFit()
                         .foregroundStyle(theme.text)
-                        .padding(size * 0.17)
-                        .background(theme.tile, in: shape)
+                        .padding(bare ? 0 : size * 0.17)
+                        .background(bare ? .clear : theme.tile, in: shape)
                 }
             } else if let agent {
                 let tint = AgentLogo.tint(agent)
@@ -1019,14 +1021,14 @@ struct AgentMark: View {
                     .background(theme.tile, in: shape)
             } else {
                 Image(systemName: "terminal")
-                    .font(.system(size: size * 0.45, weight: .semibold))
+                    .font(.system(size: size * (bare ? 0.75 : 0.45), weight: bare ? .medium : .semibold))
                     .foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.tile, in: shape)
+                    .background(bare ? .clear : theme.tile, in: shape)
             }
         }
         .frame(width: size, height: size)
-        .overlay(shape.strokeBorder(theme.text.opacity(0.06), lineWidth: 0.5))
+        .overlay { if !bare { shape.strokeBorder(theme.text.opacity(0.06), lineWidth: 0.5) } }
         .accessibilityHidden(true)
     }
 }

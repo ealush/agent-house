@@ -235,6 +235,7 @@ struct JobDecisionCard: View {
             if !decision.body.isEmpty {
                 Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
                     .font(.ah(.callout)).foregroundStyle(theme.text2)
+                    .frame(maxWidth: 740, alignment: .leading)
                     .textSelection(.enabled)
                 if decision.body.count > 600 {
                     Button(expanded ? "Show Less" : "Show All") { withAnimation(.snappy) { expanded.toggle() } }
@@ -289,7 +290,7 @@ struct JobDecisionCard: View {
                 .ahFilled()
                 .lineLimit(1).fixedSize()
             Button("Stop Here") { answer(.approve(false)) }
-                .buttonStyle(.bordered).tint(.primary)
+                .ahQuiet()
                 .lineLimit(1).fixedSize()
             Spacer(minLength: 4)
             Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)

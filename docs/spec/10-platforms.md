@@ -196,8 +196,10 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 
 - **One bar.** Each window has one toolbar, and no page draws a header under it.
   Over the sidebar: Show/Hide Sidebar. Past the divider: what the window shows,
-  then that page's own actions, and New last, the same on every page (click: New
-  Session; its arrow: a note, a review, a Space, a window).
+  then that page's own actions, and New Session last, the same on every page (a
+  note, a review, a Space and a window are in the File menu and the palette). A
+  button is its symbol on the bar, 14 pt, with no capsule round it; only a choice
+  (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where
     it's kept, and how it syncs only when that's news.
@@ -222,11 +224,13 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   composer is 44 pt tall at rest with 28 pt controls.
 - Every control's tooltip names its keys. No keycaps rest on a button.
 - **The sidebar** runs to the top, beside the window's buttons: the search field,
-  Inbox and Review, then every session on one 32 pt line, the same list on every
+  Inbox and Review, then every session on one 34 pt line, the same list on every
   page. A line is the agent's mark, the name, the project while there's room, and
   one mark at its end: a turning cyan ring and how long (working), a green dot and
   a bolder name (finished, not seen), *Needs you* filled in pink, *Limited*. Idle
-  says nothing. Its uncommitted files, pull request, terminal, fork and last words
+  says nothing. The count beside Inbox is a quiet number: the lines under it say
+  which. A session open on another device has that device's symbol, with "From iPad"
+  where there's room; opening it carries on from there. Its uncommitted files, pull request, terminal, fork and last words
   are in its tooltip and on its page.
   - A Space heads its sessions in sentence case; with no Spaces there's no heading.
     New Session there, Pin and Terminate come up under the pointer, and are on the
@@ -234,15 +238,18 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - The foot names the host, with an amber dot only while it can't be reached live,
     and ··· holds Jobs, Usage, Worktrees, Settings and every command.
 - **The Inbox** is only what wants attention, in one centred column of at most
-  920 pt: *Needs you* (cards), *Held up* (at its plan's limit, or a message that
+  920 pt: what needs you, *Held up* (at its plan's limit, or a message that
   wasn't sent), *Working*, *Finished* (not seen since), each with its last words.
   The other sessions are one closed row, "6 quiet"; it starts open while the
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
-  - *Needs you* is one column of cards on the one quiet plum surface, 12 pt apart,
-    each as tall as what it asks. Its count, in the sidebar, is all of them:
-    sessions, reviews, jobs' decisions and interruptions.
+  - What needs you comes first, with no heading. The first request is open: its card,
+    as tall as what it asks, on the one quiet plum surface. The others wait as 44 pt
+    lines (who, what it asks, *Needs you*); a click, or Return, opens one where it
+    is, and it stays open. Their count, in the sidebar, is all of them: sessions,
+    reviews, jobs' decisions and interruptions.
+  - Titles share one text edge, 48 pt into the column, on cards and rows alike. A row
+    with words is 48 pt, without them 36.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
-  - "Continue … from another device" is one line at the top.

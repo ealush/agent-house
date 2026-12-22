@@ -17,6 +17,7 @@ struct InterruptedCard: View {
             }
             Text("\(incident.line { $0.formatted(date: .omitted, time: .shortened) }) \(incident.next)")
                 .font(.ah(.callout)).foregroundStyle(theme.text2)
+                .frame(maxWidth: 740, alignment: .leading)
             ForEach(Array(incident.failures.enumerated()), id: \.offset) { _, failure in
                 Text(incident.sessions.count == 1 ? "It didn’t come back: \(failure.error)" : "\(failure.title) didn’t come back: \(failure.error)")
                     .font(.ah(.caption)).foregroundStyle(theme.danger)
@@ -45,10 +46,10 @@ struct InterruptedCard: View {
             }
             HStack(spacing: 10) {
                 Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
+                    .ahFilled()
                     .lineLimit(1).fixedSize()
                 Button("Dismiss") { Task { await model.dismiss(incident.id) } }
-                    .buttonStyle(.bordered).tint(.primary)
+                    .ahQuiet()
                     .lineLimit(1).fixedSize()
             }
             .disabled(busy)

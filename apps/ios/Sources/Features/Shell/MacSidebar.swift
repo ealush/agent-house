@@ -9,7 +9,7 @@ struct MacSidebar: View {
     @Environment(\.theme) private var theme
 
     /// One line's height, for pages, sessions, notes and headings alike.
-    static let row: CGFloat = 32
+    static let row: CGFloat = 34
 
     var body: some View {
         if let hub = scene.hub {
@@ -74,7 +74,7 @@ struct MacSidebar: View {
 struct MacPageRow: View {
     let title: String
     let symbol: String
-    /// How many things there wait on you: the one filled pink thing.
+    /// How many things there wait on you. A quiet number: the rows below say which, in pink.
     let waiting: Int
     @Environment(\.theme) private var theme
 
@@ -84,10 +84,8 @@ struct MacPageRow: View {
             Text(title).font(.ah(.callout)).foregroundStyle(theme.text)
             Spacer(minLength: MacSpace.xs)
             if waiting > 0 {
-                Text("\(waiting)").font(.ah(.caption).weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(theme.badge(.request).ink)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(theme.badge(.request).base, in: Capsule())
+                Text("\(waiting)").font(.ah(.caption).weight(.medium)).monospacedDigit().foregroundStyle(theme.muted)
+                    .accessibilityLabel("\(waiting) need\(waiting == 1 ? "s" : "") you")
             }
         }
         .frame(height: MacSidebar.row)
@@ -106,16 +104,19 @@ struct MacSessionRow: View {
     let isOpen: Bool
     /// When it last moved, on a page (the Inbox's quiet ones).
     var when = false
+    /// The device that's at it now: opening it here carries on from there.
+    var from: String? = nil
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: MacSpace.s) {
-            AgentMark(agent: row.dto.agent, size: 18)
+        HStack(spacing: when ? 10 : MacSpace.s) {
+            AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: when ? 22 : 18)
             ViewThatFits(in: .horizontal) {
                 if let place { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize() }
                 title
             }
             Spacer(minLength: MacSpace.xs)
+            if let from { DeviceMark(name: from) }
             marks
             if when { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
         }
@@ -156,7 +157,34 @@ struct MacSessionRow: View {
     /// The page's row, for the words it says about a session.
     private var full: SessionRowView { SessionRowView(row: row, multiHost: multiHost, isOpen: isOpen) {} }
     /// A line for each thing, as `spoken` has them in order.
-    private var details: String { full.spoken.replacingOccurrences(of: ". ", with: "\n") }
+    private var details: String {
+        (from.map { "Open on \($0): continue here\n" } ?? "") + full.spoken.replacingOccurrences(of: ". ", with: "\n")
+    }
+}
+
+/// Another device has this session open: its kind as a small symbol, in words where there's room.
+struct DeviceMark: View {
+    let name: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Label("From \(kind.word)", systemImage: kind.symbol).labelStyle(.titleAndIcon).fixedSize()
+            Image(systemName: kind.symbol)
+        }
+        .font(.ah(.caption)).foregroundStyle(theme.muted)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open on \(name)")
+    }
+
+    /// The kind, not the name: a device is often called after its owner.
+    private var kind: (word: String, symbol: String) {
+        let name = name.lowercased()
+        if name.contains("ipad") { return ("iPad", "ipad") }
+        if name.contains("iphone") { return ("iPhone", "iphone") }
+        if name.contains("mac") { return ("Mac", "laptopcomputer") }
+        return ("another device", "desktopcomputer")
+    }
 }
 
 /// A note on one line of the Mac's sidebar.

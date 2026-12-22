@@ -138,8 +138,6 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             menu(id, showMenu(scene))
         case ID.space:
             if let hub = scene.hub, let project = scene.shownInboxProject { menu(id, spaceMenu(scene, hub, project)) }
-        case ID.create:
-            menu(id, createMenu(scene))
         case ID.view:
             guard let group = item as? NSToolbarItemGroup, let session else { return }
             let index = session.surface == .gui ? 0 : 1
@@ -155,7 +153,6 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         case ID.panel:
             guard let session else { return }
             item.toolTip = tip(session.panel == nil ? "Show Side Panel" : "Hide Side Panel", "toggle-panel")
-            menu(id, panelMenu(session))
         case ID.preview:
             let on = shownNote(scene).flatMap { scene.notes.document($0)?.preview } == true
             set(item, symbol: on ? "pencil" : "eye")
@@ -178,7 +175,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     private func set(_ item: NSToolbarItem, symbol: String) {
         guard symbols[item.itemIdentifier] != symbol else { return }
         symbols[item.itemIdentifier] = symbol
-        item.image = UIImage(systemName: symbol)
+        item.image = Self.glyph(symbol)
     }
 
     /// "Side Panel (⌥⌘I)": an action's keys are in its tooltip, not on the button.
@@ -214,15 +211,6 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     }
 
     /// New's arrow: whatever else starts here. The button itself is New Session.
-    private func createMenu(_ scene: SceneModel) -> UIMenu {
-        let review = UIAction(title: "Start a Review…", image: UIImage(systemName: "square.stack.3d.up")) { [weak scene] _ in scene?.startReview() }
-        return UIMenu(children: [
-            section(children: [command("new-session"), command("new-note")]),
-            section(children: [review, command("new-project", "New Space…")]),
-            section(children: [command("new-window")]),
-        ])
-    }
-
     private func section(children: [UIAction?]) -> UIMenu { section("", children.compactMap { $0 }) }
 
     /// What the Inbox shows, and how it's grouped.
@@ -276,15 +264,6 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
 
     private func panels(_ session: SessionModel) -> [SceneSnapshot.Panel] {
         SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }
-    }
-
-    private func panelMenu(_ session: SessionModel) -> UIMenu {
-        UIMenu(children: panels(session).map { panel in
-            UIAction(title: panel.title, subtitle: TerminalGlyph.subtitle(panel, session), image: TerminalGlyph.panelImage(panel, session), state: session.panel == panel ? .on : .off) { [weak session] _ in
-                guard let session else { return }
-                session.panel = session.panel == panel ? nil : panel
-            }
-        })
     }
 
     /// The session's actions; where it is and who manages it, which its header's chips said; and
@@ -348,15 +327,15 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item = button(id, "Search", "magnifyingglass", #selector(openSwitcher))
             item.toolTip = tip("Search or Jump", "switcher")
         case ID.create:
-            item = menuButton(id, "New Session", "plus", #selector(newSession))
+            item = button(id, "New Session", "plus", #selector(newSession))
             item.toolTip = tip("New Session", "new-session")
             // The last to go when the window is narrow.
             item.visibilityPriority = .high
         case ID.show:
-            item = menuButton(id, "Show", "line.3.horizontal.decrease", nil)
+            item = menuButton(id, "Show", "line.3.horizontal.decrease")
             item.toolTip = "Choose What the Inbox Shows"
         case ID.space:
-            item = menuButton(id, "Space", "square.stack.3d.up", nil)
+            item = menuButton(id, "Space", "square.stack.3d.up")
             item.toolTip = "This Space’s Files, Context and Settings"
         case ID.startReview:
             item = button(id, "Start a Review", nil, #selector(startReview))
@@ -369,16 +348,16 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             group.toolTip = tip("Messages or Terminal", "toggle-view")
             item = group
         case ID.shield:
-            item = menuButton(id, "Permissions", nil, nil)
+            item = menuButton(id, "Permissions", nil)
             item.image = UIImage(systemName: "exclamationmark.shield.fill")?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
         case ID.review:
             item = button(id, "Review", "square.stack.3d.up", #selector(openReview))
         case ID.panel:
-            item = menuButton(id, "Side Panel", "sidebar.right", #selector(togglePanel))
+            item = button(id, "Side Panel", "sidebar.right", #selector(togglePanel))
         case ID.preview:
             item = button(id, "Preview", nil, #selector(togglePreview))
         case ID.note:
-            item = menuButton(id, "Note", "ellipsis", nil)
+            item = menuButton(id, "Note", "ellipsis")
             item.toolTip = "Note Menu"
             item.visibilityPriority = .high
         case ID.cancel:
@@ -386,7 +365,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item.title = "Cancel"
             item.toolTip = "Leave Without Starting a Session"
         case ID.session:
-            item = menuButton(id, "Session", "ellipsis", nil)
+            item = menuButton(id, "Session", "ellipsis")
             item.toolTip = tip("Session Menu", "session-menu")
             item.visibilityPriority = .high
         default:
@@ -402,26 +381,33 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     private func button(_ id: NSToolbarItem.Identifier, _ label: String, _ symbol: String?, _ action: Selector) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: id)
         item.label = label
-        item.image = symbol.flatMap { UIImage(systemName: $0) }
-        item.isBordered = true
+        item.image = symbol.flatMap(Self.glyph)
+        // Symbols on the bar itself, as Finder's and Mail's were: no capsule round each.
+        item.isBordered = symbol == nil
         item.target = self
         item.action = action
         return item
     }
 
-    /// With an action, a button and an arrow for its menu; without one, the button is the menu.
-    private func menuButton(_ id: NSToolbarItem.Identifier, _ label: String, _ symbol: String?, _ action: Selector?) -> NSMenuToolbarItem {
+    /// A button that is its menu.
+    private func menuButton(_ id: NSToolbarItem.Identifier, _ label: String, _ symbol: String?) -> NSMenuToolbarItem {
         let item = NSMenuToolbarItem(itemIdentifier: id)
         item.label = label
-        item.image = symbol.flatMap { UIImage(systemName: $0) }
-        item.isBordered = true
-        item.showsIndicator = action != nil
+        item.image = symbol.flatMap(Self.glyph)
+        item.isBordered = false
+        item.showsIndicator = false
         item.itemMenu = UIMenu()
-        if let action {
-            item.target = self
-            item.action = action
-        }
         return item
+    }
+
+    /// A symbol centered on one canvas, so a wide one, a tall one and three dots all stand on one
+    /// line at one weight.
+    private static func glyph(_ name: String) -> UIImage? {
+        guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)) else { return nil }
+        let canvas = CGSize(width: 22, height: 20)
+        return UIGraphicsImageRenderer(size: canvas).image { _ in
+            symbol.draw(at: CGPoint(x: (canvas.width - symbol.size.width) / 2, y: (canvas.height - symbol.size.height) / 2))
+        }.withRenderingMode(.alwaysTemplate)
     }
 
     // MARK: Actions
@@ -482,7 +468,8 @@ private struct MacBarTitle: View {
         }
         .lineLimit(1)
         .frame(maxWidth: 460, alignment: .leading)
-        .padding(.leading, MacSpace.xs)
+        // 20 pt from the divider, with the bar's own inset.
+        .padding(.leading, MacSpace.m)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
