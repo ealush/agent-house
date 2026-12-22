@@ -46,6 +46,9 @@ final class SceneModel {
     /// The one project the Inbox shows (the chevron by its title); nil for every project.
     var inboxProject: InboxProject? { didSet { if inboxProject != oldValue { scheduleSave() } } }
 
+    /// The Inbox lists the notes instead of the sessions.
+    var inboxShowsNotes = false
+
     /// The Inbox's project while there's still such a project to show (a chosen one that's
     /// gone shows every project, and comes back if it does).
     var shownInboxProject: InboxProject? {
@@ -827,11 +830,12 @@ final class SceneModel {
     /// session in front, else the page.
     /// The project of the session the window shows (the title bar's second line, as Mail and Xcode
     /// show a document's place); empty elsewhere.
+    /// Where the session in front is: its machine when it's another one, its project, its branch.
     var windowSubtitle: String {
         let key: String?
         if workspace.layout != nil { key = workspace.focusedKey } else if case .session(let k) = route { key = k } else { key = nil }
-        guard let key, noteTitle(key) == nil else { return "" }
-        return hub?.row(key)?.dto.project ?? ""
+        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return "" }
+        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var windowTitle: String {
@@ -841,8 +845,9 @@ final class SceneModel {
             return hub?.row(key)?.title ?? subagentTitle(key) ?? "Session"
         }
         switch route {
+        case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
-        case .inbox: return "Inbox"
+        case .inbox: return shownInboxProject?.title ?? "Inbox"
         case .review: return "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"
@@ -1051,6 +1056,13 @@ final class SceneModel {
     }
 
     func openReview(_ target: ReviewRoute) { show(.review(target)) }
+
+    /// Review's Start a Review, asked for from the window's bar or a menu: the page opens it, once.
+    var reviewStartAsked = false
+    func startReview() {
+        if route != .review(ReviewRoute()) { show(.review(ReviewRoute())) }
+        reviewStartAsked = true
+    }
 
     /// A review from the session in front: on a phone, a layer is pushed over it (Back comes
     /// back to it); anywhere else, Review's page.

@@ -21,7 +21,7 @@ struct InboxView: View {
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
-    @State private var showsNotes = false
+    private var showsNotes: Bool { get { scene.inboxShowsNotes } nonmutating set { scene.inboxShowsNotes = newValue } }
     /// Space Portal state (Chief adoption, its wakes, promoting a note).
     @State private var portal = SpacePortalModel()
     /// Whether the search is folded away (not to be tapped or read out), and how far its row is
@@ -133,23 +133,22 @@ struct InboxView: View {
                         .listRowSeparator(.hidden)
                         .id(InboxScroll.search)
                 }
+                // A Mac's title, what the Inbox shows and New are in its window's bar.
+                #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
                     InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
                     if switches && !searching {
-                        InboxListSwitch(showsNotes: $showsNotes, sessions: rows.count, notes: notes.count)
+                        InboxListSwitch(showsNotes: $scene.inboxShowsNotes, sessions: rows.count, notes: notes.count)
                             .transition(.opacity)
                     }
-                    #if targetEnvironment(macCatalyst)
-                    Spacer(minLength: 8)
-                    InboxMacActions(scene: scene, hub: hub, space: space)
-                    #endif
                 }
                 // Room over it: tucked, it rests clear of the bar's soft edge, which blurred it.
                 .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: Self.titleTrailing))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .id(InboxScroll.title)
+                #endif
                 ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -390,7 +389,7 @@ struct InboxView: View {
         }
         .ahPage(project?.title ?? "Inbox")
         #if targetEnvironment(macCatalyst)
-        // The Mac's actions are on the title's line (InboxMacActions): no bar of the phone's
+        // The Mac's actions are on the title's line (MacWindowToolbar): no bar of the phone's
         // round buttons over the page, nor the band it took, nor the soft edge it fades under.
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
@@ -2159,43 +2158,6 @@ extension InboxView {
         #endif
     }
 }
-
-#if targetEnvironment(macCatalyst)
-/// The Inbox's actions on a Mac, where a Mac window has them: on the title's line, a borderless
-/// Group By and a bordered New Session. The phone and iPad keep them in the bar.
-private struct InboxMacActions: View {
-    let scene: SceneModel
-    let hub: HubStore
-    let space: InboxProject?
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: MacSpace.s) {
-            if let space {
-                SpaceMenu(scene: scene, hub: hub, project: space).tint(.primary)
-            }
-            Menu { InboxGroupingPicker(scene: scene) } label: { Image(systemName: "rectangle.3.group") }
-                .menuOrder(.fixed)
-                .buttonStyle(.borderless)
-                .tint(theme.text2)
-                .accessibilityLabel("Group By")
-                .help("Group By")
-            // The page's primary action in the text color, as Review's Start a Review and the phone's.
-            Button { scene.perform("new-session") } label: {
-                Label("New Session", systemImage: "plus")
-                    .font(.ah(.body).weight(.medium))
-                    .foregroundStyle(theme.background)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(Capsule().fill(theme.text))
-            }
-            .buttonStyle(.plain)
-            .help("New Session")
-        }
-        .font(.ah(.body))
-        .fixedSize()
-    }
-}
-#endif
 
 /// The Inbox's list: grouped cards on a phone and iPad; on a Mac, a full-width list, its rows
 /// edge to edge between hairlines as a Mac app's mailbox or file list.

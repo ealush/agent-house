@@ -45,6 +45,24 @@ struct SessionScreen: View {
     }
 
     private var narrow: Bool { sizeClass == .compact || scene.narrow }
+    /// What the conversation runs on under: every bar, but not a Mac window's, which has the
+    /// session's name in it (the words scrolling by showed through it).
+    #if targetEnvironment(macCatalyst)
+    private static let underBars: Edge.Set = [.horizontal, .bottom]
+    #else
+    private static let underBars: Edge.Set = .all
+    #endif
+
+    /// The Mac's window bar is the one session's header (`MacWindowToolbar`); a split's panes keep
+    /// their own, and a subagent its way back to the session it's in.
+    private var inWindowBar: Bool {
+        #if targetEnvironment(macCatalyst)
+        return pane == nil && !session.isSubagent
+        #else
+        return false
+        #endif
+    }
+
     /// How wide the conversation and its composer grow on a big screen: past this, lines get
     /// too long to read.
     static let readableWidth: CGFloat = 860
@@ -52,7 +70,7 @@ struct SessionScreen: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                if !inNavigationBar {
+                if !inNavigationBar && !inWindowBar {
                     SessionHeader(session: session, scene: scene, compact: compactHeader, pane: pane, paneFocused: paneFocused)
                 }
                 ChiefSubSessionsBar(session: session, scene: scene)
@@ -124,7 +142,7 @@ struct SessionScreen: View {
         .mediaPlayer($playing)
         // A phone renames as iOS does, in an alert with the name selected: a header of its own
         // under the bar repeated the bar's buttons around a bare field.
-        .alert("Rename Session", isPresented: Binding(get: { inNavigationBar && session.renaming != nil }, set: { if !$0 { session.renaming = nil } })) {
+        .alert("Rename Session", isPresented: Binding(get: { (inNavigationBar || inWindowBar) && session.renaming != nil }, set: { if !$0 { session.renaming = nil } })) {
             RenameAlertFields(session: session)
         }
         .overlay(alignment: .top) { NoticeStack(session: session) }
@@ -232,7 +250,7 @@ struct SessionScreen: View {
             ConversationSurface(session: session, scene: scene, paneFocused: paneFocused, narrow: narrow, browse: { sources, index in await browse(sources, at: index) }) { path in
                 await preview(path)
             }
-            .ignoresSafeArea(.container)
+            .ignoresSafeArea(.container, edges: Self.underBars)
             .id(session.key)
             .transition(.opacity)
         } else if session.isLive {
