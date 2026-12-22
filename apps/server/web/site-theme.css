@@ -759,6 +759,10 @@ button.pill {
 .side-session .queue-count {
   font-size: var(--type-12);
 }
+/* On the open session's ground the working color alone is too faint in the light theme (4.0:1). */
+.side-session.on .working-time {
+  color: color-mix(in srgb, var(--run) 75%, var(--text));
+}
 .requests .ask-panel.compact .ask-option {
   min-height: 44px;
 }

@@ -403,7 +403,7 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
     assert.equal((await title.textContent())?.trim(), 'Orbit.');
     assert.doesNotMatch(await page.locator('.tagline').first().innerText(), /Orbit/);
     // New session starts in the Space's project.
-    await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+    await page.locator('main.main').getByRole('button', { name: 'New session', exact: true }).click();
     const folder = page.locator('.ns-place-name');
     await folder.waitFor();
     assert.equal(await folder.innerText(), 'orbit-api');
@@ -1070,7 +1070,13 @@ test('phone: a finger held on a session row lifts it into its menu, and the lift
   assert.equal(new URL(page.url()).hash, '#sessions', 'the lift opened nothing');
   for (const label of ['Open', 'Rename session', 'Pin', 'Terminate session']) await menu.getByRole('menuitem', { name: label }).waitFor();
   // A tap on the page puts it back; Escape too.
-  await page.touchscreen.tap(200, 60);
+  // (Beside the menu, wherever the row put it: held half-way down a short screen, the menu reaches the top.)
+  const bare = await page.evaluate(() => {
+    for (let y = 8; y < innerHeight; y += 8) if (document.elementFromPoint(200, y)?.matches('.press-menu')) return y;
+    return null;
+  });
+  assert.ok(bare !== null, 'some of the page is left to tap');
+  await page.touchscreen.tap(200, bare);
   await menu.waitFor({ state: 'detached' });
   await hold();
   await menu.waitFor();
@@ -1357,7 +1363,9 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
 // violation fails here (A11Y-16). Every rule, the viewport's too: zoom is the reader's.
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 test('axe: no accessibility violations on the inbox, a session and its menu, Settings, the switcher, the palette and New session, on a phone and a desktop', { skip, timeout: 120_000 }, async () => {
-  const uid = (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === 'zz-idle').uid;
+  // Both windows: a host that has only just started may not list the second yet.
+  const uidOf = (name: string) => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name)?.uid as string | undefined, 10_000, `${name} is listed`);
+  const [uid, busy] = [await uidOf('zz-idle'), await uidOf('zz-busy')];
   const found: string[] = [];
   for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
     // The page's CSP refuses inline scripts: axe is put in for the check only.
@@ -1377,6 +1385,13 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
     await check('inbox');
     await page.goto(`${url}#${uid}`, { waitUntil: 'networkidle' });
     await check('session');
+    if (device === 'desktop') {
+      // Open and working: its time is read on the selected row's ground too.
+      await page.goto(`${url}#${busy}`, { waitUntil: 'networkidle' });
+      await page.locator('.side-session.on .working-time').waitFor();
+      await check('working session', '.sidebar');
+      await page.goto(`${url}#${uid}`, { waitUntil: 'networkidle' });
+    }
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menu', { name: 'More' }).waitFor();
     await check('session menu');
