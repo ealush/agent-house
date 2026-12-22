@@ -196,6 +196,7 @@ struct MoreMenu: View {
                 Button("Settings…", systemImage: "gearshape") { scene.perform("go-settings") }
                 Divider()
             }
+            if inbox { Button("New Note", systemImage: "square.and.pencil") { scene.perform("new-note") } }
             Button("New Space…", systemImage: "folder.badge.plus") { scene.perform("new-project") }
             // What the host runs on its own: shown when it has them (an older host has neither).
             if scene.isAvailable("go-jobs") {

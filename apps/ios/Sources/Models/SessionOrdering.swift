@@ -250,12 +250,17 @@ enum SessionOrdering {
 }
 
 /// The Inbox's status sections (`apps/server/web/Inbox.tsx`): needs you (plus review alerts),
-/// working, then idle and done by most recent activity; pins on top of each.
+/// working, what finished or has something to say, then the quiet ones, by most recent activity;
+/// pins on top of each.
 struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
     let workers: [String: [SessionRow]]
     let running: [SessionRow]
-    let rest: [SessionRow]
+    /// Finished and not yet seen, stopped on a limit, or holding messages: worth a look.
+    let updates: [SessionRow]
+    /// At rest, with nothing to say.
+    let quiet: [SessionRow]
+    var rest: [SessionRow] { updates + quiet }
     let reviews: [ReviewStateDTO.Alert]
     /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
     private let hosts: String
@@ -278,7 +283,10 @@ struct InboxSections: Equatable, Sendable {
         }
         workers = teams
         running = pinsFirst(topLevel.filter { $0.dto.status == .busy })
-        rest = pinsFirst(topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive })
+        let still = topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive }
+        func speaks(_ row: SessionRow) -> Bool { row.word != .idle || row.dto.queued > 0 || row.dto.unsent > 0 }
+        updates = pinsFirst(still.filter(speaks))
+        quiet = pinsFirst(still.filter { !speaks($0) })
         self.reviews = reviews
         hosts = narrow && hostsOnline < hostsTotal ? "\(hostsOnline) of \(hostsTotal) hosts online." : ""
     }
@@ -292,8 +300,8 @@ struct InboxSections: Equatable, Sendable {
         return [hosts, quiet ? "Nothing needs you." : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    func visibleKeys(expanded: Set<String>) -> [String] {
-        (running + rest).flatMap { row in
+    func visibleKeys(expanded: Set<String>, quiet showsQuiet: Bool = true) -> [String] {
+        (running + updates + (showsQuiet ? quiet : [])).flatMap { row in
             [row.key] + (expanded.contains(row.key) ? workers[row.key]?.map(\.key) ?? [] : [])
         }
     }
@@ -304,7 +312,7 @@ struct InboxSections: Equatable, Sendable {
     /// Which session is in which section, in order: what a move between sections changes
     /// (the page animates it, rather than cutting).
     var order: [String] {
-        waiting.map { "w \($0.key)" } + running.map { "r \($0.key)" } + rest.map { "i \($0.key)" }
+        waiting.map { "w \($0.key)" } + running.map { "r \($0.key)" } + updates.map { "u \($0.key)" } + quiet.map { "i \($0.key)" }
     }
 }
 

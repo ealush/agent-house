@@ -196,3 +196,21 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.)
+
+## DS-12 · The app's Inbox: what wants attention — shipped
+
+- **Needs you, Working, Updates, then "6 quiet"**: one row for every session at rest, opened by a
+  tap. It starts closed beside a sidebar, which lists them anyway, and open where there's none (a
+  phone, an iPad with its sidebar hidden). A session on a limit, or holding messages, is an
+  update: never folded away.
+- **A request that waits its turn is as findable as the open one**: a 64 pt row between hairlines
+  right under the card, its mark in pink when no agent's mark says who asks, and a chevron.
+- **One text edge** (iPad): the title, the headings and every row's name start on one line, 56 pt
+  into the list; marks hang to its left (16 in, 32 wide, 8 to the words). A phone's title and
+  headings stand over the marks. A session's row is 64 pt with one line under its name; what's
+  only running never takes more room than what's new.
+- **Another device's session** is marked on its own row, a small device and "From iPad"; opening
+  it goes on from there. No banner over the list.
+- **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
+  has them: one round New (a tap starts a session, held it offers a note too).
+- **Selected is neutral**: the sessions and notes switch is a tint of ink, not pink.

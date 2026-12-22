@@ -24,6 +24,8 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     #expect(inbox.waiting.map(\.key) == ["ask"])
     #expect(inbox.visibleKeys(expanded: []) == ["chief", "other", "queue"])
     #expect(inbox.visibleKeys(expanded: ["chief"]) == ["chief", "tests", "other", "queue"])
+    #expect(inbox.quiet.isEmpty || !inbox.quiet.contains { $0.key == "queue" }, "a queue is never folded away")
+    #expect(inbox.visibleKeys(expanded: [], quiet: false).allSatisfy { key in !inbox.quiet.contains { $0.key == key } })
     #expect(inbox.summary(asked: 0) == "", "what needs you has its own heading and count")
     #expect(rows[0].dto.workingSince == 123)
     #expect(rows[1].dto.workingSince == 444)

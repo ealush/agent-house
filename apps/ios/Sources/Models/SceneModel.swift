@@ -502,6 +502,17 @@ final class SceneModel {
         show(fresh)
     }
 
+    /// The other device that has this session open, if it was there in the last quarter hour: its
+    /// row says so, and opening it here goes on from there. Never this one from an earlier launch
+    /// (window ids are per launch), nor by the name the host was given for it.
+    func openElsewhere(_ key: String) -> String? {
+        guard let hub, let focus = hub.focus, hub.row(focus.key)?.key == key,
+              focus.client != device.client, focus.client != app.services.device.client,
+              focus.device != device.name, focus.device != app.services.device.name,
+              Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 else { return nil }
+        return focus.device
+    }
+
     /// The session is in front in this window: its route, or one of its visible panes.
     func shows(_ key: String) -> Bool {
         if case .session(let open) = route, open == key { return true }
