@@ -648,6 +648,9 @@ export class ApiError extends Error {
   }
 }
 
+/** An answer to a request that has gone: nothing was typed, and the new one shows by itself. */
+export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && e.code === 'prompt_changed';
+
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;
 
@@ -863,12 +866,12 @@ export function hostApi(base: string, machine = '') {
     },
     /** `prompt`: the one on screen here (`askId`), so an answer never lands on the next. */
     answer: (uid: string, answer: 'approve' | 'deny', prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/answer`, { answer, ...(prompt ? { prompt } : {}) }),
-    choose: (uid: string, key: string) => r('POST', `/api/sessions/${enc(uid)}/choose`, { key }),
+    choose: (uid: string, key: string, prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/choose`, { key, ...(prompt ? { prompt } : {}) }),
     /** Types what the screen in front of the prompt asks for (a code, an API key), Esc back, or opens a sign-in's callback address on the host. */
     answerGate: (uid: string, answer: { text: string } | { back: true } | { callback: string }) => r('POST', `/api/sessions/${enc(uid)}/gate`, answer),
     commands: (uid: string) => r<SlashCommand[]>('GET', `/api/sessions/${enc(uid)}/commands`),
     files: (uid: string, q: string) => r<string[]>('GET', `/api/sessions/${enc(uid)}/files?q=${enc(q)}`),
-    answerQuestions: (uid: string, answers: QuestionAnswer[]) => r('POST', `/api/sessions/${enc(uid)}/questions`, { answers }),
+    answerQuestions: (uid: string, answers: QuestionAnswer[], prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { answers, ...(prompt ? { prompt } : {}) }),
     answerQuestion: (uid: string, question: string, answer: QuestionAnswer) => r('POST', `/api/sessions/${enc(uid)}/questions`, { current: { question, answer } }),
     queue: (uid: string) => r<QueueItem[]>('GET', `/api/sessions/${enc(uid)}/queue`),
     /** The queue after what the agent never took (`unsent`); positions in it aren't the queue's. */

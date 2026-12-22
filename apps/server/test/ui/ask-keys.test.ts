@@ -77,6 +77,28 @@ async function asking(name: string, { gate = '', view = 'gui', plain = false } =
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
 }
 
+/** Press on and on, through the gap between two prompts too, until the next one has been there a good
+ *  while: waiting for it would be the very pause that makes the next press a new one. The longest pause
+ *  there was, so a slow machine's own can be told from a fault. */
+async function mash(page: Page, press: () => Promise<void>, focus: () => Promise<boolean>, next: () => boolean | Promise<boolean>, every: number): Promise<string> {
+  const from = Date.now();
+  let last = from;
+  let longest = 0;
+  for (let there = 0; there < 10; ) {
+    const up = await focus();
+    await press();
+    longest = Math.max(longest, Date.now() - last);
+    last = Date.now();
+    if (up && (await next())) there++;
+    if (Date.now() - from > 25_000) {
+      if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, 'ask-keys-gone.png') });
+      assert.fail('the next prompt never came up');
+    }
+    await page.waitForTimeout(every);
+  }
+  return `longest pause ${longest} ms`;
+}
+
 const on = (page: Page, n: number) => page.locator('.approval', { hasText: `build-${n}` });
 
 for (const [how, key, held] of [
@@ -100,21 +122,12 @@ for (const [how, key, held] of [
       await page.keyboard.down(key);
     };
     await press();
-    // On and on while the next question is still coming: waiting for it would be the pause that makes the next press a new one.
-    for (const from = Date.now(); !(await on(page, 2).isVisible()); ) {
-      assert.ok(Date.now() - from < 20_000, `the next question comes: ${answers().join(' ')}`);
-      await page.waitForTimeout(held ? 50 : 150);
-      await press();
-    }
     // The keyboard is wherever it's worst: back on the question, as Reply would put it.
-    for (let i = 0; i < 12; i++) {
-      await panel.evaluate((el, yes) => (yes ? el.querySelector<HTMLElement>('.ask-option') : (el as HTMLElement))?.focus(), key !== '1');
-      await press();
-      await page.waitForTimeout(held ? 50 : 200);
-    }
+    const focus = () => panel.evaluateAll((all, yes) => ((yes ? all[0]?.querySelector<HTMLElement>('.ask-option') : (all[0] as HTMLElement | undefined))?.focus(), all.length > 0), key !== '1');
+    const paced = await mash(page, press, focus, () => on(page, 2).isVisible(), held ? 50 : 150);
     if (held) await page.keyboard.up(key);
     await page.waitForTimeout(500);
-    assert.deepEqual(answers(), ['1:1'], 'only the first');
+    assert.deepEqual(answers(), ['1:1'], `only the first (${paced})`);
     // After a pause the same key is an answer again.
     await page.waitForTimeout(700);
     await page.keyboard.press(key);
@@ -139,18 +152,11 @@ for (const [where, view] of [['the Terminal view', 'terminal']] as [string, 'gui
     await page.waitForTimeout(700);
     await approve.focus();
     await page.keyboard.press('Enter');
-    // Hit on and on, the while Approve is gone too, until the next prompt's has been there a good while:
-    // waiting for it would be the pause that makes the next press a new one.
-    const from = Date.now();
-    for (let there = 0; there < 10 || Date.now() - from < 5000; ) {
-      const up = await approve.evaluateAll((all) => ((all[0] as HTMLElement | undefined)?.focus(), all.length > 0));
-      await page.keyboard.press('Enter');
-      if (up && ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes('build-2')) there++;
-      assert.ok(Date.now() - from < 25_000, `the next prompt's Approve comes: ${answers().join(' ')}`);
-      await page.waitForTimeout(150);
-    }
+    // While it's gone the keyboard is nowhere: the Inbox hands it to the next row, which Enter would open.
+    const focus = () => approve.evaluateAll((all) => (all.length ? (all[0] as HTMLElement).focus() : (document.activeElement as HTMLElement | null)?.blur(), all.length > 0));
+    const paced = await mash(page, () => page.keyboard.press('Enter'), focus, () => !ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes('build-1\n'), 150);
     await page.waitForTimeout(700);
-    assert.equal(answers().length, 1, `only the first: ${answers().join(' ')}`);
+    assert.equal(answers().length, 1, `only the first: ${answers().join(' ')} (${paced})`);
     // Read, then answered.
     await approve.focus();
     await page.keyboard.press('Enter');
@@ -169,6 +175,29 @@ test('a click answers what it is on, at once, each time; so does a screen reader
   await on(page, 3).locator('.ask-option', { hasText: 'Yes' }).evaluate((el: HTMLElement) => el.click());
   await until(async () => answers().length > 2, 10_000, 'the third answer');
   assert.deepEqual(answers(), ['1:1', '2:2', '3:1']);
+  await page.context().close();
+});
+
+test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-named');
+  const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+  await yes.waitFor({ timeout: 30_000 });
+  const { askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-named');
+  assert.ok(askId, 'the host names its request');
+  // What a host answers when the agent has moved on.
+  const sent: any[] = [];
+  await page.route('**/choose', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } });
+  });
+  await yes.click();
+  await until(async () => sent.length > 0, 5000, 'the answer sent');
+  await page.waitForTimeout(500);
+  assert.deepEqual(sent, [{ key: '1', prompt: askId }]);
+  assert.equal(await page.locator('.toast').count(), 0, 'no error');
+  await page.unroute('**/choose');
+  await yes.click();
+  await until(async () => answers().length > 0, 10_000, 'and it can be answered still');
   await page.context().close();
 });
 
@@ -206,9 +235,9 @@ test('a message being typed as the agent asks is not its answer, and stays in th
   }
   assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'the box keeps the keyboard');
   await page.keyboard.press('Enter');
-  await page.locator('.toast', { hasText: 'just asked something' }).waitFor();
   await page.waitForTimeout(700);
   assert.deepEqual(answers(), []);
+  await page.locator('.toast', { hasText: 'just asked something' }).waitFor();
   assert.equal((await box.inputValue()).trim(), '1');
   // Sent again, having seen it: now it's the answer.
   await page.keyboard.press('Enter');
@@ -273,6 +302,21 @@ for (const [how, mode, questions] of [
       await row('Cheese').focus();
       await page.keyboard.press('2');
       await until(async () => (await ticked()) === 1, 5000, 'its own number answers it');
+      if (mode === 'question') {
+        // Sent whole, its answers are row numbers: they name the request they were picked for.
+        const { askId } = await window();
+        const sent: any[] = [];
+        await page.route('**/questions', (route) => {
+          sent.push(route.request().postDataJSON());
+          return route.fulfill({ status: 409, json: { error: 'the question on screen has changed; answer it again', code: 'prompt_changed' } });
+        });
+        await card.locator('.ask-submit').click();
+        await until(async () => sent.length > 0, 5000, 'the answers sent');
+        await page.waitForTimeout(500);
+        assert.ok(askId);
+        assert.equal(sent[0].prompt, askId);
+        assert.equal(await page.locator('.toast').count(), 0, 'no error');
+      }
       assert.equal(await card.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1);
       // A click from outside the card brings the keyboard to it and answers at once.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
