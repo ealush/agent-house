@@ -100,14 +100,14 @@ export function noteRowItems(note: Note, book: NotesBook, o: { open: (ask?: Note
     ...(o.head ?? []),
     ...(ready
       ? ([
-          { label: 'Send to an Agent…', icon: 'send', run: () => o.open('send') },
-          { label: "Put in a Session's Box…", icon: 'reply', run: () => o.open('box') },
-          { label: 'Start a Session from This…', icon: 'plus', run: () => o.open('start') },
-          { label: 'Save as File…', icon: 'file', run: () => o.open('file') },
+          { label: 'Send to an agent…', icon: 'send', run: () => o.open('send') },
+          { label: "Put in a session's box…", icon: 'reply', run: () => o.open('box') },
+          { label: 'Start a session from this…', icon: 'plus', run: () => o.open('start') },
+          { label: 'Save as file…', icon: 'file', run: () => o.open('file') },
         ] satisfies PressItem[])
       : []),
-    { label: note.project ? `Space: ${folder(note.project.path)}…` : 'File Under a Space…', icon: 'files', run: () => o.open('project') },
-    ...(ready ? [{ label: 'Copy Text', icon: 'copy', run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) } satisfies PressItem] : []),
+    { label: note.project ? `Space: ${folder(note.project.path)}…` : 'File under a Space…', icon: 'files', run: () => o.open('project') },
+    ...(ready ? [{ label: 'Copy text', icon: 'copy', run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) } satisfies PressItem] : []),
     { label: 'Duplicate', icon: 'copy', run: () => void book.duplicate(note.id) },
     { label: 'Delete', icon: 'trash', danger: true, run: o.remove },
   ];
@@ -130,7 +130,9 @@ export function NoteRow({ note, book, state, on, onOpen, press, menu }: { note: 
   const [open, setOpen] = useState(false);
   const main = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
-  const said = word !== 'synced' || went;
+  // Saving is said in the note itself: a row that grew a line at every pause would push the others about.
+  const kept = word !== 'synced' && word !== 'saving';
+  const said = kept || went;
   return (
     <div
       className={`list-row${on ? ' on' : ''}`}
@@ -149,8 +151,8 @@ export function NoteRow({ note, book, state, on, onOpen, press, menu }: { note: 
           </span>
           {said && (
             <span className="list-row-sub">
-              {word !== 'synced' && <span className={`note-sync ${word}`}>{SYNC_WORD[word]}</span>}
-              {word !== 'synced' && went && ' · '}
+              {kept && <span className={`note-sync ${word}`}>{SYNC_WORD[word]}</span>}
+              {kept && went && ' · '}
               {went && (
                 <span className="note-went" title={`${went.via === 'start' ? 'Started' : 'Sent to'} ${went.title}`}>
                   <Icon name="chat" size={12} />
@@ -181,7 +183,7 @@ type Props = {
   client: HostApi;
   onNewSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
   onOpenSession: (key: string) => void;
-  /** A note in a pane beside the session last open (the app's Open as New Pane); not on a phone. */
+  /** A note in a pane beside the session last open (the app's Open as new pane); not on a phone. */
   onOpenAsPane?: (id: string) => void;
 };
 
@@ -359,6 +361,15 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
   const here = note.project && note.project.host === state.hostname ? note.project.path : null;
   const dir = here ?? state.home;
   const text = useRef<NoteTextHandle>(null);
+  // A note is named by its first line until you give it a title: the title's box is there only then.
+  const [naming, setNaming] = useState(false);
+  const titled = !!note.title || naming;
+  const titleBox = useRef<HTMLInputElement>(null);
+  const addTitle = () => {
+    setNaming(true);
+    // Once the menu has closed and given its focus back.
+    setTimeout(() => titleBox.current?.focus(), 50);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   /** Picked files: where the caret is, or at the end while the preview shows. */
   const attach = (list: File[]) => {
@@ -403,7 +414,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             <Icon name="back" />
           </button>
         )}
-        <input className="note-title" value={note.title} placeholder="Title" aria-label="Title" maxLength={200} onChange={(e) => book.edit(note.id, { title: e.target.value })} />
+        <span className="grow" />
         <div className="seg" role="radiogroup" aria-label="Show">
           <button role="radio" aria-checked={!preview} className={preview ? '' : 'on'} onClick={() => setPreview(false)}>
             Edit
@@ -432,18 +443,19 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
         <NoteMenu
           narrow={narrow}
           items={[
-            ...(onOpenAsPane ? [{ label: 'Open as New Pane', icon: 'pane', run: onOpenAsPane } satisfies MenuItem, null] : []),
+            ...(onOpenAsPane ? [{ label: 'Open as new pane', icon: 'pane', run: onOpenAsPane } satisfies MenuItem, null] : []),
             ...(extra.length ? [...extra, null] : []),
-            { label: 'Send to an Agent…', icon: 'send', off: !ready, run: () => setSheet('send') },
-            { label: "Put in a Session's Box…", icon: 'reply', off: !ready, run: () => setSheet('box') },
-            { label: 'Start a Session from This…', icon: 'plus', off: !ready, run: () => void startSession() },
+            ...(titled ? [] : [{ label: 'Add title', icon: 'edit', run: addTitle } satisfies MenuItem, null]),
+            { label: 'Send to an agent…', icon: 'send', off: !ready, run: () => setSheet('send') },
+            { label: "Put in a session's box…", icon: 'reply', off: !ready, run: () => setSheet('box') },
+            { label: 'Start a session from this…', icon: 'plus', off: !ready, run: () => void startSession() },
             null,
-            { label: 'Save as File…', icon: 'file', off: !ready, run: () => setSheet('file') },
+            { label: 'Save as file…', icon: 'file', off: !ready, run: () => setSheet('file') },
             // Another device opens it once the host has it.
-            ...(canShare ? [{ label: 'Share Link…', icon: 'share' as const, off: !note.synced, run: () => shareLink(`${location.origin}/#notes/${note.id}`, noteTitle(note)) }] : []),
-            { label: note.project ? `Space: ${note.project.path.split('/').pop()}…` : 'File Under a Space…', icon: 'files', run: () => setSheet('project') },
+            ...(canShare ? [{ label: 'Share link…', icon: 'share' as const, off: !note.synced, run: () => shareLink(`${location.origin}/#notes/${note.id}`, noteTitle(note)) }] : []),
+            { label: note.project ? `Space: ${note.project.path.split('/').pop()}…` : 'File under a Space…', icon: 'files', run: () => setSheet('project') },
             null,
-            { label: 'Copy Text', icon: 'copy', off: !ready, run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) },
+            { label: 'Copy text', icon: 'copy', off: !ready, run: () => void copyText(note.markdown).then((ok) => toast(ok ? 'Copied the note' : "Couldn't copy")) },
             {
               label: 'Duplicate',
               icon: 'copy',
@@ -455,12 +467,28 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             { label: 'Delete', icon: 'trash', danger: true, run: () => void remove() },
           ]}
         />
-        {narrow && (
-          <button className="btn small note-done" onClick={leave}>
-            Done
-          </button>
-        )}
       </div>
+      {titled && (
+        <input
+          ref={titleBox}
+          className="note-title"
+          value={note.title}
+          placeholder="Title"
+          aria-label="Title"
+          maxLength={200}
+          onChange={(e) => {
+            // Emptied, it stays while you're in it.
+            setNaming(true);
+            book.edit(note.id, { title: e.target.value });
+          }}
+          onBlur={() => setNaming(false)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            text.current?.focus();
+          }}
+        />
+      )}
       {note.conflict && (
         <div className="note-conflict" role="alert">
           <p>

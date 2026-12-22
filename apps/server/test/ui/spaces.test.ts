@@ -510,7 +510,7 @@ test("phone: a Space's note row held has the Space's own items too, swiped it of
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const menu = page.locator('.press-menu');
   await menu.waitFor();
-  for (const name of ['Open', 'Send to Briefs Chief', 'Promote to Space Knowledge', 'Send to an Agent…', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
+  for (const name of ['Open', 'Send to Briefs Chief', 'Promote to Space Knowledge', 'Send to an agent…', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
   await shot(page, 'spaces-19-phone-note-hold.png');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });

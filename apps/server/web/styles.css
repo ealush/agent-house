@@ -13546,26 +13546,19 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 0;
   border: 0;
 }
-/* A phone's bar: back and the title on one line, the controls under them. */
-.narrow .note-bar {
-  flex-wrap: wrap;
-}
-.narrow .note-title {
-  flex: 1 1 calc(100% - 52px);
-}
-.narrow .note-bar .seg {
-  margin-right: auto;
-}
 .note-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 0 8px;
 }
-.note-title {
+/* Over the text, only when it has one: a note is named by its first line until then. */
+.note-bar > .grow {
   flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
+}
+.note-title {
+  width: 100%;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;

@@ -172,7 +172,7 @@ test('desktop: a note filed under a project, sent to its agent, put in a box, sa
   // Filed under the project: listed under it, and on the host with it.
   await more.click();
   await shot(page, 'notes-8-menu.png');
-  await page.getByRole('menuitem', { name: /File Under a Space/ }).click();
+  await page.getByRole('menuitem', { name: /File under a Space/ }).click();
   const filing = page.getByRole('dialog', { name: 'Space' });
   await filing.getByRole('combobox').selectOption({ label: 'proj' });
   await filing.getByRole('button', { name: 'Done' }).click();
@@ -197,7 +197,7 @@ test('desktop: a note filed under a project, sent to its agent, put in a box, sa
   // Saved as a file; again, the host's suggestion for a name not taken.
   for (const name of ['parser-fix.md', 'parser-fix (1).md']) {
     await more.click();
-    await page.getByRole('menuitem', { name: 'Save as File…' }).click();
+    await page.getByRole('menuitem', { name: 'Save as file…' }).click();
     const save = page.getByRole('dialog', { name: 'Save as file' });
     assert.equal(await save.getByRole('textbox').inputValue(), 'parser-fix.md');
     await save.getByRole('button', { name: /^Save/ }).click();
@@ -215,7 +215,7 @@ test('desktop: a note filed under a project, sent to its agent, put in a box, sa
   // Put in the box: a draft is there already, so it asks; Add Below keeps both and opens the session.
   await http(ah, 'PUT', `/api/sessions/${agent.uid}/draft`, { body: { text: 'Before that:', device: 'test', client: 'test' } });
   await more.click();
-  await page.getByRole('menuitem', { name: /Put in a Session's Box/ }).click();
+  await page.getByRole('menuitem', { name: /Put in a session's box/ }).click();
   const box = page.getByRole('dialog', { name: "Put in a session's box" });
   await box.getByRole('button', { name: /^Put in Box/ }).click();
   await box.getByText('has a draft in its box').waitFor();
@@ -229,7 +229,7 @@ test('desktop: a note filed under a project, sent to its agent, put in a box, sa
   await page.locator('.nav-item', { hasText: 'Notes' }).click();
   await page.locator('.note-row', { hasText: 'Parser fix' }).click();
   await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: /Start a Session from This/ }).click();
+  await page.getByRole('menuitem', { name: /Start a session from this/ }).click();
   const prompt = page.locator('#ns-prompt');
   await prompt.waitFor();
   assert.equal(await prompt.inputValue(), note.markdown);
@@ -317,7 +317,7 @@ test('desktop: a note carries files: @ completion in its Space, a picture as a t
 
   // A session started from it: the picture is attached there too, a tile and a chip where it was.
   await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: /Start a Session from This/ }).click();
+  await page.getByRole('menuitem', { name: /Start a session from this/ }).click();
   const prompt = page.locator('#ns-prompt');
   await prompt.waitFor();
   assert.equal(await prompt.inputValue(), 'See @docs/plan.md @shot.png is it red?');
@@ -414,18 +414,18 @@ test("phone: a note row held lifts into the note's menu, swiped left it deletes 
   const menu = page.locator('.press-menu');
   await menu.waitFor();
   assert.match(page.url(), /#notes$/);
-  for (const name of ['Open', 'Send to an Agent…', "Put in a Session's Box…", 'Start a Session from This…', 'Save as File…', 'File Under a Space…', 'Copy Text', 'Duplicate', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
+  for (const name of ['Open', 'Send to an agent…', "Put in a session's box…", 'Start a session from this…', 'Save as file…', 'File under a Space…', 'Copy text', 'Duplicate', 'Delete']) await menu.getByRole('menuitem', { name }).waitFor();
   await shot(page, 'notes-8-phone-hold.png');
   // An item that needs the note opens it, with its sheet.
-  await menu.getByRole('menuitem', { name: 'Send to an Agent…' }).tap();
+  await menu.getByRole('menuitem', { name: 'Send to an agent…' }).tap();
   await page.getByRole('dialog', { name: 'Send to an agent' }).waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Note', exact: true }).inputValue(), 'Held words');
   await page.getByRole('dialog', { name: 'Send to an agent' }).getByRole('button', { name: 'Close' }).tap();
   await page.locator('.note-bar').getByRole('button', { name: 'Notes', exact: true }).tap();
 
-  // Copy Text, as the app's note menu: the note's Markdown, and it says so.
+  // Copy text, as the app's note menu: the note's Markdown, and it says so.
   await finger(page, held, { hold: true });
-  await menu.getByRole('menuitem', { name: 'Copy Text' }).tap();
+  await menu.getByRole('menuitem', { name: 'Copy text' }).tap();
   await page.locator('.toast', { hasText: 'Copied the note' }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Held words');
 
@@ -465,7 +465,7 @@ test('desktop: a note opens as a pane beside a session, is written in there, clo
   await page.locator('.term .xterm, .gui').first().waitFor();
   await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
   await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: 'Open as New Pane' }).click();
+  await page.getByRole('menuitem', { name: 'Open as new pane' }).click();
 
   const panes = page.locator('.workspace .pane');
   await until(async () => (await panes.count()) === 2, 10_000, 'two panes');
@@ -589,7 +589,7 @@ test("desktop: Send to… offers ended sessions too; a send the host can't vouch
   // Put in a session's box, with a draft there: Above, Below or Replace.
   await http(ah, 'PUT', `/api/sessions/${live.uid}/draft`, { body: { text: 'My draft.', device: 'test', client: 'test' } });
   await page.locator('.note-bar').getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: "Put in a Session's Box…" }).click();
+  await page.getByRole('menuitem', { name: "Put in a session's box…" }).click();
   const box = page.getByRole('dialog', { name: "Put in a session's box" });
   await box.getByLabel('Session').selectOption(live.uid);
   await box.getByRole('button', { name: 'Put in Box' }).click();
@@ -599,7 +599,38 @@ test("desktop: Send to… offers ended sessions too; a send the host can't vouch
   await ctx.close();
 });
 
-test('phone: a note says Saving… then Saved, Offline while the host is away, and Done sends it at once', { skip, timeout: 90_000 }, async () => {
+test('desktop: a note opens on its text, named by its first line, and takes a title from its menu', { skip, timeout: 60_000 }, async () => {
+  const id = randomUUID();
+  const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: '', markdown: 'Buy rope\nand tar', project: null, createdAt: Math.floor(Date.now() / 1000) } });
+  assert.equal(put.status, 201, put.body);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#notes/${id}`, { waitUntil: 'networkidle' });
+  const editor = page.locator('.note-editor');
+  const text = page.getByRole('textbox', { name: 'Note', exact: true });
+  await text.waitFor();
+  const title = editor.getByRole('textbox', { name: 'Title' });
+  assert.equal(await title.count(), 0, 'no empty title over it');
+
+  await editor.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Add title' }).click();
+  await until(async () => title.evaluate((el) => el === document.activeElement), 5000, 'the title has the keyboard');
+  await page.keyboard.type('Chandlery');
+  await page.locator('.note-row', { hasText: 'Chandlery' }).waitFor();
+  await page.keyboard.press('Enter');
+  assert.ok(await text.evaluate((el) => el === document.activeElement), 'Enter goes on to the text');
+  await until(async () => (await hostNotes()).find((n) => n.id === id)?.title === 'Chandlery', 10_000, 'the title on the host');
+
+  // Emptied, it goes once you leave it, and the first line names the note again.
+  await title.fill('');
+  assert.equal(await title.count(), 1, 'there while you are in it');
+  await text.focus();
+  await title.waitFor({ state: 'detached' });
+  await page.locator('.note-row', { hasText: 'Buy rope' }).waitFor();
+  await ctx.close();
+});
+
+test('phone: a note says Saving… then Saved, Offline while the host is away, and Back sends it at once', { skip, timeout: 90_000 }, async () => {
   const id = randomUUID();
   const put = await http(ah, 'PUT', `/api/notes/${id}`, { body: { baseRevision: 0, writeId: randomUUID(), title: 'Packing list', markdown: '- passport', project: null, createdAt: Math.floor(Date.now() / 1000) } });
   assert.equal(put.status, 201, put.body);
@@ -631,13 +662,13 @@ test('phone: a note says Saving… then Saved, Offline while the host is away, a
   await until(async () => (await hostNotes()).find((n) => n.id === id)?.markdown.endsWith('charger') ?? false, 15_000, 'the offline edit on the host');
   await word.filter({ hasText: /^Saved$/ }).waitFor();
 
-  // Done straight after typing: the edit is on the host at once (not after the pause), and a toast says it's saved.
+  // Back straight after typing: the edit is on the host at once (not after the pause), and a toast says it's saved.
   await text.pressSequentially('\numbrella');
   const done = Date.now();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.note-editor [data-back]').click();
   await page.locator('.toast', { hasText: 'Saved' }).waitFor({ timeout: 2000 });
   await until(async () => (await hostNotes()).find((n) => n.id === id)?.markdown.endsWith('umbrella') ?? false, 5000, 'the edit on the host');
-  assert.ok(Date.now() - done < 1000, `on the host ${Date.now() - done} ms after Done, not after the pause`);
+  assert.ok(Date.now() - done < 1000, `on the host ${Date.now() - done} ms after Back, not after the pause`);
   await page.locator('h1.page-title', { hasText: 'Notes' }).waitFor();
   await shot(page, 'notes-10-phone-done.png');
   assert.deepEqual(errors, []);
