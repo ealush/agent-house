@@ -170,6 +170,29 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await ctx.close();
   });
 
+  await t.test('a tooltip is for what you point at or reach by key, not for what a closing menu gives focus back to', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, all);
+    const tip = page.locator('#ah-tooltip');
+    await page.locator('.title-pick').click();
+    await page.getByRole('menu').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('title-pick'));
+    // Longer than a resting pointer's tooltip takes to show (500 ms).
+    await page.waitForTimeout(700);
+    assert.equal(await tip.isVisible(), false, 'back on the title: nothing said about it');
+    const usage = page.locator('.side-foot').getByRole('button', { name: 'Usage', exact: true });
+    await usage.hover();
+    await tip.filter({ hasText: 'Usage' }).waitFor();
+    await page.mouse.move(700, 600);
+    await tip.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Tab');
+    await usage.focus();
+    await tip.filter({ hasText: 'Usage' }).waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {
     const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
     const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });

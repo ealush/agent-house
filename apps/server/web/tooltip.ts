@@ -95,13 +95,22 @@ export function hideTooltip() {
 /** The element whose description shows for this event's target, if any. */
 const owner = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>('[title], [data-tip]') : null);
 
+/** Where the pointer last was: a control that arrives under a still pointer (a page changed by a key) wasn't pointed at. */
+let resting = '';
+/** A menu, dialog or palette that had focus: when it closes and gives focus back, you didn't go to that control. */
+const FLOATING = '[role="menu"], dialog, [role="dialog"], [role="listbox"]';
+let fromFloating = false;
+
 export function installTooltips() {
   if (typeof document === 'undefined') return;
+  document.addEventListener('pointermove', (e) => void (resting = `${e.clientX},${e.clientY}`), { capture: true, passive: true });
   document.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'touch') return;
     const el = owner(e.target);
     if (el === showing) return;
     hideTooltip();
+    // `pointerover` comes before the `pointermove` of a pointer that did move.
+    if (resting === `${e.clientX},${e.clientY}`) return;
     if (el !== pressed) pressed = null;
     if (!el || pressed) return;
     timer = window.setTimeout(() => show(el), performance.now() - hiddenAt < WARM_MS ? 0 : DELAY_MS);
@@ -115,7 +124,9 @@ export function installTooltips() {
   document.addEventListener('focusin', (e) => {
     const el = owner(e.target);
     hideTooltip();
-    if (el && el === e.target && el.matches(':focus-visible')) show(el);
+    const back = fromFloating;
+    fromFloating = !!(e.target as Element | null)?.closest?.(FLOATING);
+    if (el && el === e.target && !(back && !fromFloating) && el.matches(':focus-visible')) show(el);
   });
   document.addEventListener('focusout', () => hideTooltip());
   document.addEventListener(

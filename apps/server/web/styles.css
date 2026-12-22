@@ -4102,6 +4102,11 @@ a.btn {
   font-size: var(--type-13);
   animation: toast-in var(--dur-2) var(--ease);
 }
+/* It stays as long as you're offline: on a phone's page, over the tab bar, not over the title. */
+:root:has(.narrow .main > .tabdock) .top-pill.reach {
+  top: auto;
+  bottom: calc(92px + var(--safe-pad, 0px));
+}
 .top-pill .words {
   min-width: 0;
 }
