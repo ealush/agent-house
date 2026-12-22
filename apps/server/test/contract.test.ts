@@ -232,9 +232,17 @@ test('the shapes clients read are still all there', async () => {
   // Text left in the shell's box: its row carries it as its draft (draftPreview).
   assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { cookie, body: { text: 'and then the docs', device: 'iPhone', client: 'contract' } })).status, 200);
   await until(async () => (await state()).windows.find((w: { uid: string }) => w.uid === uid)?.draft?.text === 'and then the docs', 15000, 'the shell row with its draft');
+  // A question waiting on you, with everything one can carry (docs/spec/13-conductor.md, CND-4).
+  const asked = await http(ah, 'POST', '/api/jobs', { cookie, body: { name: 'Storage', action: { kind: 'decide', title: 'Which database?', body: 'Both pass the tests.', options: ['Postgres', 'SQLite'], freeText: true, expiresSeconds: 86_400 }, trigger: { kind: 'manual' } } });
+  assert.equal(asked.status, 201, asked.body);
+  const question = (await http(ah, 'POST', `/api/jobs/${asked.json().id}/run`, { cookie })).json().id;
+  await until(async () => (await state()).jobs.waiting.some((w: { runId: string }) => w.runId === question), 15000, 'the question waiting');
   take('hello.json', 'GET /api/hello', (await http(ah, 'GET', '/api/hello')).json());
   take('auth-status.json', 'GET /api/auth/status', (await http(ah, 'GET', '/api/auth/status', { cookie })).json());
   take('state.json', 'GET /api/state', await state());
+  const answered = await http(ah, 'POST', `/api/jobs/runs/${question}/decide`, { cookie, body: { choice: 'SQLite', note: 'It’s one file' } });
+  assert.equal(answered.status, 200, answered.body);
+  take('job-answered.json', 'POST /api/jobs/runs/:run/decide', answered.json());
   take('capabilities.json', 'GET /api/capabilities', (await http(ah, 'GET', '/api/capabilities', { cookie })).json());
   // The Spaces: only the ones made, each with its projects (docs/spec/17-spaces.md).
   take('spaces.json', 'GET /api/spaces', (await http(ah, 'GET', '/api/spaces', { cookie })).json());
@@ -316,5 +324,5 @@ test('the shapes clients read are still all there', async () => {
   }
   assert.deepEqual(broken, []);
   // What this scenario has to cover, or the manifest pins less than it claims.
-  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId']) assert.ok(seen.has(p), `not covered: ${p}`);
+  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId']) assert.ok(seen.has(p), `not covered: ${p}`);
 });

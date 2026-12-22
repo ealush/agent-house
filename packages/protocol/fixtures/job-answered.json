@@ -1,0 +1,24 @@
+{
+  "id": "jr-8ec9575c",
+  "jobId": "jb-76e2e6ad",
+  "seq": 1,
+  "state": "succeeded",
+  "triggeredBy": "manual",
+  "scheduledFor": 1797921255,
+  "attempt": 1,
+  "sessionUid": null,
+  "delivery": {
+    "finishedAt": 1797921255
+  },
+  "outcome": {
+    "body": "Both pass the tests.",
+    "decision": "answered",
+    "choice": "SQLite",
+    "answer": "SQLite",
+    "note": "It’s one file"
+  },
+  "error": null,
+  "startedAt": 1797921255,
+  "endedAt": 1797921255,
+  "createdAt": 1797921255
+}

@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "553da142",
+      "uid": "d05af7ea",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "d686bd6",
+      "branch": "0671f9b",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797897029,
-      "createdAt": 1797897033,
+      "activity": 1797921251,
+      "createdAt": 1797921252,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,12 +57,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797897029,
+      "contentAt": 1797921251,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 19,
+        "dirty": 39,
         "pull": null
       }
     },
@@ -72,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "9115a453",
+      "uid": "24196a05",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -92,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797897035,
-      "createdAt": 1797897034,
+      "activity": 1797921254,
+      "createdAt": 1797921252,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1797897034,
-      "contentAt": 1797897035,
+      "busySince": 1797921252,
+      "contentAt": 1797921254,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1797897035793
+        "at": 1797921254296
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "8e01126f",
+      "uid": "51d43489",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -162,11 +162,11 @@
         ]
       },
       "answerable": true,
-      "askId": "dad1950e9787d4ab",
+      "askId": "9e5f71cb7685c43b",
       "viewers": 0,
       "devices": [],
-      "activity": 1797897034,
-      "createdAt": 1797897034,
+      "activity": 1797921252,
+      "createdAt": 1797921252,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -174,7 +174,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1797897035
+        "since": 1797921254
       },
       "order": 200,
       "launch": null,
@@ -184,12 +184,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797897035,
+      "contentAt": 1797921253,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1797897034,
+      "turnSince": 1797921253,
       "recovery": null
     }
   ],
@@ -1721,7 +1721,7 @@
     "concurrentCreate": 1,
     "portable": 1,
     "migration": 1,
-    "jobs": 2,
+    "jobs": 3,
     "recovery": 1,
     "reviewPulls": 1,
     "reviewLinks": 1,
@@ -1766,7 +1766,21 @@
   "jobs": {
     "next": [],
     "running": [],
-    "waiting": [],
+    "waiting": [
+      {
+        "id": "jb-76e2e6ad",
+        "name": "Storage",
+        "runId": "jr-8ec9575c",
+        "title": "Which database?",
+        "body": "Both pass the tests.",
+        "options": [
+          "Postgres",
+          "SQLite"
+        ],
+        "freeText": true,
+        "expiresAt": 1798007655
+      }
+    ],
     "uncertain": []
   },
   "interruptions": {

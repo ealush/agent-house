@@ -21,7 +21,8 @@ import type { PrismaClient, Job as JobRow, JobRun as RunRow } from '../../genera
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
-import { DomainError } from '../errors.ts';
+import { JobError } from './error.ts';
+import { answerTo, answerWords, checkQuestion, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
@@ -31,7 +32,8 @@ export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt
  * the host's own jobs and a session's jobs on itself (its wake subscriptions) say it.
  */
 export type SendAction = { kind: 'send'; target: string; text: string; about?: string; event?: string };
-export type DecideAction = { kind: 'decide'; title: string; body?: string; then?: LaunchAction | SendAction };
+/** `options`, `freeText`: it's answered with one of them, or in words, and `then` may quote it (`{{answer}}`). */
+export type DecideAction = { kind: 'decide'; title: string; body?: string; then?: LaunchAction | SendAction } & Question;
 export type Action = LaunchAction | SendAction | DecideAction;
 
 export type Trigger =
@@ -67,12 +69,7 @@ export type Policy = {
   ifLive?: boolean;
 };
 
-export class JobError extends DomainError {
-  declare readonly code: string;
-  constructor(status: number, code: string, message: string) {
-    super(status, message, code);
-  }
-}
+export { JobError };
 
 export type Limits = { maxConcurrent: number; maxLaunchesPerHour: number; maxRetriesPerMinute: number };
 export const DEFAULT_LIMITS: Limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 };
@@ -198,14 +195,16 @@ export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: num
  * meanwhile, or another run's reply it quotes, is for the next run.
  */
 type Asked = { action: LaunchAction | SendAction; name: string; createdBy: string; autoRecover?: boolean; from?: Sender };
-type Kept = Delivery & { text?: string; asked?: Asked; decide?: Pick<DecideAction, 'title' | 'then'> };
+/** `expiresAt`: when it stops waiting for you, if it does. */
+type Put = Pick<DecideAction, 'title' | 'then' | 'options' | 'freeText'> & { expiresAt?: number };
+type Kept = Delivery & { text?: string; asked?: Asked; decide?: Put };
 /** What a decision put to you, which is what your yes is to: a job changed while it waits is changed for its next run. */
-const putTo = (run: RunRow, job: Action): Pick<DecideAction, 'title' | 'then'> | null => parse<Kept>(run.deliveryJson, {}).decide ?? (job.kind === 'decide' ? job : null);
+const putTo = (run: RunRow, job: Action): Put | null => parse<Kept>(run.deliveryJson, {}).decide ?? (job.kind === 'decide' ? job : null);
 const askedOf = (run: RunRow): Asked | undefined => parse<Kept>(run.deliveryJson, {}).asked;
 /** Its follow-up, once you said yes: a failure isn't tried again by itself. */
 const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.outcomeJson, {}).decision;
 export type JobView = { id: string; name: string; state: string; action: Action; trigger: Trigger; policy: Policy; nextRunAt: number | null; runCount: number; createdBy: string; createdAt: number; updatedAt: number; lastRun: RunView | null };
-export type RunView = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Delivery; outcome: { reply?: string; body?: string; decision?: string; note?: string; skippedBecause?: string; event?: SessionEventOutcome }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
+export type RunView = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Delivery; outcome: { reply?: string; body?: string; decision?: string; choice?: string; answer?: string; note?: string; skippedBecause?: string; event?: SessionEventOutcome }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 
 const runView = (r: RunRow): RunView => ({
   id: r.id,
@@ -228,7 +227,8 @@ const runView = (r: RunRow): RunView => ({
 export type JobsState = {
   next: Array<{ id: string; name: string; at: number }>;
   running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>;
-  waiting: Array<{ id: string; name: string; runId: string; title: string; body: string }>;
+  /** `options`, `freeText`: how it's answered, when not by go ahead or stop. */
+  waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; options?: string[]; freeText?: boolean; expiresAt?: number }>;
   uncertain: Array<{ id: string; name: string; runId: string }>;
 };
 
@@ -307,6 +307,7 @@ export class Scheduler {
     if (a.kind === 'decide') {
       str(a.title, 'title', 200);
       if (a.body !== undefined) str(a.body, 'body', 32 * 1024);
+      checkQuestion(a);
       if (a.then) await checkRun(a.then);
     } else await checkRun(a);
     if (!t || typeof t !== 'object') bad('invalid_trigger', 'trigger is required');
@@ -490,18 +491,22 @@ export class Scheduler {
     }
   }
 
-  /** Resolves {{trigger.reply|session|title|agent|event|ask|stalledSeconds|repo|files|sessions}}, {{job:<id>.reply|session}}: data, never commands. */
+  /** Resolves {{answer}} (yours, to the decision this follows), {{trigger.reply|session|title|agent|event|ask|stalledSeconds|repo|files|sessions}}, {{job:<id>.reply|session}}: data, never commands. */
   private async fill(text: string, run: RunRow): Promise<string> {
     const upstream = run.triggeredBy.startsWith('after:') ? await this.db.jobRun.findUnique({ where: { id: run.triggeredBy.slice(6) } }) : null;
     const event = parse<{ event?: SessionEventOutcome }>(run.outcomeJson, {}).event ?? null;
     const lastOf = async (jobId: string) => this.db.jobRun.findFirst({ where: { jobId, state: 'succeeded' }, orderBy: { seq: 'desc' } });
     const parts: string[] = [];
     let rest = text;
-    const pattern = /\{\{\s*(trigger|job:(jb-[0-9a-f]{8}))\.(reply|session|title|agent|event|ask|stalledSeconds|repo|files|sessions)\s*\}\}/;
+    const pattern = /\{\{\s*(?:(trigger|job:(jb-[0-9a-f]{8}))\.(reply|session|title|agent|event|ask|stalledSeconds|repo|files|sessions)|answer)\s*\}\}/;
     for (let m = rest.match(pattern); m; m = rest.match(pattern)) {
       parts.push(rest.slice(0, m.index));
       const field = m[3];
-      if (m[1] === 'trigger' && event) {
+      if (!m[1]) {
+        const said = answerWords(parse<Partial<Answered>>(run.outcomeJson, {}));
+        if (!said) throw new JobError(409, 'missing_input', `${m[0]} has nothing to fill in: it isn't answered`);
+        parts.push(said);
+      } else if (m[1] === 'trigger' && event) {
         const val =
           field === 'session'
             ? event.uid
@@ -570,8 +575,9 @@ export class Scheduler {
       if (askedOf(run)) return await this.act(run, job, action.kind === 'decide' ? action.then : action, windows);
       if (action.kind === 'decide') {
         const body = action.body ? await this.fill(action.body, run) : '';
-        const { title, then } = putTo(run, action)!;
-        await this.setRun(run.id, { state: 'waiting', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), body: body.slice(0, 16_000) }), deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), decide: { title, ...(then ? { then } : {}) } }) });
+        const { title, then, options, freeText } = putTo(run, action)!;
+        const put: Put = { title, ...(then ? { then } : {}), ...(options ? { options } : {}), ...(freeText ? { freeText } : {}), ...(action.expiresSeconds ? { expiresAt: now() + action.expiresSeconds } : {}) };
+        await this.setRun(run.id, { state: 'waiting', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), body: body.slice(0, 16_000) }), deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), decide: put }) });
         await this.db.job.update({ where: { id: job.id }, data: { state: job.state === 'paused' ? 'paused' : 'waiting', updatedAt: now() } });
         this.deps.alert({ title: `Decide: ${action.title}`, body: (body || job.name).slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' });
         return;
@@ -839,36 +845,55 @@ export class Scheduler {
     }
   }
 
-  /** Your answer to a decision run: go ahead (and run its follow-up), or stop. */
-  async decide(runId: string, o: { approve: boolean; note?: string }): Promise<RunView> {
+  /** Your answer to a decision run, once: go ahead or an answer (and run its follow-up), or stop. */
+  async decide(runId: string, said: AnswerInput): Promise<RunView> {
     const run = await this.db.jobRun.findUnique({ where: { id: runId } });
     if (!run) throw new JobError(404, 'not_found', 'no such run');
     if (run.state !== 'waiting') throw new JobError(409, 'not_waiting', `it is ${run.state}`);
     const job = await this.job(run.jobId);
-    const action = actionOf(job.actionJson);
-    const outcome = { ...parse(run.outcomeJson, {}), decision: o.approve ? 'approved' : 'declined', ...(o.note ? { note: o.note.slice(0, 2000) } : {}) };
-    if (!o.approve) {
-      const ok = await this.db.jobRun.updateMany({ where: { id: runId, state: 'waiting' }, data: { state: 'cancelled', outcomeJson: JSON.stringify(outcome), endedAt: now(), updatedAt: now() } });
-      if (ok.count) await this.finished(runId, 'cancelled');
+    const put = putTo(run, actionOf(job.actionJson));
+    if (put?.expiresAt !== undefined && put.expiresAt <= now()) {
+      await this.close(run, { decision: 'expired' });
+      throw new JobError(409, 'not_waiting', 'it expired');
+    }
+    const answered = answerTo(put ?? {}, said);
+    if (answered.decision === 'declined') {
+      if (!(await this.close(run, answered))) throw new JobError(409, 'not_waiting', 'someone else decided first');
       return this.run(runId);
     }
-    const then = putTo(run, action)?.then;
-    if (!then) {
-      await this.db.jobRun.update({ where: { id: runId }, data: { outcomeJson: JSON.stringify(outcome) } });
-      await this.succeed(await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } }), {});
-      return this.run(runId);
-    }
-    // Approved with a follow-up: this run goes on to do it, and finishes when that does.
-    const claimed = await this.db.jobRun.updateMany({ where: { id: runId, state: 'waiting' }, data: { state: 'running', owner: this.instance, outcomeJson: JSON.stringify(outcome), updatedAt: now() } });
+    // Approved: this run goes on to do its follow-up, and finishes when that does. Its time
+    // starts now: however long it waited for you isn't the follow-up's.
+    const outcomeJson = JSON.stringify({ ...parse(run.outcomeJson, {}), ...answered });
+    const claimed = await this.db.jobRun.updateMany({ where: { id: runId, state: 'waiting' }, data: { state: 'running', owner: this.instance, outcomeJson, startedAt: now(), updatedAt: now() } });
     if (!claimed.count) throw new JobError(409, 'not_waiting', 'someone else decided first');
+    const claimedRun = await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } });
+    if (!put?.then) {
+      await this.succeed(claimedRun, {});
+      return this.run(runId);
+    }
     if (job.state === 'waiting') await this.db.job.update({ where: { id: job.id }, data: { state: 'scheduled', updatedAt: now() } });
     try {
-      await this.act(await this.db.jobRun.findUniqueOrThrow({ where: { id: runId } }), job, then);
+      await this.act(claimedRun, job, put.then);
     } catch (err) {
       if (!(await this.unsure(runId, err))) await this.fail(runId, (err as Error).message, false);
     }
     this.kick();
     return this.run(runId);
+  }
+
+  /** A decision that ends without its follow-up: you stopped it, or it expired. False when it was answered first. */
+  private async close(run: RunRow, how: Answered): Promise<boolean> {
+    const ok = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'waiting' }, data: { state: 'cancelled', outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), ...how }), endedAt: now(), updatedAt: now() } });
+    if (ok.count) await this.finished(run.id, 'cancelled');
+    return !!ok.count;
+  }
+
+  /** Decisions nobody answered in the time they were given. */
+  private async expire(): Promise<void> {
+    for (const run of await this.db.jobRun.findMany({ where: { state: 'waiting', deliveryJson: { contains: '"expiresAt"' } } })) {
+      const at = parse<Kept>(run.deliveryJson, {}).decide?.expiresAt;
+      if (at !== undefined && at <= now()) await this.close(run, { decision: 'expired' });
+    }
   }
 
   /** An uncertain run: send again what it asked for (you've checked it didn't arrive), or leave it. */
@@ -1123,6 +1148,7 @@ export class Scheduler {
         await this.fireOnce(job, key, `session:${trig.uid}`, eventOf('idle', w), trig.repeat ? { sawBusyAt: null, armedAt: t } : undefined);
       }
     }
+    await this.expire();
     await this.start(windows);
     for (const run of await this.db.jobRun.findMany({ where: { state: 'running', owner: this.instance } })) {
       if (this.executing.has(run.id)) continue;
@@ -1287,7 +1313,17 @@ export class Scheduler {
       else {
         const job = byId.get(r.jobId) ?? (await this.db.job.findUnique({ where: { id: r.jobId } }));
         const a = actionOf(job?.actionJson);
-        waiting.push({ id: r.jobId, name: job?.name ?? r.jobId, runId: r.id, title: putTo(r, a)?.title ?? job?.name ?? '', body: (parse<{ body?: string }>(r.outcomeJson, {}).body ?? '').slice(0, 2000) });
+        const put = putTo(r, a);
+        waiting.push({
+          id: r.jobId,
+          name: job?.name ?? r.jobId,
+          runId: r.id,
+          title: put?.title ?? job?.name ?? '',
+          body: (parse<{ body?: string }>(r.outcomeJson, {}).body ?? '').slice(0, 2000),
+          ...(put?.options ? { options: put.options } : {}),
+          ...(put?.freeText ? { freeText: true } : {}),
+          ...(put?.expiresAt !== undefined ? { expiresAt: put.expiresAt } : {}),
+        });
       }
     }
     const summary = { next, running, waiting, uncertain };

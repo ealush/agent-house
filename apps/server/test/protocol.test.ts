@@ -48,6 +48,7 @@ const PINNED: Record<string, string> = {
   'house-move-prepare.json': 'House POST /api/sessions/:uid/move (preview, prepare)',
   'house-moved.json': 'House POST /api/sessions/:uid/move',
   'house-job.json': 'House POST /api/jobs',
+  'job-answered.json': 'POST /api/jobs/runs/:run/decide',
 };
 
 /** As in contract.test.ts: every field path with the JSON types seen there. */

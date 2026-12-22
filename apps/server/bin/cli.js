@@ -21,6 +21,7 @@ import {
   parseDuration,
   parseSseChunk,
   resolvePickerChoice,
+  howToDecide,
   shellLine,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
@@ -99,8 +100,8 @@ export const HELP = `usage: ah <command>
   job edit <id> [--name N] [--every D | --cron E | --at T] [--skip-if-busy|--no-skip-if-busy] [--if-live|--no-if-live] [--json]
   job show|pause|resume|cancel|run <id> [--json]
                                               one job and its runs; change what it does next
-  job decide <run> yes|no [--note "…"] [--json]
-                                              answer a job waiting on your decision
+  job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]
+                                              answer a job waiting on your decision: go ahead or stop, one of its options, or words
   job resolve <run> resend|leave [--json]     a run that may or may not have arrived
   heartbeat <target> --every <dur> [--text "…"] [--name N] [--allow-busy] [--wake-ended] [--until delivered|finished] [--max-runs N] [--json]
   heartbeat list [--target TARGET] [--json] | heartbeat stop|pause|resume <job-id> [--json]
@@ -118,8 +119,9 @@ export const HELP = `usage: ah <command>
                                               answer what a session is asking: approve, deny, pick, dialog, gate or text
   forward <target> [--title "…"] [--note "…"] [--decide [--then-send TARGET TEXT]] [--wait [--timeout SECS]] [--json]
                                               forward a session's prompt or attention request to the user's devices
-  decide --title "…" [--body "…"] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait [--timeout SECS]] [--json]
-                                              ask the user for a decision in Inbox + push (optionally wait for their answer)
+  decide --title "…" [--body "…"] [--option "…" --option "…"] [--free-text] [--expires 2h] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait [--timeout SECS]] [--json]
+                                              ask the user for a decision in Inbox + push (optionally wait for their answer);
+                                              with 2 to 4 options or --free-text, \`{{answer}}\` in the follow-up is what they said
   stop <target> [--json]                      stop the agent's current turn (also: interrupt)
   interrupt <target> [--json]                 interrupt the agent's current turn (alias for stop)
   terminate <target> [--json]                 end the session (its conversation stays in history); also: kill
@@ -1181,7 +1183,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (flag(args, '--json')) return console.log(JSON.stringify({ jobs, state }, null, 2));
       if (!jobs.length) return console.log('no jobs');
       table([['ID', 'NAME', 'STATE', 'NEXT', 'LAST RUN'], ...jobs.map((j) => [j.id, j.name, j.state, j.nextRunAt ? new Date(j.nextRunAt * 1000).toLocaleString() : '', j.lastRun ? `${j.lastRun.state}${j.lastRun.error ? `: ${j.lastRun.error}` : ''}` : ''])]);
-      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ah job decide ${w.runId} yes|no`);
+      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide(w)}`);
       for (const u of state.uncertain) console.log(`\n? ${u.name}: may not have arrived (run ${u.runId}): ah job resolve ${u.runId} resend|leave`);
       return;
     }
@@ -1355,8 +1357,10 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       if (sub === 'decide') {
         const note = opt(args, '--note', undefined);
-        const yes = args[1] === 'yes' ? true : args[1] === 'no' ? false : fail('yes or no');
-        const out = await call('POST', `/api/jobs/runs/${encodeURIComponent(args[0] ?? '')}/decide`, { approve: yes, ...(note ? { note } : {}) });
+        const choice = opt(args, '--choice', undefined);
+        const text = opt(args, '--text', undefined);
+        const said = choice !== undefined ? { choice } : text !== undefined ? { text } : args[1] === 'yes' ? { approve: true } : args[1] === 'no' ? { approve: false } : fail('yes or no, --choice "…" or --text "…"');
+        const out = await call('POST', `/api/jobs/runs/${encodeURIComponent(args[0] ?? '')}/decide`, { ...said, ...(note ? { note } : {}) });
         if (json) return console.log(JSON.stringify(out, null, 2));
         return console.log(`${out.id} ${out.state}`);
       }
@@ -1918,9 +1922,13 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const timeout = Number(opt(args, '--timeout', '0'));
       const title = opt(args, '--title', undefined);
       const body = opt(args, '--body', undefined);
+      const options = opts(args, '--option');
+      const freeText = flag(args, '--free-text');
+      const expires = opt(args, '--expires', undefined);
+      const expiresSeconds = expires === undefined ? undefined : (parseDuration(expires) ?? fail('--expires takes a time like 30m or 2h'));
       const thenSend = optPair(args, '--then-send');
       const thenLaunch = optTriple(args, '--then-launch');
-      if (!title) fail('usage: ah decide --title "…" [--body "…"] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait] [--json]');
+      if (!title) fail('usage: ah decide --title "…" [--body "…"] [--option "…" --option "…"] [--free-text] [--expires 2h] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait] [--json]');
       let then;
       if (thenSend) {
         const [tRef, tText] = thenSend;
@@ -1934,20 +1942,20 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       const job = await call('POST', '/api/jobs', {
         name: title,
-        action: { kind: 'decide', title, ...(body ? { body } : {}), ...(then ? { then } : {}) },
+        action: { kind: 'decide', title, ...(body ? { body } : {}), ...(options.length ? { options } : {}), ...(freeText ? { freeText } : {}), ...(expiresSeconds ? { expiresSeconds } : {}), ...(then ? { then } : {}) },
         trigger: { kind: 'manual' },
         policy: { notify: true },
       });
       const run = await call('POST', `/api/jobs/${encodeURIComponent(job.id)}/run`);
       if (!shouldWait) {
         if (json) return console.log(JSON.stringify({ jobId: job.id, runId: run.id, state: 'waiting' }, null, 2));
-        console.log(`${run.id}  waiting for decision (job ${job.id}); answer with: ah job decide ${run.id} yes|no`);
+        console.log(`${run.id}  waiting for decision (job ${job.id}); answer with: ${howToDecide({ runId: run.id, options, freeText })}`);
         return;
       }
       const settled = await waitForDecision(run.id, { timeout });
-      if (json) return console.log(JSON.stringify({ jobId: job.id, runId: run.id, state: settled.state, decision: settled.outcome?.decision ?? null, note: settled.outcome?.note ?? null }, null, 2));
-      console.log(`${settled.outcome?.decision ?? settled.state}${settled.outcome?.note ? `: ${settled.outcome.note}` : ''}`);
-      process.exit(settled.outcome?.decision === 'approved' ? 0 : 2);
+      if (json) return console.log(JSON.stringify({ jobId: job.id, runId: run.id, state: settled.state, decision: settled.outcome?.decision ?? null, answer: settled.outcome?.answer ?? null, note: settled.outcome?.note ?? null }, null, 2));
+      console.log(`${settled.outcome?.answer ?? settled.outcome?.decision ?? settled.state}${settled.outcome?.note ? `: ${settled.outcome.note}` : ''}`);
+      process.exit(['approved', 'answered'].includes(settled.outcome?.decision) ? 0 : 2);
     }
     case 'interrupt':
     case 'stop': {

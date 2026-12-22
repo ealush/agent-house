@@ -224,6 +224,74 @@ test('scheduler: a decision waits for you; approving runs its follow-up, declini
   await assert.rejects(b.sched.create({ name: 'x', action: { ...launchAction, mode: 'yolo' }, trigger: { kind: 'manual' }, createdBy: 't' }), /allowDangerous/);
 });
 
+test('scheduler: a question is answered once, with one of its options or in words, and its follow-up quotes the answer', async () => {
+  const b = await bed();
+  b.sessions.set('impl', { uid: 'impl', status: 'idle', queue: [], transcript: [] });
+  const put = async (action: object) => {
+    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Which database?', then: { kind: 'send', target: 'impl', text: 'Use: {{answer}}' }, ...action }, trigger: { kind: 'manual' }, createdBy: 't' });
+    const run = await b.sched.runNow(job.id);
+    await b.settle();
+    return run.id;
+  };
+  const one = await put({ options: ['Postgres', 'SQLite'] });
+  assert.deepEqual(b.sched.state().waiting.map((w) => [w.options, w.freeText]), [[['Postgres', 'SQLite'], undefined]]);
+  // An app from before options says only go ahead, which is no answer; neither is what wasn't offered.
+  await assert.rejects(b.sched.decide(one, { approve: true }), { code: 'choice_required' });
+  await assert.rejects(b.sched.decide(one, { choice: 'Oracle' }), { code: 'unknown_choice' });
+  await assert.rejects(b.sched.decide(one, { text: 'whatever you like' }), { code: 'choice_required' });
+  await assert.rejects(b.sched.decide(one, {}), { code: 'invalid_decision' });
+  assert.equal((await b.sched.run(one)).state, 'waiting', 'still yours to answer');
+  // Two devices at once: one answer, told once.
+  const both = await Promise.allSettled([b.sched.decide(one, { choice: 'Postgres', note: 'v16 {{trigger.reply}}' }), b.sched.decide(one, { choice: 'SQLite' })]);
+  assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal((both.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason.code, 'not_waiting');
+  await b.settle();
+  const out = await b.sched.run(one);
+  assert.deepEqual([out.state, out.outcome.decision], ['succeeded', 'answered']);
+  assert.equal(b.sent.length, 1);
+  assert.equal(b.sent[0].text, out.outcome.choice === 'Postgres' ? 'Use: Postgres\nv16 {{trigger.reply}}' : 'Use: SQLite', 'the answer is data: nothing in it is filled in');
+
+  const two = await put({ freeText: true });
+  await b.sched.decide(two, { text: '  the one we have  ' });
+  await b.settle();
+  assert.equal(b.sent.at(-1)!.text, 'Use: the one we have');
+  // Go or stop still takes only that.
+  const plain = await put({ then: undefined });
+  await assert.rejects(b.sched.decide(plain, { choice: 'Postgres' }), { code: 'invalid_decision' });
+  for (const options of [['one'], ['a', 'b', 'c', 'd', 'e'], ['a', 'A'], ['a', ''], ['a', 'x'.repeat(61)], ['a', 'b\nc'], 'ab']) await assert.rejects(put({ options }), { code: 'invalid_action' }, JSON.stringify(options));
+});
+
+test('scheduler: a decision expires only when it says so, and its follow-up has its own time from your answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00Z') });
+  const b = await bed();
+  b.sessions.set('impl', { uid: 'impl', status: 'busy', queue: [], transcript: [] });
+  const put = async (action: object) => {
+    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Ship it?', then: { kind: 'send', target: 'impl', text: 'go' }, ...action }, trigger: { kind: 'manual' }, createdBy: 't' });
+    const run = await b.sched.runNow(job.id);
+    await b.settle();
+    return run.id;
+  };
+  const short = await put({ expiresSeconds: 3600 });
+  const long = await put({});
+  assert.deepEqual(b.sched.state().waiting.map((w) => w.expiresAt).filter(Boolean), [Date.parse('2026-12-21T01:00:00Z') / 1000]);
+  t.mock.timers.setTime(Date.parse('2026-12-21T09:00:00Z'));
+  // Answered late, before a pass noticed: it had expired all the same.
+  await assert.rejects(b.sched.decide(short, { approve: true }), { code: 'not_waiting' });
+  assert.deepEqual([(await b.sched.run(short)).state, (await b.sched.run(short)).outcome.decision], ['cancelled', 'expired']);
+  const swept = await put({ expiresSeconds: 60 });
+  t.mock.timers.setTime(Date.parse('2026-12-21T09:05:00Z'));
+  await b.settle();
+  assert.equal((await b.sched.run(swept)).outcome.decision, 'expired', 'a pass ends it');
+  // Nine hours asleep isn't the follow-up's six gone.
+  await b.sched.decide(long, { approve: true });
+  await b.settle();
+  assert.equal((await b.sched.run(long)).state, 'running', 'still at work on it');
+  b.sessions.get('impl')!.status = 'idle';
+  await b.settle();
+  assert.equal((await b.sched.run(long)).state, 'succeeded');
+  assert.deepEqual(b.sent.map((s) => s.text), ['go'], 'nothing for the ones that expired');
+});
+
 test('scheduler: after a crash the evidence decides: relaunch what never started, keep watching what arrived, ask about the rest', async () => {
   const b = await bed();
   const mk = async (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' });

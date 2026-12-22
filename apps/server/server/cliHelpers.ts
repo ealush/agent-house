@@ -14,6 +14,15 @@ export const firstMessageId = (requestId: string, what: string): string => `firs
 /** A command line that gives a shell exactly these words. */
 export const shellLine = (words: string[]): string => words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)).join(' ');
 
+/**
+ * The commands that answer a decision, by what it takes. An option is an agent's words, for you
+ * to paste into a shell: quoted so nothing in it runs.
+ */
+export function howToDecide({ runId, options, freeText }: { runId: string; options?: string[]; freeText?: boolean }): string {
+  if (!options?.length && !freeText) return `ah job decide ${runId} yes|no`;
+  return [...(options ?? []).map((o) => shellLine(['ah', 'job', 'decide', runId, '--choice', o])), ...(freeText ? [`ah job decide ${runId} --text "…"`] : []), `ah job decide ${runId} no`].join('\n  ');
+}
+
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
 
 /**
