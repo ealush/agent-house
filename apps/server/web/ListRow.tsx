@@ -16,6 +16,8 @@ type Props = {
    */
   actions?: ReactNode;
   onOpen?: () => void;
+  /** A right click on it: the same menu as its ···. */
+  onMenu?: () => void;
   /** Where it goes, when it has an address: ⌘/Ctrl or a middle click then opens a new tab. */
   href?: string;
   /** Shown beside the list. A neutral tint, never louder than what needs you. */
@@ -30,7 +32,7 @@ type Props = {
  * One row of any list: 36 px for a pointer, 60 pt and two lines for a finger, in a
  * `<ul className="list-rows">`. The whole row opens; its other actions wait until they're wanted.
  */
-export function ListRow({ lead, title, sub, trail, actions, onOpen, href, selected = false, unseen = false, flip }: Props) {
+export function ListRow({ lead, title, sub, trail, actions, onOpen, onMenu, href, selected = false, unseen = false, flip }: Props) {
   const inside = (
     <>
       {lead && <span className="list-row-lead">{lead}</span>}
@@ -44,7 +46,15 @@ export function ListRow({ lead, title, sub, trail, actions, onOpen, href, select
   const main = `list-row-main${unseen ? ' unseen' : ''}`;
   const current = selected ? true : undefined;
   return (
-    <li className={`list-row${selected ? ' on' : ''}`} data-flip={flip}>
+    <li className={`list-row${selected ? ' on' : ''}`} data-flip={flip}
+      onContextMenu={
+        onMenu &&
+        ((e: MouseEvent) => {
+          e.preventDefault();
+          onMenu();
+        })
+      }
+    >
       {href ? (
         <a
           className={main}

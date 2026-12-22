@@ -149,6 +149,7 @@ body,
   align-items: center;
   gap: var(--space-12);
   width: 100%;
+  min-width: 0;
   min-height: var(--row);
   padding: 4px var(--row-inset, 10px);
   border: 0;
