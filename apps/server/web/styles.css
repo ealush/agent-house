@@ -2310,7 +2310,7 @@ a.side-session {
   color: var(--accent-ink);
 }
 
-:where(:root:not([data-touch])) .btn.primary:hover {
+:where(:root:not([data-touch])) .btn.primary:where(:not(:disabled)):hover {
   filter: brightness(1.06);
 }
 
