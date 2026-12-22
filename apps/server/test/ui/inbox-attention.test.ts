@@ -185,6 +185,22 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     const on = (page: Page) => page.evaluate(() => document.activeElement?.className ?? '');
     // Presses closer together than this are one burst, which belongs to what was there when it began (web/askGuard.ts).
     const pause = (page: Page) => page.waitForTimeout(PAUSE_MS + 50);
+    // A key held down as a keyboard sends it: again and again until it's let go, whatever the page does meanwhile.
+    const hold = async (page: Page, key: string) => {
+      await page.keyboard.down(key);
+      let held = true;
+      const repeats = (async () => {
+        while (held) {
+          await page.waitForTimeout(40);
+          if (held) await page.keyboard.down(key);
+        }
+      })();
+      return async () => {
+        held = false;
+        await repeats;
+        await page.keyboard.up(key);
+      };
+    };
 
     // A decision opened with Enter, pressed twice: the second finds its title, not Go ahead.
     let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
@@ -203,13 +219,13 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // Enter held on a permission's Yes: one answer, whatever has the keyboard while it repeats.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', B: 'waiting' }));
     await settled(page, 'A').locator('.ask-option').focus();
-    await page.keyboard.down('Enter');
+    let release = await hold(page, 'Enter');
     await until(() => sent.length === 1, 'answered');
     await push({ A: 'idle', B: 'waiting' });
     await settled(page, 'B').waitFor();
     await settled(page, 'B').locator('.ask-option').focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
-    await page.keyboard.up('Enter');
+    await page.waitForTimeout(250);
+    await release();
     await page.keyboard.press('Enter');
     await pause(page);
     assert.equal(sent.length, 1, 'the next one is not answered by the same press, nor by one right after it');
@@ -220,20 +236,18 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // The same session asks again in the same card: a number held, or pressed again at once, answers only the first.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } }));
     await page.locator('.card-needs .card-title').focus();
-    await page.keyboard.down('1');
+    release = await hold(page, '1');
     await until(() => sent.length === 1, 'answered');
-    // The new question and the presses in one go, so the presses come within the moment it lets pass.
     const inert = await page.evaluate(async (s) => {
       (window as unknown as { push: (s: unknown) => void }).push(s);
       while (!document.querySelector('.need-open')?.textContent?.includes('Delete the file?')) await new Promise(requestAnimationFrame);
       return document.querySelector('.need-open')!.hasAttribute('inert');
     }, stateOf({ A: 'waiting' }, { asks: { A: 'Delete the file?' } }));
     assert.equal(inert, true, 'what it asks now takes no press at first');
-    await page.keyboard.down('1');
     await settled(page, 'A').waitFor();
     await page.waitForFunction(() => document.activeElement?.classList.contains('card-title'));
-    for (let i = 0; i < 5; i++) await page.keyboard.down('1');
-    await page.keyboard.up('1');
+    await page.waitForTimeout(250);
+    await release();
     await page.keyboard.press('1');
     await pause(page);
     assert.equal(sent.length, 1, 'the new question is not answered by the old press, nor by one right after it');
