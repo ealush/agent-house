@@ -295,8 +295,7 @@ private struct FilesPanel: View {
             upload(providers)
             return true
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        .panelActions {
                 Menu {
                     Button("Upload Files…", systemImage: "square.and.arrow.up") { importing = true }
                     Button("New Folder…", systemImage: "folder.badge.plus") { newFolder = "" }
@@ -313,7 +312,6 @@ private struct FilesPanel: View {
                 .tint(.primary)
                 .accessibilityLabel("Folder actions")
                 .help("Folder actions")
-            }
         }
         .task { await model.open(cwd) }
         .onChange(of: model.showHidden) { _, _ in Task { await model.reload() } }
@@ -409,8 +407,16 @@ private struct FilesPanel: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 14)
+        #if targetEnvironment(macCatalyst)
+        // The system's bar material was near black here, its folder's name in the accent.
+        .tint(theme.text)
+        .menuStyle(.button)
+        .frame(height: 36)
+        .background(theme.surface)
+        #else
         .padding(.vertical, 8)
         .background(.bar)
+        #endif
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -704,12 +710,10 @@ private struct ChatPanel: View {
         .task { await model.load() }
         // In the panel's bar, as Files keeps its actions (a row under the bar said "Side chat"
         // under a bar that says "Chat"), beside an iPad's panel as in a phone's sheet.
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { browsing = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Past Chats").tint(.primary)
-                Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear the Chat").tint(.primary)
-                    .disabled(model.messages.isEmpty)
-            }
+        .panelActions {
+            Button { browsing = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Past Chats").help("Past Chats").tint(.primary)
+            Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear the Chat").help("Clear the Chat").tint(.primary)
+                .disabled(model.messages.isEmpty)
         }
         .sheet(isPresented: $browsing) { PastChatsView(api: model.api) }
         .confirmationDialog("Clear this chat?", isPresented: $confirmClear, titleVisibility: .visible) {

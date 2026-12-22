@@ -7,6 +7,19 @@ import UniformTypeIdentifiers
 /// The message bar under a GUI session (`apps/server/web/Composer.tsx`): text, attachments, recall,
 /// attach, and Send — or Stop while the agent works. What opens out of it (suggestions, the
 /// settings chips) is `ComposerFloat`, over the transcript.
+/// The box's buttons and one-line height: a finger's on a phone and iPad, a pointer's on a Mac.
+enum ComposerSize {
+    #if targetEnvironment(macCatalyst)
+    static let control: CGFloat = 40
+    static let corner: CGFloat = 14
+    static let box: CGFloat = 44
+    #else
+    static let control: CGFloat = 44
+    static let corner: CGFloat = 22
+    static let box: CGFloat = 52
+    #endif
+}
+
 struct ComposerView: View {
     @Bindable var session: SessionModel
     @Bindable var composer: ComposerModel
@@ -26,7 +39,7 @@ struct ComposerView: View {
     }
     /// The round controls and the box's corner grow with the text, as the system's own do: at
     /// the largest sizes a fixed + sat small beside a box twice its height.
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// How tall the box is, as laid out: the queue takes what's left of the room.
     @State private var boxHeight: CGFloat = 0
     /// Where the glass field sits in global window coordinates, for the experimental send-flight arc.
@@ -388,7 +401,7 @@ struct DictationCancel: View {
     let dictation: DictationModel
     let composer: ComposerModel
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     var body: some View {
         Button {
@@ -425,7 +438,7 @@ struct DictationMic: View {
     var willStart: () -> Void = {}
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     private enum HoldMode: Equatable { case idle, holding, locked, cancelled }
     @State private var holdMode: HoldMode = .idle
@@ -652,7 +665,7 @@ struct ComposerFloat: View {
     let room: ConversationRoom
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     @State private var trayHeight: CGFloat = 60
 
     /// The session has settings to show: a live agent's model, effort and permissions.
@@ -2618,7 +2631,7 @@ struct AttachOff: View {
     let reason: String
     let explain: () -> Void
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
 
     var body: some View {
         Button(action: explain) {
@@ -2644,7 +2657,7 @@ struct AttachMenu: View {
     /// A session's box offers ↑'s Previous Message here too.
     var recall = false
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     @State private var pickingPhotos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var takingPhoto = false

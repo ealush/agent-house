@@ -167,7 +167,14 @@ extension ButtonStyle where Self == AhPressStyle {
 extension View {
     /// Touches land a little past a small control's edge, to the 44 points a finger needs,
     /// without the control taking more room.
-    func touchTarget(_ size: CGFloat = 44) -> some View { modifier(TouchTarget(size: size)) }
+    /// A Mac's pointer needs no more than what's drawn.
+    @ViewBuilder func touchTarget(_ size: CGFloat = 44) -> some View {
+        #if targetEnvironment(macCatalyst)
+        contentShape(Rectangle())
+        #else
+        modifier(TouchTarget(size: size))
+        #endif
+    }
 }
 
 /// Buttons that share one capsule of glass (a note's tools and actions): each takes a

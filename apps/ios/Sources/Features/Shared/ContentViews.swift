@@ -571,22 +571,6 @@ enum InlineText {
     }
 }
 
-/// Proposes its child at most `limit` wide even when its parent proposes nothing (a horizontal
-/// scroll view does), so a long cell wraps there instead of running to its one-line width.
-struct CappedWidth: ViewModifier {
-    let limit: CGFloat
-    func body(content: Content) -> some View { CappedLayout(limit: limit) { content } }
-    private struct CappedLayout: Layout {
-        let limit: CGFloat
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            subviews[0].sizeThatFits(ProposedViewSize(width: min(proposal.width ?? limit, limit), height: proposal.height))
-        }
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
-        }
-    }
-}
-
 extension View {
     /// A horizontal scroll view's edge fades where there is more to scroll to (as the web's tables
     /// do), so a cut-off column reads as more, not as the end.
@@ -621,30 +605,20 @@ private struct TableBlock: View {
     @Environment(\.selectsAcross) private var selectsAcross
     /// Tells this table's cells from another's, in what a selection copies.
     @State private var key = Int.random(in: 0..<Int.max)
-    /// A cell wraps past this width, so one long sentence doesn't push every column off the screen.
-    /// (An equal share of the table's own width, never under 140 pt; a one-column table gets all of it.)
     @State private var width: CGFloat = 0
-    private var widest: CGFloat {
-        let n = CGFloat(max(1, header.count))
-        return width > 0 ? max(140, (width - 20 - 14 * (n - 1)) / n) : 240
-    }
 
     var body: some View {
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(header.indices, id: \.self) { i in
-                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).gridColumnAlignment(alignment(i))
+            TableLayout(room: width > 0 ? width - 20 : 480, alignments: header.indices.map(alignment)) {
+                ForEach(header.indices, id: \.self) { i in
+                    cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
+                }
+                ForEach(rows.indices, id: \.self) { r in
+                    ForEach(rows[r].indices, id: \.self) { i in
+                        cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
                     }
                 }
                 Divider()
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow {
-                        ForEach(rows[r].indices, id: \.self) { i in
-                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2)
-                        }
-                    }
-                }
             }
             .padding(10)
         }
@@ -669,7 +643,6 @@ private struct TableBlock: View {
         if pictures.isEmpty {
             words(inlines)
                 .background { mark(inlines, row: row, column: column) }
-                .modifier(CappedWidth(limit: widest))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }

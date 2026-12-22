@@ -53,6 +53,13 @@ struct SessionScreen: View {
     private static let underBars: Edge.Set = .all
     #endif
 
+    /// A Mac's headers are one line, with no field in them.
+    #if targetEnvironment(macCatalyst)
+    private static let renamesByAlert = true
+    #else
+    private static let renamesByAlert = false
+    #endif
+
     /// The Mac's window bar is the one session's header (`MacWindowToolbar`); a split's panes keep
     /// their own, and a subagent its way back to the session it's in.
     private var inWindowBar: Bool {
@@ -65,13 +72,21 @@ struct SessionScreen: View {
 
     /// How wide the conversation and its composer grow on a big screen: past this, lines get
     /// too long to read.
+    #if targetEnvironment(macCatalyst)
+    static let readableWidth: CGFloat = 760
+    #else
     static let readableWidth: CGFloat = 860
+    #endif
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 if !inNavigationBar && !inWindowBar {
+                    #if targetEnvironment(macCatalyst)
+                    MacPaneHeader(session: session, scene: scene, pane: pane, focused: paneFocused)
+                    #else
                     SessionHeader(session: session, scene: scene, compact: compactHeader, pane: pane, paneFocused: paneFocused)
+                    #endif
                 }
                 ChiefSubSessionsBar(session: session, scene: scene)
                 if session.find != nil, session.surface == .gui {
@@ -142,7 +157,7 @@ struct SessionScreen: View {
         .mediaPlayer($playing)
         // A phone renames as iOS does, in an alert with the name selected: a header of its own
         // under the bar repeated the bar's buttons around a bare field.
-        .alert("Rename Session", isPresented: Binding(get: { (inNavigationBar || inWindowBar) && session.renaming != nil }, set: { if !$0 { session.renaming = nil } })) {
+        .alert("Rename Session", isPresented: Binding(get: { (inNavigationBar || Self.renamesByAlert) && session.renaming != nil }, set: { if !$0 { session.renaming = nil } })) {
             RenameAlertFields(session: session)
         }
         .overlay(alignment: .top) { NoticeStack(session: session) }
@@ -299,6 +314,7 @@ private struct PanelChrome: ViewModifier {
     let scene: SceneModel
     var sheet = false
     @Environment(\.theme) private var theme
+    @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
         content
@@ -309,16 +325,44 @@ private struct PanelChrome: ViewModifier {
             .containerBackground(theme.surface, for: .navigation)
             .navigationTitle(panel.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarTitleMenu {
-                ForEach(SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }, id: \.self) { other in
-                    Button {
-                        session.panel = other
-                    } label: {
-                        PanelLabel(panel: other, session: session)
+            #if targetEnvironment(macCatalyst)
+            // A Mac's panel starts with its name, a menu of the others, and ends with its close, on
+            // a line with the pane's own header; the system's bar stood taller, its title centred.
+            .toolbar(.hidden, for: .navigationBar)
+            .contentMargins(.top, MacSpace.s, for: .scrollContent)
+            .safeAreaPadding(.top, 40)
+            .overlayPreferenceValue(PanelActionsKey.self, alignment: .top) { actions in
+                HStack(spacing: 2) {
+                    Menu { others } label: {
+                        HStack(spacing: MacSpace.xs) {
+                            Text(panel.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted)
+                        }
+                        .padding(.horizontal, MacSpace.s)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                        .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    .disabled(other == panel)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .accessibilityLabel("\(panel.title), choose a panel")
+                    .help("Choose a Panel")
+                    Spacer(minLength: 0)
+                    ForEach(actions.indices, id: \.self) { actions[$0] }
+                    Button { withAnimation(.snappy(duration: 0.18)) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.text2)
+                        .accessibilityLabel("Close \(panel.title)")
+                        .help("Close \(panel.title)")
                 }
+                .padding(.horizontal, MacSpace.xs)
+                .frame(height: 40)
+                .background(theme.surface)
+                .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1 / displayScale) }
             }
+            #else
+            .toolbarTitleMenu { others }
             .toolbar {
                 // Leading, as every sheet's close in the app: the confirmation slot drew it
                 // prominent (a filled disc), and trailing it sat inside the panel's own menu.
@@ -327,35 +371,67 @@ private struct PanelChrome: ViewModifier {
                         if sheet {
                             Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction)
                         } else {
-                            #if targetEnvironment(macCatalyst)
-                            // A Mac's panel closes with a plain glyph in its header, not a round glass disc.
-                            Button { withAnimation(.snappy(duration: 0.2)) { session.panel = nil } } label: { Image(systemName: "xmark") }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Close \(panel.title)")
-                                .help("Close \(panel.title)")
-                            #else
                             Button(role: .close) {
                                 withAnimation(.snappy(duration: 0.2)) { session.panel = nil }
                             }
                             .accessibilityLabel("Close \(panel.title)")
-                            #endif
                         }
                     }
                     // A bar glyph in the label color, as every other bar's is; the accent is
                     // for the one primary action.
                     .tint(.primary)
                 }
-                #if targetEnvironment(macCatalyst)
-                .sharedBackgroundVisibility(sheet ? .automatic : .hidden)
-                #endif
             }
+            #endif
+    }
+
+    /// Every panel this session offers.
+    private var others: some View {
+        ForEach(SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }, id: \.self) { other in
+            Button {
+                session.panel = other
+            } label: {
+                PanelLabel(panel: other, session: session)
+            }
+            .disabled(other == panel)
+        }
     }
 }
+
+/// What a panel puts in the Mac's panel header beside its close.
+struct PanelActionsKey: PreferenceKey {
+    static var defaultValue: [AnyView] { [] }
+    static func reduce(value: inout [AnyView], nextValue: () -> [AnyView]) { value += nextValue() }
+}
+
+extension View {
+    /// A panel's own actions: in its bar, or in the Mac's panel header.
+    func panelActions<A: View>(@ViewBuilder _ actions: () -> A) -> some View {
+        #if targetEnvironment(macCatalyst)
+        preference(key: PanelActionsKey.self, value: [AnyView(actions().modifier(MacPanelAction()))])
+        #else
+        toolbar { ToolbarItemGroup(placement: .primaryAction, content: actions) }
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+private struct MacPanelAction: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content
+            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain)
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
+            .frame(width: 28, height: 28)
+    }
+}
+#endif
 
 extension SceneSnapshot.Panel: Identifiable {
     var id: String { rawValue }
 }
 
+#if !targetEnvironment(macCatalyst)
 private struct SessionHeader: View {
     @Bindable var session: SessionModel
     let scene: SceneModel
@@ -363,7 +439,6 @@ private struct SessionHeader: View {
     var pane: LayoutNode.Path?
     var paneFocused = true
     @Environment(\.theme) private var theme
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var renameFocused: Bool
@@ -374,31 +449,17 @@ private struct SessionHeader: View {
     /// Narrow: the status is a dot, the view switch one button, splitting via the menus.
     private var tight: Bool { width < 560 }
 
-    /// On Mac desktop widths, keep title, metadata, and actions on one compact bar.
-    private var desktopSingleRow: Bool {
-        #if targetEnvironment(macCatalyst)
-        return !compact && width >= 680 && session.renaming == nil && !session.isSubagent
-        #else
-        return false
-        #endif
-    }
-
     /// The detail column has no navigation bar while it shows sessions, so the leading
     /// header (the single session, or the top-left pane) offers the sidebar back on iPad.
-    /// On Mac the native unified toolbar always holds the sidebar toggle.
     private var showsSidebarButton: Bool {
-        #if targetEnvironment(macCatalyst)
-        return false
-        #else
         guard !scene.narrow, !scene.workspace.sidebarVisible else { return false }
         guard let pane else { return true }
         return pane.allSatisfy { $0 == .first }
-        #endif
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: desktopSingleRow ? .center : .firstTextBaseline, spacing: desktopSingleRow ? 8 : 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if showsSidebarButton {
                     Button {
                         scene.perform("toggle-sidebar")
@@ -409,7 +470,7 @@ private struct SessionHeader: View {
                     .accessibilityLabel("Show Sidebar")
                     .help("Show Sidebar")
                 }
-                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: desktopSingleRow ? 20 : 24)
+                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 24)
                     .modifier(PaneDragHandle(pane: pane))
                 if session.renaming != nil {
                     TextField("Name", text: Binding(get: { session.renaming ?? "" }, set: { session.renaming = $0 }))
@@ -455,11 +516,6 @@ private struct SessionHeader: View {
                         .transition(.opacity)
                 } else if let row = session.row {
                     StatusMark(word: row.word, since: row.dto.workingSince)
-                }
-                if desktopSingleRow, let row = session.row {
-                    Text("·").foregroundStyle(theme.faint)
-                    metadataStrip(row)
-                        .font(.ah(.caption))
                 }
                 if let pane, scene.workspace.zoom, let leaves = scene.workspace.layout?.leaves(), let index = leaves.firstIndex(where: { $0.path == pane }) {
                     // Maximized: which pane of how many, and the way back to the split.
@@ -508,10 +564,6 @@ private struct SessionHeader: View {
                     } label: {
                         Image(systemName: pane == nil ? "rectangle.split.2x1" : "rectangle.split.2x2").headerGlyph()
                     }
-                    #if targetEnvironment(macCatalyst)
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    #endif
                     .accessibilityLabel(pane == nil ? "Split" : "Pane")
                 }
                 SessionMenu(session: session, scene: scene)
@@ -519,32 +571,20 @@ private struct SessionHeader: View {
             if !compact, session.isSubagent {
                 SubagentCaption(session: session, scene: scene)
             }
-            if !compact, !desktopSingleRow, let row = session.row {
+            if !compact, let row = session.row {
                 metadataStrip(row)
                     .font(.ah(.caption))
             }
         }
-        #if targetEnvironment(macCatalyst)
-        .padding(.horizontal, 14)
-        .padding(.vertical, desktopSingleRow ? 7 : 8)
-        #else
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        #endif
         // The shield arrives and leaves, and the view switch turns its glyph over, in place.
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: session.launch.warning != nil)
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: session.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Glyphs in the label color, as a bar's are; status and branch keep their own.
         .tint(.primary)
-        #if targetEnvironment(macCatalyst)
-        .background(theme.surface)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(theme.line).frame(height: 1 / displayScale)
-        }
-        #else
         .background(.bar)
-        #endif
         .opacity(pane == nil || paneFocused ? 1 : 0.72)
         .contextMenu {
             if !scene.narrow { PaneMenuItems(scene: scene, path: pane) }
@@ -689,11 +729,6 @@ private struct SessionHeader: View {
                             Image(systemName: "square.stack.3d.up")
                         }
                         Text(opening ? "Opening…" : "Review")
-                            #if targetEnvironment(macCatalyst)
-                            // In a narrow pane beside a side panel it wrapped a letter to a line.
-                            .lineLimit(1)
-                            .fixedSize()
-                            #endif
                     }
                     .font(.ah(.caption).weight(.medium))
                     .padding(.horizontal, 8)
@@ -738,6 +773,8 @@ private struct SessionHeader: View {
     }
 }
 
+#endif
+
 /// In a split, a session's mark drags its pane onto another (an edge splits beside it,
 /// the center swaps them).
 struct PaneDragHandle: ViewModifier {
@@ -752,6 +789,7 @@ struct PaneDragHandle: ViewModifier {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
 private struct PanelsMenu: View {
     let session: SessionModel
 
@@ -769,13 +807,10 @@ private struct PanelsMenu: View {
         } label: {
             Image(systemName: "sidebar.right").headerGlyph().modifier(PanelsGlyphDot(session: session))
         }
-        #if targetEnvironment(macCatalyst)
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        #endif
         .accessibilityLabel("Panels")
     }
 }
+#endif
 
 /// A dangerous permission mode in force: a red shield whose menu says what it means, and the
 /// modes to switch to, each with what it lets the agent do. The phone's navigation bar has
@@ -815,40 +850,45 @@ struct PermissionShield: View {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
 /// The session menu (⌃⌥.): the session's actions, destructive ones last and confirmed.
 struct SessionMenu: View {
     let session: SessionModel
     let scene: SceneModel
 
     var body: some View {
-        Menu {
-            ForEach(Array(SessionAction.sections(session, scene).enumerated()), id: \.offset) { _, section in
-                Section {
-                    ForEach(section) { action in
-                        if action.active, let image = TerminalGlyph.menuImage(action.symbol, active: true) {
-                            Button(role: action.destructive ? .destructive : nil, action: action.run) {
-                                Label {
-                                    Text(action.title)
-                                    if let subtitle = action.subtitle { Text(subtitle) }
-                                } icon: {
-                                    Image(uiImage: image).renderingMode(.original)
-                                }
-                            }
-                        } else {
-                            Button(action.title, systemImage: action.symbol, role: action.destructive ? .destructive : nil, action: action.run)
-                        }
-                    }
-                }
-            }
-        } label: {
+        Menu { SessionMenuItems(session: session, scene: scene) } label: {
             // The bars' "more" glyph, as the phone's session bar and every page's has it.
             Image(systemName: "ellipsis").headerGlyph()
         }
-        #if targetEnvironment(macCatalyst)
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        #endif
         .accessibilityLabel("Session menu")
+    }
+}
+#endif
+
+struct SessionMenuItems: View {
+    let session: SessionModel
+    let scene: SceneModel
+
+    var body: some View {
+        ForEach(Array(SessionAction.sections(session, scene).enumerated()), id: \.offset) { _, section in
+            Section {
+                ForEach(section) { action in
+                    if action.active, let image = TerminalGlyph.menuImage(action.symbol, active: true) {
+                        Button(role: action.destructive ? .destructive : nil, action: action.run) {
+                            Label {
+                                Text(action.title)
+                                if let subtitle = action.subtitle { Text(subtitle) }
+                            } icon: {
+                                Image(uiImage: image).renderingMode(.original)
+                            }
+                        }
+                    } else {
+                        Button(action.title, systemImage: action.symbol, role: action.destructive ? .destructive : nil, action: action.run)
+                    }
+                }
+            }
+        }
     }
 }
 
