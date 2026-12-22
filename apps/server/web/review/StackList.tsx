@@ -16,7 +16,6 @@ import { Swipe, type SwipeAction } from '../Swipe.tsx';
 import { toast } from '../toast.tsx';
 import { rememberRoot } from './Compose.tsx';
 import { ReadFailed, failed } from './ReadFailed.tsx';
-import { SpineBar } from './Spine.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
 
 const api = reviewApi();
@@ -87,7 +86,7 @@ function Repositories({ repos, onPick }: { repos: Repo[]; onPick: (root: string)
   );
 }
 
-/** The one thing a stack's row says at its end: what it waits on. Only what needs you is filled. */
+/** The one thing a stack's row says before how far its review is: what it waits on, when that isn't you reading on. Only what needs you is filled. */
 function stackState(s: StackSummary, alerts: ReviewAlert[]): { tone: string; text: string } | null {
   const a = byRank(alerts)[0];
   if (a) return { tone: 'needs', text: `${a.role || `#${a.pr}`} ${ALERT_WORD[a.kind]}` };
@@ -97,8 +96,7 @@ function stackState(s: StackSummary, alerts: ReviewAlert[]): { tone: string; tex
   if (s.blockingFindings) return { tone: 'bad', text: `${s.blockingFindings} blocking` };
   const reviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview');
   if (s.readyToMerge && reviewed) return { tone: 'ready', text: 'Ready to merge' };
-  const next = s.spine.find((x) => x.pr === s.next);
-  return next ? { tone: 'next', text: `Next ${next.role || `#${next.pr}`}` } : null;
+  return null;
 }
 
 /** What can be done to a stack: the same list for its buttons, its menu, its keys and its swipe. */
@@ -119,7 +117,8 @@ function StackRow({ stack: s, alerts, verbs, narrow, removing, onOpen }: { stack
     e.preventDefault();
     verb.run();
   };
-  const progress = done && s.merged === s.layers ? plural(s.merged, 'layer') : `${s.merged} of ${s.layers} merged`;
+  const seen = s.spine.filter((x) => x.status === 'approved' || x.status === 'merged').length;
+  const progress = done ? (s.merged === s.layers ? plural(s.merged, 'layer') : `${s.merged} of ${s.layers} merged`) : s.merged ? `${s.merged} of ${s.layers} merged${seen > s.merged ? `, ${seen - s.merged} more reviewed` : ''}` : `${seen} of ${s.layers} reviewed`;
   return (
     <li className={`stack-row${removing ? ' removing' : ''}`}>
       <Swipe actions={swipes}>
@@ -134,17 +133,14 @@ function StackRow({ stack: s, alerts, verbs, narrow, removing, onOpen }: { stack
                     {' · '}
                   </>
                 )}
+                {(done || narrow) && `${progress} · `}
                 {s.repo.split('/').pop()}
-                {(done || (narrow && s.merged > 0)) && ` · ${progress}`}
               </span>
             </span>
             {!done && !narrow && (
               <span className="list-row-trail">
-                <span title={progress}>
-                  <SpineBar spine={s.spine} />
-                  <span className="sr-only">{progress}</span>
-                </span>
                 {says && <span className={says.tone === 'needs' ? 'tone-pill needs' : `stack-says ${says.tone}`}>{says.text}</span>}
+                <span className="stack-seen">{progress}</span>
               </span>
             )}
           </button>

@@ -117,16 +117,16 @@
   --page-measure: var(--measure-list);
 }
 
-/* A stack's row (StackList.tsx) is a list row; its layers' bar and the word for what it waits on
-   sit at its end. */
+/* A stack's row (StackList.tsx) is a list row; what it waits on and how far its review is sit at its end. */
 .stack-row {
   position: relative;
 }
+.stack-seen {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .stack-row.removing {
   opacity: 0.5;
-}
-.stack-row .spine-bar {
-  width: 72px;
 }
 .stack-says:is(.merged, .off) {
   color: var(--faint);
@@ -334,40 +334,6 @@
 
 .section-head .section-label {
   margin-bottom: 10px;
-}
-
-.spine-bar {
-  display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  gap: 4px;
-  width: 100%;
-}
-
-.spine-bar > span {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--line-2);
-}
-
-.spine-bar .seg-needs {
-  background: var(--accent);
-}
-
-.spine-bar .seg-busy {
-  background: var(--run);
-}
-
-.spine-bar .seg-ready {
-  background: var(--done);
-}
-
-.spine-bar .seg-merged {
-  background: color-mix(in srgb, var(--done) 45%, var(--faint));
-}
-
-.spine-bar .seg-off {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
 /* ---- a stack: header, the column of layers, the overview or a layer, the reviewer */
