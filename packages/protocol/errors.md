@@ -59,6 +59,7 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `host_lost` | 504 | It was asked and the answer never came: it may have done it. | Refresh once it's back; don't repeat blindly. |
 | `hub_unavailable` | 503 | On a joined host: a session asked its hub for something while it couldn't be reached. Nothing was done. | Only agents see it; try again later. |
 | `host_draining` | 409 | It takes no new sessions. | Say so; offer another host. |
+| `not_on_host` | 400 | That host said it doesn't have the agent, model, mode or effort asked for. It wasn't asked, and nothing was started. | Show the message: it names the machine, what it lacks and what to do. Offer that host's `presets`. |
 | `outside_roots` | 403 | The folder isn't one sessions may start in on that host. | Show the host's `roots`. |
 | `placement_unsupported` | 400 | A constraint on where it runs that this ah can't keep (`requires`, `source`). Nothing was started. | Leave it out, or pick a host. |
 | `never_started` | 503 | The start was lost on the way: the host has no record of it. | Start it again, as a new request. |

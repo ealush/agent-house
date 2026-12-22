@@ -7,6 +7,7 @@ import { DEFAULT_SPACES, type SpacesConfig } from './spaces/settings.ts';
 import { DEFAULT_CHECKOUTS, type CheckoutsConfig } from './checkouts/settings.ts';
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
 import type { GateRule } from './agentgate.ts';
+import { programOf } from './program.ts';
 import { homedir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 
@@ -926,10 +927,16 @@ export function expandHome(p: string): string {
   return p;
 }
 
+/**
+ * Whether what a command line runs is there, by its program (program.ts). Only a program that was
+ * looked for and not found is missing: a line that can't be read (`cd x && claude`) is for the
+ * shell to say.
+ */
 export function isExecutableOnPath(cmd: string, pathVar: string): boolean {
-  const bin = cmd.trim().split(/\s+/)[0];
+  const bin = expandHome(programOf(cmd) ?? '');
   if (!bin) return true;
   if (isAbsolute(bin)) return canExec(bin);
+  if (bin.includes('/')) return true; // from the folder it starts in
   return pathVar.split(':').some((dir) => dir && canExec(join(dir, bin)));
 }
 

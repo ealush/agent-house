@@ -14,7 +14,7 @@ import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
 import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
 import { Readers } from './hosts/reading.ts';
-import type { Inventory } from './hosts/protocol.ts';
+import type { HostInfo, Inventory } from './hosts/protocol.ts';
 import { HostError, HostStore } from './hosts/store.ts';
 import { Registry } from './registry.ts';
 
@@ -38,7 +38,7 @@ async function house(over: Partial<ElsewhereDeps> = {}) {
   const launches = new Launches(db);
   const link = { online: true, call: async (_op: string, _args: any): Promise<{ status: number; body: unknown }> => ({ status: 200, body: {} }), stream: async (): Promise<unknown> => ({}) };
   const links = { online: () => link.online, protocol: () => 2, call: (_id: string, op: string, args: unknown) => link.call(op, args), stream: () => link.stream(), view: (h: unknown) => h } as unknown as HostLinks;
-  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, readers: new Readers(), audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, linkHere: async () => false, draftOf: () => null, madeFrom: (rec) => ({ ...rec.meta }), replaced: async () => {}, interrupted: () => {}, chiefUp: () => {}, changed: () => {}, ...over, ...d });
+  const make = (d: Partial<ElsewhereDeps> = {}) => new Elsewhere({ db, hosts, links, launches, registry, readers: new Readers(), audit: () => {}, assertControl: () => 'control', spaceOf: () => null, subagentHere: async () => false, linkHere: async () => false, presets: async () => [], draftOf: () => null, madeFrom: (rec) => ({ ...rec.meta }), replaced: async () => {}, interrupted: () => {}, chiefUp: () => {}, changed: () => {}, ...over, ...d });
   const start = (e: Elsewhere, requestId: string, meta: () => Record<string, unknown> = () => ({})) => e.start({ log: () => {}, hostId: host.id, requestId, fingerprint: requestId, actor: null, body: { preset: 'shell', cwd: '~' }, meta });
   const kept = async () => (JSON.parse((await db.host.findUnique({ where: { id: host.id } }))!.inventoryJson ?? '{"windows":[]}') as Inventory).windows.map((w) => w.uid);
   return { db, hosts, host, registry, launches, link, make, start, kept };
@@ -390,5 +390,42 @@ test('a continuation is asked of the host that made it: another can’t claim it
   assert.equal(found !== 'no-window' && found?.rec.id, 'kid1');
   here = true;
   assert.equal(await e.handle(Object.assign(Readable.from([]), { method: 'GET', headers: {} }) as unknown as IncomingMessage, {} as ServerResponse, new URL(`http://x${path}`), path, () => () => {}), false);
+  await h.registry.settled();
+});
+
+test('what a host’s ah is too old for, or what it doesn’t have, is refused before it’s asked', async () => {
+  const h = await house();
+  const e = h.make({ presets: async () => [{ id: 'claude', name: 'Claude Code', models: [{ id: 'fable', name: 'Fable', args: [] }] }] });
+  await e.inventory(h.host.id, says(win('a1', '@1', { agent: 'claude' })));
+  const asked: string[] = [];
+  h.link.call = async (op) => (asked.push(op), op === 'start' ? { status: 201, body: { id: '@9' } } : { status: 200, body: {} });
+  const claude = { id: 'claude', name: 'Claude Code', available: true };
+  const info = (features: Record<string, number>, presets?: object[]) => ({ name: 'far', os: 'linux', version: null, features, agents: [claude], roots: [], ...(presets ? { presets } : {}) }) as unknown as HostInfo;
+  const post = (path: string) => {
+    const { url } = request(path);
+    const res = { setHeader() {}, writeHead() { return this; }, end() {} } as unknown as ServerResponse;
+    const req = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', headers: {} }) as unknown as IncomingMessage;
+    return path.includes('host=') ? e.atHost(req, res, url, url.pathname, () => () => {}) : e.handle(req, res, url, url.pathname, () => () => {});
+  };
+  await h.hosts.described(h.host.id, h.host.generation, info({ multiHostExecution: 4 }));
+  for (const [path, what] of [['/api/sessions/a1/fork', 'forking a session'], ['/api/sessions/a1/snapshots/toggle', 'snapshots'], [`/api/usage/refresh?host=${h.host.id}`, 'its usage'], [`/api/harnesses/check?host=${h.host.id}`, 'checking its agents again']]) {
+    await assert.rejects(post(path), (err: { status: number; code: string; message: string }) => err.status === 501 && err.code === 'unsupported_on_host' && err.message.startsWith(`far runs an older ah that doesn't have ${what} yet. Update it`), path);
+  }
+  assert.deepEqual(asked, []);
+  await post('/api/sessions/a1/interrupt');
+  assert.deepEqual(asked, ['session'], 'what every host has goes on');
+
+  const begin = (requestId: string, more: object) => e.start({ log: () => {}, hostId: h.host.id, requestId, fingerprint: 'same', actor: null, body: { preset: 'claude', cwd: '~', ...more }, meta: () => ({}) });
+  // Too old to say its models: asked, as before.
+  await begin('old-host', { model: 'fable' });
+  await h.hosts.described(h.host.id, h.host.generation, info({ multiHostExecution: 9, hostPresets: 2 }, [{ ...claude, command: 'claude', version: null, models: [{ id: 'opus', name: 'Opus' }], modelArgs: [] }]));
+  asked.length = 0;
+  const before = h.registry.everywhere().length;
+  await assert.rejects(begin('one-press', { model: 'fable' }), { status: 400, code: 'not_on_host' });
+  assert.deepEqual([asked, h.registry.everywhere().length], [[], before], 'nothing asked, and no session listed');
+  // Not remembered: the same press is a first time once that machine has it.
+  await h.hosts.described(h.host.id, h.host.generation, info({ multiHostExecution: 9, hostPresets: 2 }, [{ ...claude, command: 'claude', version: null, models: [{ id: 'fable', name: 'Fable' }] }]));
+  await begin('one-press', { model: 'fable' });
+  assert.deepEqual(asked, ['start']);
   await h.registry.settled();
 });

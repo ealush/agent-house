@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fakePresets } from './fake-agents.ts';
 import { http } from './helpers.ts';
-import { hostNamed, identityOf, startHouse, windowOf } from './hosts-bed.ts';
+import { hostNamed, identityOf, startHouse, started, windowOf } from './hosts-bed.ts';
 import { until } from './helpers.ts';
 
 /** Makes `dir` a clone of `origin`. */
@@ -119,7 +119,7 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
     ],
   });
   try {
-    const { hub, far, farId, farBin } = house;
+    const { hub, far, farId, farBin, farProject } = house;
     const presets = async (): Promise<any[]> => (await hostNamed(hub, 'far')).presets;
     const of = async (id: string) => (await presets()).find((p) => p.id === id);
     const codex = await of('codex');
@@ -127,7 +127,7 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
     // This ah's own are what they were, and Settings → Hosts has the same.
     const here = (await http(hub, 'GET', '/api/state')).json();
     assert.deepEqual(here.presets.find((p: any) => p.id === 'codex').models.map((m: any) => m.id), ['gpt-x']);
-    assert.equal(here.features.hostPresets, 1);
+    assert.equal(here.features.hostPresets, 2);
     assert.ok(!('presets' in here.executionHosts.find((h: any) => h.kind === 'local')), 'its own are the state’s');
     const listed = (await http(hub, 'GET', '/api/hosts')).json().hosts.find((h: any) => h.id === farId);
     assert.deepEqual(listed.presets, await presets());
@@ -141,6 +141,41 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
     await until(async () => (await of('late')).version === 'late 2.0.0', 10_000, 'its version');
     assert.ok(!JSON.stringify(await presets()).includes('sk-secret'), 'never how it’s run');
 
+    // Checked again from here, as Settings → Hosts does: that machine's own CLIs, not this one's.
+    writeFileSync(join(farBin, 'late'), '#!/bin/sh\necho "late 3.0.0"\n', { mode: 0o755 });
+    const checked = await http(hub, 'POST', `/api/harnesses/check?host=${farId}`, { body: {} });
+    assert.equal(checked.json().agents.find((a: any) => a.id === 'late')?.version, 'late 3.0.0', checked.body);
+    await until(async () => (await of('late')).version === 'late 3.0.0', 10_000, 'and its presets say so');
+    // Its command line stays there, whichever way its agents are asked for; that ah's own page has it.
+    const listedThere = await http(hub, 'GET', `/api/harnesses?host=${farId}`);
+    for (const r of [checked, listedThere]) {
+      assert.ok(!r.body.includes('sk-secret'), r.body);
+      assert.equal(r.json().agents.find((a: any) => a.id === 'late').command, 'late');
+    }
+    assert.match((await http(far, 'GET', '/api/harnesses')).json().agents.find((a: any) => a.id === 'late').command, /late --key sk-secret$/);
+
+    // What it doesn't have is refused by name before it's asked: nothing is made, there or here.
+    const start = (body: Record<string, unknown>) => http(hub, 'POST', '/api/windows', { body: { preset: 'codex', cwd: farProject, worktree: false, placement: { hostId: farId }, requestId: 'one-same-start', ...body } });
+    for (const [body, says] of [
+      [{ model: 'gpt-x' }, /^Codex on far \(codex 1\.0\.0\) doesn't have the model GPT X: it has GPT Far\./],
+      [{ mode: 'yolo' }, /has no mode "yolo": it has default and plan/],
+      [{ effort: 'high' }, /doesn't take effort "high": it takes low/],
+      [{ preset: 'muse' }, /^far has no agent called muse/],
+    ] as const) {
+      const r = await start(body);
+      assert.deepEqual([r.status, r.json().code], [400, 'not_on_host'], r.body);
+      assert.match(r.json().error, says);
+    }
+    assert.equal((await started(far)).length, 0);
+    assert.deepEqual((await http(hub, 'GET', '/api/state')).json().windows.filter((w: any) => w.host && w.session !== '_harness'), [], 'nor listed here');
+    const job = (action: Record<string, unknown>) => http(hub, 'POST', '/api/jobs', { body: { name: 'Nightly', action: { kind: 'launch', preset: 'codex', cwd: farProject, prompt: 'Go', hostId: farId, ...action }, trigger: { kind: 'cron', expr: '0 4 * * *', tz: 'UTC' } } });
+    assert.match((await job({ model: 'gpt-x' })).json().error, /doesn't have the model GPT X/, 'a job isn’t saved to fail at night');
+    const saved = await job({ model: 'gpt-far', mode: 'plan' });
+    assert.ok(saved.status < 300, saved.body);
+    // The same press, with what it does have (its own model, which isn't one of this ah's).
+    const made = await start({ model: 'gpt-far', mode: 'plan', effort: 'low' });
+    assert.equal(made.status, 201, made.body);
+
     // Kept out of New session here: there too.
     await http(hub, 'POST', '/api/harnesses/codex', { body: { hidden: true } });
     assert.equal((await of('codex')).hidden, true);
@@ -149,7 +184,7 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
     house.wire.cut();
     await until(async () => !(await hostNamed(hub, 'far')).online, 10_000, 'away');
     const after = await house.restartHub();
-    assert.equal((await hostNamed(after, 'far')).presets.find((p: any) => p.id === 'late').version, 'late 2.0.0');
+    assert.equal((await hostNamed(after, 'far')).presets.find((p: any) => p.id === 'late').version, 'late 3.0.0');
   } finally {
     await house.close();
   }

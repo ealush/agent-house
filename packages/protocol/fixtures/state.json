@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "9f3988dd",
+      "uid": "490233aa",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/claude-06b8",
+      "branch": "30eee57",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797935471,
-      "createdAt": 1797935472,
+      "activity": 1797941069,
+      "createdAt": 1797941070,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,12 +57,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797935471,
+      "contentAt": 1797941069,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 0,
+        "dirty": 47,
         "pull": null
       }
     },
@@ -72,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "191f2ca6",
+      "uid": "60db6e82",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -92,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797935474,
-      "createdAt": 1797935472,
+      "activity": 1797941072,
+      "createdAt": 1797941070,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1797935472,
-      "contentAt": 1797935474,
+      "busySince": 1797941070,
+      "contentAt": 1797941072,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1797935474153
+        "at": 1797941072137
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "c5e2ac24",
+      "uid": "72e85829",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -162,11 +162,11 @@
         ]
       },
       "answerable": true,
-      "askId": "5a9654b20f375efd",
+      "askId": "c2e746608b7b9883",
       "viewers": 0,
       "devices": [],
-      "activity": 1797935472,
-      "createdAt": 1797935472,
+      "activity": 1797941070,
+      "createdAt": 1797941070,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -174,7 +174,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1797935473
+        "since": 1797941071
       },
       "order": 200,
       "launch": null,
@@ -184,12 +184,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797935473,
+      "contentAt": 1797941071,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1797935473,
+      "turnSince": 1797941071,
       "recovery": null
     }
   ],
@@ -1703,7 +1703,7 @@
       "denyKeys": [
         "Escape"
       ],
-      "available": false
+      "available": true
     }
   ],
   "omarchy": null,
@@ -1738,7 +1738,7 @@
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
-    "hostPresets": 1,
+    "hostPresets": 2,
     "relaunchInterrupt": 1,
     "voice": 3,
     "notes": 2,
@@ -1771,9 +1771,9 @@
     "running": [],
     "waiting": [
       {
-        "id": "jb-136d59ff",
+        "id": "jb-6f053860",
         "name": "Storage",
-        "runId": "jr-3aad44ca",
+        "runId": "jr-f901837f",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1781,13 +1781,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798021875,
-        "askedAt": 1797935475
+        "expiresAt": 1798027473,
+        "askedAt": 1797941073
       },
       {
-        "id": "jb-c0e22576",
+        "id": "jb-716509d6",
         "name": "Ship it today?",
-        "runId": "jr-c2af5a1d",
+        "runId": "jr-92668281",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1795,10 +1795,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798021875,
-        "askedAt": 1797935475,
+        "expiresAt": 1798027473,
+        "askedAt": 1797941073,
         "from": {
-          "uid": "c5e2ac24",
+          "uid": "72e85829",
           "title": "test-asker",
           "agent": "test-asker"
         }

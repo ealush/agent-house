@@ -95,7 +95,7 @@ import { decidedBy, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
 import { FRAME_MAX } from './hosts/protocol.ts';
-import { offersOf, type HostPreset } from './hosts/offers.ts';
+import { asksNothing, lacking, offersOf, type HostPreset } from './hosts/offers.ts';
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
@@ -355,9 +355,10 @@ async function checkJobLaunch(preset: string, sel: { model?: string; effort?: st
   if (!host || host.revokedAt) throw new HttpError(404, 'no such host', 'host_not_found');
   if (preset === 'shell') throw new HttpError(400, 'a job starts an agent', 'invalid_launch');
   if (!hostLinks.view(host).agents?.includes(preset)) throw new HttpError(400, `${host.name} has no agent called ${preset}`, 'agent_unavailable');
-  // A mode this ah doesn't know could be one that asks nothing: it's taken for one.
-  const modes = core.presets().find((p) => p.id === preset)?.modes;
-  return { dangerous: !!sel.mode && (modes?.find((m) => m.id === sel.mode)?.dangerous ?? true) };
+  const offers = host.info?.presets;
+  const no = lacking({ name: host.name, agents: host.info?.agents ?? [], presets: offers }, { preset, ...sel }, (await core.current()).presets);
+  if (no) throw new HttpError(400, no, 'not_on_host');
+  return { dangerous: asksNothing(sel.mode, offers?.find((p) => p.id === preset) ?? core.presets().find((p) => p.id === preset)) };
 }
 
 /** Whether what a session raises for you waits for its supervisor first, as a prompt it's at would. */
@@ -923,6 +924,7 @@ const elsewhere = new Elsewhere({
   spaceOf: (uid) => core.spaceOf(uid),
   subagentHere: (ref) => core.hasSubagent(ref),
   linkHere: async (id) => !!(await portable.store.link(id)),
+  presets: async () => (await core.current()).presets,
   draftOf: (uid) => core.draftOf?.(uid) ?? null,
   madeFrom: (rec, how) => core.madeFrom(rec, how),
   replaced: (from, to) => core.replaced(from, to),

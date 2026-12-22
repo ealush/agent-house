@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "a8ceb298-05c5-4443-8bab-801a1a11a0f6",
+      "id": "228e0d73-206d-4b7f-8d3a-4820303f61d4",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1797935477,
+      "createdAt": 1797941076,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "c84512cf-9439-4db1-a520-4b574af27a83",
+      "id": "01ed0a7a-b4db-47f2-b38a-746a06d6ef55",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -84,8 +84,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1797935478,
-      "version": "87e060609",
+      "createdAt": 1797941076,
+      "version": "30eee57db",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -110,7 +110,7 @@
         "interruptions": 2,
         "resumeInPlace": 1,
         "multiHostExecution": 9,
-        "hostPresets": 1,
+        "hostPresets": 2,
         "relaunchInterrupt": 1,
         "voice": 3,
         "notes": 2,

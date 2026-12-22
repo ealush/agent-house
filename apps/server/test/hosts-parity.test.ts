@@ -681,7 +681,12 @@ test('scheduled work starts on another machine, is heard there, and is told when
     assert.match((await bad({ hostId: 'nobody' })).error, /no such host/);
     assert.match((await bad({ preset: 'nothing' })).error, /no agent called nothing/);
     assert.equal((await bad({ preset: 'shell' })).code, 'invalid_launch');
-    assert.equal((await bad({ mode: 'whatever' })).code, 'dangerous_mode', 'a mode nobody here knows is taken for one that asks nothing');
+    // That machine says its modes: one it hasn't is no mode, and allowing dangerous ones doesn't make it one.
+    for (const policy of [{}, { allowDangerous: true }]) {
+      const r = await http(hub, 'POST', '/api/jobs', { body: { name: 'x', action: { kind: 'launch', preset: 'claude', cwd: farProject, prompt: 'x', hostId: farId, mode: 'whatever' }, trigger: { kind: 'manual' }, policy } });
+      assert.deepEqual([r.status, r.json().code], [400, 'invalid_launch'], r.body);
+      assert.match(r.json().error, /^Claude Code on far has no modes to choose/);
+    }
     assert.ok(far.port);
   } finally {
     await house.close();
