@@ -7,11 +7,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { githubLimit, refusalOf, refusedForLimit } from '../githubLimit.ts';
 
 const exec = promisify(execFile);
 const GH_TIMEOUT_MS = 30_000;
 
 export class GhError extends Error {}
+/** Not asked: GitHub has this host slowed down (server/githubLimit.ts). Says nothing of what was asked about. */
+export class GhSlowed extends GhError {}
 
 const opts = (root: string, timeout: number) => ({
   cwd: root,
@@ -39,15 +42,29 @@ export function isRead(args: string[]): boolean {
 /** How long a read waits before its one more try, after GitHub's own trouble. */
 export const ghRetry = { delayMs: 1_500 };
 
+/** A read while GitHub has asked this host to slow down isn't made (server/githubLimit.ts): it says why instead. */
+function unlessSlowed(args: string[]): void {
+  if (isRead(args) && githubLimit.waiting()) throw new GhSlowed(githubLimit.words()!);
+}
+
 async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS): Promise<string> {
+  unlessSlowed(args);
   for (let attempt = 0; ; attempt++) {
     try {
       const { stdout } = await exec('gh', args, opts(root, timeout));
+      if (isRead(args)) githubLimit.answered();
       return stdout;
     } catch (err) {
       const e = err as { stderr?: string; stdout?: string; message: string; code?: string };
       if (e.code === 'ENOENT') throw new GhError('gh is not installed on this host');
       const words = lastWords(e.stderr || e.stdout || e.message);
+      // Refused for a limit: nothing asks again until it may, and this says so rather than "HTTP 403".
+      // By its stderr only: what it printed of the repository may name a check "rate limit".
+      if (refusedForLimit(e.stderr || e.message)) {
+        githubLimit.refused();
+        if (isRead(args)) throw new GhSlowed(githubLimit.words()!);
+        throw new GhError(`${words} (GitHub's rate limit: check on GitHub whether it went through)`);
+      }
       if (!serverTrouble(words)) throw new GhError(words);
       // A read is tried once more; a write isn't, since it may have landed.
       if (attempt === 0 && isRead(args)) {
@@ -65,6 +82,7 @@ async function gh(root: string, args: string[], timeout = GH_TIMEOUT_MS): Promis
  * when stacks are off in a repo, 409 with the merge that's already running.
  */
 async function ghApi(root: string, args: string[]): Promise<{ status: number; body: Record<string, unknown> | unknown[] | null }> {
+  unlessSlowed(['api', ...args]);
   let out: string;
   try {
     out = (await exec('gh', ['api', '--include', ...args], opts(root, GH_TIMEOUT_MS))).stdout;
@@ -76,6 +94,12 @@ async function ghApi(root: string, args: string[]): Promise<{ status: number; bo
   }
   const status = Number(out.match(/^HTTP\/[\d.]+ (\d{3})/)?.[1] ?? 0);
   const at = out.search(/\r?\n\r?\n/);
+  // With its headers, the refusal names its own time.
+  const refusal = refusalOf(status, at < 0 ? out : out.slice(0, at), Date.now(), at < 0 ? '' : out.slice(at));
+  if (refusal) {
+    githubLimit.refused(refusal);
+    if (isRead(['api', ...args])) throw new GhSlowed(githubLimit.words()!);
+  }
   const text = at < 0 ? '' : out.slice(at).trim();
   let body: Record<string, unknown> | unknown[] | null = null;
   try {
@@ -682,11 +706,15 @@ export async function pullNumbers(root: string, repo: string, numbers: number[])
   const ns = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0 && n < 10_000_000).slice(0, KNOWN_PULLS_MAX);
   if (!owner || !name || !ns.length) return ns.length ? null : new Set();
   const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${ns.map((n) => `k${n}:issueOrPullRequest(number:${n}){__typename}`).join(' ')}}}`;
+  if (githubLimit.waiting()) return null;
   let out: string;
   try {
     out = (await exec('gh', ['api', 'graphql', '-f', `query=${q}`, '-F', `owner=${owner}`, '-F', `name=${name}`], opts(root, GH_TIMEOUT_MS))).stdout;
   } catch (err) {
-    out = (err as { stdout?: string }).stdout ?? '';
+    const e = err as { stdout?: string; stderr?: string };
+    out = e.stdout ?? '';
+    // In words, or as GraphQL says it: `errors: [{ type: "RATE_LIMITED" }]`.
+    if (refusedForLimit(e.stderr ?? '') || /"type":\s*"RATE_LIMITED"/.test(out)) githubLimit.refused();
   }
   let v: { data?: { repository?: Record<string, { __typename?: string } | null> | null }; errors?: { type?: string }[] };
   try {
@@ -829,6 +857,8 @@ async function ghToken(root: string): Promise<string | null> {
 export async function ghImage(root: string, src: string): Promise<GhImage | null> {
   const where = imageSource(src);
   if (!where) return null;
+  // A picture is read by the host itself as the page draws: not while GitHub has it slowed down.
+  if (githubLimit.waiting()) return null;
   if (where.kind === 'file') {
     for (let i = 1; i < Math.min(where.parts.length, 5); i++) {
       const ref = where.parts.slice(0, i).join('/');
@@ -839,6 +869,10 @@ export async function ghImage(root: string, src: string): Promise<GhImage | null
         return type ? { type, body: stdout } : null;
       } catch (err) {
         if ((err as { code?: string }).code === 'ENOENT') throw new GhError('gh is not installed on this host');
+        if (refusedForLimit(String((err as { stderr?: unknown }).stderr ?? ''))) {
+          githubLimit.refused();
+          return null;
+        }
       }
     }
     return null;
@@ -846,6 +880,8 @@ export async function ghImage(root: string, src: string): Promise<GhImage | null
   const t = await ghToken(root);
   try {
     const r = await fetch(where.url, { headers: t ? { authorization: `token ${t}` } : {}, signal: AbortSignal.timeout(GH_TIMEOUT_MS) });
+    const refusal = refusalOf(r.status, [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\n'), Date.now());
+    if (refusal) githubLimit.refused(refusal);
     const type = (r.headers.get('content-type') ?? '').split(';')[0].trim();
     if (!r.ok || !/^image\//.test(type) || Number(r.headers.get('content-length') ?? 0) > IMAGE_MAX) return null;
     const body = Buffer.from(await r.arrayBuffer());

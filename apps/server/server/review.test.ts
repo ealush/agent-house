@@ -12,6 +12,8 @@ import { failedRunLog, imageSource, parseFailedLog } from './review/gh.ts';
 import { clipWords as clipText, EVIDENCE_MAX, parseVerdict, runReviewTool } from './review/reviewer.ts';
 import { reviewApi } from './review/api.ts';
 import { ghRetry, isRead } from './review/gh.ts';
+import { GithubLimit, githubLimit, refusalOf, refusedForLimit } from './githubLimit.ts';
+import { SourceControl } from './scm.ts';
 import { pr, putState, withGh, world } from '../test/reviewWorld.ts';
 
 async function withFetch(reply: (body: { messages: { role: string; content: string }[]; tools?: unknown[] }) => unknown, fn: () => Promise<void>) {
@@ -1839,6 +1841,133 @@ test("review: GitHub's own trouble (a 5xx) on a read is tried once more; twice r
   } finally {
     ghRetry.delayMs = was;
   }
+});
+
+test('review: refused for GitHub\'s rate limit, nothing reads GitHub again until it may; what was read stays, and says why it\'s old', async () => {
+  const t = await setup();
+  const calls = () => readFileSync(`${t.w.stateFile}.log`, 'utf8').split('\n').filter(Boolean);
+  githubLimit.reset();
+  try {
+    await withGh(t.w, async () => {
+      const v = await t.svc.create(t.w.local, { pr: 1 });
+      await t.svc.sync(v.id, true);
+      const before = await t.svc.view(v.id);
+      // A session's pull request, read by the lists' own poller (server/scm.ts), from the same account.
+      const scm = new SourceControl();
+      const target = { uid: 'u1', root: t.w.local, main: t.w.local, branch: 'base' };
+      await scm.refresh([target]);
+      const pull = scm.peek(target)?.pull;
+      assert.equal(pull?.number, 1);
+
+      await t.setState((s) => {
+        (s as Record<string, unknown>).limited = true;
+      });
+      await assert.rejects(t.svc.sync(v.id, true), /GitHub asked this host to slow down \(its rate limit\); what's here is as it was last read, and it's asked again at \d\d:\d\d$/);
+      const asked = calls().length;
+      const after = await t.svc.view(v.id);
+      assert.match(after.syncError ?? '', /^GitHub asked this host to slow down/);
+      assert.doesNotMatch(after.syncError ?? '', /api\.github\.com|user ID/);
+      assert.deepEqual(after.layers.map((l) => [l.pr, l.state, l.checks]), before.layers.map((l) => [l.pr, l.state, l.checks]), 'the stack is as it was last read');
+
+      // Asked again a minute on, as a failure is, it'd be refused again and count against the
+      // limit on bursts: nothing asks, the review's sync or the lists' poller.
+      await assert.rejects(t.svc.sync(v.id, true), /GitHub asked this host to slow down/);
+      const later = new SourceControl({}, () => Date.now() + 10 * 60_000);
+      await later.refresh([target]);
+      await scm.refresh([target]);
+      assert.deepEqual(scm.peek(target)?.pull, pull, 'the session keeps its pull request');
+      assert.equal(calls().length, asked, calls().slice(asked).join('\n'));
+      assert.ok(githubLimit.waiting()! > Date.now() + 30_000, 'a minute at least');
+
+      // Whether "#9" is a pull request (it's none of this stack's, so GitHub would be asked): not asked either, and not kept as "not one".
+      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [] });
+      assert.equal(calls().length, asked);
+
+      // A merge you ask for is yours, not the host's own reading: it's sent while the cooldown
+      // stands, with the fresh read of the head it merges, and nothing else starts asking for it.
+      await t.setState((s) => {
+        (s as Record<string, unknown>).limited = false;
+      });
+      await t.svc.approve(v.id, 1);
+      const merged = await t.svc.merge(v.id, 1);
+      assert.deepEqual(merged.merged, [1]);
+      assert.match(calls().slice(asked).join('\n'), new RegExp(`pr merge 1 --merge --match-head-commit ${t.heads.h1}`));
+      assert.ok(githubLimit.slowedUntil(), 'the cooldown is as it was');
+      const byHand = calls().length;
+      await assert.rejects(t.svc.sync(v.id, true), /GitHub asked this host to slow down/);
+      assert.equal(calls().length, byHand);
+
+      // GitHub answers again, and it's time: asked, and current.
+      githubLimit.reset();
+      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [9] });
+      await t.svc.sync(v.id, true);
+      assert.equal((await t.svc.view(v.id)).syncError, null);
+      assert.ok(calls().length > asked);
+    });
+  } finally {
+    githubLimit.reset();
+  }
+});
+
+test('GitHub\'s rate limit: what counts as a refusal, and how long nothing asks', () => {
+  for (const words of [
+    'HTTP 403: API rate limit exceeded for user ID 583231. (https://api.github.com/graphql)',
+    'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again.',
+    'GraphQL: was submitted too quickly (createPullRequest)',
+    'HTTP 429: Too Many Requests',
+    'API rate limit already exceeded for installation ID 4.',
+  ])
+    assert.equal(refusedForLimit(words), true, words);
+  for (const words of ['HTTP 403: Resource not accessible by integration', 'HTTP 404: Not Found', 'HTTP 504: 504 Gateway Timeout', 'no pull requests found for branch "limit-rates"', '[{"name":"rate limit regression","state":"FAILURE","bucket":"fail"}]', 'X  rate limit / secondary rate limit backoff  1m2s  https://github.com/o/r/actions/runs/1'])
+    assert.equal(refusedForLimit(words), false, `${words}: what gh prints of a repository is never a refusal`);
+
+  const now = 1_800_000_000_000;
+  assert.deepEqual(refusalOf(403, 'HTTP/2.0 403 Forbidden\r\nRetry-After: 90\r\nX-Ratelimit-Remaining: 12', now), { until: now + 90_000 });
+  assert.deepEqual(refusalOf(403, 'HTTP/2.0 403 Forbidden\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1800000900', now), { until: 1_800_000_900_000 });
+  assert.deepEqual(refusalOf(429, 'HTTP/2.0 429 Too Many Requests', now), {});
+  assert.equal(refusalOf(403, 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 4999', now), null, 'a 403 with requests left is about permissions');
+  // …unless its body says it's the limit on bursts, which names no time and leaves the hour's budget alone.
+  assert.deepEqual(refusalOf(403, 'HTTP/2.0 403 Forbidden', now, '{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}'), {});
+  // What you ask for by hand is asked whatever the cooldown; what the host does by itself waits.
+  const hand = new GithubLimit(() => now);
+  hand.refused();
+  assert.equal(hand.waiting(), now + 60_000);
+  void hand.byHand(async () => {
+    assert.equal(hand.waiting(), null);
+    await Promise.resolve();
+    assert.equal(hand.waiting(), null, 'and everything it reads on the way');
+    assert.equal(hand.slowedUntil(), now + 60_000);
+  });
+  assert.equal(hand.waiting(), now + 60_000);
+  assert.equal(refusalOf(404, 'HTTP/2.0 404 Not Found\r\nX-Ratelimit-Remaining: 0', now), null);
+
+  let t = now;
+  const limit = new GithubLimit(() => t);
+  assert.equal(limit.waiting(), null);
+  assert.equal(limit.words(), null);
+  // GitHub didn't say how long: a minute, then twice as long each time it goes on, an hour at most.
+  assert.equal(limit.refused(), t + 60_000);
+  t += 60_000;
+  assert.equal(limit.waiting(), null, 'time is up');
+  assert.equal(limit.refused(), t + 120_000);
+  t += 120_000;
+  assert.equal(limit.refused(), t + 240_000);
+  for (let i = 0; i < 10; i++) {
+    t = limit.waiting()!;
+    limit.refused();
+  }
+  assert.equal(limit.waiting(), t + 60 * 60_000);
+  // It answered: the next refusal starts from a minute.
+  t = limit.waiting()!;
+  limit.answered();
+  assert.equal(limit.refused(), t + 60_000);
+  // The time it named is the time: never under a minute (a reset that is "now"), never over an hour.
+  const named = new GithubLimit(() => now);
+  assert.equal(named.refused({ until: now + 17 * 60_000 }), now + 17 * 60_000);
+  assert.equal(named.refused({ until: now + 5_000 }), now + 17 * 60_000, 'never sooner than what is set');
+  assert.equal(new GithubLimit(() => now).refused({ until: now - 5_000 }), now + 60_000);
+  assert.equal(new GithubLimit(() => now).refused({ until: now + 9 * 3600_000 }), now + 3600_000);
+  assert.match(named.words()!, /^GitHub asked this host to slow down \(its rate limit\); what's here is as it was last read, and it's asked again at \d\d:\d\d$/);
 });
 
 test('review: only reads are tried again; a write may have landed', () => {
