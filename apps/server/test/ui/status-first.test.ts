@@ -115,6 +115,8 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
       await page.locator('.queue-tray + .composer').waitFor();
     }
     // A toast never covers what you type in: above the composer on a desktop, at the top on a phone.
+    // A pointer that was already resting there doesn't keep it.
+    if (width > 500) await page.mouse.move(width - 150, 852 - 200);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
     await page.locator('.toast', { hasText: 'Copied the link' }).waitFor();
     const toast = (await page.locator('.toast-stack').boundingBox())!;

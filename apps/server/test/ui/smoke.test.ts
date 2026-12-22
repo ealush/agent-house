@@ -1082,7 +1082,13 @@ test('phone: a finger held on a session row lifts it into its menu, and the lift
   assert.equal(new URL(page.url()).hash, '#sessions', 'the lift opened nothing');
   for (const label of ['Open', 'Rename session', 'Pin', 'Terminate session']) await menu.getByRole('menuitem', { name: label }).waitFor();
   // A tap on the page puts it back; Escape too.
-  await page.touchscreen.tap(200, 60);
+  // (Beside the menu, wherever the row put it: held half-way down a short screen, the menu reaches the top.)
+  const bare = await page.evaluate(() => {
+    for (let y = 8; y < innerHeight; y += 8) if (document.elementFromPoint(200, y)?.matches('.press-menu')) return y;
+    return null;
+  });
+  assert.ok(bare !== null, 'some of the page is left to tap');
+  await page.touchscreen.tap(200, bare);
   await menu.waitFor({ state: 'detached' });
   await hold();
   await menu.waitFor();
@@ -1213,7 +1219,7 @@ test('no control is smaller than 32px, on a desktop or a phone', { skip, timeout
     const found: string[] = [];
     const look = async (where: string) => {
       // At rest: a menu grows to its size as it opens.
-      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.timeline === document.timeline && a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
       found.push(...(await page.evaluate(SMALL)).map((s) => `${where}: ${s}`));
     };
     await page.locator('.rows .row').first().waitFor();
@@ -1373,8 +1379,9 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
 // violation fails here (A11Y-16). Every rule, the viewport's too: zoom is the reader's.
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 test('axe: no accessibility violations on the inbox, a session and its menu, Settings, the switcher, the palette and New session, on a phone and a desktop', { skip, timeout: 120_000 }, async () => {
-  const uids = new Map<string, string>((await http(ah, 'GET', '/api/state')).json().windows.map((w: { name: string; uid: string }) => [w.name, w.uid]));
-  const [uid, busy] = [uids.get('zz-idle'), uids.get('zz-busy')];
+  // Both windows: a host that has only just started may not list the second yet.
+  const uidOf = (name: string) => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name)?.uid as string | undefined, 10_000, `${name} is listed`);
+  const [uid, busy] = [await uidOf('zz-idle'), await uidOf('zz-busy')];
   const found: string[] = [];
   for (const [device, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'] }]] as const) {
     // The page's CSP refuses inline scripts: axe is put in for the check only.
