@@ -3993,6 +3993,43 @@ button.findings-label {
   }
 }
 
+/* On touch what's drawn smaller than a finger answers across --hit, around it (.hit, styles.css);
+   a pull request's tabs are as tall as their bar. */
+:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round),
+:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn,
+:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button),
+:root[data-touch] :is(.layer-picker, .viewed-box) {
+  position: relative;
+}
+
+:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round)::after,
+:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn::after,
+:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button)::after,
+:root[data-touch] :is(.layer-picker, .viewed-box)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
+}
+
+/* Cut at its sides only: over and under the line is where a finger lands. */
+:root[data-touch] .layer-sub {
+  overflow: clip visible;
+}
+
+:root[data-touch] .layer-tools.diff-bar {
+  min-height: 44px;
+}
+
+:root[data-touch] .view-tabs {
+  align-items: stretch;
+  min-height: 44px;
+}
+
+:root[data-touch] .stack-details > summary,
+:root[data-touch] .stack-rail .rail-row.top {
+  min-height: 44px;
+}
+
 /* ---------- Conversation ---------- */
 .talk {
   display: flex;

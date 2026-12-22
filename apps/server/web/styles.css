@@ -13166,6 +13166,7 @@ label:has(> input[type='checkbox'][switch]) {
   padding-inline: 12px;
   border-radius: 8px;
 }
+:root[data-touch] .usage-sessions li,
 .narrow .usage-sessions li {
   min-height: 44px;
 }
@@ -13270,6 +13271,15 @@ label:has(> input[type='checkbox'][switch]) {
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px -12px 24px;
+}
+/* On touch Usage's and Notes' small buttons and a shortcut's keys answer across --hit, around them (.hit). */
+:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn) {
+  position: relative;
+}
+:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
 }
 /* One conversation's usage (web/SessionUsage.tsx). */
 .dialog.session-usage .sheet-body {

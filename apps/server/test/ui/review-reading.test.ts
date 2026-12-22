@@ -680,6 +680,30 @@ test('phone: Back from a layer opened on its stack’s page is that page, howeve
   await ctx.close();
 });
 
+test('iPad: what a layer draws small answers a finger 20px over and under its middle', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPad Pro 11'], `review/${host.stackId}/3`, 'dark');
+  await page.locator('.review-diff .diff-block').first().waitFor({ timeout: 20_000 });
+  for (const small of [
+    page.locator('header.layer-head [data-back]'),
+    page.locator('header.layer-head').getByRole('button', { name: 'Reviewer', exact: true }),
+    page.locator('header.layer-head').getByRole('button', { name: 'Mark reviewed' }),
+    page.getByRole('tab', { name: /^Conversation/ }),
+    page.getByRole('tab', { name: /^History/ }),
+    page.getByRole('button', { name: /^Files/ }),
+  ]) {
+    const got = await small.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = r.x + r.width / 2;
+      const y = r.y + r.height / 2;
+      return { name: el.getAttribute('aria-label') ?? el.textContent, over: el.contains(document.elementFromPoint(x, y - 20)), under: el.contains(document.elementFromPoint(x, y + 20)) };
+    });
+    assert.deepEqual(got, { name: got.name, over: true, under: true });
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: picking a line in a 40-file patch measures only what it must, not every line of every file', { skip, timeout: 180_000 }, async () => {
   await fetched(3);
   const file = (k: number) => `diff --git a/src/f${k}.ts b/src/f${k}.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/f${k}.ts\n@@ -0,0 +1,350 @@\n` + Array.from({ length: 350 }, (_, i) => `+export const v${k}_${i} = ${i};`).join('\n') + '\n';
