@@ -1,0 +1,17 @@
+● Update(apps/server/server/config.ts)
+
+────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ apps/server/server/config.ts
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 325      questions: 'claude',
+ 326 -    trust: { pattern: 'Yes, I trust this folder', accept: '^Yes, I trust' },
+ 326 +    trust: { pattern: 'Yes, I trust this (folder|repository)', accept: '^Yes, I trust' },
+ 327      approveKeys: ['Enter'],
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to make this edit to config.ts?
+ ❯ 1. Yes
+   2. Yes, allow all edits during this session (shift+tab)
+   3. No, and tell Claude what to do differently (esc)
+
+ Esc to cancel

@@ -289,6 +289,14 @@ test("every agent's own first-run, trust and sign-in screens are read, with what
   }
 });
 
+test("a reply or an edit that quotes a trust prompt's words is not one", () => {
+  // Claude Code at rest under a reply that quotes "Yes, I trust this folder" (wide, and wrapped narrow).
+  assert.equal(read('claude', 'reply-claude-quotes-trust'), null);
+  assert.equal(read('claude', 'reply-claude-quotes-trust-narrow'), null);
+  // Its permission dialog, over a diff with the phrase in it: a question about the edit.
+  assert.equal(read('claude', 'edit-claude-quotes-trust'), null);
+});
+
 test("a sign-in link wrapped at its own margin (Gemini CLI's) is read whole, even scrolled above a short window", () => {
   const gemini = compileGates({});
   // At 49 columns (a phone), every line of the block indented two, the link's too.

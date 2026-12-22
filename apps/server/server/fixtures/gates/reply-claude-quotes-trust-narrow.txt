@@ -1,0 +1,20 @@
+  or escalate risky/sign-in/product decisions to
+  the user (session_forward).
+  </ah-message>
+
+● The multi-host session is still working on
+  #783, and it isn't waiting on anything. It has
+  widened the pattern ah uses to recognize the
+  trust prompt so it also matches Claude Code's
+  new wording, "Yes, I trust this folder and its
+  repository" and, in a worktree, "Yes, I trust
+  this repository". ah answer yes can then pick
+  Yes instead of "No, exit". I'll check the
+  change when it reports.
+
+✻ Sautéed for 2s · done 8:51 AM
+     Update available · run mise upgrade claude
+─────────────────────────────────────────────────
+❯ 
+─────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
