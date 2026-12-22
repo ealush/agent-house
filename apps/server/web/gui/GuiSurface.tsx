@@ -22,7 +22,7 @@ import { useFeed } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
 import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
-import { ItemView, PartView, UserParts, UserText, sameResults } from './router.tsx';
+import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
@@ -169,15 +169,15 @@ const took = (ms: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 };
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean };
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean; /** The last thing said in a turn that's still going. */ newest?: boolean };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && a.newest === b.newest && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed, newest }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
@@ -209,28 +209,32 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
       </div>
     );
   }
+  const ended = tookMs !== undefined && endedAt !== undefined;
+  const groups = grouped(block.items);
   return (
-    <div className="msg agent" data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
+    <div className={`msg agent${groups[0] && 'steps' in groups[0] ? ' steps-first' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
       <span className="chip sm" style={{ '--agent': look(agent).color } as React.CSSProperties}>
         <AgentLogo id={agent} size={13} />
       </span>
       <div className="turn">
-        {block.items.map((item) => (
-          <div key={item.key} data-seq={parseInt(item.key, 10)} className={parseInt(item.key, 10) > freshAfter ? 'fresh' : undefined}><ItemView item={item} results={results} /></div>
+        {groups.map((group, i) => (
+          <div key={group.key} data-seq={parseInt(group.key, 10)} className={['steps' in group ? 'steps' : '', parseInt(group.key, 10) > freshAfter ? 'fresh' : ''].join(' ').trim() || undefined}><GroupView group={group} results={results} newest={newest && i === groups.length - 1} /></div>
         ))}
-        <div className="msg-actions">
-          <MsgCopy text={blockText(block)} bare />
-          {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
+        {/* Under the last of a turn that ended: how long it took and when (the app's TurnFooter), with the
+            message's actions on the same line. A message without that line shows them in the gap under it. */}
+        <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
+          {ended && (
+            <span className="turn-took">
+              <Icon name="check" size={12} />
+              Done in {took(tookMs)}
+            </span>
+          )}
+          {ended && <span className="turn-at" aria-hidden>{time(endedAt)}</span>}
+          <span className="msg-actions">
+            <MsgCopy text={blockText(block)} bare />
+            {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
+          </span>
         </div>
-        {/* Under the last of a turn that ended: how long it took and when (the app's TurnFooter). */}
-        {tookMs !== undefined && endedAt !== undefined && (
-          <div className="turn-footer" aria-label={`The agent took ${took(tookMs)}, finished at ${time(endedAt)}`}>
-            <Icon name="check" size={12} />
-            <span>Done in {took(tookMs)}</span>
-            <span className="grow" />
-            <span aria-hidden>{time(endedAt)}</span>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -1062,7 +1066,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const link = linkTo(b);
     const mine = b.kind === 'user';
     const snap = mine ? snapFor.get(b) : undefined;
-    const items: MenuEntry[] = [];
+    // When it was said: its time shows on a pointer's rest, and here for a finger.
+    const items: MenuEntry[] = 'at' in b && b.at ? [{ section: `${mine ? 'Sent' : 'Said'} at ${time(b.at)}`, id: 'when', items: [] }] : [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
     if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
     if (text && b.kind === 'agent' && readsAloud) {
@@ -1143,8 +1148,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
               empty && <div className="gui-empty muted">{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : 'Connecting…') : 'No messages yet.'}</div>
             )}
 
-            {shown.map((b) => (
-              <BlockView key={b.key} block={b} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
+            {shown.map((b, i) => (
+              <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
             ))}
 
             {outgoing.map((o) => (
@@ -1188,15 +1193,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
           />
         )}
         {waiting && askAway ? (
-          <button key="ask" data-overlay-room="bottom 12" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
+          <button key="ask" data-overlay-room="bottom 8" ref={overlayRoom} className="gui-latest ask" onWheel={wheelOver} onClick={jumpAsk} aria-label="Jump to the agent's pending question" title="Jump to the question">
             <Glyph name="hand" size={16} />
             Question
           </button>
         ) : (
           away && (
-            <button key="latest" data-overlay-room="bottom 12" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onWheel={wheelOver} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
+            <button key="latest" data-overlay-room="bottom 8" ref={overlayRoom} className={`gui-latest ${unseen ? 'unseen' : ''}`} onWheel={wheelOver} onClick={() => (haptic('selection'), jumpLatest())} aria-label={unseen ? 'Jump to the newest message, new output' : 'Jump to the newest message'} title="Jump to the newest message">
               <Icon name="arrow-down" size={16} />
-              Latest
+              {unseen && 'New'}
             </button>
           )
         )}

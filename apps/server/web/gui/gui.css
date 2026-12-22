@@ -15,6 +15,9 @@
 }
 
 .gui .gui-scroll {
+  container: feed / inline-size;
+  /* Its scroll bar's room on both sides: the column stays over the box. */
+  scrollbar-gutter: stable both-edges;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -23,13 +26,16 @@
   overscroll-behavior: contain;
 }
 
+/* One column for what's said, what's asked and the box you answer in (--col, styles.css .session-main).
+   Messages are 24px apart, and what a message offers (copy, more, its time) sits in that gap, so
+   nothing moves as it shows. */
 .gui .gui-feed {
-  max-width: 860px;
+  width: var(--col, min(var(--measure-prose), calc(100% - 48px)));
   margin: 0 auto;
-  padding: 16px 16px 24px;
+  padding: 24px 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
 }
 
 /* Where a jump took you (the rail, a search result, a link to a message): an accent wash with a bar at
@@ -152,9 +158,30 @@
 /* ---------- messages */
 
 .gui .msg {
+  position: relative;
   display: flex;
-  gap: 10px;
   min-width: 0;
+}
+
+/* Who's speaking, in the margin beside the first line: the words keep the box's left edge.
+   A pane without the margin has the header's mark. */
+.gui .msg > .chip {
+  display: none;
+  position: absolute;
+  top: 1px;
+  left: -32px;
+  margin: 0;
+}
+
+.gui .msg.steps-first > .chip,
+.gui .msg.from > .chip {
+  top: 6px;
+}
+
+@container feed (min-width: 828px) {
+  .gui .msg > .chip {
+    display: grid;
+  }
 }
 
 .gui .msg.user {
@@ -164,19 +191,14 @@
 
 .gui .msg.user .bubble {
   max-width: min(85%, 640px);
-  padding: 9px 13px;
+  padding: 8px 12px;
   border-radius: 12px 12px 4px 12px;
-  background: var(--raised);
-  border: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--text) 8%, var(--bg));
   overflow-wrap: anywhere;
 }
 
 /* What another session said, or the host about one (server/envelope.ts): theirs, on the left,
    a card under its agent's mark and its name, not your bubble on the right. */
-.gui .msg.from .chip {
-  margin-top: 4px;
-}
-
 .gui .from-card {
   flex: 1;
   min-width: 0;
@@ -417,12 +439,8 @@
 }
 
 .gui .msg-time {
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   color: var(--faint);
-}
-
-.gui .msg.agent .chip {
-  margin-top: 2px;
 }
 
 .gui .turn {
@@ -430,7 +448,16 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+}
+
+/* A line of steps is 32 px high, which is most of its room: 8 px to the words above and under it. */
+.gui .turn > .steps {
+  margin-block: -4px;
+}
+
+.gui .turn > .steps:first-child {
+  margin-top: 0;
 }
 
 .gui .notice {
@@ -447,13 +474,23 @@
   border-color: color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
-/* Hover copy action below each message. The row is always in the layout and
-   only flips visibility, so appearing never shifts the feed. */
+/* What a message offers, in the gap under it (or on the line its turn ends with): it takes no room,
+   so appearing never shifts the feed. */
 .gui .msg-actions {
   display: flex;
   align-items: center;
-  height: 22px;
   visibility: hidden;
+}
+
+.gui .msg-foot:not(.turn-footer),
+.gui .msg-meta {
+  position: absolute;
+  top: 100%;
+  height: 24px;
+}
+
+.gui .msg-foot:not(.turn-footer) {
+  left: -8px;
 }
 
 :where(:root:not([data-touch])) .gui .msg:hover .msg-actions,
@@ -461,18 +498,23 @@
   visibility: visible;
 }
 
-/* Under your message: restore point, copy, time. The actions show on hover or
-   keyboard focus (always on touch screens), the time always. */
+/* Under your message: restore point, copy, time, on hover or keyboard focus. A finger has them in
+   the message's menu. One still on its way says so for as long as it is. */
 .gui .msg-meta {
+  right: 0;
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 22px;
 }
 
 .gui .msg-meta .msg-copy,
+.gui .msg-meta .msg-time,
 .gui .msg-snap {
   visibility: hidden;
+}
+
+.gui .msg.pending .msg-meta .msg-time {
+  visibility: visible;
 }
 
 /* A menu open on a message keeps its ··· in sight. */
@@ -481,6 +523,9 @@
 }
 
 :where(:root:not([data-touch])) .gui .msg:hover .msg-meta .msg-copy,
+:where(:root:not([data-touch])) .gui .msg:hover .msg-meta .msg-time,
+.gui .msg:focus-within .msg-meta .msg-time,
+.gui .msg:focus-visible .msg-meta .msg-time,
 :where(:root:not([data-touch])) .gui .msg:hover .msg-snap,
 .gui .msg-meta :focus-visible {
   visibility: visible;
@@ -490,8 +535,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
-  margin: -5px 0;
+  height: 28px;
+  margin: -4px 0;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
@@ -517,6 +562,7 @@
      Quote, Link, Restore…). They stay in the page, unseen and out of a finger's way, for a screen reader. */
   .gui .msg-actions,
   .gui .msg-meta .msg-copy,
+  .gui .msg:not(.pending) .msg-meta .msg-time,
   .gui .msg-snap {
     visibility: visible;
     opacity: 0;
@@ -524,14 +570,14 @@
   }
 }
 
-/* 32px targets in a 22px line: the margins give the room back. */
+/* 28px targets in a 20px line: the margins give the room back. */
 .gui .msg-copy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: -5px 0;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -549,7 +595,7 @@
 
 .gui .md {
   overflow-wrap: anywhere;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .gui .md > :first-child {
@@ -563,37 +609,36 @@
 .gui .md p,
 .gui .md ul,
 .gui .md ol {
-  margin: 0.5em 0;
+  margin: 8px 0;
+}
+
+.gui .md li + li {
+  margin-top: 4px;
 }
 
 .gui .md ul,
 .gui .md ol {
-  padding-inline-start: 1.4em;
+  padding-inline-start: 20px;
 }
 
 /* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
    on its own side, with room for it there (bidi.ts). */
 .gui .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],
 .gui .md :is(ul, ol)[dir='ltr'] > li[dir='rtl'] {
-  margin-inline-start: 1.4em;
+  margin-inline-start: 20px;
 }
 
 .gui .md :is(h1, h2, h3, h4, h5, h6) {
-  margin: 0.9em 0 0.4em;
-  line-height: 1.3;
-}
-
-/* By what the agent wrote (# …), not by the tag it became (Markdown.tsx: # is an h3). */
-.gui .md :is(h1, .md-h1) {
-  font-size: 1.3em;
-}
-
-.gui .md :is(h2, .md-h2) {
-  font-size: 1.15em;
-}
-
-.gui .md :is(.md-h3, .md-h4) {
+  margin: 16px 0 8px;
   font-size: 1em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* By what the agent wrote (# …), not by the tag it became (Markdown.tsx: # is an h3). An answer is a
+   message, not a page: weight and space make its headings, and only its own title is a size up. */
+.gui .md :is(h1, .md-h1) {
+  font-size: 1.15em;
 }
 
 .gui .md a,
@@ -740,6 +785,10 @@
   color: var(--text);
 }
 
+.gui .tool-body :is(.code-snippet, .code-block, .gui-diff) {
+  margin: 0;
+}
+
 .gui .code-block.command {
   color: var(--text);
 }
@@ -802,12 +851,10 @@
   }
 }
 
-/* Prose around the table breaks anywhere, which makes a cell's minimum width
-   one letter, so the table squishes instead of scrolling. Cells keep whole
-   words; a wide table scrolls inside .md-table. */
+/* Prose around the table breaks anywhere, which would make a cell's minimum width one letter. Cells
+   wrap between words; a table still too wide then scrolls inside .md-table. */
 .gui .md-table table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   border-collapse: collapse;
   font-size: var(--type-13);
 }
@@ -829,6 +876,101 @@
 .gui th {
   color: var(--muted);
   font-weight: 600;
+}
+
+.gui .md-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.gui .md-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.gui .md-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+/* A phone's table whose columns don't fit (TableBox.tsx): a row is a block, a cell its column's name and
+   what it says. The heads stay for a screen reader. */
+.gui .md-table.stacked {
+  overflow: visible;
+  mask-image: none;
+  animation: none;
+}
+
+.gui .md-table.stacked :is(table, tbody, tr, td) {
+  display: block;
+}
+
+.gui .md-table.stacked thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.gui .md-table.stacked tr {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.gui .md-table.stacked tr:last-child {
+  border-bottom: 0;
+}
+
+.gui .md-table.stacked td {
+  position: relative;
+  min-height: 22px;
+  padding: 2px 0;
+  padding-inline-start: calc(var(--labels) + 12px);
+  border: 0;
+  font-size: var(--type-14);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.gui .md-table.stacked td:empty {
+  display: none;
+}
+
+.gui .md-table.stacked td::before {
+  content: attr(data-label);
+  position: absolute;
+  inset-inline-start: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.gui .md-table.stacked.over tr {
+  padding: 12px 0;
+}
+
+.gui .md-table.stacked.over td {
+  padding-block: 4px;
+  padding-inline-start: 0;
+}
+
+/* A row's first cell is its heading, so the same column's name isn't said again over each. */
+.gui .md-table.stacked.over td:first-child {
+  font-size: var(--type-16);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.gui .md-table.stacked.over td:not([data-label=''])::before {
+  display: block;
+  position: static;
+  margin-bottom: 2px;
+  font-size: var(--type-12);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: normal;
+}
+
+.gui .md-table.stacked.over tr:not(:first-child) td:first-child:not([data-label=''])::before {
+  display: none;
 }
 
 .gui .md-img {
@@ -883,11 +1025,9 @@
 
 /* ---------- reasoning */
 
-/* Text-only, but a 32px target: the margins keep the line where it was. */
-.gui .reasoning-head,
-.gui .tool-more {
+/* Thinking is one line of its first words, as tall as a step. */
+.gui .reasoning-head {
   min-height: 32px;
-  margin: -6px 0;
   padding: 0;
   border: 0;
   background: none;
@@ -918,7 +1058,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.8;
 }
 
 .gui .reasoning .md {
@@ -934,23 +1073,34 @@
 .gui .tool-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   align-items: flex-start;
 }
 
+/* A step is a quiet line between the words, its mark on their left edge; opened, it's a card. */
 .gui .tool {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.gui .tool.open {
+  border-color: var(--line);
   background: var(--surface);
+}
+
+:where(:root:not([data-touch])) .gui .tool:not(.open) > .tool-head:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .gui .tool-head {
   width: 100%;
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 5px 7px;
+  border-radius: 6px;
   border: 0;
   background: none;
   text-align: left;
@@ -964,12 +1114,20 @@
 }
 
 .gui .tool-summary {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: var(--type-13);
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* What a command was for is a second thing, not the end of the sentence. A file's name (mono) is. */
+.gui .tool-summary:not(.mono, :empty)::before {
+  content: '·' / '';
+  margin-inline-end: 6px;
+  color: var(--muted);
 }
 
 .gui .tool-state {
@@ -978,20 +1136,58 @@
   color: var(--faint);
 }
 
-/* Steps hidden: a run of calls is one quiet line between the prose. */
+/* Opened, the line says all of what it was for. */
+.gui .tool.open .tool-summary:not(.mono) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* What it thought before a step, first in the step's details. */
+.gui .tool-thought .md {
+  color: var(--muted);
+  font-size: var(--type-13);
+  line-height: 20px;
+}
+
+/* How long a step took, under what it did. */
+.gui .tool-took {
+  margin: 0;
+  font-size: var(--type-12);
+  color: var(--faint);
+}
+
+/* Finished steps in a row are one line, on the same edges as a step's own. */
 .gui .tool-fold {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0;
+  gap: 8px;
+  max-width: calc(100% + 16px);
+  min-height: 32px;
+  margin-inline: -8px;
+  padding: 0 8px;
   border: 0;
+  border-radius: 8px;
   background: none;
-  color: var(--faint);
+  color: var(--muted);
   font-size: var(--type-13);
+  text-align: start;
+}
+
+/* Its steps under it, in from its mark to its words. */
+.gui .tool-fold-steps {
+  align-self: stretch;
+  padding-inline-start: 16px;
+}
+
+.gui .tool-fold-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :where(:root:not([data-touch])) .gui .tool-fold:hover {
-  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 /* The script a command came in (Codex), under what it ran. */
@@ -1008,7 +1204,7 @@
   color: var(--danger);
 }
 
-.gui .tool-group.unfolded .tool-fold .tool-caret {
+.gui .tool-fold.open .tool-caret {
   transform: rotate(90deg);
 }
 
@@ -1023,10 +1219,10 @@
 }
 
 .gui .tool-body {
-  padding: 0 10px 10px;
+  padding: 0 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1061,7 +1257,8 @@
   width: 5px;
   height: 9px;
   margin: 0 2px 2px 1px;
-  border: solid var(--done);
+  /* Neutral: a step that worked is nothing to look at. */
+  border: solid var(--faint);
   border-width: 0 1.5px 1.5px 0;
   border-radius: 0;
   transform: rotate(45deg);
@@ -1158,10 +1355,9 @@
 
 .gui .widget {
   position: relative;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  /* As the app's WidgetView: a card of the raised colour with no edge; only a toned card has one. */
-  border: 1px solid transparent;
+  padding: 16px;
+  border-radius: 12px;
+  /* A card of the raised colour with no edge, whatever its tone: its words say how it stands. */
   background: var(--raised);
   display: flex;
   flex-direction: column;
@@ -1174,23 +1370,37 @@
   font-weight: 600;
 }
 
-.gui .widget-card.tone-success {
-  border-color: color-mix(in srgb, var(--done) 50%, transparent);
-}
-
-.gui .widget-card.tone-warning {
-  border-color: color-mix(in srgb, var(--limited) 50%, transparent);
-}
-
-.gui .widget-card.tone-danger {
-  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+/* A table is part of what the agent says, on the words' own edges. */
+.gui .widget-table {
+  padding: 0;
+  border-radius: 0;
+  background: none;
 }
 
 .gui .widget-actions,
 .gui .widget-choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+}
+
+.gui .widget-actions {
+  margin-top: 4px;
+}
+
+/* What an agent offers to do next: a button, not the pink of a question that waits on you. */
+.gui .widget-actions .btn.primary {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
+}
+
+:where(:root:not([data-touch])) .gui .widget-actions .btn.primary:hover {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+
+.gui .widget .md-table {
+  margin: 0;
 }
 
 .gui .widget-choices {
@@ -1207,7 +1417,6 @@
 
 .gui .widget .widget {
   padding: 0;
-  border: 0;
 }
 
 .gui .checklist {
@@ -1382,7 +1591,6 @@
   min-width: 0;
   color: var(--muted);
   font-size: var(--type-13);
-  padding-left: 34px;
 }
 
 .gui .working-label {
@@ -1403,7 +1611,7 @@
 .gui .working-hint {
   margin-left: auto;
   flex: none;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -1418,17 +1626,20 @@
   opacity: 0.7;
 }
 
-/* Back to the newest message: a glass capsule over the feed, like the bars' controls. */
+/* Back to the newest message: a round glass arrow at the column's end, off the words it floats
+   over. New output below adds its word; a question waiting there is said in the accent. */
 .gui .gui-latest {
   position: absolute;
-  bottom: 12px;
-  left: 50%;
+  bottom: 8px;
+  right: max(16px, calc((100% - var(--col, var(--measure-prose))) / 2));
   z-index: 3;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 16px 0 12px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 999px;
   /* The sheet's thicker glass: a label over moving text has to stay legible. */
@@ -1440,8 +1651,16 @@
   font: inherit;
   font-size: var(--type-13);
   font-weight: 600;
-  transform: translateX(-50%);
   cursor: pointer;
+}
+
+:root[data-touch] .gui .gui-latest {
+  min-width: 44px;
+  height: 44px;
+}
+
+.gui .gui-latest:is(.ask, .unseen) {
+  padding: 0 14px 0 10px;
 }
 
 :where(:root:not([data-touch])) .gui .gui-latest:hover {
@@ -1449,18 +1668,16 @@
 }
 
 .gui .gui-latest:active {
-  transform: translateX(-50%) scale(0.96);
+  transform: scale(0.96);
 }
 
 /* A question waiting below: the same button, in the accent, pointing at it (the app's hand). */
-.gui .gui-latest.ask,
-.gui .gui-latest.unseen {
+.gui .gui-latest.ask {
   background: var(--accent-strong);
   color: var(--accent-ink);
 }
 
-:where(:root:not([data-touch])) .gui .gui-latest.ask:hover,
-:where(:root:not([data-touch])) .gui .gui-latest.unseen:hover {
+:where(:root:not([data-touch])) .gui .gui-latest.ask:hover {
   background: linear-gradient(var(--glass-press), var(--glass-press)), var(--accent-strong);
 }
 
@@ -1474,7 +1691,7 @@
 @keyframes latest-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(8px) scale(0.94);
+    transform: translateY(8px) scale(0.94);
   }
 }
 
@@ -1547,6 +1764,19 @@
   background: var(--accent);
 }
 
+/* A phone's gutter is 12: the tick stays in it. */
+.narrow .gui .gui-rail-tick {
+  padding-inline-start: 0;
+}
+
+.narrow .gui .gui-rail-tick::before {
+  width: 4px;
+}
+
+.narrow .gui .gui-rail-tick[aria-current]::before {
+  width: 8px;
+}
+
 .gui .gui-rail-tick:focus-visible {
   outline: none;
 }
@@ -1611,16 +1841,26 @@
 }
 
 .narrow .gui .gui-feed {
-  padding: 10px 12px 16px;
+  width: auto;
+  padding: 12px 12px 16px;
   /* A phone reads a conversation at its body size, near the 17px you type it at: 14px
      shrank your own message once it was sent. Tool rows, code and times keep theirs. */
-  font-size: var(--type-16);
-  line-height: 1.5;
+  font-size: var(--type-17);
+  line-height: 25px;
+}
+
+.narrow .gui .gui-feed .md {
+  line-height: inherit;
 }
 
 /* Steps stay the quieter line under the prose. */
-.narrow .gui .gui-feed .tool-head {
+.narrow .gui .gui-feed :is(.tool-head, .tool-fold, .reasoning-head) {
+  min-height: 44px;
   font-size: var(--type-14);
+}
+
+.narrow .gui .widget-title {
+  font-size: var(--type-16);
 }
 
 /* The conversation paints behind the mobile glass. Insets reserve a readable
@@ -1636,18 +1876,9 @@
 }
 
 .session-main.mobile-chat > .gui .gui-latest {
-  bottom: calc(var(--mobile-composer-height, 112px) + 12px);
+  right: 10px;
+  bottom: calc(var(--mobile-composer-height, 112px) + 8px);
 }
-
-.narrow .gui .msg.agent .chip,
-.narrow .gui .msg.from .chip {
-  display: none;
-}
-
-.narrow .gui .working {
-  padding-left: 0;
-}
-
 
 .gui .msg.user.pending .bubble {
   white-space: pre-wrap;
@@ -2162,17 +2393,24 @@
 }
 
 /* Under the last of a turn that ended (BlockView): how long it took, and when (the app's TurnFooter). */
+/* The line a turn ends with: how long it took, what the answer offers, when it was. */
 .gui .turn-footer {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 6px;
+  gap: 8px;
+  height: 20px;
   color: var(--faint);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
 }
 
-.gui .turn-footer .grow {
-  flex: 1;
+.gui .turn-took {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gui .turn-at {
+  margin-inline-start: 4px;
 }
 
 /* What the agent is at, beside "Working" (the app's activity glyphs): three dots for anything,
@@ -2184,7 +2422,7 @@
   gap: 2px;
   width: 14px;
   height: 10px;
-  color: var(--accent);
+  color: var(--run);
 }
 
 .gui .activity i {
