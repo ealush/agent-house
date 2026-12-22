@@ -189,7 +189,7 @@ test("desktop: the palette and the shortcut table say what each command does (th
   const { page, errors } = await open(ctx);
   await page.keyboard.press('Control+Shift+P');
   await page.locator('dialog.palette-tree[open] input').fill('toggle sidebar');
-  await page.locator('.palette-tree .cmd-detail', { hasText: 'Show or hide the sidebar.' }).waitFor();
+  await page.locator('.palette-tree .cmd-about', { hasText: 'Show or hide the sidebar.' }).waitFor();
   await page.locator('dialog.palette-tree[open] input').fill('');
   await page.keyboard.press('Escape');
   await page.locator('.palette-tree').waitFor({ state: 'detached' });
