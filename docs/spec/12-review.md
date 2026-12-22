@@ -51,6 +51,8 @@ without a plan. A layer built on the open one under it says *On O14: targets lat
 merges* and *H0 merges first*, not a bare branch name: that's how a stack is built, not a
 fault. → A-31
 
+On a Mac the spine is the page's one list of layers, `main` at the bottom (PLT-8).
+
 GitHub's own trouble (a 5xx) on a read is tried once more. Refused for its rate limit, a sync
 isn't tried again until GitHub may be asked (SES-24): the stack stays as it was last read and
 says so in plain words, "GitHub asked this host to slow down (its rate limit); what's here is
@@ -71,7 +73,8 @@ time: the PR's **description**, read from GitHub when opened and shown as
 GitHub shows it (REV-7), and the **briefing** (written by the briefing
 subscription: what it does, how it fits, what to look at, tests). The merge gates are a row of marks under the diff. The layer's
 findings sit above the diff and fold to one line; each has *Discuss*. On a
-phone: Overview and Diff tabs and a glass bar with a Reviewer button. Overview
+phone: Overview and Diff tabs and a glass bar with a Reviewer button (a Mac's page is in
+PLT-8). Overview
 opens on what the layer changes (files, +/−, its branches) and its Description
 and Briefing cards, then its findings and gates. The findings chip at the top (*2 open*,
 *1 proposed*, *1 blocking*) takes you to them, past the whole diff. *Queue* that can't save

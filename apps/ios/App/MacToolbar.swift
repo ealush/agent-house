@@ -24,7 +24,12 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         static let preview = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.notePreview")
         static let note = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.note")
         static let cancel = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.cancel")
-        static let all = [preview, note, cancel, title, sidebar, search, create, show, space, startReview, view, shield, review, panel, session]
+        static let back = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.back")
+        static let sync = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewSync")
+        static let reviewer = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewer")
+        static let merge = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewMerge")
+        static let manage = NSToolbarItem.Identifier("dev.ealush.ah.native.toolbar.reviewManage")
+        static let all = [back, sync, reviewer, merge, manage, preview, note, cancel, title, sidebar, search, create, show, space, startReview, view, shield, review, panel, session]
     }
 
     private weak var scene: SceneModel?
@@ -96,7 +101,10 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
 
         var ids: [NSToolbarItem.Identifier] = [.flexibleSpace, ID.sidebar, .primarySidebarTrackingSeparatorItemIdentifier]
         // A split's panes each say their own.
-        if scene.workspace.layout == nil { ids.append(ID.title) }
+        if scene.workspace.layout == nil {
+            if case .review(let target) = scene.route, target.stack != nil { ids.append(ID.back) }
+            ids.append(ID.title)
+        }
         ids.append(.flexibleSpace)
         // The sidebar has the search field; without it, the way there is here.
         let search = scene.workspace.sidebarVisible ? [] : [ID.search, .space]
@@ -115,6 +123,8 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
                 ids += [ID.show, .space]
             case .review(let target) where target.stack == nil:
                 ids += [ID.startReview, .space]
+            case .review:
+                if scene.shownStack != nil { ids += [ID.sync, ID.reviewer, ID.merge, ID.manage, .space] }
             case .session(SceneModel.newSessionKey):
                 ids += [ID.cancel, .space]
             default: break
@@ -165,6 +175,11 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
                 parts.insert(section("", [UIAction(title: "Open “\(went.title)”", image: UIImage(systemName: "text.bubble")) { [weak scene] _ in scene?.open(key) }]), at: 0)
             }
             menu(id, UIMenu(children: parts))
+        case ID.sync:
+            guard let hub = scene.hub else { return }
+            let syncing = scene.review(for: hub).loading.contains("sync")
+            item.isEnabled = !syncing
+            item.toolTip = syncing ? "Syncing with GitHub" : "Sync with GitHub"
         case ID.session:
             guard let session else { return }
             menu(id, sessionMenu(session, scene))
@@ -341,6 +356,20 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
             item = button(id, "Start a Review", nil, #selector(startReview))
             item.title = "Start a Review"
             item.toolTip = "Start a Review"
+        case ID.back:
+            item = button(id, "All Reviews", "chevron.left", #selector(allReviews))
+            item.toolTip = "All Reviews"
+        case ID.sync:
+            item = button(id, "Sync", "arrow.clockwise", #selector(syncReview))
+        case ID.reviewer:
+            item = button(id, "Reviewer", "sparkles", #selector(askReviewer))
+            item.toolTip = "Ask the Reviewer About the Stack"
+        case ID.merge:
+            item = button(id, "Merge", "arrow.triangle.merge", #selector(mergeStack))
+            item.toolTip = "Merge the Stack"
+        case ID.manage:
+            item = button(id, "Manage", "slider.horizontal.3", #selector(manageStack))
+            item.toolTip = "Manage the Stack"
         case ID.view:
             let images = ["text.bubble", "terminal"].compactMap { UIImage(systemName: $0) }
             let group = NSToolbarItemGroup(itemIdentifier: id, images: images, selectionMode: .selectOne, labels: ["Messages", "Terminal"], target: self, action: #selector(pickView(_:)))
@@ -419,6 +448,14 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
     @objc private func togglePreview() { scene?.perform("note-preview") }
     @objc private func leaveNewSession() { scene?.closeSession() }
     @objc private func startReview() { scene?.startReview() }
+    @objc private func allReviews() { scene?.openReview(ReviewRoute()) }
+    @objc private func askReviewer() { scene?.reviewAsked = .reviewer }
+    @objc private func mergeStack() { scene?.reviewAsked = .merge }
+    @objc private func manageStack() { scene?.reviewAsked = .manage }
+    @objc private func syncReview() {
+        guard let scene, let hub = scene.hub else { return }
+        Task { await scene.review(for: hub).refresh() }
+    }
 
     @objc private func pickView(_ sender: NSToolbarItemGroup) {
         guard let scene, let session = shownSession(scene) else { return }
@@ -461,6 +498,13 @@ private struct MacBarTitle: View {
                     Text(note.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
                     Text(context(note)).font(.ah(.caption)).foregroundStyle(note.sync == .conflict ? theme.danger : theme.muted)
                 }
+            } else if let shown = scene.shownStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(scene.windowTitle).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                    Text(shown.layer.map { "#\(String($0.pr)) · \($0.headRef) → \($0.baseRef) · \($0.author)" } ?? "\(shown.stack.repo) → \(shown.stack.trunk)")
+                        .font(.ah(.caption)).foregroundStyle(theme.muted)
+                }
+                .truncationMode(.middle)
             } else {
                 (Text(scene.windowTitle).foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
                     .font(.ah(.title3).weight(.bold))

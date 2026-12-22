@@ -126,6 +126,25 @@ extension View {
 }
 
 #if targetEnvironment(macCatalyst)
+/// The one thing to do next when it's routine (Mark Reviewed): stands out by its ground and weight,
+/// not by the pink, which means you're needed or something is sent.
+struct MacRaisedStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        configuration.label
+            .font(.ah(.body).weight(.semibold))
+            .foregroundStyle(enabled ? theme.text : theme.faint)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(theme.text.opacity(!enabled ? 0.08 : configuration.isPressed ? 0.12 : 0.16), in: shape)
+            .contentShape(shape)
+            .ahHover(mac: shape)
+    }
+}
+
 private struct MacQuietStyle: ButtonStyle {
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var enabled

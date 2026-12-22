@@ -861,7 +861,7 @@ final class SceneModel {
         case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
         case .inbox: return shownInboxProject?.title ?? "Inbox"
-        case .review: return "Review"
+        case .review: return shownStack.map { $0.layer?.title ?? $0.stack.title } ?? "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"
         }
@@ -1069,6 +1069,20 @@ final class SceneModel {
     }
 
     func openReview(_ target: ReviewRoute) { show(.review(target)) }
+
+    /// The stack a Mac's window is on, once it's read, and its layer; none on the list of stacks.
+    var shownStack: (stack: ReviewStack, layer: Layer?)? {
+        guard workspace.layout == nil, case .review(let target) = route, let id = target.stack, let hub else { return nil }
+        let model = review(for: hub)
+        guard let stack = model.stack, stack.id == id else { return nil }
+        return (stack, reviewAbout ? nil : model.layer)
+    }
+
+    /// The stack's details are up rather than one of its layers (the Mac's rail).
+    var reviewAbout = false
+    /// One of the stack's own actions, asked for from the window's bar: the page opens it, once.
+    enum ReviewAsk { case reviewer, merge, manage }
+    var reviewAsked: ReviewAsk?
 
     /// Review's Start a Review, asked for from the window's bar or a menu: the page opens it, once.
     var reviewStartAsked = false
