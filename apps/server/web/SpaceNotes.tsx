@@ -8,7 +8,9 @@ import { AhMenu } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
 import { askOnOpen, noteRowItems, NoteEditor, NoteRow, removeNote, type MenuItem, type NoteAsk } from './NotesView.tsx';
+import { NewButton, SectionLabel } from './PageHead.tsx';
 import { usePressMenu } from './PressMenu.tsx';
+import { EmptyState } from './states.tsx';
 import { Swipe } from './Swipe.tsx';
 import { noteTitle, type Note } from './notes.ts';
 import { useNotes } from './useNotes.ts';
@@ -82,24 +84,17 @@ export function SpaceNotesPane({ spaceName, notes, openId, setOpenId, onCreate, 
     <div className={`space-pane space-notes-pane ${selected ? 'has-note' : ''}`}>
       {menu}
       <div className="space-notes-list">
-        <div className="space-pane-head">
-          <span className="hint">
-            Notes in <strong>{spaceName}</strong> ({notes.length})
-          </span>
-          <button className="btn primary small" onClick={onCreate}>
-            New note
-          </button>
-        </div>
-        {notes.length === 0 ? (
-          <div className="empty-state compact">
-            <p className="empty-title">No notes in {spaceName} yet.</p>
-            <p className="hint">Create specs, briefs, or scratchpads scoped to this Space and hand them straight to its Chief of Staff or any session.</p>
-            <button className="btn primary small" onClick={onCreate}>
-              New note in {spaceName}
-            </button>
+        {notes.length > 0 && (
+          <div className="space-pane-head">
+            <SectionLabel first count={notes.length} action={<NewButton label="New note" onClick={onCreate} />}>
+              Notes
+            </SectionLabel>
           </div>
+        )}
+        {notes.length === 0 ? (
+          <EmptyState icon="note" title={`No notes in ${spaceName}`} detail="Write a spec or a brief here, then hand it to this Space's Chief of Staff or any session." action={<NewButton label="New note" onClick={onCreate} />} />
         ) : (
-          <ul className="rows">
+          <ul className="list-rows">
             {notes.map((n) => {
               const title = noteTitle(n);
               const empty = !n.markdown.trim();

@@ -8,7 +8,9 @@ import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { NotePreview, NoteText, useNoteFiles, type NoteTextHandle } from './NoteText.tsx';
 import { noteTitle, type Note, type NoteSession, type NotesBook } from './notes.ts';
+import { NewButton, PageHead, SectionLabel } from './PageHead.tsx';
 import { usePullRefresh } from './pull.ts';
+import { EmptyState } from './states.tsx';
 import { useNotes } from './useNotes.ts';
 import { canShare, shareLink } from './share.ts';
 import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
@@ -118,30 +120,57 @@ export async function removeNote(book: NotesBook, note: Note): Promise<boolean> 
   return true;
 }
 
-/** A note in a list: its name, when it changed, its sync when that needs saying, and where it went (SCR-8). */
-export function NoteRow({ note, book, state, on, onOpen, press }: { note: Note; book: NotesBook; state: State; on: boolean; onOpen: () => void; /** A finger held on it (usePressMenu's bind). */ press?: object }) {
+/**
+ * A note in a list: its name and when it changed, its sync when that needs saying, and where it went
+ * (SCR-8). `menu`: what a right click or its ··· does, for a list that has no ··· of its own.
+ */
+export function NoteRow({ note, book, state, on, onOpen, press, menu }: { note: Note; book: NotesBook; state: State; on: boolean; onOpen: () => void; /** A finger held on it (usePressMenu's bind). */ press?: object; menu?: () => PressItem[] }) {
   const word = book.syncWord(note);
   const went = wentTo(note, state);
+  const [open, setOpen] = useState(false);
+  const main = useRef<HTMLButtonElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const said = word !== 'synced' || went;
   return (
-    <button className={`row note-row ${on ? 'on' : ''}`} aria-current={on || undefined} onClick={onOpen} {...press}>
-      <Icon name="note" size={16} />
-      <span className="stack grow">
-        <span className="name">{noteTitle(note)}</span>
-        <span className="sub">
-          {ago(note.updatedAt)}
-          {word !== 'synced' && <span className={`note-sync ${word}`}> · {SYNC_WORD[word]}</span>}
-          {went && (
-            <>
-              {' · '}
-              <span className="note-went" title={`${went.via === 'start' ? 'Started' : 'Sent to'} ${went.title}`}>
-                <Icon name="chat" size={12} />
-                {went.title}
-              </span>
-            </>
+    <div
+      className={`list-row${on ? ' on' : ''}`}
+      onContextMenu={
+        menu &&
+        ((e) => {
+          e.preventDefault();
+          setOpen(true);
+        })
+      }
+    >
+      <button ref={main} type="button" className={`list-row-main note-row${said ? ' two' : ''}`} aria-current={on || undefined} onClick={onOpen} {...press}>
+        <span className="list-row-text">
+          <span className="list-row-title name" dir="auto">
+            {noteTitle(note)}
+          </span>
+          {said && (
+            <span className="list-row-sub">
+              {word !== 'synced' && <span className={`note-sync ${word}`}>{SYNC_WORD[word]}</span>}
+              {word !== 'synced' && went && ' · '}
+              {went && (
+                <span className="note-went" title={`${went.via === 'start' ? 'Started' : 'Sent to'} ${went.title}`}>
+                  <Icon name="chat" size={12} />
+                  {went.title}
+                </span>
+              )}
+            </span>
           )}
         </span>
-      </span>
-    </button>
+        <span className="list-row-trail">{age(note.updatedAt)}</span>
+      </button>
+      {menu && (
+        <span className="list-row-acts">
+          <button ref={more} type="button" className="icon-btn small" aria-label={`${noteTitle(note)}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name="more" size={16} />
+          </button>
+          <AhMenu label={noteTitle(note)} trigger={more} returnFocus={main} open={open} onOpenChange={setOpen} items={open ? menu().map((it) => ({ id: it.label, label: it.label, icon: it.icon && <Icon name={it.icon} size={16} />, danger: it.danger, onAction: it.run })) : []} />
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -175,7 +204,8 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession, 
   });
   // On a wide screen the list sits beside the latest note, so the page is never empty beside it.
   useEffect(() => {
-    if (!narrow && !openId && notes[0]) go(notes[0].id, { replace: true });
+    // Not when the address has just moved on to another page: that would bring you back here.
+    if (!narrow && !openId && notes[0] && /^#notes\b/.test(location.hash)) go(notes[0].id, { replace: true });
   }, [narrow, openId, notes[0]?.id]);
 
   const create = () => {
@@ -196,30 +226,26 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession, 
     go(n.id, { replace: !narrow && !!openId });
   };
 
+  const items = (n: Note) => noteRowItems(n, book, { open: (ask) => openRow(n, ask), remove: () => void remove(n) });
+
   const list = (
     <div className="notes-list">
       {notes.length === 0 ? (
-        <div className="empty-state">
-          <p className="empty-title">No notes yet</p>
-          <p className="hint">A note is Markdown you write with no agent behind it: offline too. It's kept on {state.hostname}, so your other devices have it.</p>
-          <button className="btn primary" onClick={create}>
-            New note
-          </button>
-        </div>
+        <EmptyState icon="note" title="No notes yet" detail={`Think something through here, then hand it to an agent or keep it in a Space. Notes work offline and are kept on ${state.hostname}.`} action={<NewButton label="New note" onClick={create} />} />
       ) : (
         noteGroups(notes, state.hosts.length > 1).map((g, _, all) => (
           <section key={g.key || 'none'} className="notes-group">
             {/* Projects get a heading; notes in none, alone, need no "Notes" under the page's own title. */}
             {(g.key || all.length > 1) && (
-              <h2 className="section-label">
-                <span className="section-name">{g.key ? g.label : 'Not in a Space'}</span> <span className="count">{g.notes.length}</span>
-              </h2>
+              <SectionLabel first={g === all[0]} count={g.notes.length}>
+                {g.key ? g.label : 'Not in a Space'}
+              </SectionLabel>
             )}
-            <ul className="rows">
+            <ul className="list-rows" data-rove=".list-row-main">
               {g.notes.map((n) => (
                 <li key={n.id}>
                   <Swipe actions={swipes(n)}>
-                    <NoteRow note={n} book={book} state={state} on={open?.id === n.id} onOpen={() => openRow(n)} press={bind(() => noteRowItems(n, book, { open: (ask) => openRow(n, ask), remove: () => void remove(n) }))} />
+                    <NoteRow note={n} book={book} state={state} on={open?.id === n.id} onOpen={() => openRow(n)} press={bind(() => items(n))} menu={narrow ? undefined : () => items(n)} />
                   </Swipe>
                 </li>
               ))}
@@ -234,17 +260,7 @@ export function NotesView({ state, narrow, client, onNewSession, onOpenSession, 
     <div className={`page notes-page ${open ? 'has-note' : ''}`} data-title="Notes" ref={pageRef}>
       {menu}
       {(!narrow || !open) && (
-        <header className="page-head">
-          <div className="grow">
-            <h1 className="page-title">
-              Notes<span className="period">.</span>
-            </h1>
-            <p className="tagline">Think it through here, then hand it to an agent or save it in a Space.</p>
-          </div>
-          <button className="btn primary" onClick={create}>
-            New note
-          </button>
-        </header>
+        <PageHead title="Notes">{notes.length > 0 && <NewButton label="New note" round={narrow} onClick={create} />}</PageHead>
       )}
       <div className="notes-body">
         {(!narrow || !open) && list}
@@ -387,7 +403,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             <Icon name="back" />
           </button>
         )}
-        <input className="note-title" value={note.title} placeholder={noteTitle({ title: '', markdown: note.markdown })} aria-label="Title" maxLength={200} onChange={(e) => book.edit(note.id, { title: e.target.value })} />
+        <input className="note-title" value={note.title} placeholder="Title" aria-label="Title" maxLength={200} onChange={(e) => book.edit(note.id, { title: e.target.value })} />
         <div className="seg" role="radiogroup" aria-label="Show">
           <button role="radio" aria-checked={!preview} className={preview ? '' : 'on'} onClick={() => setPreview(false)}>
             Edit
@@ -440,7 +456,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
           ]}
         />
         {narrow && (
-          <button className="btn small primary note-done" onClick={leave}>
+          <button className="btn small note-done" onClick={leave}>
             Done
           </button>
         )}
