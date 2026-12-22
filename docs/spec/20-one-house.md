@@ -241,7 +241,7 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   doesn't have, as the machine it leaves last fetched, go with it as a git bundle, carried by the
   hub like its conversation, into a checkout the move made (`commits_travel`, a warning to accept);
   nothing is pushed, there or anywhere. A checkout that was there already gets none of them: that's
-  a warning to push them first (`commit_missing`), or the agent works on the branch as it is there. It's made before the session stops, inside the folders
+  a warning to push them first (`commit_missing`), or the agent works on the branch as it is there. Having the commit isn't enough: a checkout or a branch there that stands at another one is a warning (`commit_differs`), and so are changes in it (`checkout_dirty`). It's made before the session stops, inside the folders
   sessions may start in there, and what was made is taken back if the move doesn't happen;
   nothing that was there before is changed.
 - A session that's working, waiting for an answer, or has messages queued isn't moved
