@@ -744,7 +744,8 @@ a.card-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  /* Lighter than the open request over it, which is the one to answer. */
+  font-weight: 500;
 }
 .need-ask {
   flex: 1;
@@ -781,14 +782,14 @@ a.card-title {
   align-items: center;
   gap: 8px;
   min-height: var(--control);
-  margin: 24px 0 0 -8px;
+  margin: 16px 0 0 -8px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   font-size: var(--type-13);
-  font-weight: 600;
+  font-weight: 500;
 }
 :where(:root:not([data-touch])) .quiet-toggle:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
@@ -831,15 +832,12 @@ a.card-title {
 [data-touch] .need-line {
   min-height: 64px;
 }
-[data-touch] .quiet-toggle {
-  min-height: var(--row);
-}
 /* A finger's 44 px, with its words as far from the rows above and under them as a heading's are. */
-.narrow .quiet-toggle {
+[data-touch] .quiet-toggle {
   min-height: 44px;
   margin-top: 12px;
 }
-.narrow .quiet-toggle + .rows {
+[data-touch] .quiet-toggle + .rows {
   margin-top: -4px;
 }
 /* Its hairline runs from the headings' edge to the times', as the requests' do. */
