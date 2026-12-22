@@ -1360,10 +1360,9 @@
 
 .gui .widget {
   position: relative;
-  padding: 16px;
-  border-radius: 12px;
-  /* A card of the raised colour with no edge, whatever its tone: its words say how it stands. */
-  background: var(--raised);
+  /* Part of what the agent says, on the words' own edges and ground: a heading, prose and a small
+     button. Only a question that waits for you is raised. */
+  margin-block: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1373,13 +1372,6 @@
   margin: 0;
   font-size: var(--type-14);
   font-weight: 600;
-}
-
-/* A table is part of what the agent says, on the words' own edges. */
-.gui .widget-table {
-  padding: 0;
-  border-radius: 0;
-  background: none;
 }
 
 .gui .widget-actions,
@@ -1400,6 +1392,28 @@
   color: var(--text);
 }
 
+.gui .widget-actions .btn {
+  height: 28px;
+  min-height: 28px;
+  padding-inline: 10px;
+  border-radius: 10px;
+}
+
+:root[data-touch] .gui .widget-actions .btn {
+  position: relative;
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 16px;
+  border-radius: 999px;
+}
+
+/* A finger's 44, though it looks smaller. */
+:root[data-touch] .gui .widget-actions .btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
 :where(:root:not([data-touch])) .gui .widget-actions .btn.primary:hover {
   background: color-mix(in srgb, var(--text) 20%, transparent);
 }
@@ -1416,12 +1430,12 @@
 
 .gui .widget-toggle {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 0;
+  right: 0;
 }
 
 .gui .widget .widget {
-  padding: 0;
+  margin-block: 0;
 }
 
 .gui .checklist {
