@@ -456,63 +456,25 @@ struct ReviewStackAboutView: View {
     let stack: ReviewStack
     let entry: LayerContextStore.Entry?
     let plan: String?
-    let openLayer: (Layer) -> Void
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .caption) private var stripHeight: CGFloat = 38
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("About this stack", systemImage: "square.stack.3d.up").font(.ah(.headline)).accessibilityAddTraits(.isHeader)
-            if let github = entry?.value?.github {
-                ReviewContextAuthor(login: github.author?.login, created: github.createdAt, started: true)
-            }
-            Text("\(stack.layers.count) layers into \(stack.trunk)").font(.ah(.callout))
-            HStack(spacing: 6) {
-                Text("\(stack.layers.reduce(0) { $0 + ($1.current?.files ?? 0) }) files").foregroundStyle(theme.muted)
-                Text("+\(stack.layers.reduce(0) { $0 + ($1.current?.additions ?? 0) })").foregroundStyle(theme.done)
-                Text("−\(stack.layers.reduce(0) { $0 + ($1.current?.deletions ?? 0) })").foregroundStyle(theme.danger)
-            }.font(.ah(.caption)).monospacedDigit()
-            Text("\(stack.layers.filter { $0.status == .approved || $0.status == .merged }.count) of \(stack.layers.count) reviewed, \(stack.layers.filter { $0.status == .merged }.count) merged")
-                .font(.ah(.caption)).foregroundStyle(theme.muted)
-            strip
-            let purpose = plan?.replacingOccurrences(of: "(No plan file; this is the root PR's description.)\n", with: "") ?? entry?.value?.github?.body
-            if let purpose, !purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Divider()
-                Text("What it’s for · from \(stack.planPath.map { ($0 as NSString).lastPathComponent } ?? "\(stack.layers.first?.name ?? "the root PR")’s description")")
-                    .font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.muted)
+        // GitHub answers "ghost" for an account that isn't there: nobody to name.
+        let author = entry?.value?.github.flatMap { $0.author?.login == "ghost" ? nil : $0 }
+        let purpose = (plan?.replacingOccurrences(of: "(No plan file; this is the root PR's description.)\n", with: "") ?? entry?.value?.github?.body)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        VStack(alignment: .leading, spacing: 12) {
+            if let author { ReviewContextAuthor(login: author.author?.login, created: author.createdAt, started: true) }
+            if !purpose.isEmpty {
+                Text("From \(stack.planPath.map { ($0 as NSString).lastPathComponent } ?? "\(stack.layers.first?.name ?? "the root PR")’s description")")
+                    .font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.muted)
                 ReviewDescription(bodyText: purpose)
+            } else if author == nil {
+                Text("\(stack.layers.first?.name ?? "The first pull request") has no description.").font(.ah(.callout)).foregroundStyle(theme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("review-stack-about")
-    }
-
-    private var strip: some View {
-        GeometryReader { geometry in
-            let weights = stack.layers.map { LayerStackPosition.weight($0, among: stack.layers) }
-            let total = weights.reduce(0, +)
-            let width = max(0, geometry.size.width - CGFloat(max(0, stack.layers.count - 1)) * 3)
-            HStack(spacing: 3) {
-                ForEach(Array(stack.layers.enumerated()), id: \.element.pr) { index, layer in
-                    Button { openLayer(layer) } label: {
-                        RoundedRectangle(cornerRadius: 5).fill(LayerColor.color(layer.status, theme).opacity(0.65))
-                            .overlay {
-                                // The weighted strip remains one segment per layer on a phone;
-                                // full names and counts are also in its accessibility labels.
-                                if width * CGFloat(weights[index] / max(1, total)) >= 28 {
-                                    Text(layer.name).font(.ahMono(.caption2).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: width * CGFloat(weights[index] / max(1, total)))
-                    .accessibilityLabel("\(layer.name), \(layer.title), \(layer.status.word)")
-                }
-            }
-        }
-        .frame(height: stripHeight)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Layers in merge order, sized by changed lines")
+        .accessibilityIdentifier("review-stack-about")
     }
 }
 

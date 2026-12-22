@@ -57,6 +57,11 @@ private func stack(_ layers: [Layer]) -> ReviewStack {
     #expect(plan.stop?.why == "Review #2 first")
 }
 
+@Test func aStacksOneButtonGoesToTheLayerThatWantsYou() {
+    #expect(stack([layer(1), layer(2, approved: false), layer(3, approved: false)]).toReview?.pr == 2, "the lowest unread, not the next to merge")
+    #expect(stack([layer(1), layer(2)]).toReview == nil, "all read: merging is what's left")
+}
+
 @Test func mergingOnlyTheNextLayerLeavesTheRestInReview() {
     let full = StackMergePlan(stack: stack([layer(1), layer(2), layer(3, approved: false)]), method: "merge")
     #expect(full.lands.map(\.pr) == [1, 2])

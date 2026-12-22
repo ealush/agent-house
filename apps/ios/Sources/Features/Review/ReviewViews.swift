@@ -389,8 +389,6 @@ struct ReviewHomeView: View {
 /// its PR number under it while they fit.
 struct SpineBar: View {
     let spine: [StackSummary.Spine]
-    /// Each segment's PR number under it (while they fit).
-    var numbered = true
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -400,7 +398,7 @@ struct SpineBar: View {
                     Capsule()
                         .fill(LayerColor.color(layer.status, theme))
                         .frame(height: 6)
-                    if numbered, spine.count <= 8 {
+                    if spine.count <= 8 {
                         Text("#\(String(layer.pr))").font(.ah(.caption2).monospacedDigit()).foregroundStyle(theme.faint)
                     }
                 }
@@ -409,28 +407,6 @@ struct SpineBar: View {
                 .accessibilityLabel("#\(String(layer.pr)) \(layer.status.word)")
             }
         }
-    }
-}
-
-/// A stack's layers as its spine, with the count that matters under it: how many are
-/// reviewed or landed, of how many.
-struct StackProgress: View {
-    let layers: [Layer]
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let done = layers.filter { $0.status == .approved || $0.status == .merged }.count
-        let live = layers.filter { $0.status != .closed && $0.status != .skipped }.count
-        VStack(alignment: .leading, spacing: 6) {
-            SpineBar(spine: layers.map { StackSummary.Spine(pr: $0.pr, role: $0.role, status: $0.status) }, numbered: false)
-            Text(live == 0 ? "No open layers" : done == live ? "All \(live) reviewed" : "\(done) of \(live) reviewed")
-                .font(.ah(.caption).weight(.medium).monospacedDigit())
-                .foregroundStyle(done == live && live > 0 ? theme.done : theme.text2)
-                .contentTransition(.numericText())
-        }
-        .animation(.snappy(duration: 0.3), value: layers.map(\.status))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(live == 0 ? "No open layers" : "\(done) of \(live) layers reviewed")
     }
 }
 
@@ -714,6 +690,9 @@ struct StackCockpitView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var mergingStack = false
     @State private var managing = false
+    /// Its author, purpose, decisions to pin and plan: under the layers, closed until asked for.
+    @State private var showsDetails = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Asking before every draft goes ready for review on GitHub.
     @State private var confirmReady = false
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
@@ -812,71 +791,16 @@ struct StackCockpitView: View {
     private func spine(_ stack: ReviewStack) -> some View {
         // On a phone a layer pushes, so no row stays lit after coming back.
         List(selection: Binding(get: { scene.narrow ? nil : model.selectedPR }, set: { pr in if let pr { Task { await model.select(pr) } } })) {
+            // The page's title, on its ground: what it is and how far it has come, then the one thing
+            // to do next. A phone's bar says "Stack", and beside a layer the bar above the two
+            // columns carries the layer's number.
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    // The stack's name is read here: a phone's bar says "Stack", and beside a
-                    // layer the bar above the two columns carries the layer's number.
-                    Text(stack.title).font(.ah(.title3).weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(stack.repo) → \(stack.trunk)").font(.ah(.caption)).foregroundStyle(theme.muted)
-                    // Where the whole stack stands, before any one layer: a segment a layer,
-                    // and how many are done.
-                    StackProgress(layers: stack.layers).padding(.vertical, 4)
-                    // Drafts on GitHub: reviewers and checks that skip drafts don't see them yet.
-                    if hostReadiesAll, !model.drafts.isEmpty {
-                        let count = model.drafts.count
-                        Button {
-                            Haptics.selection()
-                            confirmReady = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                if model.loading.contains("ready") { ProgressView().controlSize(.small) } else { Image(systemName: "eye").accessibilityHidden(true) }
-                                Text(count == 1 ? "Ready for Review" : "Ready for Review (\(count))")
-                            }
-                            .font(.ah(.subheadline).weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(model.loading.contains("ready"))
-                        .accessibilityIdentifier("stack-ready-all")
-                        .confirmationDialog(count == 1 ? "Mark \(model.drafts[0].name) ready for review?" : "Mark all \(count) drafts ready for review?", isPresented: $confirmReady, titleVisibility: .visible) {
-                            Button(count == 1 ? "Ready for Review" : "Ready All \(count)") {
-                                Task {
-                                    guard let out = await model.readyAll() else {
-                                        Haptics.failure()
-                                        if let error = model.error { scene.toast(error, error: true) }
-                                        return
-                                    }
-                                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(String(pr))" }
-                                    if out.failed.isEmpty {
-                                        Haptics.success()
-                                        scene.toast(out.ready.count == 1 ? "\(name(out.ready[0])) is ready for review" : "\(out.ready.count) layers ready for review")
-                                    } else {
-                                        Haptics.failure()
-                                        scene.toast(out.failed.map { "\(name($0.pr)): \($0.why)" }.joined(separator: "; "), error: true)
-                                    }
-                                }
-                            }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("\(model.drafts.map(\.name).joined(separator: ", ")) \(count == 1 ? "comes" : "come") out of draft on GitHub.")
-                        }
-                    }
-                    // As StackSummary.nextUp: what came back or has findings to send, then the first
-                    // layer you haven't read (the stack is reviewed through before it merges), then the next to merge.
-                    let open = stack.layers.filter { $0.state == "open" }
-                    if let layer = open.first(where: { $0.status == .rereview || $0.status == .changes }) ?? open.first(where: { $0.status == .unreviewed }) ?? stack.next.flatMap({ next in stack.layers.first(where: { $0.pr == next }) }) {
-                        // Where to start, as the way in to it.
-                        Button {
-                            Haptics.selection()
-                            if scene.narrow { scene.reviewPath.append(ReviewRoute(stack: stack.id, pr: layer.pr)) } else { Task { await model.select(layer.pr) } }
-                        } label: {
-                            Label("Up next: \(layer.name) — \(layer.title)", systemImage: "arrow.right.circle.fill")
-                                .font(.ah(.subheadline).weight(.semibold))
-                                .multilineTextAlignment(.leading)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(theme.accentStrong)
-                        .padding(.top, 2)
-                    }
+                    Text(stack.title)
+                        .font(.ah(.title2).weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    StackFacts(stack: stack)
                     if let origin = stack.origin {
                         SessionLinkChip(prefix: "Session", owner: origin) {
                             Haptics.selection()
@@ -890,69 +814,71 @@ struct StackCockpitView: View {
                         }
                     }
                     if let syncError = stack.syncError { Text(syncError).font(.ah(.caption)).foregroundStyle(theme.danger) }
+                    if scene.narrow { stackActions(stack).padding(.top, 8) }
                 }
+                .padding(.vertical, 4)
             }
-            .ahRow(scene.narrow)
-            if hostContext, let root = stack.layers.first {
-                Section {
-                    ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text, openLayer: openContextLayer)
-                        .id("about:\(stack.id)")
-                        .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
-                        .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
-                            async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
-                            if stack.planPath != nil { await model.loadPlan() }
-                            await context
-                        }
-                }
-                .ahRow(scene.narrow)
-            }
-            // The lists' overline, as every page's sections have it (the system's grey header
-            // made this one page read as Settings).
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            // The order they land in, from the trunk up: each layer on the one below it.
             Section {
-                ForEach(stack.layers) { layer in
-                    LayerRow(layer: layer, pushes: scene.narrow)
+                ForEach(stack.layers.reversed()) { layer in
+                    LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow)
                         .tag(layer.pr)
+                        // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
+                        .listRowBackground(RoundedRectangle(cornerRadius: scene.narrow ? 0 : 12, style: .continuous)
+                            .fill(scene.narrow ? theme.card : model.selectedPR == layer.pr ? theme.tile : .clear))
                         .background {
                             if scene.narrow {
                                 NavigationLink("", value: ReviewRoute(stack: stack.id, pr: layer.pr)).opacity(0)
                             }
                         }
                 }
-            } header: {
-                AhSectionHeader(title: "Layers, bottom to top", count: stack.layers.count)
+                StackTrunkRow(name: stack.trunk)
+                    .listRowBackground(scene.narrow ? theme.card : Color.clear)
             }
-            .ahRow(scene.narrow)
-            Section {
-                ForEach(stack.decisions) { decision in
-                    Text(decision.text).font(.ah(.callout))
-                        // Red by tint, not role: the row stays until the host's stack comes back.
-                        .swipeActions { Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "pin.slash") }.accessibilityLabel("Unpin").tint(theme.swipe(\.danger)) }
-                        .macContextMenu { Button("Unpin", systemImage: "pin.slash") { Task { await model.removeDecision(decision.id) } } }
-                }
-                HStack(spacing: 10) {
-                    Image(systemName: "pin").foregroundStyle(theme.faint).accessibilityHidden(true)
-                    TextField("Pin a decision the whole stack follows", text: $decision)
-                }
-                    .font(.ah(.callout))
-                    .onSubmit {
-                        let text = decision.trimmingCharacters(in: .whitespacesAndNewlines)
-                        decision = ""
-                        if !text.isEmpty { Task { await model.addDecision(text) } }
-                    }
-            } header: {
-                AhSectionHeader(title: stack.decisions.isEmpty ? "Decisions" : "Pinned decisions", count: stack.decisions.isEmpty ? nil : stack.decisions.count)
-            }
-            .ahRow(scene.narrow)
-            if stack.planPath != nil {
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowSeparator(.hidden)
+            if !stack.decisions.isEmpty {
                 Section {
-                    if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
+                    ForEach(stack.decisions) { decision in
+                        Text(decision.text).font(.ah(.callout))
+                            // Red by tint, not role: the row stays until the host's stack comes back.
+                            .swipeActions { Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "pin.slash") }.accessibilityLabel("Unpin").tint(theme.swipe(\.danger)) }
+                            .macContextMenu { Button("Unpin", systemImage: "pin.slash") { Task { await model.removeDecision(decision.id) } } }
+                    }
                 } header: {
-                    AhSectionHeader(title: "Plan")
+                    AhSectionHeader(title: "Pinned decisions", count: stack.decisions.count)
                 }
                 .ahRow(scene.narrow)
             }
+            // A plain section: the list's own folding one draws a second chevron.
+            Section {
+                if showsDetails { details(stack) }
+            } header: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showsDetails.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Stack details").font(.ah(.footnote).weight(.semibold))
+                        Image(systemName: "chevron.right").font(.ah(.caption2).weight(.semibold)).rotationEffect(.degrees(showsDetails ? 90 : 0))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(theme.muted)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .textCase(nil)
+                .accessibilityIdentifier("stack-details")
+                .accessibilityHint(showsDetails ? "Hides its author, purpose, decisions and plan" : "Shows its author, purpose, decisions and plan")
+            }
+            .listRowBackground(scene.narrow ? theme.card : Color.clear)
+            .listRowSeparatorTint(theme.line)
         }
         .listStyle(.sidebar)
+        .listSectionSpacing(scene.narrow ? 16 : 8)
+        .contentMargins(.top, 0, for: .scrollContent)
         // j/k walk the layers when not typing, as on the web. They only reach a view that
         // has the keyboard: on the page around the list they never arrived.
         .focusable(!scene.narrow)
@@ -968,79 +894,203 @@ struct StackCockpitView: View {
             return .handled
         }
         .onAppear { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true } }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            if scene.narrow { stackBar(stack) }
-        }
-    }
-
-    private func openContextLayer(_ layer: Layer) {
-        guard let stack = model.stack else { return }
-        Haptics.selection()
-        if scene.narrow { scene.reviewPath.append(ReviewRoute(stack: stack.id, pr: layer.pr)) }
-        else { Task { await model.select(layer.pr) } }
-    }
-
-    /// On a phone, the stack's next step under the thumb: the layer to review next, and the
-    /// merge once anything can land.
-    @ViewBuilder
-    private func stackBar(_ stack: ReviewStack) -> some View {
-        let plan = StackMergePlan(stack: stack, method: stack.mergeMethod)
-        let open = stack.layers.filter { $0.state == "open" }
-        // The host's next if it still wants your review, else the lowest layer that does.
-        let unreviewed = open.filter { !$0.approved || !$0.samePatch }
-        let next = stack.next.flatMap { pr in unreviewed.first { $0.pr == pr } } ?? unreviewed.first
-        if next != nil || !plan.lands.isEmpty {
-            GlassEffectContainer(spacing: 10) {
-                // Side by side while they fit, one over the other at the largest type sizes.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { stackActions(stack, next: next, plan: plan, open: open) }
-                    VStack(spacing: 8) { stackActions(stack, next: next, plan: plan, open: open) }
+        .confirmationDialog(model.drafts.count == 1 ? "Mark \(model.drafts[0].name) ready for review?" : "Mark all \(model.drafts.count) drafts ready for review?", isPresented: $confirmReady, titleVisibility: .visible) {
+            Button(model.drafts.count == 1 ? "Ready for Review" : "Ready All \(model.drafts.count)") {
+                Task {
+                    guard let out = await model.readyAll() else {
+                        Haptics.failure()
+                        if let error = model.error { scene.toast(error, error: true) }
+                        return
+                    }
+                    let name = { (pr: Int) in stack.layers.first { $0.pr == pr }?.name ?? "#\(String(pr))" }
+                    if out.failed.isEmpty {
+                        Haptics.success()
+                        scene.toast(out.ready.count == 1 ? "\(name(out.ready[0])) is ready for review" : "\(out.ready.count) layers ready for review")
+                    } else {
+                        Haptics.failure()
+                        scene.toast(out.failed.map { "\(name($0.pr)): \($0.why)" }.joined(separator: "; "), error: true)
+                    }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
-            .transition(.blurReplace)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(model.drafts.map(\.name).joined(separator: ", ")) \(model.drafts.count == 1 ? "comes" : "come") out of draft on GitHub.")
         }
     }
 
+    /// Everything else about it: drafts still to open on GitHub, who started it and why, a decision
+    /// to pin, its plan.
     @ViewBuilder
-    private func stackActions(_ stack: ReviewStack, next: Layer?, plan: StackMergePlan, open: [Layer]) -> some View {
-        if let next {
+    private func details(_ stack: ReviewStack) -> some View {
+        // Drafts on GitHub: reviewers and checks that skip drafts don't see them yet.
+        if hostReadiesAll, !model.drafts.isEmpty {
             Button {
                 Haptics.selection()
-                scene.reviewPath.append(ReviewRoute(stack: stack.id, pr: next.pr))
+                confirmReady = true
             } label: {
-                Label("Review \(next.name)", systemImage: "arrow.right.circle")
-                    .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.accentInk)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                HStack(spacing: 10) {
+                    if model.loading.contains("ready") { ProgressView().controlSize(.small) } else { Image(systemName: "eye").foregroundStyle(theme.muted).accessibilityHidden(true) }
+                    Text(model.drafts.count == 1 ? "Mark the Draft Ready for Review" : "Mark \(model.drafts.count) Drafts Ready for Review").foregroundStyle(theme.text)
+                    Spacer(minLength: 0)
+                }
+                .font(.ah(.callout))
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.glassProminent)
-            .tint(theme.accentStrong)
+            .buttonStyle(.plain)
+            .disabled(model.loading.contains("ready"))
+            .accessibilityIdentifier("stack-ready-all")
+        }
+        if hostContext, let root = stack.layers.first {
+            ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text)
+                .id("about:\(stack.id)")
+                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
+                    async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
+                    if stack.planPath != nil { await model.loadPlan() }
+                    await context
+                }
+        }
+        HStack(spacing: 10) {
+            Image(systemName: "pin").foregroundStyle(theme.faint).accessibilityHidden(true)
+            TextField("Pin a decision the whole stack follows", text: $decision)
+        }
+        .font(.ah(.callout))
+        .onSubmit {
+            let text = decision.trimmingCharacters(in: .whitespacesAndNewlines)
+            decision = ""
+            if !text.isEmpty { Task { await model.addDecision(text) } }
+        }
+        // With its context, the plan is what the stack is for, above.
+        if stack.planPath != nil, !hostContext {
+            if let plan = model.plan?.text { MarkdownView(GitHubHTML.remembered(plan), compact: true) } else { Button("Show the Plan") { Task { await model.loadPlan() } } }
+        }
+    }
+
+    /// A phone's one next step: the layer to review, and the merge once anything can land. (Beside a
+    /// layer, the page is already on it, and the bar has the merge.)
+    @ViewBuilder
+    private func stackActions(_ stack: ReviewStack) -> some View {
+        let plan = StackMergePlan(stack: stack, method: stack.mergeMethod)
+        let open = stack.layers.filter { $0.state == "open" }
+        let next = stack.toReview
+        if next != nil || !plan.lands.isEmpty {
+            // Side by side while they fit, one over the other at the largest type sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { stackButtons(stack, next: next, plan: plan, open: open) }
+                VStack(spacing: 8) { stackButtons(stack, next: next, plan: plan, open: open) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func stackButtons(_ stack: ReviewStack, next: Layer?, plan: StackMergePlan, open: [Layer]) -> some View {
+        if let next {
+            StackButton(title: "Review \(next.name)", fill: theme.text, ink: theme.background) {
+                Haptics.selection()
+                scene.reviewPath.append(ReviewRoute(stack: stack.id, pr: next.pr))
+            }
         }
         if !plan.lands.isEmpty {
-            let words = plan.lands.count == open.count ? "Merge the stack…" : "Merge \(plan.lands.count) layer\(plan.lands.count == 1 ? "" : "s")…"
-            if next == nil {
-                Button { mergingStack = true } label: {
-                    Label(words, systemImage: "arrow.triangle.merge")
-                        .font(.ah(.subheadline).weight(.semibold))
-                        .foregroundStyle(theme.background)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(theme.done)
-            } else {
-                Button { mergingStack = true } label: {
-                    Label(words, systemImage: "arrow.triangle.merge")
-                        .font(.ah(.subheadline).weight(.semibold))
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.glass)
-            }
+            let words = plan.lands.count == open.count ? "Merge the Stack…" : "Merge \(plan.lands.count) Layer\(plan.lands.count == 1 ? "" : "s")…"
+            StackButton(title: words, fill: next == nil ? theme.done : theme.tile, ink: next == nil ? theme.background : theme.text) { mergingStack = true }
         }
+    }
+}
+
+/// A stack page's button: as wide as its share of the row, a finger tall.
+private struct StackButton: View {
+    let title: String
+    let fill: Color
+    let ink: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.ah(.body).weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(ink)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, 12)
+                .background(fill, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.ahPress)
+    }
+}
+
+/// How far a stack has come, and how big it is, in one quiet line under its title.
+private struct StackFacts: View {
+    let stack: ReviewStack
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let live = stack.layers.filter { $0.status != .closed && $0.status != .skipped }
+        let done = live.filter { $0.status == .approved || $0.status == .merged }.count
+        let files = stack.layers.reduce(0) { $0 + ($1.current?.files ?? 0) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(stack.repo).foregroundStyle(theme.muted)
+            HStack(spacing: 8) {
+                Text(done == live.count ? "All \(live.count) reviewed" : "\(done) of \(live.count) reviewed")
+                    .foregroundStyle(done == live.count ? theme.done : theme.text2)
+                    .contentTransition(.numericText())
+                Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(theme.muted)
+                Text("+\(stack.layers.reduce(0) { $0 + ($1.current?.additions ?? 0) })").foregroundStyle(theme.done)
+                Text("−\(stack.layers.reduce(0) { $0 + ($1.current?.deletions ?? 0) })").foregroundStyle(theme.danger)
+            }
+            .monospacedDigit()
+        }
+        .font(.ah(.footnote))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The line a stack hangs on, and one layer's place on it: hollow until you've reviewed it.
+private struct StackRail: View {
+    var status: LayerStatus?
+    var top = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let color = status.map { LayerColor.color($0, theme) } ?? theme.faint
+        let done = status == .approved || status == .merged
+        ZStack(alignment: .top) {
+            Rectangle().fill(theme.line).frame(width: 2)
+                .padding(.top, top ? Self.center : 0)
+                .frame(maxHeight: status == nil ? Self.center : .infinity, alignment: .top)
+            ZStack {
+                Circle().fill(theme.raised).frame(width: 18, height: 18)
+                if done {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(color)
+                } else {
+                    Circle().strokeBorder(color, lineWidth: 2).frame(width: status == nil ? 8 : 14, height: status == nil ? 8 : 14)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .padding(.top, Self.center - 9)
+        }
+        .frame(width: 18)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityHidden(true)
+    }
+
+    /// Down to the middle of a row's first line.
+    static let center: CGFloat = 22
+}
+
+/// Where a stack lands: the foot of its rail.
+private struct StackTrunkRow: View {
+    let name: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            StackRail()
+            Text(name).font(.ahMono(.footnote)).foregroundStyle(theme.muted).padding(.top, 13).padding(.bottom, 14)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Lands on \(name)")
     }
 }
 
@@ -1100,60 +1150,42 @@ struct LayerPage: View {
 
 private struct LayerRow: View {
     let layer: Layer
+    /// The last to land: nothing sits on it, so the rail starts here.
+    var top = false
     /// On a phone the row pushes the layer's page: it says so with the list's chevron (the
     /// link under it is hidden, and its own went with it).
     var pushes = false
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 10) {
-            details
+        HStack(alignment: .top, spacing: 12) {
+            StackRail(status: layer.status, top: top)
+            VStack(alignment: .leading, spacing: 4) {
+                // The title gets two lines: one cut most of them off mid-word on a phone.
+                Text(layer.title).font(.ah(.body)).foregroundStyle(layer.status == .merged ? theme.muted : theme.text).lineLimit(2)
+                facts.font(.ah(.footnote)).foregroundStyle(theme.muted).lineLimit(2)
+            }
+            .padding(.vertical, 12)
+            Spacer(minLength: 0)
             if pushes {
                 Image(systemName: "chevron.right")
                     .font(.ah(.footnote).weight(.semibold))
                     .foregroundStyle(theme.faint)
+                    .frame(maxHeight: .infinity)
                     .accessibilityHidden(true)
             }
-        }
-    }
-
-    private var details: some View {
-        let confidence = LayerConfidence(layer: layer)
-        return VStack(alignment: .leading, spacing: 4) {
-            // The title gets two lines: one cut most of them off mid-word on a phone.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(layer.name).font(.ah(.subheadline).weight(.semibold)).monospacedDigit()
-                Text(layer.title).font(.ah(.subheadline)).lineLimit(2)
-                Spacer(minLength: 6)
-                StatusTag(text: layer.status.word, color: LayerColor.tag(layer.status, theme))
-            }
-            HStack(spacing: 8) {
-                Label(confidence.checksText, systemImage: checksSymbol(confidence.checks)).foregroundStyle(checksColor(confidence.checks))
-                if layer.blocking > 0 { Label("\(layer.blocking) blocking", systemImage: "exclamationmark.octagon").foregroundStyle(theme.danger) }
-                else if layer.open > 0 { Label("\(layer.open) open", systemImage: "flag").foregroundStyle(theme.muted) }
-                if confidence.review == .changedSinceReview { Label("changed", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(theme.accent) }
-            }
-            .font(.ah(.caption2))
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func checksSymbol(_ outcome: Checks.Outcome) -> String {
-        switch outcome {
-        case .none: return "questionmark.circle"
-        case .pending: return "clock"
-        case .failing: return "xmark.circle"
-        case .passing: return "checkmark.circle"
-        }
-    }
-
-    private func checksColor(_ outcome: Checks.Outcome) -> Color {
-        switch outcome {
-        case .none: return theme.limited
-        case .pending: return theme.run
-        case .failing: return theme.danger
-        case .passing: return theme.done
-        }
+    /// Its number, how it stands, and what's in its way. That its checks pass goes unsaid.
+    private var facts: Text {
+        let confidence = LayerConfidence(layer: layer)
+        var words: [Text] = [Text(layer.name).monospacedDigit(), Text(layer.status.word).foregroundStyle(LayerColor.tag(layer.status, theme))]
+        if confidence.checks == .failing || confidence.checks == .pending { words.append(Text(confidence.checksText).foregroundStyle(confidence.checks == .failing ? theme.danger : theme.run)) }
+        if layer.blocking > 0 { words.append(Text("\(layer.blocking) blocking").foregroundStyle(theme.danger)) } else if layer.open > 0 { words.append(Text("\(layer.open) open")) }
+        if confidence.review == .changedSinceReview, layer.status != .rereview { words.append(Text("Changed since your review").foregroundStyle(theme.accent)) }
+        return words.dropFirst().reduce(words[0]) { Text("\($0) · \($1)") }
     }
 }
 
