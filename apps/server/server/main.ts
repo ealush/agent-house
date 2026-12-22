@@ -935,7 +935,9 @@ hostLinks.asked = (hostId, ask, signal) => answerAsk({ get: (ref) => core.regist
 /** Where you last worked on each project, and which project a folder is, asked of the machine it's on. */
 const places = new Places(getDb(), async (hostId, cwd) => {
   if (hostId === core.registry.hostId) return projectId(expandHome(cwd));
-  const said = (await hostLinks.call(hostId, 'look', { what: 'dir', query: new URLSearchParams({ path: cwd }).toString() }, 3000)).body as { project?: unknown } | null;
+  const { status, body } = await hostLinks.call(hostId, 'look', { what: 'dir', query: new URLSearchParams({ path: cwd }).toString() }, 3000);
+  if (status !== 200) throw new Error(`no answer about its folder (${status})`);
+  const said = body as { project?: unknown } | null;
   return typeof said?.project === 'string' ? said.project.slice(0, 2048) : null;
 });
 const hostTitle = () => joined?.name || hostName();

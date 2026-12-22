@@ -11,14 +11,14 @@ import { canonicalProjectDir } from '../sessions.ts';
 const KEY = 'hosts.places';
 const KEEP = 400;
 
-/** `project`: which repository it was, as its host said it; null when it has none, or couldn't say. */
-type Place = { hostId: string; cwd: string; at: number; project: string | null };
+/** `project`: which repository it was, as its host said it; null when it has none, left out while its host hasn't answered. */
+type Place = { hostId: string; cwd: string; at: number; project?: string | null };
 
 const project = (cwd: string) => canonicalProjectDir(cwd.trim()).replace(/(?<=.)\/+$/, '') || '~';
 
 export class Places {
   private db: PrismaClient;
-  /** Which project the folder at `cwd` is on that host: null when it can't be told. */
+  /** Which project the folder at `cwd` is on that host: null when it has none. Fails when the host doesn't answer. */
   private tell: (hostId: string, cwd: string) => Promise<string | null>;
   private list: Place[] | null = null;
   private turn: Promise<void> = Promise.resolve();
@@ -35,7 +35,7 @@ export class Places {
     try {
       said = JSON.parse(row?.value ?? '[]');
     } catch {}
-    const read = (Array.isArray(said) ? said : []).filter((p): p is Place => !!p && typeof p.hostId === 'string' && typeof p.cwd === 'string' && typeof p.at === 'number').map((p) => ({ ...p, project: typeof p.project === 'string' ? p.project : null }));
+    const read = (Array.isArray(said) ? said : []).filter((p): p is Place => !!p && typeof p.hostId === 'string' && typeof p.cwd === 'string' && typeof p.at === 'number').map((p) => ({ ...p, project: typeof p.project === 'string' || p.project === undefined ? p.project : null }));
     return (this.list ??= read);
   }
 
@@ -43,13 +43,35 @@ export class Places {
   used(hostId: string, cwd: string): Promise<void> {
     const done = this.turn.then(async () => {
       const at = project(cwd);
-      const list = [{ hostId, cwd: at, at: Date.now(), project: await this.tell(hostId, at).catch(() => null) }, ...(await this.load()).filter((p) => p.hostId !== hostId || p.cwd !== at)].slice(0, KEEP);
-      const value = JSON.stringify(list);
-      await this.db.setting.upsert({ where: { key: KEY }, create: { key: KEY, value }, update: { value } });
-      this.list = list;
+      const told = await this.tell(hostId, at).catch(() => undefined);
+      const all = await this.load();
+      const same = (p: Place) => p.hostId === hostId && p.cwd === at;
+      // A host too slow to say now keeps what it said before.
+      const which = told === undefined ? all.find(same)?.project : told;
+      await this.save([{ hostId, cwd: at, at: Date.now(), project: which }, ...all.filter((p) => !same(p))].slice(0, KEEP));
     });
     this.turn = done.catch(() => {});
     return done;
+  }
+
+  private async save(list: Place[]): Promise<void> {
+    const value = JSON.stringify(list);
+    await this.db.setting.upsert({ where: { key: KEY }, create: { key: KEY, value }, update: { value } });
+    this.list = list;
+  }
+
+  /** Asks again the hosts that didn't answer when a session started there. */
+  private async settle(known: (hostId: string) => boolean): Promise<void> {
+    const untold = (p: Place) => p.project === undefined && known(p.hostId);
+    if (!(await this.load()).some(untold)) return;
+    const done = this.turn.then(async () => {
+      const all = await this.load();
+      const list = await Promise.all(all.map(async (p) => (untold(p) ? { ...p, project: await this.tell(p.hostId, p.cwd).catch(() => undefined) } : p)));
+      if (list.some((p, i) => p.project !== all[i].project)) await this.save(list);
+    });
+    this.turn = done.catch(() => {});
+    // Not told or not saved: the answer goes by what is known.
+    await this.turn;
   }
 
   /**
@@ -58,6 +80,7 @@ export class Places {
    */
   async of(cwd: string, self: string, known: (hostId: string) => boolean): Promise<{ last: string | null; folders: Record<string, string> }> {
     const at = project(cwd);
+    await this.settle(known);
     const all = (await this.load()).filter((p) => known(p.hostId));
     // Which project is asked about: the folder here says so. With none here, it's the one the
     // machines that have it say, if they say the same; a folder here that can't say is only itself.
