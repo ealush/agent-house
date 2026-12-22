@@ -428,6 +428,10 @@ private struct AhFormGround: ViewModifier {
         content
             .scrollContentBackground(.hidden)
             .background(sizeClass == .compact ? theme.background : theme.surface)
+            #if targetEnvironment(macCatalyst)
+            // A row that does something is ink, as a menu's is: pink is for what needs you.
+            .tint(theme.text)
+            #endif
     }
 }
 

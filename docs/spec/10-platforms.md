@@ -277,6 +277,11 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
+- **Settings is a window** (⌘,) named after the section it shows; no page repeats the name
+  under its bar. The sections stand on the main window's sidebar ground. A row that does
+  something is ink, not pink; the palette in use wears a ring of ink. A section's link is in
+  its row's right-click menu. Shortcuts has its search as the first row, and every key of a
+  shortcut is drawn. An agent the host doesn't have says "Not installed" at the row's end.
 - **The Review menu** holds what Review's page does: start a review, all stacks, next and
   previous layer (⌥⌘↑ and ⌥⌘↓, the way the rail reads), stack details, mark reviewed, ask
   the reviewer, merge, manage, sync, open on GitHub. An item that does nothing now is dimmed.
