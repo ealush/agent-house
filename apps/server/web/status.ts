@@ -1,4 +1,4 @@
-import type { Win } from './api.ts';
+import type { State, Win } from './api.ts';
 
 /**
  * The one set of words for what a session is doing, wherever it shows:
@@ -58,4 +58,10 @@ export function statusParts(windows: Pick<Win, 'status'>[] & Partial<Pick<Win, '
     waiting ? { text: `${waiting} session${waiting === 1 ? ' needs' : 's need'} you.`, word: 'needs you' } : null,
     ...['working', 'limited', 'done', 'new output', 'idle', 'unavailable'].map((word) => (n(word) ? { text: `${n(word)} ${word}.`, word } : null)),
   ].filter((p): p is { text: string; word: string } => !!p);
+}
+
+/** Everything in the Inbox that waits on you: questions, reviews, job decisions, and a crash's sessions to bring back. */
+export function needsYou(state: Pick<State, 'windows' | 'review' | 'jobs' | 'interruptions'> | null): number {
+  if (!state) return 0;
+  return state.windows.filter((w) => w.status === 'waiting').length + (state.review?.alerts.length ?? 0) + (state.jobs?.waiting.length ?? 0) + (state.interruptions?.incidents.length ?? 0);
 }

@@ -1,26 +1,26 @@
-import { useNotes } from './useNotes.ts';
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { contextMenu } from './contextMenu.ts';
 import { SESSION_THERE, machineNote, movesMachine } from './machines.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
-import { AhMark, Icon } from './icons.tsx';
+import { AhMark, Icon, type IconName } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
 import { Reveal } from './Handoff.tsx';
+import { NewButton } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { setGroupList, toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { movedSessionOrders, RECENT_SECTION, saveGroupMove, sidebarSections } from './sessionOrder.ts';
-import { commandLabel, isMac, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
-import { ShortcutHint, shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
+import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
+import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
-import { unseen } from './status.ts';
+import { needsYou, unseen } from './status.ts';
 import { StatusMark, QueueCount } from './states.tsx';
 import { snippet } from './sessionLine.tsx';
 
@@ -91,9 +91,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
   useShortcutRevision();
   const windows = state?.windows ?? [];
   const visible = new Set(visibleKeys);
-  const waiting = windows.filter((w) => w.status === 'waiting').length;
-  // This browser's notes (web/notes.ts): the count follows what's on the device.
-  const notes = useNotes().list().length;
+  // The Inbox's one number: everything there that waits for you, whichever page it came from. The
+  // pages it came from don't say it again.
+  const needs = needsYou(state);
   const multiHost = (state?.hosts.length ?? 0) > 1;
   const savedGroups = useSavedGroups(multiHost);
   const [drag, setDrag] = useState<{ kind: 'session'; key: string } | { kind: 'group'; id: string } | null>(null);
@@ -194,9 +194,21 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
     return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} there={!!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} spaceName={sort === 'recent' ? w.space || w.project : undefined} />;
   }
 
+  const newSpace = (
+    <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
+      <Icon name="plus" size={12} />
+    </button>
+  );
+  /** A page you go to now and then: an icon in the footer, its name in the tooltip. */
+  const footPage = (to: Page, label: string, icon: IconName, command: CommandId) => (
+    <button type="button" className={`icon-btn small${page === to && !selected ? ' on' : ''}`} aria-label={label} aria-current={page === to && !selected ? 'page' : undefined} title={shortcutTitle(label, command)} onClick={() => onPage(to)}>
+      <Icon name={icon} size={16} />
+    </button>
+  );
+
   return (
     <nav
-      className={`sidebar${arranging ? '' : ' no-arrange'}`}
+      className="sidebar"
       data-rove="button.nav-item, a.side-session"
       onKeyDown={(e) => {
         // Escape hands the keyboard back to the open session. Slid over the page, it puts the
@@ -210,9 +222,10 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
       <div className="brand">
         <span className="logo"><AhMark /></span>
         <span className="brand-name">ah</span>
-        {/* The machine ah runs on, and whether this device is connected to it right now. */}
-        <span className="host-pill" title={error ? `Can't reach ${state?.hostname ?? 'the host'}: ${error}` : `Connected to ${state?.hostname ?? 'the host'} from this ${device}`}>
-          <span key={error ? 'off' : 'on'} className={`dot ${error ? 'offline' : 'online'}`} /> {state?.hostname ?? device}
+        {/* The machine ah runs on. Connected is how it should be, so only being cut off is marked. */}
+        <span className={`side-host${error ? ' off' : ''}`} title={error ? `Can't reach ${state?.hostname ?? 'the host'}: ${error}` : `Connected to ${state?.hostname ?? 'the host'} from this ${device}`}>
+          {error && <span className="dot offline" />}
+          <span className="side-host-name">{state?.hostname ?? device}</span>
         </span>
         <button className="icon-btn small" onClick={onCollapse} title={shortcutTitle('Hide sidebar', 'toggle-sidebar')} aria-label="Hide sidebar">
           <Icon name="panel-hide" />
@@ -239,79 +252,56 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
         </div>
       )}
 
-      {/* Off a Mac the chord is three worded caps: they show when the field is reached for, so the label keeps its room. */}
-      <button className="search" data-wordy={!isMac() || undefined} title={shortcutTitle(commandLabel('switcher'), 'switcher')} onClick={onSearch}>
+      <button className="search" title={shortcutTitle(commandLabel('switcher'), 'switcher')} onClick={onSearch}>
         <Icon name="search" size={15} />
         <span>{commandLabel('switcher')}</span>
-        <ShortcutHint id="switcher" />
       </button>
-
-      <Reveal>{handoff}</Reveal>
 
       <div className="side-nav">
       <Glide match=".nav-item.on" className="side-glide" />
       <button className={`nav-item ${page === 'inbox' && !selected ? 'on' : ''}`} title={shortcutTitle('Inbox', 'go-inbox')} onClick={() => onPage('inbox')}>
         <Icon name="inbox" />
         <span className="grow">Inbox</span>
-        {/* No count at nothing, as a Mac sidebar's: an empty list says "0" by being empty. */}
-        {waiting > 0 ? <span className="badge">{waiting}</span> : windows.length > 0 && <span className="count">{windows.length}</span>}
+        {needs > 0 && <span className="badge" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
       </button>
       <button className={`nav-item ${page === 'review' && !selected ? 'on' : ''}`} title={shortcutTitle('Review', 'go-review')} onClick={() => onPage('review')}>
         <Icon name="stack" />
         <span className="grow">Review</span>
-        {(state?.review?.alerts.length ?? 0) > 0 && <span className="badge">{state!.review!.alerts.length}</span>}
       </button>
       {(state?.features?.notes ?? 0) > 0 && (
         <button className={`nav-item ${page === 'notes' && !selected ? 'on' : ''}`} title={shortcutTitle('Notes', 'go-notes')} onClick={() => onPage('notes')}>
           <Icon name="note" />
           <span className="grow">Notes</span>
-          {notes > 0 && <span className="count">{notes}</span>}
         </button>
       )}
       {(state?.features?.jobs ?? 0) > 0 && (
         <button className={`nav-item ${page === 'jobs' && !selected ? 'on' : ''}`} title={shortcutTitle('Jobs', 'go-jobs')} onClick={() => onPage('jobs')}>
           <Icon name="queue" />
           <span className="grow">Jobs</span>
-          {(state?.jobs?.waiting.length ?? 0) > 0 ? <span className="badge">{state!.jobs!.waiting.length}</span> : (state?.jobs?.running.length ?? 0) > 0 && <span className="count">{state!.jobs!.running.length}</span>}
         </button>
       )}
-      {(state?.features?.usage ?? 0) > 0 && (
-        <button className={`nav-item ${page === 'usage' && !selected ? 'on' : ''}`} title={shortcutTitle('Usage', 'go-usage')} onClick={() => onPage('usage')}>
-          <Icon name="effort" />
-          <span className="grow">Usage</span>
-        </button>
-      )}
-
-      <button className={`nav-item ${page === 'settings' && !selected ? 'on' : ''}`} title={shortcutTitle('Settings', 'go-settings')} onClick={() => onPage('settings')}>
-        <Icon name="gear" />
-        <span className="grow">Settings</span>
-      </button>
       </div>
 
       <div className="side-scroll" ref={flip}>
-        <Glide match=".side-session.on" className="side-glide accent" />
-        {multiHost && (
-          <>
-            <div className="side-label">
-              <span className="grow">Hosts</span>
-            </div>
-            {state!.hosts.map((h) => (
-              <div key={h.name} className="nav-item" style={{ cursor: 'default' }}>
-                <span className={`dot ${h.online ? 'online' : 'offline'}`} />
-                <span className="grow mono">{h.name}</span>
-                <span className="count">{h.online ? windows.filter((w) => w.host === h.name).length : 'offline'}</span>
+        <Glide match=".side-session.on" className="side-glide" />
+        {/* The groups below are the hosts that have sessions; one that can't be reached is said here. */}
+        {multiHost &&
+          state!.hosts
+            .filter((h) => !h.online)
+            .map((h) => (
+              <div key={h.name} className="nav-item side-away">
+                <span className="dot offline" />
+                <span className="grow">{h.name}</span>
+                <span className="count">offline</span>
               </div>
             ))}
-          </>
+        {/* Only what's there has a heading: with no Space yet, the projects lead, and New Space is on theirs. */}
+        {(sort === 'recent' || multiHost || sections.some((s) => s.kind === 'space') || !firstProject) && (
+          <div className="side-label projects-label">
+            <span className="grow">{sort === 'recent' ? 'All sessions' : multiHost ? 'Sessions' : 'Spaces'}</span>
+            {newSpace}
+          </div>
         )}
-        <div className="side-label projects-label">
-          <span className="grow">{sort === 'recent' ? 'All sessions' : multiHost ? 'Sessions' : 'Spaces'}</span>
-          <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
-            <Icon name="plus" size={12} />
-          </button>
-        </div>
-        {/* None yet is said: what's below is projects, which are no Spaces. */}
-        {sort !== 'recent' && !multiHost && !sections.some((s) => s.kind === 'space') && <p className="side-none">None yet</p>}
         {sections.map((section) => {
           const group = section.id;
           const ws = section.windows;
@@ -326,6 +316,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
             {group === firstProject && (
               <div className="side-label projects-label">
                 <span className="grow" title="Folders your sessions run in. Make one a Space to share preferences and memory between its sessions.">Projects</span>
+                {!multiHost && !sections.some((s) => s.kind === 'space') && newSpace}
               </div>
             )}
             <section
@@ -357,23 +348,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                   setOverGroup(null);
                 }}
               >
-                <span className="grip" title="Drag to reorder" aria-hidden>
-                  ⠿
-                </span>
-                {/* Folds the block to its header, as the app's (and Finder's) sidebar groups fold. */}
-                <button
-                  type="button"
-                  className={`side-fold${shut ? ' shut' : ''}`}
-                  aria-label={`Fold ${section.name}`}
-                  aria-expanded={!shut}
-                  title={shut ? `Show ${section.name}'s sessions` : `Fold ${section.name}`}
-                  draggable={false}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={() => toggleFolded(group)}
-                >
-                  <Icon name="chevron-down" size={12} />
-                </button>
-                {multiHost && <span className="dot online" />}
                 {onOpenSpace && section.kind === 'space' ? (
                   <button
                     type="button"
@@ -425,6 +399,19 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
                     {ws.length}
                   </span>
                 )}
+                {/* Folds the block to its header, as the app's (and Finder's) sidebar groups fold. */}
+                <button
+                  type="button"
+                  className={`side-fold${shut ? ' shut' : ''}`}
+                  aria-label={`Fold ${section.name}`}
+                  aria-expanded={!shut}
+                  title={shut ? `Show ${section.name}'s sessions` : `Fold ${section.name}`}
+                  draggable={false}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={() => toggleFolded(group)}
+                >
+                  <Icon name="chevron-down" size={12} />
+                </button>
               </div>
               {!shut && ws.map((w) => row(w))}
             </section>
@@ -433,16 +420,16 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
         })}
       </div>
 
+      {/* Down here it moves nothing you were about to press when it comes. */}
+      <Reveal>{handoff}</Reveal>
+
       <footer className="side-foot">
-        <button className="btn block" onClick={() => onNew()} title={shortcutTitle('New session', 'new-session')}>
-          <span>New session</span>
-          <ShortcutHint id="new-session" />
+        <NewButton label="New session" command="new-session" onClick={() => onNew()} />
+        <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
+          <Icon name="branch" size={16} />
         </button>
-        <div className="row-btns">
-          <button className="btn ghost small" onClick={onWorktrees}>
-            <Icon name="branch" size={14} /> Worktrees
-          </button>
-        </div>
+        {(state?.features?.usage ?? 0) > 0 && footPage('usage', 'Usage', 'effort', 'go-usage')}
+        {footPage('settings', 'Settings', 'gear', 'go-settings')}
       </footer>
     </nav>
   );
@@ -476,6 +463,7 @@ type SideRowProps = { /** The Space (or project) it's in, when the list doesn't 
 const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api, spaceName }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
+  const waitsOnYou = (w.status === 'waiting' && !!w.ask) || (!active && !seen && !!w.draft?.text.trim()) || (!!w.limit && w.status !== 'busy');
   // On a machine joined to this one: which, and whether it's there.
   const machine = machineNote(w, false);
   const { color } = look(w.agent);
@@ -564,10 +552,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
           api.nudge(w, e.key === 'ArrowUp' ? -1 : 1);
-        }} aria-current={active ? true : undefined} title={`${w.title} — ${w.cwd}${modelLabel ? ` — ${modelLabel}` : ''}${w.launch ? ` — ${w.launch}` : ''}`}>
-        <span className="grip" aria-hidden>
-          ⠿
-        </span>
+        }} aria-current={active ? true : undefined} title={[w.title, w.reply?.text.trim().replace(/\s+/g, ' ').slice(0, 160), [w.cwd, modelLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}>
         <span className="chip sm">
           <AgentLogo id={w.agent} size={13} />
         </span>
@@ -577,18 +562,19 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             {w.pinned ? '★ ' : ''}
             <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
-          {/* Under the title, what it last said (sessionLine.tsx); its draft only once it's not the one open. */}
-          {/* In the one list nothing groups them: the Space (or project) it belongs to leads the line. */}
-          {(said !== null || machine || spaceName) && (
-            <span className="side-snippet">
-              {spaceName && <span className="side-space">{spaceName}</span>}
-              {spaceName && (machine || said !== null) && ' · '}
+          {/* Under the title only what's waiting on you: its question, the draft in its box, its limit, a
+              machine that's away. What it last said is the Inbox's line and this row's tooltip; a finger
+              has no tooltip, so there it is under every title (styles.css .side-snippet.said). */}
+          {(said !== null || machine) && (
+            <span className={`side-snippet${machine || waitsOnYou ? '' : ' said'}`}>
               {machine}
               {machine && said !== null && ' · '}
               {said}
             </span>
           )}
         </span>
+        {/* In the one list nothing groups them: the Space (or project) it belongs to is beside the title. */}
+        {spaceName && <span className="side-space">{spaceName}</span>}
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
             CoS

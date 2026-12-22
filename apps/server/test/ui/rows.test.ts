@@ -99,7 +99,7 @@ test("phone: an Inbox row says the last thing said, or the draft in the accent, 
   }
 });
 
-test('desktop: the Inbox, the sidebar (on two lines) and the switcher say the same; the open session shows no draft beside it', { skip, timeout: 90_000 }, async () => {
+test('desktop: the Inbox, the sidebar and the switcher say the same; the open session shows no draft beside it', { skip, timeout: 90_000 }, async () => {
   for (const [width, height] of [[1440, 900], [1180, 820]]) {
     for (const theme of ['light', 'dark']) {
       const { ctx, page, errors } = await open({ viewport: { width, height } }, '', theme);
@@ -107,10 +107,13 @@ test('desktop: the Inbox, the sidebar (on two lines) and the switcher say the sa
       await inbox.waitFor();
       assert.match(await inbox.innerText(), /Got: Rewrite the parser/);
       assert.match(await row(page, 'main .rows .row', 'Write the release notes').innerText(), /Draft: and mention the new keymap/);
-      // The sidebar: the title, and under it the same line.
+      // The sidebar: the title, and under it only what waits on you (a draft here). What a session last
+      // said is in its tooltip: beside the Inbox it was the same line twice.
       const side = row(page, '.side-session', 'Write the release notes');
       assert.equal(await side.locator('.side-snippet').innerText(), 'Draft: and mention the new keymap');
-      assert.equal(await row(page, '.side-session', 'Fix the login redirect').locator('.side-snippet').innerText(), 'Got: Rewrite the parser');
+      const said = row(page, '.side-session', 'Fix the login redirect');
+      assert.equal(await said.locator('.side-snippet').isVisible(), false, 'one line');
+      assert.match((await said.getAttribute('title')) ?? '', /Got: Rewrite the parser/);
       const name = (await side.locator('.name').boundingBox())!;
       const snippet = (await side.locator('.side-snippet').boundingBox())!;
       assert.ok(snippet.y >= name.y + name.height - 1, 'the line is under the title');
