@@ -16,6 +16,14 @@ enum AskKey: Equatable, Sendable {
     /// A row's own hotkey ("(y)es").
     case letter(String)
 
+    /// Whether it can answer (moving the cursor and leaving can't).
+    var answers: Bool {
+        switch self {
+        case .choose, .submit, .digit, .letter: true
+        case .up, .down, .left, .right, .leave: false
+        }
+    }
+
     init?(_ press: KeyPress) {
         let plain = press.modifiers.isEmpty
         switch press.key {

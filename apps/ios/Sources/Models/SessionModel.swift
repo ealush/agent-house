@@ -216,6 +216,7 @@ final class SessionModel: Identifiable {
 
     private func takeRow(_ row: SessionRow?) {
         guard let row else { return }
+        answerGate.asks(row.asking)
         subagents.rowChanged(rev: row.dto.subagents?.rev)
         if reach.reviews { commits.rowChanged(working: row.dto.status == .busy) }
         var report = modelReport
@@ -316,6 +317,15 @@ final class SessionModel: Identifiable {
 
     /// The question form it's showing, with what's been picked so far (`AskFormStore`).
     @ObservationIgnored let askForms = AskFormStore()
+    /// Keeps a key pressed before a request was up from answering it.
+    @ObservationIgnored let answerGate = AnswerGate()
+
+    /// Whether the key being pressed may answer what's waiting now (told here too: the row can be
+    /// ahead of `takeRow`).
+    func keyAnswers() -> Bool {
+        answerGate.asks(row?.asking)
+        return answerGate.takes()
+    }
 
     /// The blocks focus mode shows (see `FeedProjection.focused`), once per change.
     var focusedBlocks: [FeedBlock] {
@@ -604,6 +614,7 @@ final class SessionModel: Identifiable {
             notify("There’s no permission prompt to answer right now.")
             return
         }
+        answerGate.answered()
         await run(approve ? "approve" : "deny") {
             try await api.answer(ref, approve: approve)
             hub.refresh(host: row?.isLocal == false ? row?.host : nil)
@@ -612,6 +623,7 @@ final class SessionModel: Identifiable {
 
     /// A numbered picker row on screen (its key is what gets typed).
     func choose(_ option: AskDTO.ScreenOption) async {
+        answerGate.answered()
         await run("answer") {
             let result = try await api.choose(ref, key: option.key)
             notify("Answered: \(result.label)")

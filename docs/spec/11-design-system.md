@@ -181,3 +181,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **A question isn't introduced**: no "Asked you" over it.
 - **One count.** The Inbox's tab, the iPad and Mac sidebar and the "Needs you" heading count the
   same things (`HubStore.needsYou`), job decisions and cut-off sessions included.
+- **A key answers only what you could have read** (iPhone, iPad and Mac; the card, the empty message
+  box and Approve/Deny's own keys): it must go down at least half a second after the request came
+  up. One held from before, or repeating, answers nothing until it's let go. No answer has the
+  keyboard's cursor until an arrow puts it there, and each request starts without one.

@@ -1630,8 +1630,9 @@ final class SceneModel {
             guard let s else { return }
             s.panel = s.panel == nil ? (lastPanel[s.key] ?? .diff) : nil
             if let p = s.panel { lastPanel[s.key] = p }
-        case "approve": Task { await s?.answer(approve: true) }
-        case "deny": Task { await s?.answer(approve: false) }
+        case "approve", "deny":
+            guard let s, s.keyAnswers() else { return }
+            Task { await s.answer(approve: id == "approve") }
         case "interrupt": Task { await s?.interrupt() }
         case "send-now": _ = s?.sendNextNow()
         case "clear-queue": Task { await s?.clearQueue() }

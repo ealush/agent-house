@@ -50,6 +50,8 @@ struct AskTarget {
     let notify: (String, Bool) -> Void
     /// Where a session keeps its form, so a form drawn again keeps what's been picked.
     var forms: AskFormStore?
+    /// Holds back a key pressed before the request was up (an Inbox card takes none).
+    var gate: AnswerGate?
 
     init(row: SessionRow, hub: HubStore, notify: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -61,9 +63,18 @@ struct AskTarget {
     init(session: SessionModel) {
         self.init(row: session.row!, hub: session.hub) { text, error in session.notify(text, tone: error ? .error : .info) }
         forms = session.askForms
+        gate = session.answerGate
+    }
+
+    /// Whether the key being pressed may answer this request.
+    func keyAnswers() -> Bool {
+        guard let gate else { return true }
+        gate.asks(row.asking)
+        return gate.takes()
     }
 
     private func run(_ what: String, _ body: () async throws -> Void) async {
+        gate?.answered()
         do {
             try await body()
             hub.refresh(host: row.isLocal ? nil : row.host)
@@ -150,6 +161,14 @@ final class AskKeyInput {
     private(set) var wanted = 0
     /// The choices on show: true when they used the key.
     @ObservationIgnored var handle: ((AskKey) -> Bool)?
+    /// Whether the key being pressed was pressed for the request on show (`AnswerGate`).
+    @ObservationIgnored var takes: () -> Bool = { true }
+
+    /// A key for the choices: one that would answer only when it was pressed for this request.
+    func press(_ key: AskKey) {
+        if key.answers, !takes() { return }
+        _ = handle?(key)
+    }
 
     /// The newest choices to register: a form on its way out (the question just answered)
     /// can still update while the next one is on show, and must not take the keys back.
@@ -219,9 +238,11 @@ struct AskPanelView: View {
                     }
                     if let options = ask.options, !options.isEmpty {
                         ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
-                            .id(ask.text + options.map(\.label).joined(separator: "\n"))
+                            // A new request starts with nothing picked, the same words or not.
+                            .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
                     } else if ask.gate == nil {
                         ApproveDenyView(target: target, compact: compact, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
+                            .id((row.dto.askId ?? "") + ask.text)
                     }
                 }
                 if ask.gate?.back == true || onUseTerminal != nil {
@@ -241,6 +262,8 @@ struct AskPanelView: View {
                 // The request count goes in as a value, so a new one always reaches the view.
                 if keyboard != nil { AskKeyCatcher(keys: keys, wanted: keys.wanted) }
             }
+            .onAppear { target.gate?.shown() }
+            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
             // The tint of what needs you; a ring only while the keyboard answers it.
             // The composer's corner: the question rises out of it, as its suggestions and queue do.
             .background { if !compact { DecisionGround(corner: 22) } }
@@ -373,7 +396,7 @@ private struct AskKeyCatcher: UIViewRepresentable {
                 // arrow would move the system's focus (to the sidebar) and a Space or Return
                 // would then act on whatever it reached, another session included.
                 if let key = press.key, let ask = AskKey(KeyPress(key)) {
-                    _ = keys?.handle?(ask)
+                    keys?.press(ask)
                     continue
                 }
                 rest.insert(press)
@@ -528,6 +551,8 @@ struct ApproveDenyView: View {
         cursor.sent = approve ? "approve" : "deny"
         Task {
             await target.answer(approve: approve)
+            // The next request, if one took its place, starts with nothing picked.
+            cursor.index = nil
             cursor.sent = nil
         }
     }
@@ -668,6 +693,7 @@ private struct ScreenChoicesView: View {
             // The same prompt still up a while later: the key didn't take; allow another try.
             guard cursor.sent != nil else { return }
             try? await Task.sleep(for: .seconds(4))
+            cursor.index = nil
             cursor.sent = nil
         }
     }
@@ -856,6 +882,7 @@ struct QuestionFormView: View {
                     HStack(spacing: 12) {
                         if !model.form.instant {
                             Button {
+                                guard keys.takes() else { return }
                                 Task { await model.send() }
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").frame(maxWidth: .infinity)
