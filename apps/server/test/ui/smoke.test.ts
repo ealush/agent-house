@@ -962,6 +962,12 @@ test('iPad: a finger held on a session row, or a secondary click, opens its menu
   // The sidebar's sessions run on below the screen: a finger holds one it can see.
   await row.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => location.hash);
+  // A press beside the Inbox's rows, however many there are: one on a row opens its session.
+  const beside = async () => {
+    const on = await page.evaluate(() => !!document.elementFromPoint(1175, 400)?.closest('.row, button, a'));
+    assert.equal(on, false, 'nothing to press there');
+    await page.mouse.click(1175, 400);
+  };
   // Held still: the menu, and the lift opens nothing.
   const b = (await row.boundingBox())!;
   const cdp = await ctx.newCDPSession(page);
@@ -971,7 +977,7 @@ test('iPad: a finger held on a session row, or a secondary click, opens its menu
   await page.locator('.row-menu').waitFor();
   assert.equal(await page.evaluate(() => location.hash), before, 'the hold opened no session');
   await page.keyboard.press('Escape');
-  await page.mouse.click(900, 400);
+  await beside();
   // A secondary click (two fingers on a trackpad).
   await row.click({ button: 'right' });
   await page.locator('.row-menu').waitFor();
@@ -980,7 +986,7 @@ test('iPad: a finger held on a session row, or a secondary click, opens its menu
     return r.y >= 0 && r.y + r.height <= 834 + 1;
   };
   assert.ok(await inView('.row-menu'), 'the row menu is on screen');
-  await page.mouse.click(900, 400);
+  await beside();
   // A plain tap still opens the session; its menu, long on an iPad, fits under its button.
   await row.tap();
   await page.locator('.term .xterm').first().waitFor();
