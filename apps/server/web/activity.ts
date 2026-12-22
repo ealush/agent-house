@@ -25,7 +25,10 @@ export function elapsed(s: number) {
   return s < 60 ? `${s}s` : h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
-/** Host clocks are in seconds. Tool activity may change busySince during one turn. */
-export function workingSince(w: Pick<Win, 'turnSince' | 'busySince' | 'status'>) {
-  return w.status === 'busy' ? w.turnSince ?? w.busySince : null;
+/**
+ * Host clocks are in seconds. Tool activity may change busySince during one turn. No time for one
+ * whose machine is away: it was working when last seen, which says nothing of now (statusWord).
+ */
+export function workingSince(w: Pick<Win, 'turnSince' | 'busySince' | 'status' | 'runsOn'>) {
+  return w.status === 'busy' && w.runsOn?.online !== false ? w.turnSince ?? w.busySince : null;
 }
