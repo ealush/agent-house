@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onHost, type HostApi, type State, type UsageLimits, type UsageReport, type UsageRow } from './api.ts';
 import { HOST_PAGES, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
@@ -310,7 +310,13 @@ function spanWords(minutes: number | null): string | null {
 /** A day of the chart ("2026-12-22", in UTC as the host counts them) as "Dec 22". */
 const dayName = (key: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}T00:00:00Z`));
 
-/** Tokens per day: one series in one hue, thin bars anchored at the baseline, a hover readout. */
+/** The day it is here. The host counts days in UTC, so near midnight its last one is another. */
+const localDay = () => {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
+
+/** Tokens per day: one series in one hue, thin bars anchored at the baseline, and the day being read (the last, until you point at another) said over it. */
 function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const pressed = useRef(false);
@@ -321,44 +327,54 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
     return { day: d, value: r ? total(r) : 0, row: r ?? null };
   });
   const max = Math.max(1, ...series.map((s) => s.value));
-  const W = 720;
-  const H = 160;
+  // Drawn at the size it's shown at, so its bars are as thick and as tall on every screen.
+  const box = useRef<HTMLElement>(null);
+  const [W, setW] = useState(920);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const measure = () => setW(Math.max(1, Math.round(el.clientWidth)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = W < 600 ? 112 : 160;
   const pad = { top: 4, bottom: 1, left: 0, right: 0 };
   const slot = (W - pad.left - pad.right) / days;
   const bar = Math.max(2, Math.min(18, slot - 2));
   const y = (v: number) => pad.top + (H - pad.top - pad.bottom) * (1 - v / max);
-  const shown = hover === null ? null : series[hover];
+  // The day read: the one pointed at, else the last.
+  const read = hover ?? days - 1;
+  const shown = series[read];
   const say = (s: (typeof series)[number]) =>
     s.row
       ? `${dayName(s.day)}: ${short(s.value)} tokens · in ${short(s.row.tokens.input + s.row.tokens.cacheWrite)} · out ${short(s.row.tokens.output)} · cached ${short(s.row.tokens.cacheRead)}`
       : `${dayName(s.day)}: nothing recorded`;
-  const finger = document.documentElement.hasAttribute('data-touch');
   /** The day under a pointer: its column, from where it is across the chart. */
   const at = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(days - 1, Math.floor(((e.clientX - r.left) / r.width) * days)));
   };
   return (
-    <figure className="usage-chart">
+    <figure className="usage-chart" ref={box}>
       {/* The slider says its value itself (aria-valuetext): the readout is for the eye. */}
-      <figcaption className="usage-tip" aria-hidden>
-        {shown ? say(shown) : finger ? 'Tap a day to see its tokens' : 'Point at a day to see its tokens'}
+      <figcaption className={`usage-tip ${W < 600 ? 'two' : ''}`} aria-hidden>
+        {W < 600 ? say(shown).split(' · in ').map((x, i) => <span key={i}>{i ? `in ${x}` : x}</span>) : say(shown)}
       </figcaption>
-      {!shown && (
-        <span className="usage-top" aria-hidden>
-          {short(max)}
-        </span>
-      )}
+      <span className="usage-top" aria-hidden>
+        {short(max)}
+      </span>
       {/* A slider over the days, as the app's chart scrubs: a finger drawn across it, or the arrow keys. */}
       <svg
         viewBox={`0 0 ${W} ${H}`}
+        height={H}
         role="slider"
         tabIndex={0}
         aria-label={`Tokens per day, last ${days} days; the most was ${short(max)}`}
         aria-valuemin={0}
         aria-valuemax={days - 1}
-        aria-valuenow={hover ?? days - 1}
-        aria-valuetext={say(shown ?? series[days - 1])}
+        aria-valuenow={read}
+        aria-valuetext={say(shown)}
         onMouseLeave={() => !pressed.current && setHover(null)}
         onPointerDown={(e) => {
           pressed.current = true;
@@ -389,7 +405,7 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
             <g key={s.day} onMouseEnter={() => setHover(i)}>
               {/* The hit area: the whole column, wider and taller than the bar. */}
               <rect x={pad.left + i * slot} y={pad.top} width={slot} height={H - pad.top - pad.bottom} fill="transparent" />
-              {s.value > 0 && <path d={`M${x},${H - pad.bottom} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${H - pad.bottom} Z`} className={`mark ${hover === i ? 'on' : ''}`} />}
+              {s.value > 0 && <path d={`M${x},${H - pad.bottom} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${H - pad.bottom} Z`} className={`mark ${read === i ? 'on' : ''}`} />}
             </g>
           );
         })}
@@ -397,7 +413,7 @@ function DayChart({ rows, from, days }: { rows: UsageRow[]; from: string; days: 
       {/* Labels stay at type-scale size while the plot scales with the page. */}
       <div className="usage-axis">
         <span>{series[0] && dayName(series[0].day)}</span>
-        <span>Today</span>
+        <span>{series.at(-1)?.day === localDay() ? 'Today' : series[0] && dayName(series[days - 1].day)}</span>
       </div>
     </figure>
   );

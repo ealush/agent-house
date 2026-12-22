@@ -13023,12 +13023,13 @@ label:has(> input[type='checkbox'][switch]) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  margin: 32px 0;
+  margin: 24px 0;
 }
+/* The label is over its number, 4px off. */
 .stat-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .stat-label {
   color: var(--muted);
@@ -13036,16 +13037,23 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .stat-value {
   margin: 0;
-  font-size: var(--type-24);
+  font-size: var(--type-20);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.narrow .stat-value {
+  font-size: var(--type-22);
+}
 .usage-section {
-  margin: 0 0 32px;
+  margin: 0 0 24px;
 }
 /* The section's own margin is the gap before it; its heading sits close to what it heads. */
 .usage-section .section-label {
   margin: 0 0 8px;
+}
+/* Its words end where the page does; the button's room is outside. */
+.usage-section .section-label > .btn.ghost:last-child {
+  margin-inline-end: -11px;
 }
 .usage-section-head {
   display: flex;
@@ -13056,6 +13064,11 @@ label:has(> input[type='checkbox'][switch]) {
   position: relative;
   margin: 8px 0 0;
 }
+/* A tap gives it focus too, which a browser rings on an svg by itself. */
+.usage-chart svg:focus {
+  outline: none;
+}
+
 .usage-chart svg:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -13065,18 +13078,17 @@ label:has(> input[type='checkbox'][switch]) {
   /* A finger drawn across reads the days; up and down still scrolls the page. */
   touch-action: pan-y;
   width: 100%;
-  height: auto;
   display: block;
 }
 /* Quiet bars: pink is for what needs you. The day being read stands out. */
 .usage-chart .mark {
-  fill: color-mix(in srgb, var(--text) 34%, transparent);
+  fill: color-mix(in srgb, var(--text) 60%, transparent);
 }
 .usage-chart .mark.on {
   fill: var(--text);
 }
 .usage-chart .grid {
-  stroke: var(--line);
+  stroke: color-mix(in srgb, var(--text) 8%, transparent);
   stroke-width: 1;
 }
 .usage-chart .axis {
@@ -13092,10 +13104,10 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-12);
   font-variant-numeric: tabular-nums;
 }
-/* What the chart's top line stands for, just over its end. */
+/* What the chart's top line stands for, standing on its end. */
 .usage-top {
   position: absolute;
-  top: 8px;
+  top: 14px;
   right: 0;
   color: var(--muted);
   font-size: var(--type-12);
@@ -13103,13 +13115,26 @@ label:has(> input[type='checkbox'][switch]) {
 }
 .usage-tip {
   min-height: 20px;
-  margin: 0 0 8px;
+  margin: 0 56px 8px 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
+}
+/* A phone's is two lines, always: the chart stays put as the day changes. */
+.usage-tip.two {
+  display: grid;
+  align-content: start;
+  min-height: 36px;
+  line-height: 18px;
+}
+.narrow .usage-top {
+  top: 34px;
+}
+.usage-section .section-row > .btn {
+  margin-inline-end: -10px;
 }
 .usage-table {
   width: 100%;
