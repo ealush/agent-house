@@ -7,7 +7,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, http, until, type Ah } from './helpers.ts';
 import { fakePresets, hostPair, launch, say, transcriptFile, windows, withHost, REMOTE, type Pair } from './fake-agents.ts';
@@ -93,6 +93,45 @@ test('a stopped Claude session moves from omarchy to the Mac and resumes there; 
   const twice = await http(a, 'POST', '/api/migrations', { body: { ref: s.uid, to: 'mac-b' } });
   assert.equal(twice.status, 409, twice.body);
   assert.equal(twice.json().code, 'conflict');
+});
+
+test('a checkout there that is not where the session left it says so first: older, newer, apart, or changed', async () => {
+  const p = await pair();
+  const { a, aBed, bCheckout } = p;
+  const there = (...x: string[]) => git(bCheckout, ...x).trim();
+  const first = there('rev-parse', 'HEAD');
+  git(aBed.project, 'commit', '-q', '--allow-empty', '-m', 'second');
+  const left = git(aBed.project, 'rev-parse', 'HEAD').trim();
+  const s = await launch(a, 'claude', aBed.project, 'Second');
+  await say(a, s.uid, 'Work on the second commit');
+  await http(a, 'POST', `/api/sessions/${s.uid}/terminate`);
+  await until(async () => !(await windows(a)).some((w) => w.uid === s.uid), 8000, 'ended');
+  const preview = async () => (await http(a, 'POST', '/api/migrations/preview', { body: { ref: s.uid, to: 'mac-b' } })).json();
+  const said = async () => (await preview()).preflight.requirements.map((q: any) => [q.code, q.blocking, q.message]);
+  // On the session's branch there too, so only where that stands is left to say.
+  there('checkout', '-q', '-b', (await preview()).manifest.project.branch);
+  // It has the commit (fetched), and stands on the one before it.
+  there('fetch', '-q', aBed.project, 'HEAD');
+  let now = await said();
+  assert.deepEqual(now.map((q: any) => q.slice(0, 2)), [['commit_differs', false]], JSON.stringify(now));
+  assert.match(now[0][2], new RegExp(`is at ${first.slice(0, 7)}, 1 commit behind ${left.slice(0, 7)}`));
+  const unasked = await http(a, 'POST', '/api/migrations', { body: { ref: s.uid, to: 'mac-b' } });
+  assert.deepEqual([unasked.status, unasked.json().code], [409, 'needs_confirmation'], 'nothing moves until you say so');
+  // At the commit: nothing to confirm.
+  there('reset', '-q', '--hard', left);
+  assert.deepEqual(await said(), []);
+  // At it, with changes of its own.
+  writeFileSync(join(bCheckout, 'mine.txt'), 'mine\n');
+  now = await said();
+  assert.deepEqual(now.map((q: any) => q[0]), ['checkout_dirty']);
+  assert.match(now[0][2], /has 1 uncommitted change the session never saw/);
+  // Past it, then on a line of its own.
+  there('add', '.');
+  there('commit', '-qm', 'third');
+  assert.match((await said())[0][2], /1 commit past/);
+  there('reset', '-q', '--hard', first);
+  there('commit', '-q', '--allow-empty', '-m', 'other');
+  assert.match((await said())[0][2], /1 commit behind and 1 commit past/);
 });
 
 test('what the destination lacks is said before anything moves; a bad hash, a rollback and a restart mid-move are safe', async () => {
