@@ -962,7 +962,7 @@ test("desktop: a session row's menu copies the session's link, to paste into ano
   await row.waitFor();
   const key = await page.evaluate(async () => ((await (await fetch('/api/state')).json()) as { windows: { title: string; uid: string }[] }).windows.find((w) => w.title.includes('zz-idle'))!.uid);
   await row.click({ button: 'right' });
-  await page.locator('.row-menu').getByRole('menuitem', { name: 'Copy Link' }).click();
+  await page.locator('.row-menu').getByRole('menuitem', { name: 'Copy link' }).click();
   await page.locator('.toast', { hasText: 'Copied the link' }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${ah.port}/#${key}`);
   assert.deepEqual(errors, []);
@@ -1431,7 +1431,9 @@ test('desktop: Escape in the palette steps back one level: the search, then out 
   assert.equal(await input.inputValue(), '', 'the first Escape clears the search');
   assert.deepEqual(await crumbs(), ['Commands', 'Go to']);
   await page.keyboard.press('Escape');
-  await until(async () => (await crumbs()).length === 1, 3000, 'the second steps out of Go to');
+  // At the top there's nowhere to step back to, so no path is shown.
+  await until(async () => (await crumbs()).length === 0, 3000, 'the second steps out of Go to');
+  assert.match(await dialog.locator('.cmd-row.on').innerText(), /Go to/, 'on the category it came out of');
   assert.equal(await dialog.count(), 1, 'still open at the top');
   await page.keyboard.press('Escape');
   await page.locator('.palette-tree').waitFor({ state: 'detached' });

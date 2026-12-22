@@ -555,7 +555,6 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
       id: p ? `${p.host}\n${p.name}` : 'all',
       label,
       checked: p ? !!chosen && p.name === chosen.name && p.host === chosen.host : !chosen,
-      className: p && !p.name ? 'menu-none' : undefined,
       labelClassName: 'grow menu-item-text',
       detail: detail || undefined,
       onAction: () => onPick(p),
@@ -587,7 +586,7 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, chosen, multiHost, 
         </span>
         <Icon name="chevron-down" size={narrow ? 18 : 16} />
       </button>
-      <AhMenu label="Show sessions from" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} items={items} className="project-menu" />
+      <AhMenu label="Show sessions from" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="start" items={items} className="project-menu" />
     </span>
   );
 }

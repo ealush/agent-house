@@ -97,7 +97,7 @@ test("desktop: a row's menu opens the session in a new tab (in the installed app
   await page.getByRole('button', { name: 'Actions for First session' }).click();
   const win = opened(ctx);
   // A browser tab opens a tab; the installed app (display-mode standalone) calls it a window.
-  await page.getByRole('menuitem', { name: 'Open in New Tab' }).click();
+  await page.getByRole('menuitem', { name: 'Open in new tab' }).click();
   const popup = await win;
   assert.ok(popup, 'a new window opens');
   assert.equal(new URL(popup!.url()).hash, `#${one}`);

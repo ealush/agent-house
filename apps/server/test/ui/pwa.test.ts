@@ -640,7 +640,7 @@ test('where the browser can’t share there’s no Share item', { skip, timeout:
     await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
     const row = page.locator('.side-session', { hasText: 'PWA test' }).first();
     await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
     assert.equal(await page.getByRole('menuitem', { name: 'Share…' }).count(), 0);
   } finally {
     await ctx.close();

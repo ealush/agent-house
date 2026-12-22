@@ -1039,7 +1039,7 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   };
   const rowMenu = async (page: Page) => {
     await page.locator('.side-row', { hasText: 'Sweep the stairs' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Copy Link' }).waitFor();
+    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
     const items = (await page.getByRole('menuitem').allTextContents()).map((t) => t.trim());
     await page.keyboard.press('Escape');
     return items;

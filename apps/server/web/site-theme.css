@@ -451,7 +451,7 @@ button.pill {
    a 4px nudge shifted every label of the row as the pointer crossed it, which
    no Mac list does. */
 :where(:root:not([data-touch])) .row:hover {
-  background: var(--accent-bg);
+  background: var(--line);
 }
 @media (hover: hover) {
   .row {

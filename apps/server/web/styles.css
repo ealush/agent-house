@@ -2459,8 +2459,8 @@ a.btn {
   padding: 4px;
   border-radius: 12px;
   border: 1px solid transparent;
-  /* The sheet's thicker material: a menu over a terminal or a busy feed stays legible. */
-  background: var(--glass-sheet-fill);
+  /* Near solid: a menu over a card, a terminal or a busy feed stays legible. */
+  background: var(--glass-bar-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-depth), var(--elev-1);
@@ -2522,6 +2522,10 @@ a.btn {
 
 .ah-menu-popover[data-placement='top'] > .menu {
   transform-origin: bottom right;
+}
+
+.ah-menu-popover[data-align='start'] > .menu {
+  transform-origin: top left;
 }
 
 /* The current item, however it got there: the pointer over it, arrows, typeahead. Not for a
@@ -3128,8 +3132,7 @@ a.btn {
 }
 
 .commands ul {
-  /* Room for an overlay scrollbar, so the keycaps are not tucked under it. */
-  padding: 2px 16px 6px 2px;
+  padding: 2px 0 6px;
 }
 
 .cmd-row {
@@ -3147,7 +3150,7 @@ a.btn {
 
 .cmd-row.on,
 .cmd-row.on .cmd-icon {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .cmd-icon {
@@ -8968,7 +8971,7 @@ ul.queue-items {
 }
 
 .palette-tree .cmd-row.on {
-  background: var(--accent-bg);
+  background: var(--line);
 }
 
 /* The switcher (⌘K) and the palette (⌘⇧P) are one kind of thing, so one shell: the
@@ -8992,7 +8995,7 @@ ul.queue-items {
   }
 
   .switch-item.on {
-    background: var(--accent-bg);
+    background: var(--line);
   }
 }
 
@@ -9008,6 +9011,45 @@ ul.queue-items {
   color: var(--text);
 }
 
+/* With a pointer a command is one line; what the current one does is said in the footer. */
+@media (hover: hover) {
+  .palette-tree .cmd-row {
+    min-height: 34px;
+  }
+
+  .cmd-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .cmd-row .cmd-text > .name {
+    flex: 0 1 auto;
+  }
+
+  .cmd-text > .cmd-trail {
+    flex: none;
+  }
+
+  .cmd-text > .cmd-detail {
+    flex: 1 9999 0;
+    min-width: 0;
+  }
+
+  .cmd-text > .cmd-detail.about {
+    display: none;
+  }
+}
+
+.cmd-about {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
 .cmd-trail,
 .cmd-detail {
   font-size: var(--type-12);
@@ -9015,10 +9057,6 @@ ul.queue-items {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cmd-row.group .name {
-  font-weight: 600;
 }
 
 /* What can't run here right now, in the shortcut table: greyed, as the app's list (still rebindable). */
@@ -9074,16 +9112,17 @@ li:first-child > .palette-section {
 }
 
 .cmd-row.on .cmd-more {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .palette-keys {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 8px 6px 2px;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 6px 8px 0;
   border-top: 1px solid var(--line);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -14182,10 +14221,6 @@ button.note-went {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.menu :is(button, .ah-item).menu-none {
-  font-style: italic;
-  color: var(--muted);
 }
 .space-projects {
   display: grid;
