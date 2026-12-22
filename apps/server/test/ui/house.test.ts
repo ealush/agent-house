@@ -882,10 +882,12 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await page.goto(url('#jobs'), { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'New job' }).first().click();
   const editor = page.locator('dialog.job-editor');
+  await editor.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Another folder…' });
   await editor.getByLabel('Folder').fill(project);
   await editor.getByRole('combobox', { name: 'Machine' }).selectOption('far');
   await page.waitForFunction((at) => (document.querySelector('.job-editor input[placeholder="~/code/project"]') as HTMLInputElement).value.endsWith(at), farProject.split('/').pop()!);
   // Its agents' models there, and not this ah's.
+  await editor.getByText('Options', { exact: true }).click();
   await editor.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
   assert.deepEqual(await editor.getByRole('combobox', { name: 'Model' }).locator('option').allTextContents(), ['Default', 'GPT Far']);
   await editor.getByRole('combobox', { name: 'Agent' }).selectOption('claude');
@@ -893,15 +895,15 @@ test('a job starts its agent on the machine picked, in the project’s folder th
   await shot(page, 'job-desktop');
   await editor.getByRole('button', { name: 'Start' }).click();
   await editor.waitFor({ state: 'detached' });
-  await page.getByText(/starts Claude.* on far/).first().waitFor();
+  await page.locator('.job-row').getByText(/ on far/).first().waitFor();
   const job = (await http(hub, 'GET', '/api/jobs')).json().jobs.find((j: any) => j.name === 'Count the boats');
   assert.equal(job.action.hostId, farId);
   const uid = await until(async () => (await http(hub, 'GET', `/api/jobs/${job.id}`)).json().runs[0]?.sessionUid, 20_000, 'a run of it');
   assert.equal((await until(async () => await windowOf(hub, uid), 15_000, 'its session')).host.id, farId);
 
   const row = page.locator('.job-row', { hasText: 'Count the boats' });
-  await row.hover();
-  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit…' }).click();
   assert.equal(await editor.getByRole('combobox', { name: 'Machine' }).inputValue(), farId);
   await editor.getByLabel('What to ask', { exact: true }).fill('Count them again');
   await editor.getByRole('button', { name: 'Save' }).click();
@@ -1002,8 +1004,8 @@ test('a job whose machine left is put on this ah; one that names this ah by its 
   const editor = page.locator('dialog.job-editor');
   const edit = async (name: string) => {
     const row = page.locator('.job-row', { hasText: name });
-    await row.hover();
-    await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Edit…' }).click();
     await editor.waitFor();
   };
   await edit('Wind the clock');

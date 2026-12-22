@@ -59,6 +59,8 @@ const PATHS: Record<string, string> = {
   'pane-down': 'M4 5h16v14H4zM9 10l3 4 3-4',
   pane: 'M4 5h16v14H4z',
   stop: 'M7 7h10v10H7z',
+  play: 'M8 5.5v13l10.5-6.5z',
+  pause: 'M9 6v12M15 6v12',
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
   edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   fork: 'M6 3v12M18 9a9 9 0 0 1-9 9M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',

@@ -76,13 +76,14 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   await page.getByRole('button', { name: 'New job' }).click();
   await page.getByLabel('What to ask').fill('Run the tests and report');
   await page.getByLabel('Name').fill('Nightly tests');
+  await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Another folder…' });
   await page.getByLabel('Folder').fill(ah.project);
   await shot(page, 'jobs-2-new.png');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.locator('.job-row', { hasText: 'Nightly tests' }).waitFor();
   await until(async () => (await windows(ah)).filter((w) => w.agent === 'claude').length === 2, 15000, 'the job started an agent');
-  await page.locator('.job-row', { hasText: 'Review findings' }).getByRole('button', { name: /Review findings/ }).click();
-  await page.locator('.job-runs li', { hasText: 'done' }).first().waitFor();
+  await page.locator('.job-row', { hasText: 'Review findings' }).locator('.job-open').click();
+  await page.locator('.job-runs li', { hasText: 'Done' }).first().waitFor();
   await shot(page, 'jobs-3-page.png');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -101,9 +102,22 @@ test('desktop: a job of any kind is edited in place (what the form shows changes
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
 
-  // Edit: the form as the job is.
+  // At rest a row says its name, when it runs and what's next, in words; its actions come with the pointer.
   const row = page.locator('.job-row', { hasText: 'Morning sync' });
-  await row.getByRole('button', { name: 'Edit' }).click();
+  assert.match(await row.innerText(), /Weekdays at 9:30/);
+  assert.ok(!(await page.locator('.jobs-list').innerText()).includes('* *'), 'no cron on the page');
+  const acts = row.locator('.job-acts');
+  await page.mouse.move(0, 0);
+  assert.equal(await acts.evaluate((e) => getComputedStyle(e).opacity), '0');
+  await row.hover();
+  assert.equal(await acts.evaluate((e) => getComputedStyle(e).opacity), '1');
+
+  // Edit, from the row's menu (a right click): the form as the job is.
+  const choose = async (item: string) => {
+    await row.click({ button: 'right' });
+    await page.getByRole('menu', { name: 'Morning sync' }).getByRole('menuitem', { name: item }).click();
+  };
+  await choose('Edit…');
   const editor = page.getByRole('dialog', { name: 'Edit job' });
   await editor.waitFor();
   assert.equal(await editor.getByLabel('Does').inputValue(), 'send');
@@ -143,15 +157,29 @@ test('desktop: a job of any kind is edited in place (what the form shows changes
   assert.deepEqual(asked.action, { kind: 'decide', title: 'Ship the release?', body: 'The checks are green.', then: { kind: 'send', target: target.uid, text: 'Tag it and push.' } });
   assert.deepEqual(asked.trigger, { kind: 'manual' });
 
-  // Cancel asks first: Keep It leaves it scheduled.
-  await row.getByRole('button', { name: 'Cancel' }).click();
+  // On the row, P pauses and resumes it.
+  await row.locator('.job-open').focus();
+  await page.keyboard.press('p');
+  await until(async () => (await hostJob(id)).state === 'paused', 5000, 'paused by its key');
+  await row.getByText('Paused').waitFor();
+  await page.keyboard.press('p');
+  await until(async () => (await hostJob(id)).state === 'scheduled', 5000, 'resumed by its key');
+  await row.getByText('Paused').waitFor({ state: 'detached' });
+
+  // Cancel asks first: Keep it leaves it scheduled. The key asks as the menu does.
+  await row.locator('.job-open').focus();
+  await page.keyboard.press('Delete');
   const ask = page.getByRole('dialog').filter({ hasText: 'Cancel “Morning sync”?' });
   await ask.getByText("It won't run again").waitFor();
-  await ask.getByRole('button', { name: 'Keep It' }).click();
+  await ask.getByRole('button', { name: 'Keep it' }).click();
   assert.equal((await hostJob(id)).state, 'scheduled');
-  await row.getByRole('button', { name: 'Cancel' }).click();
-  await ask.getByRole('button', { name: 'Cancel Job' }).click();
+  await choose('Cancel job…');
+  await ask.getByRole('button', { name: 'Cancel job' }).click();
   await until(async () => (await hostJob(id)).state === 'cancelled', 5000, 'cancelled');
+  // What's over is out of the way until asked for.
+  await row.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^Finished/ }).click();
+  await row.getByText('Cancelled').waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -192,7 +220,7 @@ for (const width of [320, 390]) {
     await shot(page, `jobs-phone-${width}.png`);
     await row.getByRole('button', { name: 'Weekly dependency upgrade and changelog: more' }).click();
     const menu = page.getByRole('menu', { name: 'Weekly dependency upgrade and changelog' });
-    for (const item of ['Run now', 'Pause', 'Edit…', 'Cancel Job…']) await menu.getByRole('menuitem', { name: item }).waitFor();
+    for (const item of ['Run now', 'Pause', 'Edit…', 'Cancel job…']) await menu.getByRole('menuitem', { name: item }).waitFor();
     await shot(page, `jobs-phone-${width}-menu.png`);
     await menu.getByRole('menuitem', { name: 'Edit…' }).click();
     const editor = page.getByRole('dialog', { name: 'Edit job' });

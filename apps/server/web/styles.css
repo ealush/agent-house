@@ -2313,6 +2313,14 @@ a.side-session {
   opacity: 0.55;
 }
 
+/* Not yet: grey, not a faded pink that reads as a warning. */
+.btn.primary:disabled {
+  border-color: transparent;
+  background: var(--line-2);
+  color: var(--muted);
+  opacity: 1;
+}
+
 .btn.ghost {
   border-color: transparent;
   color: var(--muted);
@@ -2703,7 +2711,8 @@ a.btn {
 
 .field input,
 .field select,
-.field textarea {
+.field textarea,
+.job-line > :is(input, select) {
   width: 100%;
   padding: 9px 10px;
   border-radius: 10px;
@@ -2727,7 +2736,8 @@ a.btn {
 
 /* A focused field lights its own border and a soft halo, as macOS and iOS
    fields do; the page-wide 2px outline drew a second ring 2px outside it. */
-.field :is(input, select, textarea):focus-visible {
+.field :is(input, select, textarea):focus-visible,
+.job-line > :is(input, select):focus-visible {
   outline: none;
   border-color: var(--accent-line);
   box-shadow: 0 0 0 3px var(--accent-bg);
@@ -2749,6 +2759,7 @@ a.btn {
   .field input,
   .field select,
   .field textarea,
+  .job-line > :is(input, select),
   .path-tail {
     font-size: var(--type-13);
   }
@@ -11492,6 +11503,12 @@ select:not([multiple]) {
     outline-offset: 1px;
   }
 
+  /* The sheet's bar has its title (SheetBar's `title`): not said again under it. */
+  .sheet-bar:has(.sheet-title) ~ * .in-bar,
+  .sheet-bar:has(.sheet-title) ~ .in-bar {
+    display: none;
+  }
+
   /* The sheet's own close button stands in for each dialog's. */
   .dialog .desk-close,
   .ns-screen .ns-back {
@@ -12402,11 +12419,31 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-13);
   color: var(--text-2);
 }
+/* Jobs (web/JobsView.tsx): a job's name, when it runs and what's next. What can be done to it takes
+   the place of what's next, under the pointer or with the keyboard on it. */
+.app:not(.narrow) .page.jobs-page {
+  padding-inline: max(32px, calc((100% - 920px) / 2));
+}
+.jobs-page .cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+.jobs-list > li {
+  border-radius: 10px;
+}
 .row.job-row {
+  position: relative;
   display: flex;
   gap: 12px;
+  margin-inline: -12px;
+  width: calc(100% + 24px);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
 }
-.job-row .stack {
+:where(:root:not([data-touch])) .row.job-row:hover {
+  background: var(--raised);
+}
+.job-row .job-open {
   flex: 1;
   min-width: 0;
   display: grid;
@@ -12418,69 +12455,200 @@ label:has(> input[type='checkbox'][switch]) {
   color: inherit;
   cursor: pointer;
 }
-.job-row .stack .sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The whole row opens it, not only its words. */
+.job-row .job-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-/* A phone: the name has the row; what a job does is in its ··· menu (and its swipe). */
-.job-more {
-  display: none;
+.job-row .job-open:focus-visible {
+  outline: 0;
 }
-.narrow .job-row .job-acts {
-  display: none;
+.job-row:has(.job-open:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
-.narrow .job-more {
+.job-row .name {
+  font-weight: 500;
+}
+.job-state {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+/* At the row's end (before the ···, where a finger has it always there); on a phone, a line of its own under the schedule. */
+.app:not(.narrow) .job-open {
+  padding-inline-end: 180px;
+}
+.app:not(.narrow) .job-open > .job-state {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 56px;
+  display: flex;
+  align-items: center;
+}
+.job-bad {
+  color: var(--danger);
+}
+.job-state.run {
   display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--run);
+}
+.job-state.ask {
+  color: var(--accent);
+  font-weight: 500;
+}
+.job-state.bad {
+  color: var(--danger);
+}
+.job-acts {
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  flex: none;
 }
 .narrow .row.job-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 8px;
+  margin-inline: 0;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 6px 10px 14px;
+  border-radius: 0;
 }
-.narrow .job-row .stack {
-  grid-column: 1;
+/* A phone's row is two lines: the name, then its schedule with what's next running on after it. */
+.narrow .job-row .job-open {
+  display: block;
 }
-.narrow .job-row .stack .name,
-.narrow .job-row .stack .sub {
+.narrow .job-row .name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
 }
-.narrow .job-row > .pill {
-  grid-column: 1;
-  justify-self: start;
+.narrow .job-open :is(.sub, .job-state) {
+  display: inline;
+  white-space: normal;
 }
-.narrow .job-row .job-more {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+.narrow .job-open > .job-state::before {
+  content: ' · ';
+}
+.narrow .job-open > .job-state .dot {
+  display: none;
+}
+/* Touch has the swipe, the ··· and the detail for these. */
+.job-quick {
+  display: none;
+}
+@media (hover: hover) {
+  .app:not(.narrow) .job-quick {
+    display: inline-flex;
+  }
+  .app:not(.narrow) .job-open > .job-state {
+    inset-inline-end: 12px;
+  }
+  .app:not(.narrow) .job-acts {
+    position: absolute;
+    inset-block: 0;
+    align-items: center;
+    inset-inline-end: 8px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  :where(:root:not([data-touch])) .app:not(.narrow) .job-row:hover .job-acts,
+  .app:not(.narrow) .job-acts:has(:focus-visible),
+  .app:not(.narrow) .job-acts[data-open] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  /* The key pressed on a focused row shows what it did: only the buttons themselves take its place. */
+  :where(:root:not([data-touch])) .app:not(.narrow) .job-row:hover .job-state,
+  .app:not(.narrow) .job-row:has(.job-acts :focus-visible) .job-state,
+  .app:not(.narrow) .job-row:has(.job-acts[data-open]) .job-state {
+    visibility: hidden;
+  }
+}
+.job-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0 24px;
+}
+.narrow .job-detail {
+  padding: 4px 14px 16px;
+}
+.job-detail p {
+  margin: 0;
+}
+.job-says {
+  max-width: 72ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-facts {
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+.job-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.job-runs li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 28px;
+  font-size: var(--type-13);
+  color: var(--muted);
+}
+.job-run-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.narrow .job-runs li {
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.narrow .job-run-note {
+  order: 1;
+  flex-basis: 100%;
+}
+.job-verbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.jobs-over {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 32px 0 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+.jobs-over .count {
+  font-weight: 400;
 }
 .load-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-}
-.job-row .row-actions {
-  display: flex;
-  gap: 4px;
-  flex: none;
-}
-.job-runs {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0 12px;
-  display: grid;
-  gap: 6px;
-}
-.job-runs li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--type-13);
-  color: var(--muted);
 }
 /* New and Edit Job (web/JobEditor.tsx): what it does, when, how it runs, a section each. It
    scrolls inside (taller than a laptop's screen), its answer always in reach at its foot. */
@@ -12500,6 +12668,73 @@ label:has(> input[type='checkbox'][switch]) {
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
+/* More under the foot shows as the fields fade into it; the last one stands clear of the fade. */
+.job-editor .actions::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 24px;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+.job-more-options[open] {
+  padding-bottom: 12px;
+}
+/* A line of the sentence: a word, then its choices, as wide as what they say. */
+.job-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.job-word {
+  color: var(--muted);
+}
+.job-line > .job-word:first-child {
+  flex: none;
+  width: 48px;
+}
+.job-line > :is(select, input) {
+  width: auto;
+  min-height: var(--control);
+  padding-block: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.job-line > select {
+  field-sizing: content;
+}
+.job-line > input:not([type='time'], [type='datetime-local']) {
+  flex: 1 1 200px;
+}
+.job-line > .hint {
+  flex-basis: 100%;
+  margin-inline-start: 56px;
+}
+/* What it does, beside the title: quiet, since it's nearly always the first. */
+.job-kind {
+  margin-inline: auto -10px;
+}
+.narrow .job-kind {
+  margin-inline: -10px auto;
+}
+.job-kind select {
+  min-height: var(--control);
+  padding-inline-start: 10px;
+  border-radius: 10px;
+  border-style: solid;
+  field-sizing: content;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--muted);
+}
+.job-chosen {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
 .job-section {
   display: grid;
   gap: 10px;
@@ -12508,23 +12743,37 @@ label:has(> input[type='checkbox'][switch]) {
   padding: 0;
   border: 0;
 }
-.job-section legend {
-  margin-bottom: 6px;
-  padding: 0;
+.job-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.job-counts:empty {
+  display: none;
+}
+/* Options: the defaults are right for most jobs, so it opens only when asked and says what isn't one. */
+.job-more-options summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
   color: var(--muted);
   font-size: var(--type-13);
   font-weight: 600;
+  cursor: pointer;
+  list-style: none;
 }
-.job-counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+.job-more-options summary::-webkit-details-marker {
+  display: none;
 }
-.job-count small {
-  font-size: var(--type-12);
+.job-more-options summary svg {
+  transition: transform var(--dur-1) var(--ease);
 }
-.job-editor .actions .job-missing {
-  margin-right: auto;
+.job-more-options[open] summary svg {
+  transform: rotate(90deg);
+}
+.job-more-options[open] summary {
+  margin-bottom: 8px;
 }
 .decision-options {
   display: flex;

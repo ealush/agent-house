@@ -1474,7 +1474,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       ) : shown === 'jobs' ? (
         <Suspense fallback={<div className="page" />}>
-          <JobsView client={clientFor(state.hostname)} state={state} onOpenSession={(uid) => open(uid)} />
+          <JobsView client={clientFor(state.hostname)} state={state} narrow={narrow} onOpenSession={(uid) => open(uid)} />
         </Suspense>
       ) : shown === 'usage' ? (
         <Suspense fallback={<div className="page" />}>
