@@ -270,6 +270,66 @@ test('desktop: the browser’s own hearing, without a speech subscription: what 
   await ctx.close();
 });
 
+test('desktop: Stop or Cancel pressed before the host has said who hears it leaves dictation off: the browser’s own hearing never starts', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  // The host is slow to say who hears dictation: every answer waits until the test lets it go.
+  let answer!: () => void;
+  let held = new Promise<void>((r) => (answer = r));
+  const slowHost = async (page: Page) => {
+    await page.route('**/api/voice', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    // A stand-in for the browser's recognizer that counts each time it's started.
+    await page.addInitScript(() => {
+      const w = window as unknown as { started: number; webkitSpeechRecognition: unknown; SpeechRecognition: unknown };
+      w.started = 0;
+      class FakeRecognition {
+        onresult: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        start() {
+          w.started++;
+        }
+        stop() {
+          setTimeout(() => this.onend?.(), 50);
+        }
+        abort() {
+          this.stop();
+        }
+      }
+      w.webkitSpeechRecognition = FakeRecognition;
+      w.SpeechRecognition = FakeRecognition;
+    });
+  };
+  const opened = await host.open(desktop, uid, 'light', SHORT);
+  const { ctx, page, errors } = opened;
+  await slowHost(page);
+  const started = () => page.evaluate(() => (window as unknown as { started: number }).started);
+  for (const press of ['Stop dictation', 'Cancel Dictation']) {
+    held = new Promise<void>((r) => (answer = r));
+    await page.reload();
+    await box(page).waitFor({ timeout: 20_000 });
+    // Pressed while the host hasn't answered: the microphone opens in the press, and it shows as listening.
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: press }).click();
+    // The host answers: nobody there hears it. The browser's own hearing must not start now.
+    answer();
+    await page.getByRole('button', { name: 'Dictate' }).waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    assert.equal(await started(), 0, `${press}: the browser’s recognizer never started`);
+    assert.equal(await page.getByRole('button', { name: 'Stop dictation' }).count(), 0, `${press}: not listening`);
+    // …and pressed again, now that the page knows, it dictates as ever.
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await page.getByRole('button', { name: 'Stop dictation' }).waitFor({ timeout: 5000 });
+    assert.equal(await started(), 1);
+    await page.getByRole('button', { name: 'Cancel Dictation' }).click();
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('screenshots for the PR: dictating', { skip: skip || (!shots && 'set AH_VOICE_SHOTS'), timeout: 300_000 }, async () => {
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: null });
   const talking = [

@@ -193,6 +193,11 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
           stream.getTracks().forEach((t) => t.stop());
           void ctx.close().catch(() => {});
           setPhase('idle');
+          // Stopped or cancelled while it waited to learn who hears it: it stays stopped, the
+          // microphone off. (Nothing was heard yet, so there's nothing to write either way.)
+          const stopped = soon.current;
+          soon.current = null;
+          if (stopped) return;
           return void (canDictate ? byBrowser() : toast({ text: 'Pick who hears you in Settings → Voice', tone: 'error' }));
         }
         dictation.current = hostDictation({
