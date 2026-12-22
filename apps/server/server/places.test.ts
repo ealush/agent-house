@@ -60,3 +60,37 @@ test('a path that names a project elsewhere says which only where it isn’t a f
   // Two machines have two projects at it.
   assert.deepEqual(await of(shared), { last: 'm3', folders: { m1: shared, m3: shared } });
 });
+
+test('a machine too slow to say which project a folder is, is asked again, and what it said before is kept', async () => {
+  const path = join(tmpdir(), `ah-places-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
+  await ensureMigrated(path);
+  const ids: Record<string, string> = { 'here /h/app': 'A', 'far /f/app': 'A' };
+  let slow = true;
+  let asked = 0;
+  const tell = async (host: string, cwd: string) => {
+    if (host === 'far') asked++;
+    if (host === 'far' && slow) throw new Error('no answer in time');
+    return ids[`${host} ${cwd}`] ?? null;
+  };
+  const places = new Places(getDb(path), tell);
+  const of = (p: Places) => p.of('/h/app', 'here', () => true);
+  await places.used('far', '/f/app');
+  assert.deepEqual(await of(places), { last: null, folders: {} }, 'it still doesn’t answer: nothing is guessed');
+  slow = false;
+  // Also by the next ah: that it wasn't told is kept.
+  const next = new Places(getDb(path), tell);
+  assert.deepEqual(await of(next), { last: 'far', folders: { far: '/f/app' } });
+  const before = asked;
+  await of(next);
+  assert.equal(asked, before, 'told once, it isn’t asked again');
+  // Slow once more as another session starts there.
+  slow = true;
+  await next.used('far', '/f/app');
+  assert.deepEqual(await of(next), { last: 'far', folders: { far: '/f/app' } });
+  // A folder with no project is an answer too.
+  slow = false;
+  await next.used('far', '/f/plain');
+  const plain = asked;
+  await of(next);
+  assert.equal(asked, plain);
+});

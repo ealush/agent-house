@@ -141,7 +141,8 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
 - **New session** asks which machine: "in *folder* on *machine*", a menu with this ah, the joined
   hosts and, after them, peers. One that's unavailable or draining says so and can't be picked.
 - It opens on the machine you last started a session on for that project, from any device
-  (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. If that
+  (`GET /api/hosts/last`), in the project's folder there; else on the one the folder is on. A machine
+  too slow to say which project a folder is, is asked again the next time. If that
   machine can't start anything now, it stays on this ah and says why. What you've chosen is never
   changed: not the machine, not the folder, and a start never goes to another machine. If the one
   you chose leaves the House, the web form says so and starts nothing until you pick another, this ah
