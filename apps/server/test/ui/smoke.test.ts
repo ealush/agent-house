@@ -1313,21 +1313,33 @@ test('desktop: a destructive confirm opens on Cancel: Enter keeps the session, C
   await row.waitFor({ timeout: 20_000 });
   const terminate = page.getByRole('button', { name: 'Terminate zz-doomed' });
   const dialog = page.getByRole('dialog').filter({ hasText: 'Terminate' });
+  // The button is there while the pointer is on the row; a session that comes or goes moves the
+  // row from under it, so the pointer follows, as a person's does.
+  const ask = async (between = async () => {}) => {
+    await row.hover();
+    await between();
+    for (let i = 0; !(await terminate.click({ timeout: 1000 }).then(() => true, () => false)); i++) {
+      assert.ok(i < 10, 'no Terminate on the row under the pointer');
+      await row.hover();
+    }
+  };
   const alive = () => ah.tmux('list-windows', '-t', 'it', '-F', '#{window_name}').split('\n').includes('zz-doomed');
-  await row.hover();
-  await terminate.click();
+  await ask();
   await dialog.waitFor();
   assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText.trim()), 'Cancel', 'opens on Cancel, not on Terminate');
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached' });
   await page.waitForTimeout(1000);
   assert.ok(alive(), 'Enter alone terminated it');
-  await row.hover();
-  await terminate.click();
+  await ask(async () => {
+    ah.tmux('new-window', '-t', 'it', '-n', 'zz-arrives');
+    await page.locator('.side-session', { hasText: 'zz-arrives' }).first().waitFor();
+  });
   await dialog.waitFor();
   await page.keyboard.press('Control+Enter');
   await dialog.waitFor({ state: 'detached' });
   await until(() => !alive(), 10_000, 'terminated by Ctrl+Enter');
+  ah.tmux('kill-window', '-t', 'it:zz-arrives');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
