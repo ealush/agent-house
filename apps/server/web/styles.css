@@ -1139,7 +1139,7 @@ button.pill {
 
 .card-age {
   color: var(--muted);
-  font-size: var(--type-12);
+  font-size: var(--type-13);
 }
 
 .card-kind {
@@ -1343,7 +1343,7 @@ a.side-session {
 }
 
 .row .when {
-  font-size: var(--type-12);
+  font-size: var(--type-13);
   color: var(--muted);
   text-align: right;
 }
