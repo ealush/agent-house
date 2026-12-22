@@ -268,11 +268,7 @@ struct JobDecisionCard: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Your answer to \(decision.title)")
                 Button("Answer") { answer(.text(said)) }
-                    .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                    #if targetEnvironment(macCatalyst)
-                    .foregroundStyle(.white)
-                    .background(Capsule().fill(theme.accentStrong.opacity(said.isEmpty ? 0.4 : 1)))
-                    #endif
+                    .ahFilled()
                     .lineLimit(1).fixedSize()
                     .disabled(said.isEmpty)
             }
@@ -290,12 +286,7 @@ struct JobDecisionCard: View {
         HStack(spacing: 10) {
             // Each answer on one line; the job's name gives way first.
             Button("Go Ahead") { answer(.approve(true)) }
-                .buttonStyle(.borderedProminent).tint(theme.accentStrong)
-                #if targetEnvironment(macCatalyst)
-                // The Mac drew the prominent style grey, the same as Stop Here: the accent, said outright.
-                .foregroundStyle(.white)
-                .background(Capsule().fill(theme.accentStrong))
-                #endif
+                .ahFilled()
                 .lineLimit(1).fixedSize()
             Button("Stop Here") { answer(.approve(false)) }
                 .buttonStyle(.bordered).tint(.primary)

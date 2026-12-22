@@ -115,6 +115,12 @@ enum DebugHooks {
                 trace("route inbox key \(id.dropFirst(10))")
                 return
             }
+            // `cmd:group:project|status` groups the Inbox, as its menu does.
+            if id.hasPrefix("group:"), let grouping = DevicePreferences.InboxGrouping(rawValue: String(id.dropFirst(6))) {
+                model?.app.preferences.inboxGrouping = grouping
+                trace("route group \(grouping.rawValue): \(model != nil)")
+                return
+            }
             // `cmd:review-tab:changes` opens that tab of the layer on screen (after a review/<stack>/<pr> route).
             if id.hasPrefix("review-tab:") {
                 NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.reviewTab"), object: String(id.dropFirst(11)))

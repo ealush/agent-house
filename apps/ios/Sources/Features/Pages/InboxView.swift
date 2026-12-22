@@ -34,8 +34,6 @@ struct InboxView: View {
     @State private var barEnd: CGFloat = 0
     /// The search is to be tucked away once the list has its size (on arrival, a new Space).
     @State private var tuckPending = true
-    /// A Mac's keyboard highlight over the session rows (↑ ↓, Return, ⌘⌫): `InboxKeyNav`.
-    @State private var keyRow: String?
     @State private var expandedTeams: Set<String> = []
 
     private func sessionLink(_ row: SessionRow, space: String?) -> some View {
@@ -73,17 +71,6 @@ struct InboxView: View {
             }
         }
     }
-
-    #if targetEnvironment(macCatalyst)
-    /// The session rows in the order the page lists them (what ↑ ↓ walk): by status, or in the blocks.
-    private func keyOrder(inbox: InboxSections, project: InboxProject?) -> [String] {
-        if scene.app.preferences.inboxGrouping == .project {
-            return (project.map { p in scene.sidebarSections.map { $0.rows.filter { p.holds($0) } } } ?? scene.sidebarSections.map(\.rows))
-                .flatMap { $0 }.filter { $0.dto.status != .waiting }.map(\.key)
-        }
-        return inbox.visibleKeys(expanded: expandedTeams)
-    }
-    #endif
 
     var body: some View {
         let project = scene.shownInboxProject
@@ -173,18 +160,14 @@ struct InboxView: View {
                 if let space {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                // Another device's place, not this one's from an earlier launch (window ids are
-                // per launch, so the name tells this device apart too). Told apart by what the
-                // host was sent as well (this launch's client and the system's name): with a name
-                // of its own set here, this device's own session was offered back to it.
-                if let focus = hub.focus, focus.client != scene.device.client, focus.client != scene.app.services.device.client, focus.device != scene.device.name, focus.device != scene.app.services.device.name, let row = hub.row(focus.key), Date().timeIntervalSince1970 * 1000 - focus.at < 15 * 60_000 {
+                if let (row, device) = scene.elsewhere {
                     Section {
                         // A plain button over the whole row, as a session's row is: a list row's
                         // own button never heard its tap here (an iPad's Inbox; a row's did).
                         Button {
                             scene.open(row.key)
                         } label: {
-                            Label("Continue “\(row.title)” from \(focus.device)", systemImage: "arrow.turn.down.right")
+                            Label("Continue “\(row.title)” from \(device)", systemImage: "arrow.turn.down.right")
                                 .foregroundStyle(theme.accent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -303,37 +286,6 @@ struct InboxView: View {
                 searchFocused = true
             }
         }
-            #if targetEnvironment(macCatalyst)
-            .environment(\.keyboardRow, keyRow)
-            .focusable()
-            .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward], phases: .down) { press in
-                // A field has its keys (the search box's arrows and Return): the list takes what's left.
-                guard !searchFocused else { return .ignored }
-                let order = keyOrder(inbox: inbox, project: project)
-                let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
-                case .up, .down:
-                    keyRow = InboxKeyNav.moved(order, from: keyRow, by: key == .up ? -1 : 1)
-                    if let keyRow { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(keyRow) } }
-                    return .handled
-                case .open:
-                    guard let keyRow, order.contains(keyRow) else { return .ignored }
-                    scene.openClicked(keyRow); return .handled
-                case .terminate:
-                    guard let keyRow, order.contains(keyRow) else { return .ignored }
-                    scene.sheet = .confirmTerminate(keyRow); return .handled
-                case nil: return .ignored
-                }
-            }
-            #if DEBUG
-            // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                let step = (note.object as? String) == "up" ? -1 : 1
-                keyRow = InboxKeyNav.moved(keyOrder(inbox: inbox, project: project), from: keyRow, by: step)
-                if let keyRow { proxy.scrollTo(keyRow) }
-            }
-            #endif
-            #endif
         }
         // A session that's answered, starts or finishes moves to its section with a spring,
         // and the card that asked folds away, instead of the list cutting to its new order.
@@ -838,7 +790,7 @@ private struct NeedsYouRow<Mark: View>: View {
 }
 
 /// A session that needs you: what it asks, and the answer, without opening it.
-private struct AskCard: View {
+struct AskCard: View {
     let row: SessionRow
     let scene: SceneModel
     let hub: HubStore
@@ -908,14 +860,9 @@ struct SessionRowView: View, Equatable {
     /// Increased when the row is selected in a focused list (filled with the accent).
     @Environment(\.backgroundProminence) private var prominence
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// A Mac's keyboard highlight (↑ ↓ in the Inbox).
-    @Environment(\.keyboardRow) private var keyboardRow
 
     var body: some View {
         rowBody
-            .background {
-                if keyboardRow == row.key { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.accentTint).padding(.horizontal, -8) }
-            }
     }
 
     @ViewBuilder private var rowBody: some View {
@@ -1064,7 +1011,7 @@ struct SessionRowView: View, Equatable {
 
     /// Where it is: the joined machine it runs on (or its host when there are several), the Space it's in and its project (the
     /// project alone inside that Space's list, or for one in no Space).
-    private var place: [String] {
+    var place: [String] {
         let spaceLabel: String = {
             let project = row.dto.project
             guard let s = row.spaceName, s != shownSpace else { return project }
@@ -2215,15 +2162,5 @@ private struct InboxListStyle: ViewModifier {
         #else
         content.listStyle(.insetGrouped)
         #endif
-    }
-}
-
-
-private struct KeyboardRowKey: EnvironmentKey { static let defaultValue: String? = nil }
-extension EnvironmentValues {
-    /// The session row a Mac's arrow keys have highlighted in the Inbox, if any.
-    var keyboardRow: String? {
-        get { self[KeyboardRowKey.self] }
-        set { self[KeyboardRowKey.self] = newValue }
     }
 }

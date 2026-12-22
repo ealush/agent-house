@@ -220,5 +220,16 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     right-click menu with the rest.
   - The foot names the host, with an amber dot only while it can't be reached live,
     and ··· holds Jobs, Usage, Worktrees, Settings and every command.
-- The Inbox's count is everything under *Needs you*: sessions, reviews, jobs'
-  decisions and interruptions.
+- **The Inbox** is only what wants attention, in one centred column of at most
+  920 pt: *Needs you* (cards), *Held up* (at its plan's limit, or a message that
+  wasn't sent), *Working*, *Finished* (not seen since), each with its last words.
+  The other sessions are one closed row, "6 quiet"; it starts open while the
+  sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
+  under their Spaces. Nothing to say, it says "Nothing needs you."
+  - *Needs you* is one column of cards on the one quiet plum surface, 12 pt apart,
+    each as tall as what it asks. Its count, in the sidebar, is all of them:
+    sessions, reviews, jobs' decisions and interruptions.
+  - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
+    end it, Esc lets go. While the pointer moves over the list, rows keep their
+    places; a change of order waits until it rests.
+  - "Continue … from another device" is one line at the top.
