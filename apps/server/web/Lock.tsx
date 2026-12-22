@@ -65,7 +65,15 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
           </>
         )}
 
-        {mode === 'code' && (
+        {/* A code makes a passkey: where there can't be one, a field for it leads nowhere. */}
+        {mode === 'code' && !pk.ok && (
+          <>
+            <h1>{status.enrolled ? 'Add this device' : 'Set up ah'}</h1>
+            <p className="hint">{pk.why}</p>
+          </>
+        )}
+
+        {mode === 'code' && pk.ok && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -79,6 +87,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
             </p>
             <input
               className="code-input"
+              aria-label="Setup code"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="XXXXX-XXXXX"
@@ -87,13 +96,9 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
               spellCheck={false}
               autoFocus
             />
-            {pk.ok ? (
-              <ConfirmButton className="btn primary big" disabled={busy || code.replace(/[^A-Z0-9]/gi, '').length < 10}>
-                {busy ? 'Creating passkey…' : 'Create a passkey'}
-              </ConfirmButton>
-            ) : (
-              <p className="form-error" role="alert">{pk.why}</p>
-            )}
+            <ConfirmButton className="btn primary big" disabled={busy || code.replace(/[^A-Z0-9]/gi, '').length < 10}>
+              {busy ? 'Creating passkey…' : 'Create a passkey'}
+            </ConfirmButton>
           </form>
         )}
 
@@ -105,7 +110,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
             }}
           >
             <h1>Unlock</h1>
-            <input className="code-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Master password" autoComplete="current-password webauthn" autoFocus />
+            <input className="code-input" type="password" aria-label="Master password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Master password" autoComplete="current-password webauthn" autoFocus />
             <ConfirmButton className="btn primary big" disabled={busy || !password}>
               {busy ? 'Checking…' : 'Unlock'}
             </ConfirmButton>
@@ -120,7 +125,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
               Use a passkey
             </button>
           )}
-          {status.enrolled && mode !== 'code' && (
+          {status.enrolled && mode !== 'code' && pk.ok && (
             <button className="linkish" onClick={() => setMode('code')}>
               New device? Use a setup code
             </button>
@@ -131,7 +136,7 @@ export function Lock({ status, onUnlocked }: { status: AuthStatus; onUnlocked: (
             </button>
           )}
         </div>
-        {!pk.ok && <p className="hint">{pk.why}</p>}
+        {!pk.ok && mode === 'password' && <p className="hint">{pk.why}</p>}
       </div>
     </div>
   );

@@ -4151,6 +4151,11 @@ a.btn {
   padding: 0;
 }
 
+/* A command to type stays in one piece. */
+.lock-card code {
+  white-space: nowrap;
+}
+
 .btn.big {
   justify-content: center;
   padding: 13px;
@@ -4183,6 +4188,18 @@ a.btn {
   margin-top: 6px;
   color: var(--muted);
   font-size: var(--type-14);
+}
+
+.lock-alt:empty {
+  display: none;
+}
+
+:root[data-touch] .lock-alt {
+  gap: 0;
+}
+
+:root[data-touch] .lock-alt .linkish {
+  min-height: 44px;
 }
 
 :where(:root:not([data-touch])) .lock-alt .linkish:hover {
