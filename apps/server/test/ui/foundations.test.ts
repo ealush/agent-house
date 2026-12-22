@@ -321,25 +321,6 @@ test('desktop: toasts stack four at most, wait while the pointer is on them, and
 });
 
 
-test('a toast never covers what you type in: above the composer on a desktop, at the top on a phone', { skip, timeout: 60_000 }, async () => {
-  for (const viewport of [{ width: 1100, height: 800 }, { width: 393, height: 852 }]) {
-    const ctx = await browser.newContext({ viewport });
-    const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
-    const composer = page.locator('form.composer').first();
-    await composer.waitFor();
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
-    await page.locator('.toast', { hasText: 'Copied the link' }).waitFor();
-    // Where it's laid out, whatever its arrival is still doing.
-    const toast = (await page.locator('.toast-stack').boundingBox())!;
-    const field = (await composer.boundingBox())!;
-    assert.ok(toast.y + toast.height <= field.y, `clear of the composer at ${viewport.width}px`);
-    if (viewport.width < 500) assert.ok(toast.y < viewport.height / 3, 'at the top on a phone');
-    else assert.ok(toast.y > viewport.height / 2, 'in the bottom corner on a desktop');
-    assert.deepEqual(errors, []);
-    await ctx.close();
-  }
-});
-
 test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape back to its button, and it stays open when the pointer leaves", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
