@@ -3,16 +3,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, get, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, createServer as createNetServer, type AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { HostLinks } from './hosts/hub.ts';
 import { operations, type ExecuteDeps } from './hosts/execute.ts';
-import { joinSockets, toResponse } from './hosts/pipe.ts';
+import { joinPort, joinSockets, toResponse } from './hosts/pipe.ts';
 import { FRAME_MAX, parseInventory } from './hosts/protocol.ts';
 import { Runner } from './hosts/runner.ts';
+import { dial } from './procs.ts';
 import type { HostRow, HostStore } from './hosts/store.ts';
 
 const soon = async (f: () => unknown, what: string, ms = 4000) => {
@@ -327,5 +328,48 @@ test('a host’s streams end with its connection, which says what runs before it
     runner.stop();
     server.clients.forEach((c) => c.terminate());
     server.close();
+  }
+});
+
+test('what a port says arrives whole when the way to the hub is slower than the port, and is seen to break off when it does', async () => {
+  // A proxy between them holds what it's given a while, and drops it when the side it's from hangs up.
+  const hub = await listening(new WebSocketServer({ port: 0, host: '127.0.0.1' }));
+  const slow = createNetServer((a) => {
+    const b = connect(port(hub), '127.0.0.1');
+    for (const [x, y] of [[a, b], [b, a]] as const) {
+      x.on('error', () => {});
+      x.on('data', (d) => void setTimeout(() => y.destroyed || y.write(d), x === a ? 60 : 0));
+      x.on('close', () => y.destroy());
+    }
+  });
+  slow.listen(0, '127.0.0.1');
+  await listening(slow);
+  const all = 'x'.repeat(300_000);
+  const dev = createNetServer((s) => (s.on('error', () => {}), s.once('data', (d) => (d.toString() === 'break' ? s.write('part', () => s.resetAndDestroy()) : s.end(all)))));
+  dev.listen(0, '127.0.0.1');
+  await listening(dev);
+  const asked = async (what: string) => {
+    const taken = new Promise<WebSocket>((r) => hub.once('connection', r));
+    const ws = new WebSocket(`ws://127.0.0.1:${port(slow)}`);
+    ws.on('error', () => {});
+    await new Promise((r) => ws.once('open', r));
+    const there = await taken;
+    let got = '';
+    there.on('message', (d) => (got += d));
+    there.on('error', () => {});
+    const code = new Promise<number>((r) => there.once('close', r));
+    there.send(what);
+    // The port answers after the hub has spoken.
+    await joinPort(new Promise((r) => setTimeout(r, 150)).then(() => dial(port(dev), ['127.0.0.1'])), ws);
+    return { got, code: await code };
+  };
+  try {
+    const whole = await asked('all');
+    assert.equal(whole.got.length, all.length);
+    assert.equal(whole.code, 1005, 'closed, not cut off');
+    assert.equal((await asked('break')).code, 1006, 'cut off');
+  } finally {
+    for (const c of hub.clients) c.terminate();
+    for (const s of [hub, slow, dev]) s.close();
   }
 });

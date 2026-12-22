@@ -5,8 +5,7 @@ import { createReadStream } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { dirname, join, resolve, sep } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { createWebSocketStream, WebSocket } from 'ws';
+import { WebSocket } from 'ws';
 import { expandHome } from '../config.ts';
 import { DomainError } from '../errors.ts';
 import type { MessageFrom } from '../envelope.ts';
@@ -23,7 +22,7 @@ import type { End } from './move.ts';
 import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
-import { drawn, fromResponse, pour } from './pipe.ts';
+import { drawn, fromResponse, joinPort, pour } from './pipe.ts';
 import type { Said } from './protocol.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
@@ -162,16 +161,6 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         if (ws.readyState === WebSocket.OPEN) ws.close(1011);
       });
     return { status: 200, body: { ok: true } };
-  };
-
-  const tunnel = async (port: number, at: string[], ws: WebSocket): Promise<void> => {
-    const far = createWebSocketStream(ws);
-    far.on('error', () => {});
-    const near = await dial(port, at).catch(() => null);
-    if (!near) return void far.destroy();
-    await pipeline(far, near, far).catch(() => {});
-    near.destroy();
-    far.destroy();
   };
 
   /** A file from the hub, into this ah's own upload routes as it arrives; then what they said. */
@@ -419,7 +408,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
         // Only a port that session itself listens on, as it is now, and there: not the rest of what this machine does.
         const own = typeof port === 'number' && (await d.listensOn(id))?.find((l) => l.port === port);
         if (!own) throw new HostError(404, `nothing of that session listens on port ${String(port).slice(0, 8)}`, 'not_listening');
-        return stream(a.stream, (ws) => tunnel(own.port, own.at, ws));
+        return stream(a.stream, (ws) => joinPort(dial(own.port, own.at), ws));
       }
       const args = opArgs(a);
       const op = OPERATIONS.find((o) => o.name === a.op);
