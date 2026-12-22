@@ -67,10 +67,8 @@ h3,
 .page-title {
   text-wrap: balance;
 }
-
 p,
-li,
-.card-question {
+li {
   text-wrap: pretty;
 }
 
@@ -93,7 +91,6 @@ code,
 .dl,
 .detail,
 .ask-box,
-.composer-bar.cmd textarea,
 .field input {
   font-variant-ligatures: none;
 }
@@ -1147,19 +1144,6 @@ button.pill {
   color: var(--accent);
 }
 
-/* "Where host:path" under the ask text, mirroring the redesign's location line. */
-.card-where {
-  font-size: 0.8125rem;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-where .mono {
-  font-size: 0.75rem;
-}
-
 .ask-box {
   margin: 0;
   padding: 11px 12px;
@@ -1941,50 +1925,7 @@ a.side-session {
   padding: 10px;
 }
 
-/* ---------- composer bar */
-
-.composer-bar {
-  flex: none;
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  margin: 10px 14px 14px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line-2);
-  background: var(--raised);
-}
-
-.narrow .composer-bar {
-  margin: 8px 8px calc(6px + var(--safe-pad));
-  border-radius: 16px;
-  padding: 5px 5px 5px 14px;
-}
-
-.composer-bar textarea {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-  border: 0;
-  outline: none;
-  background: none;
-  padding: 7px 0;
-  max-height: 160px;
-  font-size: var(--type-15);
-  line-height: 1.4;
-}
-
-.composer-bar.cmd textarea {
-  font-family: var(--mono);
-  font-size: var(--type-14);
-}
-
-.composer-bar .prompt-sign {
-  align-self: center;
-  color: var(--done);
-  font: var(--type-14) var(--mono);
-  font-variant-ligatures: none;
-}
+/* ---------- composer buttons */
 
 .send-btn {
   flex: none;
@@ -2759,46 +2700,11 @@ a.btn {
 }
 
 @media (pointer: fine) {
-  .field input,
-  .field select,
-  .field textarea,
-  .path-tail {
+.field input,
+.field select,
+.field textarea {
     font-size: var(--type-13);
   }
-}
-
-/* A path field (New session's Project) shows its end while you aren't editing
-   it: a copy over the field, right to left so it's cut at the start, the path
-   itself kept left to right. A browser scrolls an idle field back to the start. */
-.path-field {
-  display: grid;
-}
-
-.path-field > * {
-  grid-area: 1 / 1;
-}
-
-.path-tail {
-  align-self: center;
-  min-width: 0;
-  padding: 0 11px;
-  overflow: hidden;
-  direction: rtl;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: var(--type-16);
-  font-variant-ligatures: none;
-  pointer-events: none;
-}
-
-.path-field:focus-within .path-tail {
-  visibility: hidden;
-}
-
-.path-field:not(:focus-within):has(.path-tail) input {
-  color: transparent;
 }
 
 .fields {
@@ -2948,10 +2854,6 @@ a.btn {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.host-pick {
-  align-self: flex-start;
 }
 
 .capture {
@@ -3249,12 +3151,6 @@ a.btn {
   letter-spacing: normal;
   line-height: normal;
   z-index: 40;
-}
-.menu-section {
-  padding: 6px 10px 3px;
-  font-size: var(--type-12);
-  font-weight: 600;
-  color: var(--muted);
 }
 
 /* The Inbox's search field, under its title; Cancel beside it while searching, as iOS's. */
@@ -4710,13 +4606,6 @@ a.btn {
   line-height: 1.5;
 }
 
-.sidechat-status {
-  flex: none;
-  margin: 0;
-  color: var(--faint);
-  font-size: var(--type-13);
-}
-
 /* A reply on its way: the bubble sits slightly dimmed until the server
    confirms it, so sending feels instant even on a slow provider. */
 .sidechat-msg.sending .sidechat-bubble,
@@ -5551,13 +5440,6 @@ a.btn {
   flex-direction: column;
 }
 
-.split-first,
-.split-second {
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-}
-
 .pane {
   position: relative;
   flex: 1;
@@ -5718,15 +5600,6 @@ a.btn {
   flex: 1;
   min-height: 0;
   display: flex;
-}
-
-.picker-veil {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  display: grid;
-  place-items: center;
-  z-index: 60;
 }
 
 .picker {
@@ -6087,8 +5960,7 @@ ul.queue-items {
 }
 
 /* Each chip glass of its own, over the conversation's text. */
-.composer-tray .tool-chip,
-.composer-tray .composer-model {
+.composer-tray .tool-chip {
   height: 36px;
   min-height: 36px;
   padding: 0 14px;
@@ -6099,15 +5971,11 @@ ul.queue-items {
   box-shadow: var(--glass-depth), var(--elev-1);
   color: var(--text-2);
 }
-
-:root[data-touch] .composer-tray .tool-chip,
-:root[data-touch] .composer-tray .composer-model {
+:root[data-touch] .composer-tray .tool-chip {
   height: 44px;
   min-height: 44px;
 }
-
-.composer-tray .tool-chip.danger,
-.composer-tray .composer-model.danger {
+.composer-tray .tool-chip.danger {
   color: var(--danger);
 }
 
@@ -7313,36 +7181,6 @@ ul.queue-items {
   opacity: 1;
 }
 
-.composer-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 44px;
-  max-width: 240px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font-size: var(--type-13);
-  font-weight: 500;
-}
-
-.composer-model > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-model > svg {
-  flex: none;
-}
-
-.composer-model.danger {
-  color: var(--danger);
-}
-
 
 .composer.mobile .composer-files {
   padding: 2px 6px 8px;
@@ -7813,31 +7651,6 @@ ul.queue-items {
   gap: 4px;
 }
 
-.pip {
-  width: 7px;
-  height: 14px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: var(--line-2);
-}
-
-.pip.on {
-  background: var(--text);
-}
-
-:where(:root:not([data-touch])) .pip:hover {
-  background: var(--muted);
-}
-
-.effort-label {
-  min-width: 44px;
-  margin-left: 6px;
-  font-size: var(--type-12);
-  color: var(--muted);
-  text-align: right;
-}
-
 .picker-more {
   margin: 2px 0;
   padding: 8px 10px;
@@ -8072,13 +7885,6 @@ ul.queue-items {
   }
 }
 
-.more-agents,
-.more-agents .popover-wrap,
-.more-agents .agent-pill {
-  min-width: 0;
-  width: 100%;
-}
-
 .agent-pill.others:not(.on) {
   padding-left: 14px;
 }
@@ -8094,10 +7900,6 @@ ul.queue-items {
 .agent-pill.others > svg {
   flex: none;
   color: var(--faint);
-}
-
-.more-agents .popover {
-  min-width: 220px;
 }
 
 .picker-name.agent-option {
@@ -8282,20 +8084,6 @@ ul.queue-items {
   background: color-mix(in srgb, var(--danger) 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent);
   color: var(--danger);
-}
-
-.disclosure {
-  align-self: flex-start;
-  min-height: 32px;
-  border: 0;
-  background: none;
-  padding: 2px 0;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-:where(:root:not([data-touch])) .disclosure:hover {
-  color: var(--text);
 }
 
 .more {
@@ -9329,9 +9117,7 @@ li:first-child > .palette-section {
   font-size: var(--type-20);
   font-weight: 600;
 }
-
-.ns-stage .hint,
-.ns-stage-where {
+.ns-stage .hint {
   margin: 0;
   max-width: 100%;
   overflow: hidden;
@@ -9415,25 +9201,6 @@ li:first-child > .palette-section {
 .ns-prompt .suggest {
   top: calc(100% + 6px);
   bottom: auto;
-}
-
-.ns-prompt-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-  margin-bottom: 4px;
-}
-
-.ns-prompt-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.ns-prompt-head label {
-  font-size: var(--type-12);
-  color: var(--muted);
 }
 
 /* Side panel header: tabs take what's left and scroll; the icon buttons never leave. */
@@ -10045,14 +9812,6 @@ li:first-child > .palette-section {
   vertical-align: bottom;
 }
 
-/* The prompt's question, above its screen text (inbox needs-you card). */
-.card-question {
-  margin: 0;
-  font-size: var(--type-15);
-  font-weight: 600;
-  color: var(--text);
-}
-
 /* History row actions: there on hover or keyboard focus, out of the way otherwise (always on touch). */
 .row-actions {
   display: flex;
@@ -10368,16 +10127,6 @@ li:first-child > .palette-section {
   padding: 4px 8px 4px 4px;
 }
 
-/* "Continue in" heads its own line, a menu section's header; the marks sit
-   together under it (their icons in line with the label), however many agents. */
-.menu-agents-label {
-  flex: 1 0 100%;
-  padding: 0 0 2px 8px;
-  white-space: nowrap;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
 .menu-agent-name {
   display: none;
 }
@@ -10582,7 +10331,6 @@ li:first-child > .palette-section {
 .seg button,
 .seg-tabs button,
 .view-toggle button,
-.view-tabs button,
 .tabbar button {
   transition: transform var(--dur-1) var(--ease), color var(--dur-1), border-color var(--dur-1), background-color var(--dur-1);
 }
@@ -11081,22 +10829,20 @@ select:not([multiple]) {
   }
 
   /* So do a conversation's steps and the Handoff card. */
-  .gui .tool-head:active,
-  .handoff-open:active {
+.gui .tool-head:active {
     background: var(--line);
   }
 
   /* Plain controls dim while pressed, as iOS's do: chips, copy buttons, the session's
      title (it renames), small icon buttons, the sidebar's search, links. */
-  .composer-model:active,
-  .gui .code-copy:active,
-  .gui .code-run:active,
-  .gui .msg-copy:active,
-  .session-head .session-title .name:active,
-  .label-add:active,
-  .row-more:active,
-  .sidebar .search:active,
-  a:active {
+.gui .code-copy:active,
+.gui .code-run:active,
+.gui .msg-copy:active,
+.session-head .session-title .name:active,
+.label-add:active,
+.row-more:active,
+.sidebar .search:active,
+a:active {
     opacity: 0.55;
   }
 
@@ -11290,11 +11036,6 @@ select:not([multiple]) {
   display: grid;
   grid-template-columns: repeat(var(--agents, 6), minmax(0, 1fr));
   gap: 4px;
-}
-
-.menu.sheet .menu-agents-label {
-  grid-column: 1 / -1;
-  padding-left: 0;
 }
 
 .menu.sheet .menu-agent {
@@ -11793,10 +11534,8 @@ select:not([multiple]) {
   .seg-tabs button {
     min-height: 40px;
   }
-
-  .settings-nav .nav-item,
-  .agent-pill,
-  .disclosure {
+.settings-nav .nav-item,
+.agent-pill {
     min-height: 44px;
   }
 
@@ -13508,7 +13247,6 @@ button.note-went {
 .chief-badge,
 .chief-pill,
 .chief-tag,
-.worker-pill,
 .space-root-chip {
   display: inline-flex;
   align-items: center;
@@ -13526,10 +13264,6 @@ button.note-went {
 .chief-pill {
   color: var(--accent);
   border-color: var(--accent);
-}
-.worker-pill {
-  color: var(--muted);
-  font-weight: 500;
 }
 .space-root-chip {
   font-family: var(--mono);
