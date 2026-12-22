@@ -179,7 +179,8 @@ export function Toasts() {
       className="toast-stack"
       aria-label="Notifications"
       data-paused={paused || undefined}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(true)}
+      // Moved onto it, not just there: one that comes up under a resting pointer goes like any other.
+      onPointerMove={(e) => e.pointerType === 'mouse' && setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocused(false)}
