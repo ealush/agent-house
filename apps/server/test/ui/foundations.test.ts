@@ -255,7 +255,7 @@ test('desktop: another session needing you is said aloud, through a region that 
 });
 
 /** The session's uid for a tmux window name. */
-const uidOf = async (name: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name).uid as string;
+const uidOf = (name: string) => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name)?.uid as string | undefined, 15_000, `${name} listed`) as Promise<string>;
 
 test("desktop: a failure is an error toast, not a dialog in your way: it's said at once, stays to be read, and × puts it away", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -545,12 +545,24 @@ test('desktop: something loading shows nothing for a beat, then its shape, not a
     await held;
     await route.continue();
   });
+  // Timed in the page as each is drawn: asked from here, a busy machine's answer comes after the beat.
+  await page.evaluate(() => {
+    const drawn: { panel?: number; loading?: number; word?: number } = ((window as any).drawn = {});
+    const see = () => {
+      const panel = document.querySelector('.preview-panel');
+      if (panel) drawn.panel ??= performance.now();
+      if (document.querySelector('.loading')) drawn.loading ??= performance.now();
+      if (panel?.textContent?.includes('Loading…')) drawn.word ??= performance.now();
+    };
+    new MutationObserver(see).observe(document.body, { childList: true, subtree: true, characterData: true });
+    see();
+  });
   await page.keyboard.press('Control+Alt+6');
   await page.locator('.preview-panel').waitFor();
-  await page.waitForTimeout(200);
-  assert.equal(await page.locator('.loading').count(), 0, 'nothing yet: a wait this short shows nothing');
-  assert.equal(await page.getByText('Loading…', { exact: true }).count(), 0, 'no word flashed');
   await page.locator('.loading .skeleton').waitFor({ timeout: 3000 });
+  const drawn = await page.evaluate(() => (window as any).drawn as { panel: number; loading: number; word?: number });
+  assert.ok(drawn.loading - drawn.panel >= 300, `nothing for a beat: it came ${Math.round(drawn.loading - drawn.panel)} ms after the panel`);
+  assert.ok(drawn.word === undefined || drawn.word >= drawn.loading, 'no word flashed before it');
   assert.equal(await page.locator('.loading[role="status"]').count(), 1, 'said once, for a screen reader');
   release();
   assert.deepEqual(errors, []);
