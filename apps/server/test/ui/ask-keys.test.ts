@@ -8,19 +8,20 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
-import { cleanup, startAh, until, type Ah } from '../helpers.ts';
+import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
-// The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for that file.
+// The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
+// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny.
 const AGENT = `#!/bin/bash
-log=$1; n=1
+log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
 while true; do
-  printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
+  printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
   IFS= read -rsn1 key
   printf '%s:%s\\n' $n "$key" >> "$log"
   n=$((n+1))
@@ -30,11 +31,12 @@ done
 let ah: Ah;
 let browser: Browser;
 let scratch: string;
+let dist: string;
 
 before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-askkeys-'));
-  let dist = process.env.AH_UI_DIST;
+  dist = process.env.AH_UI_DIST ?? '';
   if (!dist) {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
@@ -64,12 +66,12 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, gate = '') {
+async function asking(name: string, { gate = '', view = 'gui', plain = false } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} ${gate}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -118,22 +120,72 @@ for (const [how, key, held] of [
   });
 }
 
+// The Inbox's own Approve is the Inbox layer's to guard and to test.
+for (const [where, view] of [['the Terminal view', 'terminal']] as [string, 'gui' | 'terminal'][]) {
+  test(`Enter pressed over and over on Approve in ${where} answers one prompt, not the next`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-plain-${view}`;
+    const { page, answers } = await asking(name, { view, plain: true });
+    if (view === 'gui') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
+    const card = view === 'gui' ? page.locator('.card-needs', { hasText: name }) : page.locator('.ask-banner');
+    const approve = card.getByRole('button', { name: 'Approve', exact: true });
+    // Read off its screen: over the terminal, the panel doesn't say again what's right above it.
+    const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes(`build-${n}`), 20_000, `prompt ${n}`);
+    await asks(1);
+    await approve.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(700);
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    // Hit on and on, the while Approve is gone too, until the next prompt's has been there a good while:
+    // waiting for it would be the pause that makes the next press a new one.
+    const from = Date.now();
+    for (let there = 0; there < 10 || Date.now() - from < 5000; ) {
+      const up = await approve.evaluateAll((all) => ((all[0] as HTMLElement | undefined)?.focus(), all.length > 0));
+      await page.keyboard.press('Enter');
+      if (up && ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes('build-2')) there++;
+      assert.ok(Date.now() - from < 25_000, `the next prompt's Approve comes: ${answers().join(' ')}`);
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(700);
+    assert.equal(answers().length, 1, `only the first: ${answers().join(' ')}`);
+    // Read, then answered.
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    await until(async () => answers().length > 1, 10_000, 'the second answer');
+    await page.context().close();
+  });
+}
+
 test('a click answers what it is on, at once, each time; so does a screen reader, whose click has no press', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-click');
-  await on(page, 1).getByRole('button', { name: /^Yes/ }).click({ timeout: 30_000 });
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click({ timeout: 30_000 });
   await until(async () => answers().length > 0, 10_000, 'the first answer');
-  await on(page, 2).getByRole('button', { name: /^No/ }).click();
+  await on(page, 2).locator('.ask-option', { hasText: 'No' }).click();
   await until(async () => answers().length > 1, 10_000, 'the second answer');
   await page.waitForTimeout(700);
-  await on(page, 3).getByRole('button', { name: /^Yes/ }).evaluate((el: HTMLElement) => el.click());
+  await on(page, 3).locator('.ask-option', { hasText: 'Yes' }).evaluate((el: HTMLElement) => el.click());
   await until(async () => answers().length > 2, 10_000, 'the third answer');
   assert.deepEqual(answers(), ['1:1', '2:2', '3:1']);
   await page.context().close();
 });
 
+test('phone: a tap on Yes in the Inbox answers at once, though the keyboard was never in the card', { skip, timeout: 60_000 }, async () => {
+  const log = join(scratch, 'zz-tap.log');
+  writeFileSync(log, '');
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-tap', `claude ${log}`);
+  const page = await (await browser.newContext({ ...devices['iPhone 15 Pro'] })).newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+  const card = page.locator('.card-needs', { hasText: 'zz-tap' });
+  const yes = card.locator('.ask-option', { hasText: 'Yes' });
+  await yes.waitFor({ timeout: 30_000 });
+  assert.equal(await card.evaluate((el) => el.contains(document.activeElement)), false, 'the keyboard is elsewhere');
+  await yes.tap();
+  await until(async () => readFileSync(log, 'utf8').startsWith('1:1\n'), 5000, 'the answer');
+  await page.context().close();
+});
+
 test('a message being typed as the agent asks is not its answer, and stays in the box', { skip, timeout: 60_000 }, async () => {
   const gate = join(scratch, 'go');
-  const { page, answers } = await asking('zz-typing', gate);
+  const { page, answers } = await asking('zz-typing', { gate });
   const box = page.locator('.composer textarea');
   await box.click({ timeout: 30_000 });
   await page.keyboard.type('1');
@@ -156,3 +208,71 @@ test('a message being typed as the agent asks is not its answer, and stays in th
   assert.deepEqual(answers(), ['1:1']);
   await page.context().close();
 });
+
+// Two questions at once, as a form or one after another: the number held for the first is the first's.
+const QUESTIONS = [
+  { question: 'Pick a color', header: 'Color', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }] },
+  { question: 'Pick toppings', header: 'Toppings', multiSelect: true, options: [{ label: 'Cheese' }, { label: 'Olives' }, { label: 'Basil' }] },
+];
+for (const [how, mode, questions] of [
+  ['both on the card', 'question', QUESTIONS],
+  ['one at a time', 'question2', [{ ...QUESTIONS[0], question: 'Pick a planet' }]],
+] as const) {
+  test(`1 held down on the first of two questions, ${how}: it doesn't answer the second`, { skip, timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+    const saved = process.env.AH_DIST;
+    process.env.AH_DIST = dist;
+    const fixture = fileURLToPath(new URL('../fixtures/picker.js', import.meta.url));
+    const presets = [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${dir}/keys.log`, match: '^node$', questions: 'claude' }];
+    const host = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets }, dir).finally(() => {
+      if (saved === undefined) delete process.env.AH_DIST;
+      else process.env.AH_DIST = saved;
+    });
+    try {
+      const { id, uid } = (await http(host, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${host.dir}/files` } })).json();
+      const window = async () => (await http(host, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+      await until(async () => (await window())?.agent === 'test-claude', 15_000, 'agent detected');
+      const says = { '@ah-harness': 'test-claude', '@ah-state': 'waiting', '@ah-state-at': String(Math.floor(Date.now() / 1000)), '@ah-ask': JSON.stringify({ kind: 'choice', text: 'Pick a color', questions }) };
+      for (const [option, value] of Object.entries(says)) host.tmux('set-option', '-w', '-t', id, option, value);
+      await until(async () => (await window())?.ask?.dialog?.question === 'Pick a color', 10_000, 'the question');
+      const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+      await page.goto(`http://localhost:${host.port}/`, { waitUntil: 'domcontentloaded' });
+      const card = page.locator('.card-needs');
+      const row = (label: string) => card.locator('.ask-row', { hasText: label });
+      const ticked = () => card.locator('.ask-row.on', { hasText: /Cheese|Olives|Basil/ }).count();
+      await row('Red').waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(700);
+      await row('Red').focus();
+      let most = 0;
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.down('1');
+        await page.waitForTimeout(80);
+        most = Math.max(most, await ticked());
+        // Where the keyboard goes by itself, or where you'd put it.
+        if (await row('Cheese').count()) await row('Cheese').focus();
+      }
+      // The second is on screen while the key is still down, however long it took to come.
+      await row('Cheese').waitFor({ timeout: 10_000 });
+      await row('Cheese').focus();
+      for (let i = 0; i < 5; i++) {
+        await page.keyboard.down('1');
+        await page.waitForTimeout(80);
+        most = Math.max(most, await ticked());
+      }
+      await page.keyboard.up('1');
+      assert.equal(most, 0, 'nothing picked for the second question');
+      await page.waitForTimeout(700);
+      await row('Cheese').focus();
+      await page.keyboard.press('2');
+      await until(async () => (await ticked()) === 1, 5000, 'its own number answers it');
+      assert.equal(await card.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1);
+      // A click from outside the card brings the keyboard to it and answers at once.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await row('Basil').click();
+      await until(async () => (await ticked()) === 2, 5000, 'a click answers');
+      await page.context().close();
+    } finally {
+      await cleanup(host);
+    }
+  });
+}

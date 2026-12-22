@@ -11,8 +11,9 @@ export const PAUSE_MS = 600;
 
 let began = Infinity;
 let last = -Infinity;
-/** What was pressed names its choice itself (a digit, a finger on it): where the keyboard is says nothing. */
-let aimed = false;
+/** What was pressed: a mouse or a finger, on its choice; a digit, which names its choice; or a key that
+ *  presses whatever the keyboard is on. */
+let by: 'pointer' | 'digit' | 'key' = 'key';
 let repeat = false;
 
 /** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
@@ -20,24 +21,24 @@ export function pressed(key: string, at: number, repeating = false): void {
   if (key.length !== 1 && key !== 'Enter' && key !== 'Backspace') return;
   if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
-  aimed = /^\d$/.test(key);
+  by = /^\d$/.test(key) ? 'digit' : 'key';
   repeat = repeating;
 }
 
 export function pointed(at: number): void {
   began = at;
   last = -Infinity;
-  aimed = true;
+  by = 'pointer';
   repeat = false;
 }
 
 /**
- * Whether what was just pressed may answer something on screen since `shown`. `landed`: when the
- * keyboard came to the choice it's on, for Enter and Space, which press whatever they land on; a digit
- * names its choice and a finger is on it, so they need only the question.
+ * Whether what was just pressed may answer something on screen since `shown`. A finger is on its choice
+ * and needs no more than that (the keyboard comes to the card because of it, after it). A digit needs
+ * the keyboard to have been in the card (`came`), and Enter and Space on that very choice (`landed`).
  */
-export function mayAnswer(shown: number, landed = shown): boolean {
-  return !repeat && began >= (aimed ? shown : Math.max(shown, landed));
+export function mayAnswer(shown: number, came = shown, landed = came): boolean {
+  return !repeat && began >= (by === 'pointer' ? shown : by === 'digit' ? Math.max(shown, came) : Math.max(shown, came, landed));
 }
 
 /** The key press being handled now, if one is. */
@@ -55,6 +56,13 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   const ask = nameOf(w);
   if (seen.current.ask !== ask) seen.current = { ask, at: ask === null ? -Infinity : performance.now() };
   return seen.current.at;
+}
+
+/** For a plain Approve or Deny: it keeps the keyboard as the next prompt takes its place, so a second
+ *  Enter would answer one nobody read. */
+export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
+  const shown = useAskShown(w);
+  return () => mayAnswer(shown);
 }
 
 /** Whether a message sent now would answer the question: one of its keys alone ("2", "y"), or any words

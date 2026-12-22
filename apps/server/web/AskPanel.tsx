@@ -110,7 +110,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
-  const may: May = (named = false) => mayAnswer(Math.max(shown, came.current), named ? undefined : landed.current);
+  const may: May = (named = false) => mayAnswer(shown, came.current, named ? came.current : landed.current);
   if (!ask) return null;
   const options = ask.options ?? [];
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;

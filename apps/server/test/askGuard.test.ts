@@ -17,11 +17,12 @@ test('a burst of keys that began before the question never answers it; one after
 
 test('Enter and Space answer only where the keyboard already was; a digit names its choice', () => {
   pressed('Enter', 10_000);
-  assert.equal(mayAnswer(9000, 9500), true);
+  assert.equal(mayAnswer(9000, 9000, 9500), true);
   pressed('Enter', 10_200);
-  assert.equal(mayAnswer(9000, 10_100), false, 'focus moved on under it');
+  assert.equal(mayAnswer(9000, 9000, 10_100), false, 'focus moved on under it');
   pressed('2', 10_400);
-  assert.equal(mayAnswer(9000, 10_300), true, 'digits through a form on screen all along');
+  assert.equal(mayAnswer(9000, 9000, 10_300), true, 'digits through a form on screen all along');
+  assert.equal(mayAnswer(9000, 10_300), false, 'being typed elsewhere as the keyboard came to the card');
 });
 
 test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {
@@ -30,10 +31,10 @@ test('words being typed are a burst too; arrows are not; a press of the pointer 
   assert.equal(mayAnswer(21_000), false);
   pressed('ArrowDown', 30_000);
   pressed('Enter', 30_100);
-  assert.equal(mayAnswer(29_900, 30_000), true);
+  assert.equal(mayAnswer(29_900, 29_900, 30_000), true);
   pointed(30_200);
   assert.equal(mayAnswer(30_150), true);
-  assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice puts the keyboard on it, just after');
+  assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice brings the keyboard to its card, just after');
   assert.equal(mayAnswer(30_250), false, 'replaced under the finger');
 });
 
