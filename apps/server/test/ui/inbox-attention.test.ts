@@ -138,7 +138,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       // Opened in place, with the keyboard in it; the first stays open.
       await lines.filter({ hasText: 'C' }).focus();
       await page.keyboard.press('Enter');
-      await page.locator('.card-needs', { hasText: 'C' }).waitFor();
+      await page.locator('.card-needs').filter({ has: page.locator('.card-title', { hasText: /^C$/ }) }).waitFor();
       assert.equal(await page.evaluate(() => document.activeElement?.closest('.card-needs')?.querySelector('.card-title')?.textContent), 'C');
       assert.equal(await page.locator('.card-needs').count(), 2);
       // Both answered: the one left opens by itself, and lets a press meant for the last one pass.
