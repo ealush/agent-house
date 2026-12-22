@@ -57,7 +57,7 @@ struct JobsView: View {
                 }
                 .ahRow()
             }
-            .ahFormGround()
+            .modifier(SheetList())
             .navigationTitle("Jobs")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
@@ -168,6 +168,41 @@ struct JobRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        macBody
+        #else
+        touchBody
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// Two lines: its name and when it runs next (or what stops it), then when and what.
+    private var macBody: some View {
+        HStack(spacing: MacSpace.m) {
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(theme.muted).frame(width: 18).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(job.name).font(.ah(.body).weight(.medium)).foregroundStyle(theme.text).lineLimit(1)
+                Text("\(JobsModel.triggerWords(job.trigger, jobs: jobs)) · \(JobsModel.actionWords(job.action, presets: presets, machines: machines))")
+                    .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: MacSpace.s)
+            if job.state == "waiting" {
+                Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.badge(.request).ink)
+                    .padding(.horizontal, MacSpace.s).padding(.vertical, 1)
+                    .background(theme.badge(.request).base, in: Capsule())
+            } else if job.state != "scheduled" {
+                Text(JobsModel.stateWord(job.state)).font(.ah(.caption).weight(.medium)).foregroundStyle(job.state == "failed" ? theme.danger : theme.muted)
+            } else if let next = job.nextRunAt {
+                Text("Next \(JobsModel.when(next))").font(.ah(.caption)).foregroundStyle(theme.muted)
+            }
+        }
+        .frame(minHeight: 34)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(job.name), \(JobsModel.stateWord(job.state)), \(JobsModel.triggerWords(job.trigger, jobs: jobs))")
+    }
+    #endif
+
+    private var touchBody: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {

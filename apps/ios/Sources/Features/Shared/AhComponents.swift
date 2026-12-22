@@ -449,15 +449,38 @@ private struct AhRowGround: ViewModifier {
     func body(content: Content) -> some View {
         if on, plainRows {
             content
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(theme.line)
         } else if on {
             content
+                #if targetEnvironment(macCatalyst)
+                // The Mac's own inset is 4 pt: two lines touched the card's edge.
+                .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))
+                #endif
                 .listRowBackground(sizeClass == .compact ? theme.card : theme.raised)
                 .listRowSeparatorTint(theme.line)
         } else {
             content
         }
+    }
+}
+
+/// A sheet that is a list (Jobs, Usage, Worktrees, the shortcuts): on a Mac its rows lie flat on the
+/// sheet, told apart by hairlines, their edges its heading's; cards on iPhone and iPad.
+struct SheetList: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // Grouped, not plain: a plain list's headings stick to the top on a strip of glass.
+        content.listStyle(.grouped).ahFormGround()
+            .listSectionSpacing(MacSpace.l)
+            .environment(\.plainRows, true)
+            .environment(\.defaultMinListRowHeight, 32)
+            .contentMargins(.horizontal, MacSpace.s, for: .scrollContent)
+            .contentMargins(.bottom, MacSpace.xl, for: .scrollContent)
+        #else
+        content.ahFormGround()
+        #endif
     }
 }
 
