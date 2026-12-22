@@ -210,3 +210,29 @@ test('only preview mappings ah made are cleaned up after a crash', () => {
   assert.deepEqual(staleMappings(status, [47600, 47699]), [47601]);
   assert.deepEqual(staleMappings(null, [1, 2]), []);
 });
+
+test('an answer that breaks off partway breaks off in the browser too, rather than waiting for the rest', async () => {
+  const dev = createServer((_req, res) => {
+    res.writeHead(200, { 'content-length': 1000 });
+    res.write('some of it', () => setTimeout(() => res.destroy(), 20));
+  });
+  await new Promise<void>((r) => dev.listen(0, '127.0.0.1', r));
+  const { previews } = setup();
+  try {
+    const { port } = await previews.start('u1', (dev.address() as AddressInfo).port);
+    const end = new Promise<string>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, headers: { host: `localhost:${port}`, cookie: 'ah_session=good' } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve('whole'));
+        res.on('error', () => resolve('cut off'));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(await soon(end, 'an answer nobody will finish'), 'cut off');
+  } finally {
+    await previews.stopAll();
+    dev.closeAllConnections();
+    dev.close();
+  }
+});

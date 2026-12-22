@@ -233,7 +233,9 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
 - **Preview**: the hub's own preview, behind the hub's sign-in, over the host's connection. What's
   open through it ends with that sign-in, and the preview when the session moves. Each connection
   goes to the address that session's own server listens on, looked up as it's made. Only a
-  port that session's own processes listen on: nothing else on that machine can be reached.
+  port that session's own processes listen on: nothing else on that machine can be reached. An
+  answer arrives whole, or the browser sees it break off: the host lets a connection go only once
+  the hub has said it has everything.
 - **Files** (6): `?host=<id>` on the file routes lists, reads, streams (byte ranges too), makes and
   uploads on that machine, inside the folders its own config serves. A session's attachments go to
   the machine it runs on. An upload that's cut off leaves nothing. Only you: a session can't name
