@@ -351,9 +351,9 @@ button.pill {
 /* "Needs you" card. */
 .card-needs {
   padding: 24px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius);
-  background: var(--accent-bg);
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--ask-ground);
 }
 
 /* The avatar glow: wrap any round mark in .glow to give it the site's
@@ -648,16 +648,6 @@ button.pill {
 .requests .ask-summary .card-kind:has(~ .ask-asked) {
   display: none;
 }
-.requests .ask-panel.compact .ask-options {
-  flex-direction: row;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.requests .ask-options .ask-option {
-  flex: 1 1 8rem;
-  min-width: 0;
-}
 @container page (min-width: 55em) {
   .requests .card-needs:only-child:has(.ask-options):has(.ask-asked) {
     display: grid;
@@ -758,9 +748,6 @@ button.pill {
 .side-session .working-time,
 .side-session .queue-count {
   font-size: var(--type-12);
-}
-.requests .ask-panel.compact .ask-option {
-  min-height: 44px;
 }
 .team-disclosure {
   background: none;

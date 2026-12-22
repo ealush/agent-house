@@ -8,7 +8,6 @@ import { applyModifiers } from './keyboard.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { AskPanel, AskSummary, type AskHandle } from './AskPanel.tsx';
-import { KIND_LABEL } from './askView.ts';
 import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
@@ -63,6 +62,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   }
 
   const drop = useFileDrop(sendFiles);
+  // The agent's own picker is in the terminal, with the keyboard on it: nothing under it to say so again.
+  const pickAbove = w.ask?.kind === 'choice' && !w.ask.options?.length && !w.ask.gate && !((w.ask.questions?.length || w.ask.dialog) && coarse());
 
   async function pasteClipboard() {
     if (pasting) return;
@@ -95,15 +96,13 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
       {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
 
-      {w.status === 'waiting' && w.ask && (
+      {w.status === 'waiting' && w.ask && !pickAbove && (
         <div className="ask-banner">
           {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-          {w.ask.kind === 'choice' ? <span className="card-kind">{KIND_LABEL[w.ask.kind]}</span> : <AskSummary w={w} terminalText={false} />}
+          {w.ask.kind !== 'choice' && <AskSummary w={w} terminalText={false} />}
           {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
             // A phone can't comfortably drive a picker through the key bar: answer it here.
-            <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact />
-          ) : w.ask.kind === 'choice' ? (
-            <p className="muted small ask-hint">Pick in the terminal below: number keys choose, Enter confirms.</p>
+            <AskPanel ref={askRef} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <>
               <div className="actions">
