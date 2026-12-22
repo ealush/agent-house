@@ -69,7 +69,12 @@ test('a scheduled job survives a restart and runs exactly once; bad jobs are ref
     const out = await until(async () => {
       const j = (await http(ah, 'GET', `/api/jobs/${job.id}`)).json();
       return j.state === 'done' && j;
-    }, 30000, 'ran after the restart');
+    }, 30000, 'ran after the restart').catch(async (e) => {
+      // Where it stopped: the job and its run, each session, and what its screen shows.
+      const { state, runs } = (await http(ah, 'GET', `/api/jobs/${job.id}`)).json();
+      const at = (await windows(ah)).map((w) => ({ uid: w.uid, status: w.status, queued: w.queued, unsent: w.unsent, harnessId: w.harnessId, screen: ah.tmux('capture-pane', '-p', '-t', w.id).trim() }));
+      throw new Error(`${e.message}\n${JSON.stringify({ state, runs, at }, null, 1)}`);
+    });
     assert.equal(out.runs.length, 1);
     assert.equal(out.runs[0].state, 'succeeded');
     assert.ok(out.runs[0].scheduledFor >= at);
