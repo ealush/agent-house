@@ -42,7 +42,8 @@ export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'st
   const since = word === 'working' ? workingSince(w) : null;
   return (
     <span className="status-mark" title={word === 'working' ? undefined : word}>
-      <StatusDot w={w} pop={pop} />
+      {/* Called, not mounted: one component a row, not two (test/ui/speed.test.ts). */}
+      {StatusDot({ w, pop })}
       {since ? <WorkingTime since={since} /> : null}
     </span>
   );
