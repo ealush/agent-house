@@ -2154,6 +2154,19 @@ export class Core {
     this.tick().catch(() => {});
   }
 
+  /**
+   * Inside the input lock: the prompt the caller saw is still the one on screen, whatever went
+   * in while this waited for the lock. Nothing to check for a caller that named none. Never
+   * through tick() (see `answer`).
+   */
+  private async stillAsking(uid: string, prompt: string | undefined): Promise<void> {
+    if (!prompt) return;
+    const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching)).find((w) => w.uid === uid);
+    if (!now) throw new CoreError(404, 'session not found', 'session_not_found');
+    if (now.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
+    if (now.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+  }
+
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
   private async answerOnce(uid: string, askId: string | null, type: () => Promise<unknown>): Promise<void> {
     if (!this.answers.claim(uid, askId, Date.now())) throw new CoreError(409, 'that prompt was just answered', 'already_answered');
@@ -2167,14 +2180,17 @@ export class Core {
 
   /**
    * Picks one row of a numbered picker on screen (a permission prompt's "Yes, and
-   * don't ask again"). The key must be one the fresh screen still offers.
+   * don't ask again"). The key must be one the fresh screen still offers. `prompt` is the
+   * `askId` the caller saw, as in `answer`: most prompts offer a "1", so the key alone can't
+   * tell the request it was meant for from the one that replaced it.
    */
-  async choose(uid: string, key: string, actorUid?: string | null) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
+    if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     if (actorUid && !/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) {
@@ -2184,6 +2200,7 @@ export class Core {
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     const option = await this.withInput(uid, async () => {
+      await this.stillAsking(uid, prompt);
       const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
       const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
       const found = picker?.options.find((o) => o.key === key);
@@ -2304,11 +2321,13 @@ export class Core {
    * Answers the agent's question dialog (Claude's AskUserQuestion) as a whole, from
    * the questions its hook recorded. Each question's keys go in only once the
    * screen shows that question untouched (and the submit only on the review), so
-   * input from elsewhere mid-way stops the answer instead of misplacing it.
+   * input from elsewhere mid-way stops the answer instead of misplacing it. The answers are
+   * row numbers: `prompt`, the `askId` the caller saw, says which questions they are for.
    */
-  async answerQuestions(uid: string, answers: Answer[], actorUid?: string | null) {
+  async answerQuestions(uid: string, answers: Answer[], actorUid?: string | null, prompt?: string) {
     this.assertControl(actorUid, uid, 'questions');
     const w = await this.askingWindow(uid);
+    if (prompt && w.askId !== prompt) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     const questions = w.ask?.questions;
     if (!questions) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     this.stepsOr400(() => claudeQuestionGroups(questions, answers));
@@ -2327,6 +2346,7 @@ export class Core {
         },
         stale: i === 0 ? 'the question on screen has changed; answer it again' : `the dialog changed while answering (input from somewhere else?): stopped after ${i} of ${questions.length}; finish it in the terminal`,
       })),
+      prompt,
     );
   }
 
@@ -2440,9 +2460,10 @@ export class Core {
    * answer stops with `stale`. tmux can't reserve a pane for one client (input
    * off blocks send-keys too), so this keeps any mix-up to one group's keys.
    */
-  private async typeChecked(w: WindowView, groups: KeyGroup[]) {
+  private async typeChecked(w: WindowView, groups: KeyGroup[], prompt?: string) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await this.withInput(w.uid, async () => {
+      await this.stillAsking(w.uid, prompt);
       for (const group of groups) {
         let ok = false;
         for (let tries = 0; tries < (group.tries ?? 12) && !ok; tries++) {

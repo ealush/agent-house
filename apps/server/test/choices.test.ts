@@ -267,6 +267,110 @@ test('approve from a notification goes through only while the same prompt is sho
   }
 });
 
+/** ah with one session on the picker fixture's `mode`, once it asks with rows to pick. */
+async function pickerSession(mode: string, preset: object = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const log = `${dir}/keys.log`;
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${log}`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'], ...preset }],
+  }, dir);
+  try {
+    const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
+    assert.equal(created.status, 201, created.body);
+    const { id, uid } = created.json();
+    const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+    const w = await until(async () => {
+      const w = await window();
+      return w?.status === 'waiting' && w.ask?.options?.length && w.askId ? w : null;
+    }, 15000, 'a prompt with rows and an id');
+    return { ah, id, uid, log, window, w };
+  } catch (err) {
+    await cleanup(ah);
+    throw err;
+  }
+}
+
+/** The agent's request goes, and another of the same shape is on screen (fixtures/picker.js). */
+const replaceAsk = (ah: { tmux: (...args: string[]) => string }, id: string) => process.kill(Number(ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}').trim()), 'SIGUSR2');
+
+test('a row picked for one request never answers the one that replaced it', async () => {
+  const { ah, id, uid, log, window, w } = await pickerSession('permission');
+  try {
+    assert.match(w.ask.text, /rm -rf build/);
+    const choose = (body: object) => http(ah, 'POST', `/api/sessions/${uid}/choose`, { body });
+    // Before the client hears: its "1" was for the first command, and the second offers a "1" too.
+    replaceAsk(ah, id);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('rm -rf src'), 5000, 'another command is up');
+    const stale = await choose({ key: '1', prompt: w.askId });
+    assert.equal(stale.status, 409, stale.body);
+    assert.equal(stale.json().code, 'prompt_changed');
+    assert.equal((await choose({ key: '1', prompt: 7 })).status, 400, 'a prompt id is a string');
+    await sleep(300);
+    assert.equal(keys(log), '', 'nothing typed');
+    // The one it shows now: picked.
+    const next = await window();
+    assert.deepEqual(next.ask.options, w.ask.options, 'the same rows');
+    assert.notEqual(next.askId, w.askId);
+    const ok = await choose({ key: '1', prompt: next.askId });
+    assert.equal(ok.status, 200, ok.body);
+    await until(() => keys(log) === '1', 5000, 'the row picked');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a row picked while another answer is going in is checked again when its turn comes', async () => {
+  const { ah, uid, log, window, w } = await pickerSession('trust', { trust: { pattern: 'Trust this folder\\?', accept: '^Yes' } });
+  try {
+    assert.equal(w.ask.gate?.kind, 'trust');
+    const choose = (body: object) => http(ah, 'POST', `/api/sessions/${uid}/choose`, { body });
+    // Two devices trust the folder at once. The first key brings a command to approve, and ah
+    // watches the screen a moment before the second one's turn: by then a "1" means something else.
+    const first = choose({ key: '1' });
+    const second = choose({ key: '1', prompt: w.askId });
+    await until(() => keys(log) === '1', 5000, 'the first is typed');
+    await until(async () => /rm -rf src/.test((await window())?.ask?.text ?? ''), 5000, 'the command is up');
+    assert.equal((await first).status, 200);
+    const late = await second;
+    assert.equal(late.status, 409, late.body);
+    assert.equal(late.json().code, 'prompt_changed');
+    await sleep(300);
+    assert.equal(keys(log), '1', 'the command is not approved');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test("a whole form's answers go only to the form they were given for", async () => {
+  const { ah, id, uid, log, window } = await dialogSession('question', { kind: 'choice', text: 'Pick a color', questions: QUESTIONS });
+  try {
+    const w = await until(async () => {
+      const w = await window();
+      return w?.ask?.questions ? w : null;
+    }, 10000, 'the first form');
+    const after = [{ ...QUESTIONS[0], question: 'Pick a background' }, QUESTIONS[1]];
+    ah.tmux('set-option', '-w', '-t', id, '@ah-ask', JSON.stringify({ kind: 'choice', text: 'Pick a background', questions: after }));
+    replaceAsk(ah, id);
+    const next = await until(async () => {
+      const w = await window();
+      return w?.ask?.questions?.[0].question === 'Pick a background' ? w : null;
+    }, 10000, 'another form of the same shape');
+    const answers = [{ picked: [1] }, { picked: [0] }];
+    const stale = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers, prompt: w.askId } });
+    assert.equal(stale.status, 409, stale.body);
+    assert.equal(stale.json().code, 'prompt_changed');
+    await sleep(300);
+    assert.equal(keys(log), '', 'nothing typed');
+    const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers, prompt: next.askId } });
+    assert.equal(ok.status, 200, ok.body);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('SUBMITTED'), 5000, 'the form it was for');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a hook stuck on "waiting" over a screen with no prompt does not hold "needs you"', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const ah = await startAh({
