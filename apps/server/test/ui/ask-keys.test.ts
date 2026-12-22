@@ -176,7 +176,11 @@ test('phone: a tap on Yes in the Inbox answers at once, though the keyboard was 
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   const card = page.locator('.card-needs', { hasText: 'zz-tap' });
   const yes = card.locator('.ask-option', { hasText: 'Yes' });
-  await yes.waitFor({ timeout: 30_000 });
+  // Others wait too, and only the first is open: this one opens from its line, which takes the keyboard to its title.
+  const line = page.locator('.need-line', { hasText: 'zz-tap' });
+  await line.tap({ timeout: 30_000 });
+  await yes.waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   assert.equal(await card.evaluate((el) => el.contains(document.activeElement)), false, 'the keyboard is elsewhere');
   await yes.tap();
   await until(async () => readFileSync(log, 'utf8').startsWith('1:1\n'), 5000, 'the answer');

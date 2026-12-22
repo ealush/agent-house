@@ -245,7 +245,8 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     }, stateOf({ A: 'waiting' }, { asks: { A: 'Delete the file?' } }));
     assert.equal(inert, true, 'what it asks now takes no press at first');
     await settled(page, 'A').waitFor();
-    await page.waitForFunction(() => document.activeElement?.classList.contains('card-title'));
+    // The keyboard is in the card again, on the choice the held key names, and answers nothing.
+    await page.waitForFunction(() => !!document.activeElement?.closest('.need-open'));
     await page.waitForTimeout(250);
     await release();
     await page.keyboard.press('1');
@@ -253,6 +254,12 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     assert.equal(sent.length, 1, 'the new question is not answered by the old press, nor by one right after it');
     await page.keyboard.press('1');
     await until(() => sent.length === 2, 'a new press answers it');
+    // Answered with one press, not held: the next question's title has the keyboard.
+    await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
+    await page.locator('.need-open', { hasText: 'Write the file?' }).waitFor();
+    await settled(page, 'A').waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('card-title'));
+    assert.equal(sent.length, 2);
     assert.deepEqual(errors, []);
     await ctx.close();
 
