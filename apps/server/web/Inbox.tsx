@@ -9,6 +9,7 @@ import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { AskPanel, AskSummary } from './AskPanel.tsx';
 import { KIND_LABEL } from './askView.ts';
+import { useMayAnswer } from './askGuard.ts';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
@@ -579,6 +580,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
   const { color, name } = look(w.agent);
   const modelLabel = shortModel(w.model);
   const ask = w.ask;
+  const may = useMayAnswer(w);
   // Answerable right here: the agent's questions, the rows of its picker, or the
   // screen in front of its prompt (its link, code and box).
   const inline = !!ask && ((ask.kind === 'choice' && (!!ask.questions?.length || !!ask.dialog)) || !!ask.options?.length || !!ask.gate);
@@ -621,10 +623,10 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
           </button>
         ) : w.answerable ? (
           <>
-            <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
+            <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
               Approve
             </button>
-            <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
+            <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
               Deny
             </button>
           </>

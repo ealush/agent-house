@@ -202,6 +202,12 @@ a time from the screen), agy's the same way from the screen, a numbered picker a
 Digits pick, arrows move, Space toggles, ⌃↵ submits. Edit approvals render
 with the GUI's own diff.
 
+**A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
+0.6 s, it still belongs to what was on screen before, so the question that takes an answered one's
+place, or appears as you type, isn't answered by it. A message in the box that would now be taken as
+the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
+host refuses them for another.
+
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description

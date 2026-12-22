@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useSt
 import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles, readClipboard } from './clipboard.ts';
 import { shellQuote } from './api.ts';
+import { useMayAnswer } from './askGuard.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { applyModifiers } from './keyboard.ts';
@@ -25,6 +26,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const [shift, setShift] = useState(false);
   const [pasting, setPasting] = useState(false);
   const askRef = useRef<AskHandle>(null);
+  const may = useMayAnswer(w);
 
   useImperativeHandle(ref, () => ({
     insert: (text) => {
@@ -109,10 +111,10 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
               <div className="actions">
                 {w.answerable ? (
                   <>
-                    <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => onAnswer(w, 'approve')}>
+                    <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                       Approve
                     </button>
-                    <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => onAnswer(w, 'deny')}>
+                    <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                       Deny
                     </button>
                   </>
