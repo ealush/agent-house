@@ -60,6 +60,11 @@ export type HostView = {
   roots?: string[];
   /** What it can start, by its own CLIs: its models, efforts, modes, defaults and versions. Absent when its ah is too old to say. */
   presets?: HostPreset[];
+  /**
+   * Which connection of a joined host's this is, counting up. What it says as it connects isn't all
+   * here (its version, its features), so a new number is when to read GET /api/hosts again.
+   */
+  connection?: number;
 };
 
 export class HostLinks {
@@ -99,7 +104,7 @@ export class HostLinks {
 
   view(h: HostRow): HostView {
     const online = h.kind === 'local' || this.online(h.id);
-    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null), ...(h.kind === 'runner' ? { agents: (h.info?.agents ?? []).filter((a) => a.available).map((a) => a.id), roots: h.info?.roots ?? [], ...(h.info?.presets ? { presets: h.info.presets.map((p) => (p.hidden || !this.hidden(p.id) ? p : { ...p, hidden: true })) } : {}) } : {}) };
+    return { id: h.id, name: h.name, kind: h.kind, os: h.os, online, lastSeenAt: online ? null : h.lastSeenAt, draining: h.draining, problem: online ? null : (this.problems.get(h.id) ?? null), ...(h.kind === 'runner' ? { agents: (h.info?.agents ?? []).filter((a) => a.available).map((a) => a.id), roots: h.info?.roots ?? [], connection: h.generation, ...(h.info?.presets ? { presets: h.info.presets.map((p) => (p.hidden || !this.hidden(p.id) ? p : { ...p, hidden: true })) } : {}) } : {}) };
   }
 
   /**

@@ -385,3 +385,24 @@ test('what a replaced connection still says doesn’t undo what the new one said
   await restarted.load();
   assert.equal(restarted.get(host.id)!.info!.version, 'newest, changed');
 });
+
+test('a host that connects again as another version, without having been away, is a change clients are told of', async () => {
+  const h = await hub();
+  try {
+    let told = 0;
+    h.links.changed = () => void told++;
+    const as = (version: string, features: Record<string, number>) => ({ ...hello(), info: { ...hello().info, version, features } });
+    await h.dial(as('aaaa', { hostPresets: 2 }));
+    await until(() => h.links.online('far') && h.row.info?.version === 'aaaa', 'connected');
+    const before = JSON.stringify(h.links.view(h.row));
+    const seen = told;
+    // The old connection is still open as the new one says hello: it's replaced, never offline.
+    await h.dial(as('bbbb', { hostPresets: 3 }));
+    await until(() => told > seen, 'clients told');
+    assert.equal(h.links.online('far'), true);
+    assert.equal(h.row.info?.version, 'bbbb');
+    assert.notEqual(JSON.stringify(h.links.view(h.row)), before);
+  } finally {
+    h.close();
+  }
+});

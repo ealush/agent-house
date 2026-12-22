@@ -117,6 +117,7 @@ const CORE = [
   'supervision.ts',
   'hosts/protocol.ts',
   'hosts/offers.ts',
+  'hosts/drift.ts',
   'hosts/operations.ts',
   'notices/store.ts',
   'heldAlerts.ts',

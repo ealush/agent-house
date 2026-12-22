@@ -5042,6 +5042,20 @@ a.btn {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* What keeps a machine out of step with this one. */
+.house-summary.needs {
+  color: var(--accent);
+}
+.host-attention {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--type-13);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
 /* In line with the words above them. */
 .house-hosts .system-actions {
   gap: 2px;

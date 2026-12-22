@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fakePresets } from './fake-agents.ts';
 import { http } from './helpers.ts';
@@ -127,7 +127,7 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
     // This ah's own are what they were, and Settings → Hosts has the same.
     const here = (await http(hub, 'GET', '/api/state')).json();
     assert.deepEqual(here.presets.find((p: any) => p.id === 'codex').models.map((m: any) => m.id), ['gpt-x']);
-    assert.equal(here.features.hostPresets, 2);
+    assert.equal(here.features.hostPresets, 3);
     assert.ok(!('presets' in here.executionHosts.find((h: any) => h.kind === 'local')), 'its own are the state’s');
     const listed = (await http(hub, 'GET', '/api/hosts')).json().hosts.find((h: any) => h.id === farId);
     assert.deepEqual(listed.presets, await presets());
@@ -153,6 +153,19 @@ test('a host’s models, efforts, modes and versions are its own, and what chang
       assert.equal(r.json().agents.find((a: any) => a.id === 'late').command, 'late');
     }
     assert.match((await http(far, 'GET', '/api/harnesses')).json().agents.find((a: any) => a.id === 'late').command, /late --key sk-secret$/);
+
+    // And whether it's in step with this ah is said, in words: nothing is while it is.
+    const drift = async () => { const r = (await http(hub, 'GET', '/api/hosts')).json(); return { summary: r.summary, attention: r.hosts.find((h: any) => h.name === 'far').attention }; };
+    // (This ah's own versions: a running one asks its CLIs by itself, a test's doesn't.)
+    await http(hub, 'POST', '/api/harnesses/check', { body: {} });
+    assert.deepEqual(await drift(), { summary: { attention: 0, text: 'All in step.' }, attention: [] });
+    writeFileSync(join(farBin, 'codex'), '#!/bin/sh\necho "codex 0.9.0"\n', { mode: 0o755 });
+    await http(hub, 'POST', `/api/harnesses/check?host=${farId}`, { body: {} });
+    await until(async () => (await drift()).attention.length, 10_000, 'an older CLI there is said');
+    assert.deepEqual(await drift(), { summary: { attention: 1, text: 'far needs attention.' }, attention: [{ kind: 'agent', text: 'Codex is older there: 0.9.0, and 1.0.0 here.' }] });
+    copyFileSync(join(house.hub.dir, 'bin', 'codex'), join(farBin, 'codex'));
+    await http(hub, 'POST', `/api/harnesses/check?host=${farId}`, { body: {} });
+    await until(async () => !(await drift()).attention.length, 10_000, 'and in step again');
 
     // What it doesn't have is refused by name before it's asked: nothing is made, there or here.
     const start = (body: Record<string, unknown>) => http(hub, 'POST', '/api/windows', { body: { preset: 'codex', cwd: farProject, worktree: false, placement: { hostId: farId }, requestId: 'one-same-start', ...body } });

@@ -21,7 +21,8 @@ from the palette's Settings branch (`web/settingsMenu.ts`).
 
 ## SET-10 · Hosts — shipped
 
-The machines sessions run on, and adding one:
+The machines sessions run on, what keeps each out of step with this one (an older ah, an agent it
+lacks or has an older CLI of), checking a machine's agents again, and adding one:
 [HSE-7](20-one-house.md#hse-7-clients).
 
 ## SET-2 · Appearance — shipped

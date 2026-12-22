@@ -21,7 +21,7 @@ const exec = promisify(execFile);
  */
 const gitEnvironment = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 
-async function git(cwd: string, ...args: string[]): Promise<string> {
+export async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-C', cwd, ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
   return stdout;
 }

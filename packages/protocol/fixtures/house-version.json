@@ -1,25 +1,25 @@
 {
   "api": 28,
-  "commit": "848452157d5b16db68a148f36d6f9728dc23497f",
+  "commit": "fc992f2f476ddbc815cecb5de7c701eef63ca2be",
   "branch": "main",
-  "committedAt": "2026-12-22T14:04:35+02:00",
+  "committedAt": "2026-12-22T14:04:59+02:00",
   "subject": "The newest server",
   "clean": true,
   "appReleases": [],
   "running": {
-    "commit": "848452157d5b16db68a148f36d6f9728dc23497f",
-    "startedAt": "2026-12-22T12:04:35.685Z"
+    "commit": "fc992f2f476ddbc815cecb5de7c701eef63ca2be",
+    "startedAt": "2026-12-22T12:04:59.806Z"
   },
   "lastUpdate": null,
   "house": null,
   "hosts": [
     {
-      "id": "01ed0a7a-b4db-47f2-b38a-746a06d6ef55",
+      "id": "2b2b892d-3c91-4eb5-9c4f-f890aec4742b",
       "name": "far",
       "online": true,
       "os": "linux",
-      "commit": "848452157d5b16db68a148f36d6f9728dc23497f",
-      "version": "30eee57db",
+      "commit": "fc992f2f476ddbc815cecb5de7c701eef63ca2be",
+      "version": "a1c9149ef",
       "updates": true,
       "update": null
     }

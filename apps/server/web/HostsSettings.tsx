@@ -5,7 +5,7 @@ import { askConfirm, askText } from './ask.tsx';
 import { authApi } from './auth.ts';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { joinCommand, osName, sessionsOn } from './machines.ts';
+import { CHECK_THERE, joinCommand, osName, sessionsOn } from './machines.ts';
 import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
 import { Loading } from './states.tsx';
@@ -18,6 +18,7 @@ type Here = { version: string | null; roots: string[] };
 export function HostsPanel({ state }: { state: State }) {
   const [hosts, setHosts] = useState<HouseHost[] | null>(null);
   const [here, setHere] = useState<Here>({ version: null, roots: [] });
+  const [summary, setSummary] = useState<{ attention: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -25,11 +26,12 @@ export function HostsPanel({ state }: { state: State }) {
     api.houseHosts().then(
       (r) => {
         setHosts([...r.hosts].sort((a, b) => Number(b.kind === 'local') - Number(a.kind === 'local')));
+        setSummary(r.summary ?? null);
         setError(null);
       },
       (e) => setError(errorText(e)),
     );
-  // One that joins, goes away or comes back says so in the state.
+  // One that joins, goes away, or connects again (`connection`: maybe as another version) says so in the state.
   const said = JSON.stringify(state.executionHosts ?? null);
   useEffect(() => void load(), [said]);
   useEffect(() => {
@@ -45,6 +47,11 @@ export function HostsPanel({ state }: { state: State }) {
         <p className="hint">The machines sessions run on. All of them show up here, and New session asks which one to use.</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         {!hosts && !error && <Loading />}
+        {summary && (
+          <p className={`house-summary ${summary.attention ? 'needs' : ''}`} role="status">
+            {summary.text}
+          </p>
+        )}
         {hosts && (
           <ul className="rows house-hosts">
             {hosts.map((h) => (
@@ -99,6 +106,15 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
     });
     if (ok) await act(async () => void (await api.removeHost(h.id), await onChanged()));
   }
+  // That machine's own CLIs: what one says its version, models and modes are, it says here by itself.
+  const checks = h.online && (h.features.hostPresets ?? 0) >= CHECK_THERE && (state.features?.hostPresets ?? 0) >= CHECK_THERE;
+  const check = () =>
+    act(async () => {
+      setSaid({ text: `Asking each agent on ${h.name} its version…` });
+      await api.checkHarnesses(h.id);
+      await onChanged();
+      return 'Agents checked.';
+    });
   const pause = () => act(async () => void (await api.changeHost(h.id, { draining: !h.draining }), await onChanged()));
   const test = () =>
     act(async () => {
@@ -122,6 +138,14 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
         {roots.length > 0 && <span className="sub mono">{roots.join(', ')}</span>}
         {h.draining && <span className="sub">Takes no new sessions. The ones there go on.</span>}
         {!h.online && h.problem && <span className="sub">{h.problem}</span>}
+        {!!h.attention?.length && (
+          <ul className="host-attention" aria-label={`What needs attention on ${h.name}`}>
+            {h.attention.map((a) => (
+              <li key={a.text}>{a.text}</li>
+            ))}
+          </ul>
+        )}
+        {h.attention?.length === 0 && h.online && <span className="sub">All in step with this one.</span>}
         {said && (
           <span className={said.bad ? 'form-error' : 'sub'} role="status">
             {said.text}
@@ -138,6 +162,11 @@ function HostRow({ h, here, state, onChanged }: { h: HouseHost; here: Here; stat
             <button className="btn ghost small" disabled={busy} onClick={() => void test()}>
               Test
             </button>
+            {checks && (
+              <button className="btn ghost small" disabled={busy} onClick={() => void check()}>
+                Check agents
+              </button>
+            )}
             <button className="btn ghost small danger" disabled={busy} onClick={() => void remove()}>
               Remove…
             </button>

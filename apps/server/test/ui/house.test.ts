@@ -7,11 +7,12 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { driftOf, summaryOf } from '../../server/hosts/drift.ts';
 import { http, until } from '../helpers.ts';
 import { bedDir, fakePresets, say, withHost } from '../fake-agents.ts';
 import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
@@ -608,6 +609,66 @@ const menu = async (page: Page) => {
   const items = await page.locator('[role=menu] :is([role=menuitem], [role=menuitemcheckbox], [role=menuitemradio])').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label') ?? e.querySelector('.grow, .menu-label')?.textContent ?? e.textContent ?? ''));
   return items.map((t) => t.trim());
 };
+
+test('Settings → Hosts: what keeps a machine out of step is said, and its agents are checked again from here', { skip, timeout: 90_000 }, async () => {
+  const { hub, farBin, project } = house;
+  // This ah's own versions: a running one asks its CLIs by itself, a test's doesn't.
+  await http(hub, 'POST', '/api/harnesses/check', { body: {} });
+  const page = await device(project);
+  await page.goto(url('#settings/hosts'), { waitUntil: 'domcontentloaded' });
+  const far = page.locator('.house-hosts [data-host="far"]');
+  await page.locator('.house-summary', { hasText: 'All in step.' }).waitFor();
+  await far.getByText('All in step with this one.').waitFor();
+  assert.equal(await page.locator('.house-hosts [data-host="desk"]').getByText(/in step/).count(), 0);
+  assert.equal(await page.locator('.house-hosts [data-host="desk"]').getByRole('button', { name: 'Check agents' }).count(), 0, 'this one’s are in Settings → Agents');
+
+  // An older CLI there: known once it's asked, and it says so by itself.
+  writeFileSync(join(farBin, 'codex'), '#!/bin/sh\necho "codex 0.9.0"\n', { mode: 0o755 });
+  try {
+    await far.getByRole('button', { name: 'Check agents' }).click();
+    await far.getByText('Codex is older there: 0.9.0, and 1.0.0 here.').waitFor();
+    await page.locator('.house-summary', { hasText: 'far needs attention.' }).waitFor();
+    assert.equal(await far.getByText('All in step').count(), 0);
+  } finally {
+    copyFileSync(join(hub.dir, 'bin', 'codex'), join(farBin, 'codex'));
+  }
+  await far.getByRole('button', { name: 'Check agents' }).click();
+  await page.locator('.house-summary', { hasText: 'All in step.' }).waitFor();
+  await page.context().close();
+
+  // More of it, as the ah answers for a machine left behind and one that's away; and one from before it said any.
+  const old = await device(project);
+  let before = false;
+  await old.route('**/api/hosts', async (r) => {
+    const a = await (await r.fetch()).json();
+    const there = a.hosts.find((h: any) => h.name === 'far');
+    if (before) {
+      delete a.summary;
+      delete there.attention;
+      there.features = { multiHostExecution: 9 };
+    } else {
+      there.attention = driftOf({ name: 'far', version: 'c0ffee00', updates: true, features: { ...there.features, hostPresets: 0 }, agents: [{ id: 'claude', available: true }], presets: [] }, { version: null, features: there.features, presets: [{ id: 'claude', name: 'Claude Code', command: 'claude', version: '2.1.0', available: true }, { id: 'codex', name: 'Codex', command: 'codex', version: '1.0.0', available: true }] }, { is: 'behind', by: 41 });
+      a.hosts.push({ ...there, id: 'attic', name: 'attic', online: false, lastSeenAt: Date.now() / 1000 - 7200, attention: [] });
+      a.summary = summaryOf([{ ...there, unknown: false }, { ...a.hosts.at(-1), unknown: false }]);
+    }
+    await r.fulfill({ json: a });
+  });
+  await old.goto(url('#settings/hosts'), { waitUntil: 'domcontentloaded' });
+  await old.locator('.house-summary', { hasText: 'far needs attention. attic is away: in step when last here.' }).waitFor();
+  assert.deepEqual(await old.locator('.host-attention li').allTextContents(), ['Its ah is 41 commits behind this one. Update it in Settings → System.', 'Codex isn’t installed there.', 'Its ah doesn’t have these yet: saying its own models and modes and checking its agents again.']);
+  assert.equal(await old.locator('[data-host="attic"]').getByText('All in step').count(), 0, 'away: not said of now');
+  await shot(old, 'drift-desktop');
+  if (SHOTS) {
+    await old.setViewportSize({ width: 390, height: 844 });
+    await shot(old, 'drift-phone');
+  }
+  before = true;
+  await old.reload({ waitUntil: 'domcontentloaded' });
+  await old.locator('[data-host="far"]').getByText('Claude Code, Codex').waitFor();
+  assert.equal(await old.getByText(/in step|needs attention/).count(), 0);
+  assert.equal(await old.getByRole('button', { name: 'Check agents' }).count(), 0);
+  await old.context().close();
+});
 
 test('a session elsewhere: below what its ah can do there, the control isn’t shown; from then on it works, on its own machine’s files', { skip, timeout: 120_000 }, async () => {
   const { hub, farId, farProject, project } = house;

@@ -107,6 +107,13 @@ and is described as that.
   typed by hand goes as it is, where the agent takes one. So with the hub's requests about a
   session or a machine: each says the version of ah it needs there, and one an older host doesn't
   have is refused by name (`unsupported_on_host`), not found out from its answer.
+- **What keeps a host out of step is said** (`hostPresets` 3): `GET /api/hosts` has `attention` for
+  each joined host, in words every client shows as they are: its ah behind (by how many commits, and
+  how to update it), ahead of or apart from the hub's; an agent the hub has that isn't installed
+  there, or whose CLI is older there; and what the hub asks of its hosts that its ah doesn't have yet.
+  An agent kept out of New session on either isn't missed. A version nobody said isn't guessed at.
+  `summary` is the House in one line: who needs attention, who's away, and "All in step." only when
+  every host is there and is.
 - A host's agents are checked again from the hub: `POST /api/harnesses/check?host=<id>` asks each
   CLI there its version, and what changed is said as above.
 
@@ -198,6 +205,9 @@ What the web and the native app do, from `multiHostExecution` 3 and only once a 
   change it) and what to know first, agree to that, and it's moved. It's the same session, with
   its link, its Space and its place in lists. A running one goes on there; an ended one stays
   ended. A copy to a peer is as before ([CND-3](13-conductor.md)), from the same dialog.
+- **Settings → Hosts says what's out of step** (web, `hostPresets` 3): the summary at the top, and on
+  each machine what needs attention, or that it's in step with this one. **Check agents** asks that
+  machine's CLIs their versions again (`hostPresets` 2, on both).
 - **Settings → Hosts** (`multiHostExecution` 2, on every hub: it's where the first machine is
   added) lists this machine and each joined one: online or when last seen, its OS, its ah, its
   agents, its folders and how many sessions run there. Rename, Pause new sessions (draining), Test

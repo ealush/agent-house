@@ -16,6 +16,9 @@ export const HOST_PAGES = 7;
 export const JOBS_THERE = 8;
 export const REVIEW_THERE = 9;
 
+/** `hostPresets` version from which a joined host's agents are checked again from its hub. */
+export const CHECK_THERE = 2;
+
 type Features = Record<string, number> | undefined;
 
 /** Whether an ah does something for a session: for its own always, for one on a joined host from that version on. */
