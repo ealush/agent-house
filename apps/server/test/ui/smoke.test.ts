@@ -194,7 +194,7 @@ test("desktop: the palette and the shortcut table say what each command does (th
   await page.keyboard.press('Escape');
   await page.locator('.palette-tree').waitFor({ state: 'detached' });
   await page.keyboard.press('Control+Shift+/');
-  await page.locator('.keymap .hint', { hasText: 'Open the shortcut table.' }).waitFor();
+  await page.locator('.keymap .hint', { hasText: 'Show or hide the sidebar.' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
