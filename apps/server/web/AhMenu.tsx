@@ -105,6 +105,12 @@ export function loadMenus(): Promise<void> {
 }
 
 /**
+ * Where a menu is drawn: on the page itself, since a header or a pane clips what's inside it; or in
+ * the dialog its button is in, since a modal dialog covers the page and leaves nothing outside it to press.
+ */
+export const menuRoot = (trigger: RefObject<HTMLElement | null>): HTMLElement => trigger.current?.closest<HTMLElement>('dialog[open]') ?? document.body;
+
+/**
  * A menu that is never dead: React Aria's once its chunk is here; while that chunk can't be
  * had, a plain one with the same items (AhMenuFallback), retried every few seconds and when
  * the device is back online.
@@ -242,6 +248,6 @@ function AhMenuFallback({ label, trigger, onOpenChange, items, sheet, className 
         ),
       )}
     </div>,
-    document.body,
+    menuRoot(trigger),
   );
 }
