@@ -82,8 +82,9 @@ export const HELP = `usage: ah <command>
                                               carry the conversation into another agent (keeps lineage)
   portable <target> [--out FILE]              the conversation as a portable document (JSON)
   lineage <target> [--json]                   where the conversation came from and what came from it
-  move <target> --to HOST [--cwd DIR] [--preview] [--yes] [--json]
-                                              move a stopped session to another host (it resumes there)
+  move <target> --to HOST [--cwd DIR] [--make] [--preview] [--yes] [--json]
+                                              move a session to another machine (it resumes there); --make: that
+                                              machine clones its project and makes its worktree if it has none
   migrations [--json] | migrations retry|cancel <id>
                                               moves between hosts and how far they got
   jobs [--json]                               scheduled work: what's next, running, waiting on you
@@ -1048,6 +1049,8 @@ export async function run(cmd, args) {
       const preview = flag(args, '--preview');
       const yes = flag(args, '--yes');
       const json = flag(args, '--json');
+      // The other machine makes the folder it has none for: its checkout, its worktree.
+      const make = flag(args, '--make');
       const found = await find(args[0], { history: true });
       const ref = found.live?.uid ?? found.past.ref;
       // Another machine of this House: the same session, running or ended, goes on there.
@@ -1055,13 +1058,14 @@ export async function run(cmd, args) {
       const { hosts } = await call('GET', '/api/hosts', undefined, { throwOnError: true }).catch((err) => (err.status === 404 ? { hosts: [] } : fail(err.message)));
       const host = hosts.find((h) => h.id === to) ?? hosts.find((h) => h.name.toLowerCase() === to.toLowerCase());
       if (host) {
-        const body = { hostId: host.id, ...(cwd ? { cwd } : {}) };
+        const body = { hostId: host.id, ...(cwd ? { cwd } : {}), ...(make ? { prepare: true } : {}) };
         const path = `/api/sessions/${encodeURIComponent(ref)}/move`;
         const plan = await call('POST', path, { ...body, preview: true });
         if (json && preview) return console.log(JSON.stringify(plan, null, 2));
         const say = json ? console.error : console.log;
         say(`${plan.ok ? '✓' : '✗'} ${plan.host}: ${plan.cwd ?? '(no folder)'}`);
         for (const r of plan.requirements) say(`  ${r.blocking ? '✗' : '!'} ${r.message}`);
+        if (!make && plan.prepare) say(`  add --make for that`);
         if (preview) return;
         if (!plan.ok) process.exit(1);
         if (plan.requirements.length && !yes) fail('confirm the warnings above with --yes');

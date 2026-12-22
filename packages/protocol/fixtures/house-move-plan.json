@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "hostId": "768ebdb7-a317-438d-9215-8fa22ad2d791",
+  "hostId": "69142885-859c-4b54-9360-d9ef6030386d",
   "host": "host",
   "cwd": "/home/me/ah-host/files/proj",
   "requirements": [
@@ -9,5 +9,6 @@
       "blocking": false,
       "message": "1 uncommitted change on far stays there: only the conversation moves, files move through git"
     }
-  ]
+  ],
+  "prepare": null
 }

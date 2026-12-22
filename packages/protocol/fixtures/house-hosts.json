@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "768ebdb7-a317-438d-9215-8fa22ad2d791",
+      "id": "69142885-859c-4b54-9360-d9ef6030386d",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1797887146,
+      "createdAt": 1797897040,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "9afc05e9-8810-4d8b-a33a-aeff618df461",
+      "id": "52f9b941-c71d-472c-b33a-30323214e502",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -44,8 +44,8 @@
       "roots": [
         "/home/me/far-host/files"
       ],
-      "createdAt": 1797887146,
-      "version": "526730dd",
+      "createdAt": 1797897041,
+      "version": "d686bd6e",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -91,6 +91,7 @@
         "sourceControl": 1,
         "serverUpdate": 2,
         "houseUpdate": 1,
+        "movePrepare": 1,
         "messageFrom": 1,
         "replyUserAt": 1
       }

@@ -1,0 +1,116 @@
+// A move to a machine with no folder for it (#780): the other machine clones its project with its
+// own access, makes its worktree on its branch at its commit, and takes that back if the move doesn't
+// happen. Nothing is pushed for it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { http, until } from './helpers.ts';
+import { say, transcriptFile } from './fake-agents.ts';
+import { startHouse, state, windowOf, type House } from './hosts-bed.ts';
+
+const REMOTE = 'https://github.example/owner/demo.git';
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' }).trim();
+const move = (house: House, uid: string, body: Record<string, unknown>) => http(house.hub, 'POST', `/api/sessions/${uid}/move`, { body, timeout: 120_000 } as any);
+const record = async (house: House, uid: string) => { const s = await state(house.hub); return s.windows.find((w: any) => w.uid === uid) ?? s.history.find((h: any) => h.ref === uid || h.uid === uid); };
+
+/** A stand-in for GitHub: a bare repository both machines reach at REMOTE, the hub only to push, the far one only to clone. */
+function forge(dir: string) {
+  const bare = join(dir, 'forge', 'demo.git');
+  mkdirSync(bare, { recursive: true });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  return { bare, far: { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`, GIT_CONFIG_VALUE_0: REMOTE } };
+}
+
+async function house() {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const f = forge(realpathSync(mkdtempSync(join(tmpdir(), 'ah-forge-'))));
+  const h = await startHouse({ env: { far: f.far } });
+  // The hub's project is a clone of it; it pushes there, and its origin reads as REMOTE.
+  git(h.project, 'remote', 'add', 'origin', REMOTE);
+  git(h.project, 'config', `url.${f.bare}.pushInsteadOf`, REMOTE);
+  git(h.project, 'push', '-q', 'origin', 'main');
+  return { h, bare: f.bare };
+}
+
+async function worktreeSession(h: House, pushed: boolean) {
+  const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: true, cwd: h.project, label: 'fixer' } });
+  assert.equal(r.status, 201, r.body);
+  const s = await until(async () => { const w = await windowOf(h.hub, r.json().uid); return w?.harnessId && w; }, 20_000, 'up');
+  const cwd = realpathSync(String((await record(h, s.uid)).cwd).replace(/^~/, join(h.hub.dir, 'home')));
+  const branch = git(cwd, 'branch', '--show-current');
+  assert.match(branch, /^ah\//, 'in a worktree of its own');
+  writeFileSync(join(cwd, 'fix.txt'), 'fixed\n');
+  git(cwd, 'add', '.');
+  git(cwd, 'commit', '-qm', 'the fix');
+  if (pushed) git(cwd, 'push', '-q', 'origin', branch);
+  return { s, cwd, branch, head: git(cwd, 'rev-parse', 'HEAD') };
+}
+
+test('moved to a machine without its project: cloned there, in its own worktree at its commit, itself; nothing pushed for it', async () => {
+  const { h, bare } = await house();
+  try {
+    const { s, cwd, branch, head } = await worktreeSession(h, true);
+    await say(h.hub, s.uid, 'The number is forty one');
+    const files = realpathSync(join(h.far.dir, 'files'));
+    const there = join(files, '.worktrees', 'demo', cwd.split('/').pop()!);
+
+    // Without asking for it: refused, saying what it would do.
+    const plain = await move(h, s.uid, { hostId: h.farId, preview: true });
+    assert.equal(plain.json().ok, false, plain.body);
+    assert.equal(plain.json().prepare?.kind, 'clone', plain.body);
+    assert.match(plain.json().requirements.find((r: any) => r.code === 'missing_project').message, /clones https:\/\/github\.example\/owner\/demo\.git into .*\/demo and makes its worktree/);
+    // Asking for it: where it will be, nothing made yet.
+    const pre = await move(h, s.uid, { hostId: h.farId, preview: true, prepare: true });
+    assert.deepEqual([pre.json().ok, pre.json().cwd], [true, there], pre.body);
+    assert.ok(pre.json().requirements.some((r: any) => r.code === 'will_prepare'), pre.body);
+    assert.equal(existsSync(join(files, 'demo')), false, 'a preview makes nothing');
+
+    const refs = git(bare, 'for-each-ref');
+    const out = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true });
+    assert.equal(out.status, 200, out.body);
+    assert.equal(realpathSync(out.json().cwd.replace(/^~/, join(h.far.dir, 'home'))), there);
+    assert.deepEqual([git(there, 'rev-parse', 'HEAD'), git(there, 'branch', '--show-current'), readFileSync(join(there, 'fix.txt'), 'utf8')], [head, branch, 'fixed\n']);
+    assert.equal(git(join(files, 'demo'), 'remote', 'get-url', '--push', 'origin').endsWith('demo.git'), true);
+    assert.equal(git(bare, 'for-each-ref'), refs, 'nothing was pushed for it');
+    // Itself there: its conversation came with it.
+    const w = await until(async () => { const x = await windowOf(h.hub, s.uid); return x?.host && x; }, 20_000, 'there');
+    assert.equal(w.harnessId, s.harnessId);
+    assert.match(readFileSync(transcriptFile(h.far, s.harnessId)!, 'utf8'), /forty one/);
+  } finally {
+    await h.close();
+  }
+});
+
+test('a move that fails after the clone takes the clone back; one with its commit only here says so first', async () => {
+  const { h } = await house();
+  try {
+    const { s } = await worktreeSession(h, false);
+    await say(h.hub, s.uid, 'Still here');
+    const files = realpathSync(join(h.far.dir, 'files'));
+    const pre = await move(h, s.uid, { hostId: h.farId, preview: true, prepare: true });
+    assert.ok(pre.json().requirements, pre.body);
+    const missing = pre.json().requirements.find((r: any) => r.code === 'commit_missing');
+    assert.ok(missing && !missing.blocking, pre.body);
+    assert.match(missing.message, /push it from .* first/);
+    const ask = await move(h, s.uid, { hostId: h.farId, prepare: true });
+    assert.equal(ask.json().code, 'needs_confirmation', ask.body);
+    assert.equal(existsSync(join(files, 'demo')), false, 'nothing made before it was confirmed');
+
+    // Nowhere to write its conversation there: it fails after the clone was made.
+    const store = join(h.far.dir, 'claude', 'projects');
+    mkdirSync(store, { recursive: true });
+    chmodSync(store, 0o500);
+    const lost = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true });
+    chmodSync(store, 0o700);
+    assert.ok(lost.status >= 400, lost.body);
+    assert.match(lost.json().error, /wasn't moved.*runs where it was/, lost.body);
+    assert.deepEqual([existsSync(join(files, 'demo')), existsSync(join(files, '.worktrees'))], [false, false], 'what it made there is gone');
+    assert.ok(existsSync(join(files, 'proj', 'README.md')), 'and nothing else');
+    await until(async () => { const x = await windowOf(h.hub, s.uid); return x?.harnessId === s.harnessId && !x.host && x; }, 20_000, 'here');
+  } finally {
+    await h.close();
+  }
+});

@@ -14,6 +14,8 @@ import { HostError } from './store.ts';
 
 /** As long as hashing and copying a long conversation takes on a slow disk. */
 const STEP_MS = 120_000;
+/** A clone of a large repository over a slow link. */
+const PREPARE_MS = 15 * 60_000;
 
 export function localEnd(name: string, s: MigrationService, arrive: End['arrive'], atRest: End['atRest']): End {
   return {
@@ -21,7 +23,9 @@ export function localEnd(name: string, s: MigrationService, arrive: End['arrive'
     atRest,
     manifest: (uid, id, running) => s.offer(uid, id, running),
     read: async (id, file) => createReadStream(s.offered(id, file)),
-    preflight: (m, cwd, uid) => s.preflightFor(m, cwd, uid),
+    preflight: (m, cwd, uid, prepare) => s.preflightFor(m, cwd, uid, prepare),
+    prepare: (m) => s.prepare(m),
+    unprepare: (token) => s.unprepare(token),
     receive: async (m, cwd) => void (await s.receive(m, cwd, HOUSE)),
     stage: async (id, f, body) => void (await s.stage(id, f.name, body, f.sha256)),
     commit: async (id, uid) => ({ cwd: (await s.commit(id, uid)).cwd }),
@@ -53,7 +57,14 @@ export function farEnd(name: string, hostId: string, links: HostLinks): End {
     atRest: async (uid) => void (await ask('atRest', { uid })),
     manifest: (uid, id, running) => ask<Manifest>('manifest', { uid, id, running }),
     read: async (id, file) => drawn(await socket({ dir: 'out', id, file })),
-    preflight: (m, cwd, uid) => ask<Preflight>('preflight', { manifest: m, cwd, uid }),
+    preflight: (m, cwd, uid, prepare) => ask<Preflight>('preflight', { manifest: m, cwd, uid, ...(prepare ? { prepare: true } : {}) }),
+    // Making a clone can take as long as the network does.
+    prepare: async (m) => {
+      const r = await links.call(hostId, 'move', { step: 'prepare', manifest: m }, PREPARE_MS);
+      if (r.status !== 200) throw refusal(r);
+      return r.body as { cwd: string; token: string };
+    },
+    unprepare: async (token) => void (await ask('unprepare', { token })),
     receive: async (m, cwd) => void (await ask('receive', { manifest: m, cwd })),
     stage: async (id, f, body) => {
       const ws = await socket({ dir: 'in', id, file: f.name, sha256: f.sha256 });
@@ -85,7 +96,16 @@ export function moveOp(end: End, allowed: (cwd: string) => Promise<boolean>): Op
     switch (a.step) {
       case 'atRest': return ok(await end.atRest(text(a.uid)));
       case 'manifest': return ok(await end.manifest(text(a.uid), text(a.id), a.running === true));
-      case 'preflight': return ok(await end.preflight(a.manifest as Manifest, await folder(a.cwd), text(a.uid)));
+      case 'preflight': return ok(await end.preflight(a.manifest as Manifest, await folder(a.cwd), text(a.uid), a.prepare === true));
+      case 'prepare': {
+        const made = await end.prepare(a.manifest as Manifest);
+        if (!(await allowed(made.cwd))) {
+          await end.unprepare(made.token);
+          throw new HostError(403, `sessions on ${end.name} can't work in ${made.cwd}`, 'outside_roots');
+        }
+        return ok(made);
+      }
+      case 'unprepare': return ok(await end.unprepare(text(a.token)));
       case 'receive': return ok(await end.receive(a.manifest as Manifest, await folder(a.cwd)));
       case 'commit': return ok(await end.commit(text(a.id), text(a.uid)));
       case 'verify': return ok({ ok: await end.verify(text(a.id)) });

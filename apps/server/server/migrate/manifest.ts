@@ -53,7 +53,8 @@ export type Manifest = {
     /** Between hosts of one House: what it knows of its messages, so one asked for again after the move isn't typed twice, and one it never took still shows. */
     kept?: { delivered?: string[]; unsent?: unknown[]; recover?: boolean };
   };
-  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean };
+  /** `pushed`: whether a remote branch, as the source last fetched, holds `head` (absent from sources before #780). */
+  project: { root: string | null; rel: string; branch: string | null; head: string | null; remote: string | null; dirty: number; worktree: boolean; pushed?: boolean | null };
   /** The source transcript's file name (Codex names rollouts by time). */
   transcriptName: string;
   files: ManifestFile[];
@@ -68,11 +69,13 @@ export type Preflight = {
   ok: boolean;
   destCwd: string | null;
   /** How the destination folder was found. */
-  resolvedBy: 'explicit' | 'path_map' | 'same_path' | 'home_relative' | 'git_remote' | null;
+  resolvedBy: 'explicit' | 'path_map' | 'same_path' | 'home_relative' | 'git_remote' | 'prepared' | null;
   requirements: Requirement[];
   /** `identical`: already here, byte for byte (a retry); `conflict`: something else holds the id. */
   existing: 'none' | 'identical' | 'conflict';
   host: string;
+  /** What this host would make for it, with no folder named (#780): its checkout, its worktree, or a folder. Absent from hosts before that. */
+  prepare?: { kind: 'clone' | 'worktree' | 'folder'; cwd: string; message: string } | null;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -104,6 +107,7 @@ export function validManifest(m: unknown, maxBytes: number): Manifest {
     if (k.unsent !== undefined && (!Array.isArray(k.unsent) || k.unsent.length > 200)) fail('session.kept.unsent');
     if (k.recover !== undefined && typeof k.recover !== 'boolean') fail('session.kept.recover');
   }
+  if (v.project?.pushed !== undefined && v.project.pushed !== null && typeof v.project.pushed !== 'boolean') fail('project.pushed');
   if (!Array.isArray(v.files) || v.files.length > 200) fail('files');
   const names = new Set<string>();
   for (const f of v.files) {

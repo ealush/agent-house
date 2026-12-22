@@ -46,6 +46,7 @@
     "sourceControl": 1,
     "serverUpdate": 2,
     "houseUpdate": 1,
+    "movePrepare": 1,
     "messageFrom": 1,
     "replyUserAt": 1
   },

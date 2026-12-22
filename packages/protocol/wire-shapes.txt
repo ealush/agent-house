@@ -35,6 +35,7 @@ GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
 GET /api/capabilities.features.messageFrom: number
 GET /api/capabilities.features.migration: number
+GET /api/capabilities.features.movePrepare: number
 GET /api/capabilities.features.multiHostExecution: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.portable: number
@@ -122,6 +123,7 @@ GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
 GET /api/hello.features.messageFrom: number
 GET /api/hello.features.migration: number
+GET /api/hello.features.movePrepare: number
 GET /api/hello.features.multiHostExecution: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.portable: number
@@ -238,6 +240,7 @@ GET /api/state.features.logging: number
 GET /api/state.features.media: number
 GET /api/state.features.messageFrom: number
 GET /api/state.features.migration: number
+GET /api/state.features.movePrepare: number
 GET /api/state.features.multiHostExecution: number
 GET /api/state.features.notes: number
 GET /api/state.features.portable: number
@@ -522,6 +525,7 @@ House GET /api/state.features.logging: number
 House GET /api/state.features.media: number
 House GET /api/state.features.messageFrom: number
 House GET /api/state.features.migration: number
+House GET /api/state.features.movePrepare: number
 House GET /api/state.features.multiHostExecution: number
 House GET /api/state.features.notes: number
 House GET /api/state.features.portable: number
@@ -747,12 +751,27 @@ House POST /api/sessions/:uid/move (preview).cwd: string
 House POST /api/sessions/:uid/move (preview).host: string
 House POST /api/sessions/:uid/move (preview).hostId: string
 House POST /api/sessions/:uid/move (preview).ok: boolean
+House POST /api/sessions/:uid/move (preview).prepare: null
 House POST /api/sessions/:uid/move (preview).requirements: array
 House POST /api/sessions/:uid/move (preview).requirements[].blocking: boolean
 House POST /api/sessions/:uid/move (preview).requirements[].code: string
 House POST /api/sessions/:uid/move (preview).requirements[].message: string
 House POST /api/sessions/:uid/move (preview).requirements[]: object
 House POST /api/sessions/:uid/move (preview): object
+House POST /api/sessions/:uid/move (preview, prepare).cwd: string
+House POST /api/sessions/:uid/move (preview, prepare).host: string
+House POST /api/sessions/:uid/move (preview, prepare).hostId: string
+House POST /api/sessions/:uid/move (preview, prepare).ok: boolean
+House POST /api/sessions/:uid/move (preview, prepare).prepare.cwd: string
+House POST /api/sessions/:uid/move (preview, prepare).prepare.kind: string
+House POST /api/sessions/:uid/move (preview, prepare).prepare.message: string
+House POST /api/sessions/:uid/move (preview, prepare).prepare: object
+House POST /api/sessions/:uid/move (preview, prepare).requirements: array
+House POST /api/sessions/:uid/move (preview, prepare).requirements[].blocking: boolean
+House POST /api/sessions/:uid/move (preview, prepare).requirements[].code: string
+House POST /api/sessions/:uid/move (preview, prepare).requirements[].message: string
+House POST /api/sessions/:uid/move (preview, prepare).requirements[]: object
+House POST /api/sessions/:uid/move (preview, prepare): object
 House POST /api/sessions/:uid/move.cwd: string
 House POST /api/sessions/:uid/move.hostId: string
 House POST /api/sessions/:uid/move.id: string
@@ -859,6 +878,7 @@ SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
 SSE /api/events state.features.messageFrom: number
 SSE /api/events state.features.migration: number
+SSE /api/events state.features.movePrepare: number
 SSE /api/events state.features.multiHostExecution: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.portable: number

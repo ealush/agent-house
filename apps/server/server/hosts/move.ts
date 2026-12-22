@@ -16,7 +16,12 @@ export type End = {
   atRest: (uid: string) => Promise<void>;
   manifest: (uid: string, id: string, running: boolean) => Promise<Manifest>;
   read: (id: string, file: string) => Promise<Readable>;
-  preflight: (m: Manifest, cwd: string | null, uid: string) => Promise<Preflight>;
+  /** `prepare`: as it will be once what it proposes is made (#780). */
+  preflight: (m: Manifest, cwd: string | null, uid: string, prepare?: boolean) => Promise<Preflight>;
+  /** Makes what its plan proposed (a checkout, a worktree, a folder) while the session still runs where it is. */
+  prepare: (m: Manifest) => Promise<{ cwd: string; token: string }>;
+  /** Takes back what prepare made, for a move that didn't happen. */
+  unprepare: (token: string) => Promise<void>;
   receive: (m: Manifest, cwd: string | null) => Promise<void>;
   stage: (id: string, file: Manifest['files'][number], body: Readable) => Promise<void>;
   /** The conversation put in its agent's own store there; its folder. Nothing names the session yet. */
@@ -63,7 +68,8 @@ export type MoveDeps = {
   freshId: () => string;
 };
 
-export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[] };
+/** `prepare`: what the other machine would make for it, with no folder named (#780); asked for with `prepare: true`. */
+export type MovePlan = { ok: boolean; hostId: string; host: string; cwd: string | null; requirements: Requirement[]; prepare: Preflight['prepare'] | null };
 export type Moved = { uid: string; hostId: string; cwd: string; resumed: boolean; id?: string; problem?: string };
 
 /** A copy a session left behind on a host. */
@@ -99,16 +105,16 @@ export class Moves {
     return this.active.has(uid);
   }
 
-  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
+  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
     const rec = this.d.record(uid);
     if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
     const from = this.d.end(rec.hostId ?? this.d.self());
     const to = this.d.end(hostId, true);
     const m = await from.manifest(uid, this.d.freshId(), running);
-    let pre = await to.preflight(m, cwd, uid);
+    let pre = await to.preflight(m, cwd, uid, prepare);
     // No folder it can tell is this project: the one it was in there before, or you last used for it there.
     for (const known of [() => this.was(uid)[hostId], () => this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId)]) {
-      if (cwd || pre.destCwd) break;
+      if (cwd || (pre.destCwd && pre.resolvedBy !== 'prepared')) break;
       const at = await known();
       const again = at && (await to.preflight(m, at, uid));
       if (again && again.destCwd) [pre, cwd] = [again, at];
@@ -120,14 +126,18 @@ export class Moves {
     return (this.d.record(uid)?.hostId ?? this.d.self()) === hostId;
   }
 
-  async preview(uid: string, hostId: string, cwd: string | null): Promise<MovePlan> {
+  /** `prepare`: as it will be once what the other machine proposes is made. */
+  async preview(uid: string, hostId: string, cwd: string | null, prepare = false): Promise<MovePlan> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     if (this.already(uid, hostId)) throw new HostError(400, 'that session already runs there', 'same_host');
-    const { to, pre } = await this.looked(uid, hostId, cwd, true);
-    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements };
+    const { to, pre, cwd: at } = await this.looked(uid, hostId, cwd, true, prepare);
+    // A folder known from before is used as it is: nothing is made then.
+    const offer = at ? null : (pre.prepare ?? null);
+    return { ok: pre.ok, hostId, host: to.name, cwd: pre.destCwd, requirements: pre.requirements, prepare: offer };
   }
 
-  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean }): Promise<Moved> {
+  /** `prepare`: the other machine makes what it proposed first (a checkout, a worktree, a folder), and it's taken back if the move doesn't happen. */
+  async move(uid: string, hostId: string, o: { cwd: string | null; acceptWarnings: boolean; prepare?: boolean }): Promise<Moved> {
     if (this.active.has(uid)) throw new HostError(409, 'it’s already being moved', 'session_moving');
     this.active.add(uid);
     try {
@@ -146,14 +156,33 @@ export class Moves {
       // A copy it left there the last time goes first: this one is newer.
       await this.putAway(uid, hostId);
       // Everything that can be refused is, before it's stopped.
-      const plan = await this.looked(uid, hostId, o.cwd, !!w);
-      const no = blocking(plan.pre);
-      if (no.length || !plan.pre.ok) throw new HostError(409, no.map((r) => r.message).join(' ') || `${plan.to.name} can't take it`, no[0]?.code ?? 'destination_refused');
+      let plan = await this.looked(uid, hostId, o.cwd, !!w, o.prepare === true);
+      const refuse = (pre: Preflight, to: End) => {
+        const no = blocking(pre);
+        if (no.length || !pre.ok) throw new HostError(409, no.map((r) => r.message).join(' ') || `${to.name} can't take it`, no[0]?.code ?? 'destination_refused');
+      };
+      refuse(plan.pre, plan.to);
       if (plan.pre.requirements.length && !o.acceptWarnings) throw new HostError(409, `Confirm first: ${plan.pre.requirements.map((r) => r.message).join(' ')}`, 'needs_confirmation');
-      // What's known of it here can be from before a message it was just sent. One that ended can
-      // have messages waiting there too.
-      await plan.from.atRest(uid);
-      mustRest(undefined, this.d.queued(uid));
+      // What the other machine proposed is made now, while it still runs here (#780): a clone can
+      // take a while. From here on a move that doesn't happen takes it back.
+      let made: { cwd: string; token: string } | null = null;
+      const unmade = async () => {
+        if (made) await plan.to.unprepare(made.token).catch((err) => console.warn(`what a move made on ${plan.to.name} is still there:`, (err as Error).message));
+      };
+      try {
+        if (o.prepare && plan.pre.resolvedBy === 'prepared') {
+          made = await plan.to.prepare(plan.m);
+          plan = await this.looked(uid, hostId, made.cwd, !!w);
+          refuse(plan.pre, plan.to);
+        }
+        // What's known of it here can be from before a message it was just sent. One that ended can
+        // have messages waiting there too.
+        await plan.from.atRest(uid);
+        mustRest(undefined, this.d.queued(uid));
+      } catch (err) {
+        await unmade();
+        throw err;
+      }
       let cwd: string;
       let sent: string | null = null;
       try {
@@ -179,6 +208,7 @@ export class Moves {
         await this.d.place(uid, hostId, cwd, m, { 'ah.leaving': [...this.left(uid).filter((l) => l.hostId !== was.hostId && l.hostId !== hostId), was], 'ah.moving': arriving.length ? arriving : undefined, 'ah.movedIn': m.id, 'ah.was': { ...this.was(uid), [was.hostId]: rec.cwd } });
       } catch (err) {
         if (sent) await this.takeBack(uid, { hostId, id: sent });
+        await unmade();
         const back = w ? await this.backWhereItWas(uid) : '';
         const why = err instanceof HostError ? err : new HostError(502, (err as Error).message, 'move_failed');
         throw new HostError(why.status === 500 ? 502 : why.status, `It wasn't moved: ${why.message}${back}`, why.code ?? 'move_failed');
