@@ -154,9 +154,14 @@ function readScreen(tail: string[], gates: CompiledGates, above: string[], gener
   const nearLines = near.split('\n');
   const lowest = (r: CompiledGates['rules'][number]) => nearLines.findLastIndex((l) => r.shown.test(l));
   let own: CompiledGates['rules'][number] | undefined = gates.rules.filter((r) => r.shown.test(near)).sort((a, b) => lowest(b) - lowest(a))[0];
-  // A sign-in's words above an agent's own prompt box (a rule, "❯ …", a rule: Claude Code at
-  // work or at rest) are its reply or its command talking about one, not the screen it's on.
-  if (own?.kind === 'signin' && promptBoxBelow(lines, lines.findLastIndex((l) => own!.shown.test(l)))) own = undefined;
+  // A screen's words above an agent's own prompt box (a rule, "❯ …", a rule: Claude Code at
+  // work or at rest) are its reply or its command talking about one, not the screen it's on:
+  // a reply that quotes "Yes, I trust this folder" asks nothing.
+  const ownAt = own ? lines.findLastIndex((l) => own!.shown.test(l)) : -1;
+  if (own && ownAt >= 0 && promptBoxBelow(lines, ownAt)) own = undefined;
+  // A trust prompt is its own picker, with a row that trusts: a permission dialog whose
+  // diff carries the phrase asks about the edit, not the folder.
+  if (own?.kind === 'trust' && pickerUp && gates.accept && !picker!.options.some((o) => gates.accept!.test(o.label))) own = undefined;
   // An agent that draws line by line leaves a finished sign-in above its prompt: what
   // says it's ready, lower down, means that one is over.
   if (own && gates.ready && nearLines.findLastIndex((l) => gates.ready!.test(l)) > lowest(own)) own = undefined;
