@@ -643,51 +643,165 @@ private final class ActivityGlyphUIView: UIView {
     }
 }
 
-/// Always show the word. Compact rows save space by dropping the activity glyph.
-struct StatusPill: View {
+/// What a session is doing, as its one mark, wherever it's listed: needing you is the filled
+/// pink label, working a small turning ring (with how long, when `since` is given), finished and
+/// not yet seen a green dot, stopped on a limit its word. Idle is the absence of a mark: a list
+/// at rest is names. The ring turns into the dot where it stood when a turn ends.
+struct StatusMark: View {
     let word: StatusWord
-    var compact = false
-    var toolKind: ToolKind?
-    var detail: String?
+    /// When the turn began: its running time beside the ring.
+    var since: Double?
+    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        StateLabel(state: .session(word), compact: compact, toolKind: toolKind, detail: detail)
+        HStack(spacing: 6) {
+            switch word {
+            case .needsYou, .limited:
+                StateLabel(state: .session(word)).fixedSize()
+            case .working:
+                WorkingRing(color: theme.run)
+                    .frame(width: size, height: size)
+                    .transition(change)
+                    .accessibilityLabel("Working")
+                if let since { WorkingTime(since: since).fixedSize() }
+            case .done, .newOutput:
+                Circle().fill(theme.done)
+                    .frame(width: size * 2 / 3, height: size * 2 / 3)
+                    .frame(width: size, height: size)
+                    .transition(change)
+                    .accessibilityElement()
+                    .accessibilityLabel(word == .done ? "Finished" : "New output")
+            case .idle:
+                EmptyView()
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: word)
+    }
+
+    private var change: AnyTransition { reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity) }
+}
+
+/// Still going: three quarters of a ring, turning over the rest of it. Core Animation turns it
+/// (as `PulseRing`), so a list of working rows wakes nothing on the main thread; under Reduce
+/// Motion it holds still.
+struct WorkingRing: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View { WorkingRingLayerView(color: UIColor(color), turns: !reduceMotion) }
+}
+
+private struct WorkingRingLayerView: UIViewRepresentable {
+    let color: UIColor
+    let turns: Bool
+
+    func makeUIView(context: Context) -> WorkingRingUIView { WorkingRingUIView() }
+    func updateUIView(_ view: WorkingRingUIView, context: Context) { view.configure(color: color, turns: turns) }
+}
+
+private final class WorkingRingUIView: UIView {
+    private let track = CAShapeLayer()
+    private let arc = CAShapeLayer()
+    private var tint = UIColor.clear
+    private var turns = false
+    private var built = CGRect.zero
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        for ring in [track, arc] {
+            ring.fillColor = nil
+            ring.lineWidth = 2
+            layer.addSublayer(ring)
+        }
+        arc.lineCap = .round
+        arc.strokeEnd = 0.3
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.paint() }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(color: UIColor, turns: Bool) {
+        tint = color
+        self.turns = turns
+        paint()
+        turn()
+    }
+
+    private func paint() {
+        let color = tint.resolvedColor(with: traitCollection)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        track.strokeColor = color.withAlphaComponent(0.25).cgColor
+        arc.strokeColor = color.cgColor
+        CATransaction.commit()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds != built else { return }
+        built = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for ring in [track, arc] {
+            ring.frame = bounds
+            ring.path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY), radius: max(0, min(bounds.width, bounds.height) / 2 - 1), startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
+        }
+        CATransaction.commit()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        turn()
+    }
+
+    private func turn() {
+        guard turns, window != nil else { return arc.removeAllAnimations() }
+        guard arc.animation(forKey: "turn") == nil else { return }
+        let turning = CABasicAnimation(keyPath: "transform.rotation.z")
+        turning.fromValue = 0
+        turning.toValue = 2 * Double.pi
+        turning.duration = 1.1
+        turning.repeatCount = .infinity
+        turning.isRemovedOnCompletion = false
+        arc.add(turning, forKey: "turn")
     }
 }
 
+/// A state in words on its tint: what a mark alone can't say (needs you, limited, unavailable,
+/// not sent).
 struct StateLabel: View {
     let state: DisplayState
     var compact = false
-    var toolKind: ToolKind?
-    var detail: String?
-    var count: Int?
     @Environment(\.theme) private var theme
+
+    /// In sentence case, as every label in the app.
+    private var label: String { state.label.prefix(1).uppercased() + state.label.dropFirst() }
 
     var body: some View {
         let pair = theme.badge(state.tone)
-        let label = count.map { "\($0) \(state.label)" } ?? state.label
-        HStack(spacing: 5) {
-            if !compact && state == .session(.working) {
-                ActivityGlyph(kind: ActivityKind.resolve(toolKind: toolKind, detail: detail), color: pair.ink)
-            }
-            Text(verbatim: label).monospacedDigit()
-        }
-        .font(.ah(compact ? .caption2 : .caption).weight(state.tone == .request ? .semibold : .medium))
-        .foregroundStyle(pair.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(pair.base, in: Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: label))
+        Text(verbatim: label)
+            .font(.ah(compact ? .caption2 : .caption).weight(state.tone == .request ? .semibold : .medium))
+            .foregroundStyle(pair.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(pair.base, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
     }
 }
 
+/// Messages waiting for the session, in words: news about it, not a state of its own.
 struct QueueCount: View {
     let count: Int
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        if count > 0 { StateLabel(state: .queued, compact: true, count: count) }
+        if count > 0 { Text("\(count) queued").font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.text2).fixedSize() }
     }
 }
 
@@ -705,12 +819,12 @@ private struct StatusGallery: View {
                 ViewThatFits(in: .horizontal) {
                     HStack {
                         Text("Payments review")
-                        StatusPill(word: .working)
+                        StatusMark(word: .working, since: Date.now.timeIntervalSince1970 - 95)
                         QueueCount(count: 1)
                     }.fixedSize()
                     VStack(alignment: .leading) {
                         Text("Payments review")
-                        StatusPill(word: .working)
+                        StatusMark(word: .done)
                         QueueCount(count: 1)
                     }
                 }

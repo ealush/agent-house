@@ -174,7 +174,7 @@ struct SpaceChiefStrip: View {
                             .font(.ah(.subheadline).weight(.semibold))
                             .foregroundStyle(theme.text)
                             .lineLimit(1)
-                        Text("\(workers.count) \(workers.count == 1 ? "worker" : "workers") · \(chief.word.rawValue)")
+                        Text(["\(workers.count) \(workers.count == 1 ? "worker" : "workers")", chief.word.said].compactMap { $0 }.joined(separator: " · "))
                             .font(.ah(.caption))
                             .foregroundStyle(theme.muted)
                             .lineLimit(1)
@@ -408,7 +408,7 @@ struct SpaceNotesContent: View {
                     .ahRow()
                 }
             } header: {
-                AhSectionHeader(title: "Space Notes", count: notes.count)
+                AhSectionHeader(title: "Notes", count: notes.count)
             }
         }
     }
@@ -898,7 +898,7 @@ struct SpaceTasksContent: View {
                 }
                 .ahRow()
             } header: {
-                AhSectionHeader(title: "Add Task")
+                AhSectionHeader(title: "Add a task")
             }
 
             if portal.loadingTasks && portal.tasks.isEmpty {
@@ -918,7 +918,7 @@ struct SpaceTasksContent: View {
                         taskRow(task)
                     }
                 } header: {
-                    AhSectionHeader(title: "Space Tasks", count: portal.tasks.count)
+                    AhSectionHeader(title: "Tasks", count: portal.tasks.count)
                 }
             }
         }
@@ -1129,7 +1129,7 @@ struct SpaceMemoryContent: View {
                     }
                     .ahRow()
                 } header: {
-                    AhSectionHeader(title: "Knowledge & Memory (memory/)", count: model.memory?.count ?? 0)
+                    AhSectionHeader(title: "Knowledge (memory/)", count: model.memory?.count ?? 0)
                 }
             } else {
                 Section { ProgressView().frame(maxWidth: .infinity).ahRow() }
@@ -1494,7 +1494,7 @@ private struct SpaceContextSheet: View {
                                 .ahRow()
                             }
                         } header: {
-                            AhSectionHeader(title: "Injected Bundle")
+                            AhSectionHeader(title: "Injected bundle")
                         } footer: {
                             Text("Harnesses launched in \(spaceName) receive this context via AH_SPACE_CONTEXT_FILE, CLI flags, MCP tools, and SessionStart hooks.")
                                 .font(.ah(.caption))
@@ -1511,7 +1511,7 @@ private struct SpaceContextSheet: View {
                             }
                             .ahRow()
                         } header: {
-                            AhSectionHeader(title: "Rendered Context Markdown")
+                            AhSectionHeader(title: "Rendered context")
                         }
                     }
                     .listStyle(.insetGrouped)

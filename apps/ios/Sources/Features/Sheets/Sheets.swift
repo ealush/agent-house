@@ -678,7 +678,7 @@ struct ForksSheet: View {
                             Text(detail(line)).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                         }
                         Spacer(minLength: 8)
-                        if let word = line.word { StatusPill(word: word, compact: true) }
+                        if let word = line.word { StatusMark(word: word) }
                         if let key = line.key, !line.isCurrent {
                             Menu {
                                 Button("Open", systemImage: "arrow.right.circle") { open(key) }

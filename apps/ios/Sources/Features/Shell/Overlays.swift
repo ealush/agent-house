@@ -69,9 +69,9 @@ struct PaletteView: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if let section = item.section {
-                                Text(section.uppercased())
-                                    .font(.ah(.caption2).weight(.semibold))
-                                    .foregroundStyle(theme.faint)
+                                Text(section)
+                                    .font(.ah(.caption).weight(.semibold))
+                                    .foregroundStyle(theme.muted)
                                     .padding(.horizontal, 18)
                                     .padding(.top, index == 0 ? 6 : 12)
                                     .padding(.bottom, 4)
@@ -402,7 +402,7 @@ struct SwitcherView: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(all.enumerated()), id: \.element.id) { index, row in
                             if let head = heading(row, index: index - lead.count, found: found) {
-                                Text(head.uppercased()).font(.ah(.caption2).weight(.semibold)).foregroundStyle(theme.faint)
+                                Text(head).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.muted)
                                     .padding(.horizontal, 18).padding(.top, index == 0 ? 6 : 12).padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                             }
@@ -555,7 +555,7 @@ private struct SwitcherRow: View {
             }
             Spacer(minLength: 8)
             if let word = row.status {
-                StatusPill(word: word, compact: true)
+                StatusMark(word: word)
             } else if let tag = row.tag {
                 Text(tag).font(.ah(.caption2).weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(theme.raised, in: Capsule()).foregroundStyle(theme.muted)
             }

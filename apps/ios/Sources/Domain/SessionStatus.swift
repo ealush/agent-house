@@ -14,9 +14,8 @@ enum StatusWord: String, CaseIterable, Sendable {
     /// As ah's design system writes it, everywhere: "needs you", "idle".
     var label: String { rawValue }
 
-    /// Worth words where room is short (the sidebar): it can't go on without you. The rest
-    /// read from the dot's color.
-    var asksForAttention: Bool { self == .needsYou || self == .limited }
+    /// The word where a line of text says how it stands; nil at rest, which needs no word.
+    var said: String? { self == .idle ? nil : rawValue }
 
     init(status: SessionDTO.Status, agent: String?, limit: String?) {
         // Stopped on the plan's usage limit is neither done nor idle: it can't go on yet.
@@ -46,21 +45,6 @@ enum StatusWord: String, CaseIterable, Sendable {
         case .newOutput: return 4
         case .idle: return 5
         }
-    }
-
-    /// "1 session needs you. 3 working. 2 with new output." or "All quiet."
-    static func summary<S: Sequence>(_ words: S) -> String where S.Element == StatusWord {
-        var counts: [StatusWord: Int] = [:]
-        for word in words { counts[word, default: 0] += 1 }
-        var parts: [String] = []
-        if let waiting = counts[.needsYou], waiting > 0 {
-            parts.append("\(waiting) session\(waiting == 1 ? " needs" : "s need") you")
-        }
-        for word in [StatusWord.working, .limited, .done, .newOutput, .idle] {
-            // "2 with new output": the status word alone ("2 new output") isn't a phrase.
-            if let n = counts[word], n > 0 { parts.append("\(n) \(word == .newOutput ? "with new output" : word.rawValue)") }
-        }
-        return parts.isEmpty ? "All quiet." : parts.joined(separator: ". ") + "."
     }
 }
 

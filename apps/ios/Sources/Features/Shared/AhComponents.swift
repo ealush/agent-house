@@ -83,7 +83,7 @@ private struct TabTitleWord: ViewModifier {
     }
 }
 
-/// A list section's overline: small tracked capitals and a count.
+/// A list section's heading: small, semibold and quiet, with a count.
 struct AhSectionHeader: View {
     let title: String
     var count: Int? = nil
@@ -91,8 +91,8 @@ struct AhSectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(title.uppercased()).font(.ah(.caption).weight(.semibold)).tracking(1.1).foregroundStyle(theme.text)
-            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.faint).contentTransition(.numericText(value: Double(count))) }
+            Text(title).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text2)
+            if let count { Text("\(count)").font(.ah(.footnote)).foregroundStyle(theme.faint).contentTransition(.numericText(value: Double(count))) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .textCase(nil)

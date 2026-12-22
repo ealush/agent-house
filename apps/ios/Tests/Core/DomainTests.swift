@@ -40,10 +40,8 @@ import Testing
     #expect(StatusWord(status: .attention, agent: nil, limit: nil) == .newOutput, "a shell has new output, not done")
     #expect(StatusWord(status: .idle, agent: "claude", limit: "Session limit · resets 12am") == .limited)
     #expect(StatusWord(status: .busy, agent: "claude", limit: "x") == .working, "working past a stale limit notice")
-    #expect(StatusWord.summary([.needsYou, .working, .working, .done, .idle]) == "1 session needs you. 2 working. 1 done. 1 idle.")
-    #expect(StatusWord.summary([.needsYou, .needsYou]) == "2 sessions need you.")
-    #expect(StatusWord.summary([]) == "All quiet.")
-    #expect(StatusWord.summary([.needsYou, .newOutput, .newOutput, .idle]) == "1 session needs you. 2 with new output. 1 idle.")
+    #expect(StatusWord.idle.said == nil, "a session at rest has nothing to say")
+    #expect(StatusWord.allCases.filter { $0 != .idle }.allSatisfy { $0.said == $0.rawValue })
 }
 
 @Test func unseenIsWhatEndedOrAsksWhileNobodyLooked() {
@@ -343,11 +341,6 @@ import Testing
     #expect(DeviceDescriptor.macName(computerName: "evyatar’s MacBook Air", hostName: "Mac.lan") == "evyatars MacBook Air")
     #expect(DeviceDescriptor.macName(computerName: "", hostName: "studio.local") == "studio")
     #expect(DeviceDescriptor.macName(computerName: "’’", hostName: "") == "Mac")
-}
-
-@Test func onlyStatusesThatNeedYouAskForWords() {
-    #expect(StatusWord.needsYou.asksForAttention && StatusWord.limited.asksForAttention)
-    #expect(!StatusWord.idle.asksForAttention && !StatusWord.working.asksForAttention && !StatusWord.done.asksForAttention && !StatusWord.newOutput.asksForAttention)
 }
 
 @Test func aScreenPromptStillSaysWhatItWouldRun() {

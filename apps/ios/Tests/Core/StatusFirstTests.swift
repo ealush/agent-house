@@ -24,10 +24,18 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     #expect(inbox.waiting.map(\.key) == ["ask"])
     #expect(inbox.visibleKeys(expanded: []) == ["chief", "other", "queue"])
     #expect(inbox.visibleKeys(expanded: ["chief"]) == ["chief", "tests", "other", "queue"])
-    #expect(inbox.summary.contains("1 queued"))
+    #expect(inbox.summary(asked: 0) == "", "what needs you has its own heading and count")
     #expect(rows[0].dto.workingSince == 123)
     #expect(rows[1].dto.workingSince == 444)
     #expect(rows[4].dto.workingSince == nil)
+}
+
+@Test func theInboxesLineSaysOnlyWhatItsSectionsDont() throws {
+    func inbox(_ rows: [SessionRow], online: Int = 2) -> InboxSections { InboxSections(rows: rows, reviews: [], hostsOnline: online, hostsTotal: 2, narrow: true) }
+    #expect(try inbox([member("a"), member("b", queued: 1)]).summary(asked: 0) == "Nothing needs you.")
+    #expect(try inbox([member("a")]).summary(asked: 1) == "", "a job's decision waits on you too")
+    #expect(try inbox([member("a")], online: 1).summary(asked: 0) == "1 of 2 hosts online. Nothing needs you.")
+    #expect(inbox([]).summary(asked: 0) == "", "the empty state says it")
 }
 
 @Test @MainActor func repeatedPromptsHaveDistinctQueueIdentities() {

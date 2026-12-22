@@ -659,7 +659,7 @@ private struct PaneStrip: View {
                         Task { await scene.tapPane(tile.path) }
                     } label: {
                         HStack(spacing: 6) {
-                            if let row { StatusPill(word: row.word, compact: true) }
+                            if let row { StatusMark(word: row.word) }
                             if NoteKey.isNote(tile.sessionKey) { Image(systemName: "note.text").font(.ah(.caption)) }
                             Text(LayoutNode.isPick(tile.sessionKey) ? "Empty pane" : (scene.noteTitle(tile.sessionKey) ?? row?.title ?? scene.session(tile.sessionKey)?.title ?? "Session"))
                                 .font(.ah(.caption).weight(active ? .semibold : .regular))
@@ -848,7 +848,7 @@ private struct ChooserContent: View {
                             Text(row.dto.project).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
                         }
                         Spacer()
-                        StatusPill(word: row.word, compact: true)
+                        StatusMark(word: row.word)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
