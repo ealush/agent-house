@@ -6,7 +6,7 @@ import type { State, Win } from './api.ts';
 import { askConfirm } from './ask.tsx';
 import { AhMark, Icon, type IconName } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
-import { Reveal } from './Handoff.tsx';
+import { FromDevice, HandoffContext } from './Handoff.tsx';
 import { NewButton } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
@@ -21,8 +21,8 @@ import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { needsYou, unseen } from './status.ts';
-import { StatusMark, QueueCount } from './states.tsx';
-import { snippet, waitsOnYou } from './sessionLine.tsx';
+import { StatusMark } from './states.tsx';
+import { lineText, snippet } from './sessionLine.tsx';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
 
@@ -59,8 +59,6 @@ type Props = {
   onDragSession?: (w: Win) => void;
   /** Collapse the sidebar into a rail. */
   onCollapse: () => void;
-  /** Continue a session from another device (Handoff), when there is one. */
-  handoff?: React.ReactNode;
 };
 
 /** Terminate means killing the tmux window, not forgetting history (F44). */
@@ -87,7 +85,7 @@ function subdir(w: Win): string {
   return w.cwd.startsWith(`${w.projectPath}/`) ? w.cwd.slice(w.projectPath.length + 1) : w.cwd;
 }
 
-export function Sidebar({ workspaces, onWorkspace, state, error, page, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse, handoff }: Props) {
+export function Sidebar({ workspaces, onWorkspace, state, error, page, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
   useShortcutRevision();
   const windows = state?.windows ?? [];
   const visible = new Set(visibleKeys);
@@ -262,7 +260,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
       <button className={`nav-item ${page === 'inbox' && !selected ? 'on' : ''}`} title={shortcutTitle('Inbox', 'go-inbox')} onClick={() => onPage('inbox')}>
         <Icon name="inbox" />
         <span className="grow">Inbox</span>
-        {needs > 0 && <span className="badge" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
+        {needs > 0 && <span className="count" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
       </button>
       <button className={`nav-item ${page === 'review' && !selected ? 'on' : ''}`} title={shortcutTitle('Review', 'go-review')} onClick={() => onPage('review')}>
         <Icon name="stack" />
@@ -420,9 +418,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
         })}
       </div>
 
-      {/* Down here it moves nothing you were about to press when it comes. */}
-      <Reveal>{handoff}</Reveal>
-
       <footer className="side-foot">
         <NewButton label="New session" command="new-session" onClick={() => onNew()} />
         <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
@@ -463,7 +458,7 @@ type SideRowProps = { /** The Space (or project) it's in, when the list doesn't 
 const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api, spaceName }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
-  const asks = waitsOnYou(w, active || seen);
+  const handoff = useContext(HandoffContext);
   // On a machine joined to this one: which, and whether it's there.
   const machine = machineNote(w, false);
   const { color } = look(w.agent);
@@ -494,6 +489,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         { id: 'copy-link', label: 'Copy link', onAction: go(() => copySessionLink(w.key)) },
         ...(canShare ? [{ id: 'share', label: 'Share…', onAction: go(() => shareLink(sessionLink(w.key, location.origin), w.title)) }] : []),
         ...(canFork && there && w.agent ? [{ id: 'fork', label: commandLabel('fork'), onAction: go(() => api.fork(w)) }] : []),
+        ...(handoff?.key === w.key ? [{ id: 'handoff', label: `Hide “From ${handoff.device}”`, onAction: go(handoff.dismiss) }] : []),
         ...(canMove ? [{ id: 'move', label: commandLabel('move-machine'), onAction: go(() => api.move(w)) }] : []),
         { separator: true },
         {
@@ -553,7 +549,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
           api.nudge(w, e.key === 'ArrowUp' ? -1 : 1);
-        }} aria-current={active ? true : undefined} title={[w.title, w.reply?.text.trim().replace(/\s+/g, ' ').slice(0, 160), [w.cwd, modelLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}>
+        }} aria-current={active ? true : undefined} title={[w.title, lineText(said).slice(0, 160), w.queued > 0 && `${w.queued} queued`, [machine, w.cwd, modelLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}>
         <span className="chip sm">
           <AgentLogo id={w.agent} size={13} />
         </span>
@@ -563,16 +559,6 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
             {w.pinned ? '★ ' : ''}
             <bdi>{w.agent ? w.title : w.title === 'shell' ? w.command : w.title}</bdi>
           </span>
-          {/* Under the title only what's waiting on you: its question, the draft in its box, its limit, a
-              machine that's away. What it last said is the Inbox's line and this row's tooltip; a finger
-              has no tooltip, so there it is under every title (styles.css .side-snippet.said). */}
-          {(said !== null || machine) && (
-            <span className={`side-snippet${machine || asks ? '' : ' said'}`}>
-              {machine}
-              {machine && said !== null && ' · '}
-              {said}
-            </span>
-          )}
         </span>
         {/* In the one list nothing groups them: the Space (or project) it belongs to is beside the title. */}
         {spaceName && <span className="side-space">{spaceName}</span>}
@@ -591,7 +577,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           </span>
         )}
         <ScmMark scm={w.scm} />
-        <QueueCount count={w.queued} dense />
+        <FromDevice session={w.key} />
         <StatusMark key={w.status} w={w} pop={pop} dense />
         {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
       </a>

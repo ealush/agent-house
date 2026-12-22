@@ -10,26 +10,23 @@ On the window's own ground beside the page (glass when it slides over one), top 
 1. **ah.** mark, this host's name (marked only while it can't be reached), collapse
    button (⌃⇧E toggles the sidebar).
 2. **Search or jump** (opens the switcher, ATT-6); its shortcut is in its tooltip.
-3. **Inbox** with the one badge for everything that needs you (questions, reviews,
+3. **Inbox** with one quiet number for everything that needs you (questions, reviews,
    job decisions, a crash's sessions), said once, here; then **Review**, **Notes**, **Jobs**.
 4. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
    for the sessions in no Space (SPC-6); with several hosts, by host, and one that
    is offline said so. A heading with nothing under it isn't drawn: + is then on
    Projects. A block's name starts on its rows' edge; make-a-Space, + and the fold
    chevron show on its row's hover or focus. On a single host, tmux sessions can group instead.
-   Each row is one line: agent mark, title (two lines before it is cut), its one status
-   mark at the end (a needs-you dot, the working ring and time, a green dot when it
-   finished unseen; idle has none). A second line only for what waits on you: its
-   question, a draft, a limit, a machine that's away. What it last said, its folder and
-   its model are in its tooltip; a finger has none, so an iPad's rows show what it
-   last said under the title. ··· with the session menu's own rows
+   Each row is always one line, blocked sessions too: agent mark, title, its one state at
+   the end (a pink "Needs you", the working ring and time, a green dot when it finished
+   unseen; idle has none). Its question, a draft, what it last said, what's queued, its
+   machine, folder and model are in its tooltip; the Inbox says them in full. 264 px wide
+   with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.
    Pinned rows lead their group; rows and blocks drag to reorder (SES-13); a row dragged
    onto a pane's edge splits there (WS-3).
-5. **Handoff** when another device was just using a session (CON-3): one quiet line above
-   the footer, where it moves nothing as it comes.
-6. **New session** (⌃⇧↵), then **Worktrees**, **Usage** and **Settings** as icons.
+5. **New session** (⌃⇧↵), then **Worktrees**, **Usage** and **Settings** as icons.
 
 Alt+↑ / Alt+↓ walk sessions in sidebar order; ⌃⇧0 focuses the list; arrows move;
 Esc or ⌃⇧9 returns to the session. One gliding highlight marks the current row.
@@ -89,15 +86,17 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   arranged), one row per session, leaving out the sessions already on top as cards;
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
-  tab's title all show the same number (`needsYou`, status.ts). One column, 12 px apart:
-  the first is open as a card, as tall as what it asks; each next one is a line (mark,
-  title, question, time) that a click opens in place. An open card stays open until
+  tab's title all show the same number (`needsYou`, status.ts). One column:
+  the first is open as a card on a quiet plum, without an outline, as tall as what it asks;
+  each next one is a plain line between hairlines (mark, title, question, time) that a click
+  opens in place, the keyboard on its title and never on an answer. A card's title, question
+  and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
-  anywhere on the card). Answering keeps focus on the card (SES-7).
+  anywhere on the card, and show while the keyboard is in it). Answering keeps focus on the card (SES-7).
 - **Working**, then **Finished** (ended while nobody looked): a row each, its title
   over what it last said, and at its end where it is, its one mark and its time.
 - **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
@@ -205,11 +204,11 @@ agent mark, project · detail), then history, then content matches. Filters:
 open-at-message for content hits. Works while a text field or another dialog
 is open.
 
-## ATT-7 · Handoff card — shipped
+## ATT-7 · Handoff mark — shipped
 
-See CON-3. One quiet line, above the sidebar's footer on desktop and at the Inbox's
-top on a phone: the device as a small picture, the session's title, dismiss ✕; "Continue …
-from …" in its tooltip and to a screen reader.
+See CON-3. No banner and no row of its own: the session's row says it, wherever it's
+listed. A small picture of the device, with "From iPad" in the Inbox, where there's room.
+Opening the row continues it here; "Hide “From iPad”" in the row's menu stops it saying so.
 
 ## ATT-8 · Phone tab bar — shipped
 

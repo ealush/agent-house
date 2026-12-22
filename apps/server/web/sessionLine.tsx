@@ -7,7 +7,7 @@
 // the list isn't already grouped by project, the host only with several hosts,
 // or when the session runs on one joined to this one (machines.ts).
 // Commands read as code, everything else as words.
-import { Fragment, type ReactNode } from 'react';
+import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import type { HistoryItem, Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
 import { readAsk } from './askView.ts';
@@ -80,6 +80,12 @@ export function snippet(w: Win, open = false): ReactNode {
   if ((w.status === 'busy' || w.status === 'waiting') && w.detail) return detailNode(w.detail);
   return null;
 }
+
+/** A line's words alone, for a tooltip. */
+export const lineText = (node: ReactNode): string =>
+  Children.toArray(node)
+    .map((n) => (isValidElement<{ children?: ReactNode }>(n) ? lineText(n.props.children) : String(n)))
+    .join('');
 
 /** Its line asks something of you (its question, a draft you left, its limit): shown even where quiet rows are one line. */
 export function waitsOnYou(w: Win, open = false): boolean {

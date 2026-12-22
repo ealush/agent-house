@@ -31,13 +31,13 @@ export function StateLabel({ label, className = '' }: { label: StatusLabel; clas
 /**
  * A session's one mark in a list, at the row's end: never a dot and a pill and a word. Nothing
  * while idle; the moving ring and its time while working; a green dot when it finished and you
- * haven't looked; the filled pink "needs you" (`dense`, a sidebar's row: its pink dot); and a
+ * haven't looked; the filled pink "needs you" (`dense`, a sidebar's row: a smaller label); and a
  * quiet word for what a dot can't say (limited, unavailable). The words are always there for a screen reader and on a pointer's rest.
  */
 export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn' | 'busySince' | 'turnSince'>; pop?: boolean; dense?: boolean }) {
   const word = statusWord(w);
   if (word === 'idle') return null;
-  if (word === 'needs you' && !dense) return <StatusPill w={w} />;
+  if (word === 'needs you') return dense ? <span className="need-label">Needs you</span> : <StatusPill w={w} />;
   if (word === 'limited' || word === 'unavailable') return <span className="status-word" data-tone={statusTones[word]}>{word}</span>;
   const since = word === 'working' ? workingSince(w) : null;
   return (

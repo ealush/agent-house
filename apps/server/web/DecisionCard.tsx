@@ -40,7 +40,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
             <Icon name="flag" size={14} />
           </span>
         </span>
-        <span className="card-title">{d.title}</span>
+        <span className="card-title" tabIndex={-1}>{d.title}</span>
         <span className="meta card-from">
           {asker && onOpen ? (
             <button className="linkish" onClick={onOpen}>

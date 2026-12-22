@@ -107,16 +107,13 @@ test('desktop: the Inbox, the sidebar and the switcher say the same; the open se
       await inbox.waitFor();
       assert.match(await inbox.innerText(), /Got: Rewrite the parser/);
       assert.match(await row(page, 'main .rows .row', 'Write the release notes').innerText(), /Draft: and mention the new keymap/);
-      // The sidebar: the title, and under it only what waits on you (a draft here). What a session last
-      // said is in its tooltip: beside the Inbox it was the same line twice.
+      // The sidebar: the title, on one line whatever waits. A draft and what was last said are in the
+      // tooltip: beside the Inbox they were the same line twice.
       const side = row(page, '.side-session', 'Write the release notes');
-      assert.equal(await side.locator('.side-snippet').innerText(), 'Draft: and mention the new keymap');
+      assert.match((await side.getAttribute('title')) ?? '', /^Draft: and mention the new keymap$/m);
       const said = row(page, '.side-session', 'Fix the login redirect');
-      assert.equal(await said.locator('.side-snippet').isVisible(), false, 'one line');
       assert.match((await said.getAttribute('title')) ?? '', /Got: Rewrite the parser/);
-      const name = (await side.locator('.name').boundingBox())!;
-      const snippet = (await side.locator('.side-snippet').boundingBox())!;
-      assert.ok(snippet.y >= name.y + name.height - 1, 'the line is under the title');
+      for (const r of [side, said]) assert.equal((await r.boundingBox())!.height, 32, 'one line');
       await shot(page, `rows-desktop-${width}-${theme}.png`);
       assert.deepEqual(errors, []);
       await ctx.close();
@@ -127,7 +124,7 @@ test('desktop: the Inbox, the sidebar and the switcher say the same; the open se
   const side = row(page, '.side-session', 'Write the release notes');
   await side.waitFor();
   await until(async () => (await side.getAttribute('aria-current')) === 'true', 10_000, 'the row is the open one');
-  assert.doesNotMatch(await side.innerText(), /Draft:/);
+  assert.doesNotMatch((await side.getAttribute('title')) ?? '', /Draft:/);
   // The switcher says it too.
   await page.locator('.sidebar button.search').click();
   const option = page.getByRole('option', { name: /Fix the login redirect/ });

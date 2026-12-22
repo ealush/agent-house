@@ -11,7 +11,7 @@ import { AskPanel, AskSummary } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
-import { Reveal } from './Handoff.tsx';
+import { FromDevice, HandoffContext } from './Handoff.tsx';
 import { age, look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { useSavedGroups } from './groupOrder.ts';
@@ -63,8 +63,6 @@ type Props = {
   onOpenNote?: (id: string, o?: { focus?: boolean }) => void;
   /** Open a stack under review at a layer. */
   onReview?: (stack: string, pr?: number | null) => void;
-  /** Continue a session from another device (Handoff), when there is one. */
-  handoff?: React.ReactNode;
   /** An empty inbox offers the latest conversations to resume. */
   onResume?: (h: HistoryItem) => void;
   /** Opens an ended conversation where it was (an interrupted one, from its card). */
@@ -133,7 +131,7 @@ const quietChoice = () => {
 };
 
 /** The home screen: what's blocked on you, what's working, what finished unseen; the rest behind one line. Or every session by Space or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, handoff, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
+export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
@@ -461,8 +459,6 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       ) : (() => {
         const sessionContent = (
           <div className="inbox-lists" {...holding}>
-            <Reveal>{handoff}</Reveal>
-
             {!incidents.length && empty}
 
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
@@ -498,8 +494,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {quiet.length > 0 && (
                   <>
                     <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" onClick={toggleQuiet}>
-                      <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                       {quiet.length} quiet{limited > 0 ? ` · ${limited} limited` : ''}
+                      <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                     </button>
                     {quietOpen && <Rows windows={quiet} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
                   </>
@@ -621,9 +617,9 @@ function useOpenNeeds(keys: string[]) {
 function NeedsList({ items, open }: { items: Need[]; open: ReturnType<typeof useOpenNeeds> }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  // Opened by you: the keyboard goes on into the card, where its line was.
+  // Opened by you: the keyboard goes on to the card's title, where its line was. Never to an answer: Enter pressed twice would give it.
   useLayoutEffect(() => {
-    if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] :is(a, button)`)?.focus({ preventScroll: true });
+    if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] .card-title`)?.focus({ preventScroll: true });
     setPicked(null);
   }, [picked]);
   return (
@@ -714,6 +710,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
         >
           <bdi>{w.title}</bdi>
         </a>
+        <FromDevice session={w.key} words={!narrow} />
         <span className="meta card-from">{[where(w, machineNote(w, multiHost)), narrow ? null : [name, modelLabel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
@@ -833,6 +830,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
   // A working session's mark has its time (StatusMark); any other says when it was last active.
   const time = since ? null : age(lastActive(w), now);
   const mark = <StatusMark w={w} />;
+  const handoff = useContext(HandoffContext);
   const working = workers?.filter((child) => child.status === 'busy').length;
   const team = workers && (
     <button type="button" className="team-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -851,14 +849,14 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           href={sessionLink(w.key, location.origin)}
           onAuxClick={(e) => void opensElsewhere(e)}
           draggable={false}
-          className={`row session-entry-link ${quiet ? 'quiet' : ''}${unseen(w) ? ' unseen' : ''}`}
+          className={`row session-entry-link ${quiet ? 'quiet' : ''}${said || narrow ? '' : ' one'}${unseen(w) ? ' unseen' : ''}`}
           style={{ '--agent': color } as React.CSSProperties}
           onClick={(e) => {
             if (opensElsewhere(e)) return;
             e.preventDefault();
             api.open(w);
           }}
-          {...(acts ? api.bind(() => sessionItems(w, api.actions)) : {})}
+          {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
         >
           <span className="chip">
             <AgentLogo id={w.agent} />
@@ -871,6 +869,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
                   {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
                 </span>
                 <span className="sub">
+                  <FromDevice session={w.key} words />
                   {manager ? `Under ${manager.title || manager.name} · ` : ''}
                   {sessionLine(w, { project: !inProject, host: multiHost, status: true })}
                 </span>
@@ -897,6 +896,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
               </span>
               <span className="where" title={place}><bdi>{place}</bdi></span>
               <span className="when">
+                <FromDevice session={w.key} words />
                 <QueueCount count={w.queued} />
                 <ScmMark scm={w.scm} />
                 {mark}

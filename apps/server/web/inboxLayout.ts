@@ -90,6 +90,8 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
   useLayoutEffect(() => {
     if (!on.current || document.activeElement !== document.body) return;
     const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"]`);
-    to?.querySelector<HTMLElement>('a.row, button.card-title')?.focus({ preventScroll: true });
+    // A row, a card's title, or a request's one line, which is itself the button.
+    const stop = to?.matches('.need-line') ? to : to?.querySelector<HTMLElement>('a.row, .card-title:is(a, button)');
+    stop?.focus({ preventScroll: true });
   }, [box, order]);
 }

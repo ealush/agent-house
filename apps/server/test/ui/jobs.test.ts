@@ -64,7 +64,7 @@ test('desktop: a workflow decision in the Inbox, Go ahead sends the follow-up; J
   await card.waitFor();
   assert.match(await card.innerText(), /drops trailing commas/);
   // What needs you is counted once, at the Inbox.
-  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.badge').innerText(), '1');
+  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1');
   assert.equal(await page.locator('.nav-item', { hasText: 'Jobs' }).innerText(), 'Jobs');
   await shot(page, 'jobs-1-inbox-decision.png');
   await card.getByRole('button', { name: 'Go ahead' }).click();

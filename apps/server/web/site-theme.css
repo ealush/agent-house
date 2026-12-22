@@ -350,7 +350,7 @@ button.pill {
 
 /* "Needs you" card. */
 .card-needs {
-  padding: 16px 20px;
+  padding: 16px;
   border: 0;
   border-radius: 16px;
   background: var(--ask-ground);
@@ -477,7 +477,7 @@ button.pill {
   font-size: var(--type-28);
 }
 .narrow .card-needs {
-  padding: 1rem;
+  padding: 16px;
 }
 .tabbar button.on {
   background: var(--accent-bg);
@@ -526,6 +526,18 @@ button.pill {
   align-items: center;
   gap: 6px;
   flex: none;
+}
+/* A sidebar row that needs you says so in words: color alone doesn't. */
+.need-label {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+  font-size: var(--type-12);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
 }
 .status-word {
   flex: none;
@@ -614,15 +626,34 @@ button.pill {
 .requests .glow::before {
   content: none;
 }
+/* One text edge down the page: a card's title, its question and its answers start where every row's
+   title does. The mark is in the column before them, on the headings' edge. */
+.requests .card-head {
+  gap: 12px;
+}
+.app:not(.narrow) .requests {
+  gap: 0;
+}
+.app:not(.narrow) .requests .card-needs {
+  margin: 0 -16px;
+}
+.app:not(.narrow) .requests .need-open + .need-open {
+  margin-top: 12px;
+}
+.app:not(.narrow) .requests .card-needs > :not(.card-head) {
+  margin-inline-start: 36px;
+}
 /* The mark sits on the title's own line, with no plate round it. */
 .requests .card-head .chip {
-  width: 20px;
+  width: 24px;
   height: 20px;
   background: none;
   border: 0;
   box-shadow: none;
 }
 .requests .card-title {
+  font-size: var(--type-16);
+  font-weight: 600;
   min-height: 24px;
   line-height: 24px;
   white-space: normal;
@@ -677,26 +708,26 @@ a.card-title {
 :is(.narrow, [data-touch]) .mission-inbox :is(.row .name, .need-title) {
   font-size: var(--type-16);
 }
-/* The next ones: a line each, until you open it or answer the one before. */
+/* The next ones: a plain line each between hairlines, until you open it or answer the one before. */
 .need-line {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0;
   border: 0;
-  border-radius: 12px;
-  background: var(--need-line-bg);
+  border-bottom: 1px solid var(--line);
+  background: none;
   color: var(--text);
   text-align: start;
 }
 :where(:root:not([data-touch])) .need-line:hover {
-  background: var(--need-bg);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 .need-line .chip {
   flex: none;
-  width: 20px;
+  width: 24px;
   height: 20px;
   border: 0;
   background: none;
@@ -724,9 +755,9 @@ a.card-title {
 }
 .narrow .need-line {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: 0 10px;
-  min-height: 60px;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  min-height: 64px;
   padding: 8px 16px;
 }
 .narrow .need-title {
@@ -746,7 +777,7 @@ a.card-title {
   gap: 8px;
   min-height: var(--control);
   margin: 24px 0 0 -8px;
-  padding: 0 12px 0 8px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -765,10 +796,10 @@ a.card-title {
 .app:not(.narrow) .rows .session-entry-link {
   grid-template-columns: 24px minmax(0, 1fr) auto auto;
   column-gap: 12px;
-  min-height: 52px;
-  padding: 6px 10px;
+  min-height: 48px;
+  padding: 4px 10px;
 }
-.app:not(.narrow) .rows .session-entry-link.quiet {
+.app:not(.narrow) .rows .session-entry-link:is(.quiet, .one) {
   min-height: var(--row);
   padding-block: 4px;
 }
@@ -788,6 +819,26 @@ a.card-title {
 }
 .app:not(.narrow) .session-entry-link .age {
   min-width: 2rem;
+}
+[data-touch] .app:not(.narrow) .rows .session-entry-link:not(.quiet, .one) {
+  min-height: 64px;
+}
+[data-touch] .need-line {
+  min-height: 64px;
+}
+[data-touch] .quiet-toggle {
+  min-height: var(--row);
+}
+/* Its hairline runs from the headings' edge to the times', as the requests' do. */
+.app:not(.narrow) .rows .session-entry-link {
+  position: relative;
+  border-bottom-color: transparent;
+}
+.app:not(.narrow) .rows .session-entry-link::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px -1px;
+  border-bottom: 1px solid var(--line);
 }
 /* The marks start on the headings' edge; the row's own ground reaches past it. */
 .app:not(.narrow) .inbox-lists .rows {
@@ -835,15 +886,20 @@ a.card-title {
 .narrow .mission-inbox .section-label:not(.first) {
   margin-top: 24px;
 }
+/* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
-  padding: 9px 10px;
-  gap: 8px;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  padding: 9px 15px;
+  gap: 12px;
+}
+.narrow .session-entry-link > .chip {
+  width: 24px;
+  height: 24px;
 }
 .narrow .team-disclosure {
   min-height: 44px;
 }
-.side-session .working-time,
-.side-session .queue-count {
+.side-session .working-time {
   font-size: var(--type-12);
 }
 .team-disclosure {
@@ -1001,15 +1057,6 @@ a.card-title {
 
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }
 
-/* A session's title is what the row is for: it wraps to a second line before it is cut off. */
-.side-session .name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 /* Terminate and ··· appear over the end of the row under a pointer, so they never take the title's width. */
 :where(:root:not([data-touch])) .side-row .row-kill,
 :where(:root:not([data-touch])) .side-row .row-more {
