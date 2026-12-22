@@ -63,6 +63,15 @@ function barAt(block: HTMLElement, scroller: HTMLElement): { left: number; top: 
 }
 
 /**
+ * Whether a scroll moved `block`, from when this was called. Older messages filled in above it
+ * scroll the feed too, to keep what's on screen where it is.
+ */
+function movedFrom(block: HTMLElement): () => boolean {
+  const at = block.getBoundingClientRect().top;
+  return () => Math.abs(block.getBoundingClientRect().top - at) > 2;
+}
+
+/**
  * The hover buttons and the reactions for a session's feed. `openFor` shows the reactions over a
  * block (a swipe's); `node` is what to draw.
  */
@@ -94,17 +103,24 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
         setHover(block);
       } else leave();
     };
-    const away = () => setHover(null);
     el.addEventListener('pointermove', move, { passive: true });
     el.addEventListener('pointerleave', leave, { passive: true });
-    el.addEventListener('scroll', away, { passive: true });
     return () => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerleave', leave);
-      el.removeEventListener('scroll', away);
       clearTimeout(leaving.current);
     };
   }, [scroller]);
+
+  // Its buttons go once a scroll takes the block from under them.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!hover || !el) return;
+    const moved = movedFrom(hover);
+    const away = () => moved() && setHover(null);
+    el.addEventListener('scroll', away, { passive: true });
+    return () => el.removeEventListener('scroll', away);
+  }, [hover, scroller]);
 
   // The reactions open: the block lit under them; a scroll, Esc or a press elsewhere puts them away.
   useEffect(() => {
@@ -113,6 +129,8 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     const { block } = open;
     block.classList.add('reacting');
     const close = () => setOpen(null);
+    const moved = movedFrom(block);
+    const scrolled = () => moved() && close();
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -122,12 +140,12 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     const press = (e: PointerEvent) => {
       if (!(e.target instanceof Element) || !e.target.closest('.reaction-bar')) close();
     };
-    el.addEventListener('scroll', close, { passive: true });
+    el.addEventListener('scroll', scrolled, { passive: true });
     window.addEventListener('keydown', key, true);
     window.addEventListener('pointerdown', press, true);
     return () => {
       block.classList.remove('reacting');
-      el.removeEventListener('scroll', close);
+      el.removeEventListener('scroll', scrolled);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', press, true);
     };
