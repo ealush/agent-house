@@ -299,3 +299,9 @@ struct InboxSections: Equatable, Sendable {
         waiting.map { "w \($0.key)" } + running.map { "r \($0.key)" } + rest.map { "i \($0.key)" }
     }
 }
+
+extension SessionRow {
+    /// Which request it waits on (the host's fingerprint of it, or its words from an older host);
+    /// nil when it waits on none.
+    var asking: String? { dto.status == .waiting ? dto.askId ?? dto.ask?.text ?? "waiting" : nil }
+}
