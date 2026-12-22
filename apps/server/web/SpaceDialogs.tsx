@@ -59,7 +59,7 @@ export function ProjectsPicker({ value, known, onChange, disabled }: { value: st
           ))}
         </ul>
       ) : (
-        <p className="hint">No projects yet: its sessions are the ones you put in it.</p>
+        <p className="hint">Sessions in a project you attach are in the Space, now and later. Without one, you put them in it yourself.</p>
       )}
       <div className="space-project-add">
         {offer.length > 0 && (
@@ -157,8 +157,7 @@ export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { 
           <h2>New Space</h2>
         </header>
         <p className="hint">
-          A place for the sessions about one thing, from any number of projects. Every agent in it reads the same preferences and keeps one shared memory. It's a folder in <code>{root}</code>; your
-          projects stay where they are.
+          The sessions about one thing, from any of your projects. Their agents share preferences and a memory.
         </p>
         <label className="field">
           <span>Name</span>
@@ -177,7 +176,6 @@ export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { 
         </label>
         <div className="field">
           <span>Projects</span>
-          <p className="hint">The folders whose sessions belong here, those running now and those you start later. You can also put any session in it by hand.</p>
           <ProjectsPicker value={projects} known={known} onChange={attach} disabled={busy} />
           {joining > 0 && (
             <p className="hint" role="status">
@@ -192,7 +190,7 @@ export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { 
         </div>
         <label className="field">
           <span>Preferences</span>
-          <textarea value={preferences} onChange={(e) => setPreferences(e.target.value)} rows={5} placeholder="What it's for and how agents should work here. Leave empty for a starting text you can change later." />
+          <textarea value={preferences} onChange={(e) => setPreferences(e.target.value)} rows={5} placeholder="What it's for and how agents should work here. You can write it later." />
         </label>
         {error && (
           <div className="form-error" role="alert">
@@ -405,7 +403,6 @@ export function SpaceSettingsDialog({
             <button type="submit" className="btn small" disabled={busy || !title.trim() || title.trim() === space.name}>
               Rename
             </button>
-            <p className="hint">Its folder keeps its first name, so nothing working in it is disturbed.</p>
           </form>
         )}
 
@@ -413,8 +410,7 @@ export function SpaceSettingsDialog({
           <section className="space-section">
             <h3>Projects</h3>
             <p className="hint">
-              Sessions started in these repositories or folders (a worktree counts as its repository) are in {space.name}. A project belongs to one Space: attaching it here
-              moves it from another. Any session can also be moved in or out by hand.
+              Their sessions are in {space.name}. A project is in one Space: attached here, it leaves the other.
             </p>
             <div className="field">
               <ProjectsPicker value={projects} known={known} onChange={(next) => void saveProjects(next)} disabled={busy} />
@@ -427,16 +423,7 @@ export function SpaceSettingsDialog({
             <section className="space-section">
               <h3>Preferences</h3>
               <p className="hint">
-                {plain ? (
-                  <>
-                    <code>AGENTS.md</code> in the Space: every agent you start here reads it (Claude Code and Gemini through <code>CLAUDE.md</code> and <code>GEMINI.md</code>). A
-                    running agent picks up a change in its next conversation.
-                  </>
-                ) : (
-                  <>
-                    Space-owned <code>AGENTS.md</code> stored outside your repository ({space.contextPath ? <code>{space.contextPath}</code> : 'Space state'}) so git stays clean.
-                  </>
-                )}
+                Every agent here reads this first, a running one from its next conversation.{!plain && ' It stays out of your Git repository.'}
               </p>
               {prefs ? (
                 <>
@@ -457,7 +444,7 @@ export function SpaceSettingsDialog({
             <section className="space-section">
               <h3>Memory</h3>
               <p className="hint">
-                What agents here keep for the next conversation, in <code>memory/</code>: they read <code>MEMORY.md</code> first.
+                What agents here keep for one another, from one conversation to the next.
               </p>
               {memory === null ? (
                 !error && <Loading />
