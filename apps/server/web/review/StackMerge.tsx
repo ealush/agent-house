@@ -137,10 +137,10 @@ export function StackMergeDialog({
 
   return (
     <dialog ref={dialog} className="dialog wide review-merge-stack" aria-labelledby="merge-stack-title" {...dialogProps}>
-      <SheetBar onClose={dismiss} />
+      <SheetBar onClose={dismiss} title={`Merge into ${stack.trunk}`} />
       <form onSubmit={submit}>
         <header className="ns-head">
-          <h2 id="merge-stack-title">
+          <h2 id="merge-stack-title" className="in-bar">
             Merge <span className="wide-only">{stack.title} </span>into {stack.trunk}
           </h2>
         </header>

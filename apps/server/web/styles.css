@@ -11512,7 +11512,11 @@ select:not([multiple]) {
 
   .sheet-bar .sheet-title {
     grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
     text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--type-17);
     font-weight: 600;
   }
@@ -11554,6 +11558,17 @@ select:not([multiple]) {
   .sheet-bar:has(.sheet-title) ~ * .in-bar,
   .sheet-bar:has(.sheet-title) ~ .in-bar {
     display: none;
+  }
+  /* The bar took it from here: still the dialog's heading to a screen reader. */
+  .dialog:not(.ask) [data-in-bar] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* The sheet's own close button stands in for each dialog's. */

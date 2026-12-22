@@ -120,6 +120,18 @@ paths, commands and keys), the info note (`.note`), cards
 action sheet, dialog / sheet, toast, empty state, large title, tab bar, side
 panel tabs.
 
+How the web draws some of them:
+
+- **Buttons**: pink fill is for the one answer. One that can't be pressed yet is grey, under the
+  pointer too, never a faded pink. A phone's buttons carry no keycaps.
+- **Switches**: on is the text's colour, not pink: a page of settings isn't a page of alerts.
+- **Sheets**: on a phone a sheet's title is in its bar, beside its close button, and nowhere
+  else. A dialog that gives `SheetBar` no title has its own heading shown there.
+- **Menus**: drawn on the page, or inside the dialog their button is in (a modal dialog leaves
+  nothing outside it to press).
+- **Forms**: a dialog's form stacks its fields. A field with its button beside it, inside a
+  dialog, is an `.inline-form` and stays a row.
+
 ## DS-7 · Voice
 
 Sentence case everywhere (tabs and buttons included). Say what will happen
