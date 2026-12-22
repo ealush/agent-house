@@ -323,9 +323,10 @@ export const DEFAULT_PRESETS: Preset[] = [
     ],
     // For windows without hooks: permission prompts, the question dialog's footer
     // (AskUserQuestion), and the folder-trust prompt (a picker without numbers).
-    waitingPatterns: ['Do you want to (proceed|make this edit|create|allow)', '^\\s*❯\\s*1\\.\\s*Yes', 'Enter to select · .*to navigate', 'trust this folder|Enter to confirm · Esc to cancel'],
+    waitingPatterns: ['Do you want to (proceed|make this edit|create|allow)', '^\\s*❯\\s*1\\.\\s*Yes', 'Enter to select · .*to navigate', 'trust this (folder|repository)|[Ee]nter to confirm · [Ee]sc to cancel'],
     questions: 'claude',
-    trust: { pattern: 'Yes, I trust this folder', accept: '^Yes, I trust' },
+    // "Yes, I trust this folder", "… this folder and its repository", or in a worktree "… this repository".
+    trust: { pattern: 'Yes, I trust this (folder|repository)', accept: '^Yes, I trust' },
     // The permission dialog highlights "Yes"; Esc declines.
     approveKeys: ['Enter'],
     denyKeys: ['Escape'],

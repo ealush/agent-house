@@ -22,6 +22,7 @@ import {
   parseSseChunk,
   resolvePickerChoice,
   howToDecide,
+  yesRow,
   shellLine,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
@@ -1846,6 +1847,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: live.ask.trust.accept });
           if (json) return console.log(JSON.stringify({ ok: true, kind: 'choose', uid: live.uid, key: live.ask.trust.accept, label: picked.label }, null, 2));
           console.log(`answered: ${picked.label ?? 'trusted'}`);
+          return;
+        }
+        // A list picked with the arrow keys: its row that says yes, not Enter on whichever is highlighted.
+        const yes = answer === 'approve' && !promptId ? yesRow(live.ask?.options) : null;
+        if (yes) {
+          const picked = await call('POST', `/api/sessions/${uid}/choose`, { key: yes.key });
+          if (json) return console.log(JSON.stringify({ ok: true, kind: 'choose', uid: live.uid, key: yes.key, label: picked.label }, null, 2));
+          console.log(`answered: ${picked.label ?? yes.label}`);
           return;
         }
         await call('POST', `/api/sessions/${uid}/answer`, { answer, ...(promptId ? { prompt: promptId } : {}) });

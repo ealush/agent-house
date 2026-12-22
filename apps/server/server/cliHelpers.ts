@@ -2,7 +2,7 @@
 // fleet event diffing, picker choice resolution, and human-readable formatting.
 import { createHash } from 'node:crypto';
 import type { Ask, WindowView } from './sessions.ts';
-import type { ScreenOption } from './choices.ts';
+import { readsAsYes, type ScreenOption } from './choices.ts';
 import type { Entry } from './feed/schema.ts';
 
 /** An answer that leaves open whether what was asked for was done: asking again under the same `requestId` says, and never does it twice. */
@@ -211,6 +211,16 @@ export function resolvePickerChoice(options: ScreenOption[] | undefined, rawChoi
     if (idx >= 0 && idx < options.length && options[idx].key.startsWith('nav:')) return options[idx];
   }
   return null;
+}
+
+/**
+ * The one row of a cursor list (`nav:N`) that says yes: what `ah answer yes` picks there. Enter
+ * would take whichever row is highlighted, which on a trust prompt is "No, exit".
+ */
+export function yesRow(options: ScreenOption[] | undefined): ScreenOption | null {
+  if (!Array.isArray(options) || !options.length || !options.every((o) => o.key.startsWith('nav:'))) return null;
+  const yes = options.filter((o) => readsAsYes(o.label));
+  return yes.length === 1 ? yes[0] : null;
 }
 
 /** Formats a waiting session's `ask` for terminal display. */

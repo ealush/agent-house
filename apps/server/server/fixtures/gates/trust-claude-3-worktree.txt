@@ -1,0 +1,14 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ /home/me/code/app
+ Opened from /home/me/code/.worktrees/app/feature
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel
+

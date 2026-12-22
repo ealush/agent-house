@@ -18,8 +18,17 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 
 // A stand-in agent named `claude`, so ah detects it, drawing Claude's permission prompt.
 // When `<bin>/danger-mode` exists, it asks for a destructive command so guardrails can be tested.
+// `<bin>/trust-mode`: Claude Code 2.1.355's trust prompt in a worktree; `<bin>/list-mode`: a list picked
+// with the arrows that ah has no rule for, its cursor on "No". Both record the keys up to Enter.
+const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
-if [ -f "${bin}/danger-mode" ]; then
+if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
+  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else printf ' Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, switch\\n\\n enter to confirm · esc to cancel\\n'; fi
+  keys=''
+  while IFS= read -rsn1 k; do [ -z "$k" ] || [ "$k" = $'\\r' ] && break; keys+="$k"; done
+  printf '\\033[2J\\033[Hpressed %s then Enter\\n' "$(printf '%s' "$keys" | tr '\\033' 'E')"
+  sleep 600
+elif [ -f "${bin}/danger-mode" ]; then
   printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 else
   printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
@@ -133,6 +142,39 @@ test('answer a waiting agent by option number', async () => {
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /answered: Yes/);
   await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('answered 1'), 8000, 'key typed');
+});
+
+test('answer yes on a list picked with the arrows takes its row that says yes, never Enter on the highlighted "No"', async () => {
+  for (const [mode, label] of [['trust-mode', 'Yes, I trust this repository'], ['list-mode', 'Yes, switch']] as const) {
+    writeFileSync(join(bin, mode), '');
+    try {
+      const created = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: mode } });
+      assert.equal(created.status, 201, created.body);
+      const { uid, id } = created.json();
+      const w = await until(async () => {
+        const w = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
+        return w?.status === 'waiting' && w.ask?.options?.length === 2 ? w : null;
+      }, 15000, `${mode}: waiting on its list`);
+      assert.deepEqual(w.ask.options.map((o: any) => o.label), [mode === 'trust-mode' ? 'No, exit' : 'No, keep this one', label]);
+      if (mode === 'trust-mode') {
+        assert.equal(w.ask.trust?.accept, 'nav:1', 'read as the trust prompt');
+        assert.equal(w.answerable, false, 'a trust prompt is no approval');
+      } else {
+        // Approve from a button: Enter would take "No", so nothing is typed.
+        const refused = await http(ah, 'POST', `/api/sessions/${uid}/answer`, { cookie, body: { answer: 'approve' } });
+        assert.equal(refused.status, 409, refused.body);
+        assert.equal(refused.json().code, 'not_a_yes');
+        assert.match(refused.json().error, /No, keep this one/);
+      }
+      const r = await ahCli('answer', uid, 'yes');
+      assert.equal(r.code, 0, r.err);
+      assert.equal(r.out.trim(), `answered: ${label}`);
+      await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('pressed E[B then Enter'), 8000, `${mode}: down once, then Enter`);
+      await ahCli('terminate', uid);
+    } finally {
+      rmSync(join(bin, mode), { force: true });
+    }
+  }
 });
 
 test('chief-of-staff CLI wiring: write, read, show, whoami, harnesses, mode, interrupt, forward, decide, heartbeat & wake', async () => {

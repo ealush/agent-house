@@ -241,6 +241,9 @@ test("every agent's own first-run, trust and sign-in screens are read, with what
     ['claude', 'claude-2-login-method', { kind: 'signin', rows: 3 }],
     ['claude', 'claude-3-subscription-url', { kind: 'signin', link: 'https://claude.com/cai/oauth/authorize', input: 'Paste code here if prompted >' }],
     ['claude', 'trust-claude-1', { kind: 'trust', accept: 'nav:1' }],
+    // Claude Code 2.1.355: "Trust this folder?" in a folder or a checkout, "Trust this repository?" in a worktree of one.
+    ['claude', 'trust-claude-2-folder', { kind: 'trust', accept: 'nav:1' }],
+    ['claude', 'trust-claude-3-worktree', { kind: 'trust', accept: 'nav:1' }],
     ['codex', 'trust-codex-1-git', { kind: 'trust', accept: '1' }],
     // Gemini runs in agy: its login methods, Google's page (which hands back a code to paste), its trust prompt.
     ['gemini', 'agy-0-color-scheme', { kind: 'setup' }],
