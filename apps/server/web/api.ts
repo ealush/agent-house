@@ -450,7 +450,12 @@ export type JobTrigger =
   | { kind: 'manual' };
 export type JobRun = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Record<string, unknown>; outcome: { reply?: string; body?: string; decision?: string; skippedBecause?: string }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 export type Job = { id: string; name: string; state: string; action: JobAction; trigger: JobTrigger; policy: Record<string, unknown>; nextRunAt: number | null; runCount: number; createdBy?: string; createdAt: number; updatedAt: number; lastRun: JobRun | null };
-export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string }>; uncertain: Array<{ id: string; name: string; runId: string }> };
+export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null } }>; uncertain: Array<{ id: string; name: string; runId: string }> };
+
+/** Your answer to a decision: go ahead or not, one of its options, or your own words. */
+export type DecisionAnswer = { approve: boolean } | { choice: string } | { text: string };
+/** What agents want you to know (server/notices, `features.notices`): the newest, and how many there are. */
+export type NoticesState = { count: number; open: Array<{ id: string; level: 'info' | 'attention'; text: string; at: number; from?: { uid: string; title: string; agent: string | null } }> };
 
 /** Usage (server/usage): one grouped row; tokens are local telemetry, cost an estimate. */
 export type UsageRow = {
@@ -511,6 +516,8 @@ export type State = {
   review?: ReviewState | null;
   /** Fleet coordination (server/fleet): bumps whenever tasks or mailbox change. */
   fleet?: { revision: number } | null;
+  /** What agents want you to know, until you dismiss it (server/notices). */
+  notices?: NoticesState | null;
 };
 
 export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number };
@@ -787,7 +794,8 @@ export function hostApi(base: string, machine = '') {
     /** A job changed in place: what it does, when, and how it runs. */
     updateJob: (id: string, body: { name?: string; action?: JobAction; trigger?: JobTrigger; policy?: Record<string, unknown> }) => r<Job>('PATCH', `/api/jobs/${enc(id)}`, body),
     jobVerb: (id: string, verb: 'pause' | 'resume' | 'cancel' | 'run') => r<Job | JobRun>('POST', `/api/jobs/${enc(id)}/${verb}`),
-    decideRun: (runId: string, approve: boolean, note?: string) => r<JobRun>('POST', `/api/jobs/runs/${enc(runId)}/decide`, { approve, ...(note ? { note } : {}) }),
+    decideRun: (runId: string, answer: DecisionAnswer) => r<JobRun>('POST', `/api/jobs/runs/${enc(runId)}/decide`, answer),
+    dismissNotices: (ids: string[]) => r<{ dismissed: number }>('POST', '/api/notices/dismiss', { ids }),
     // Scratchpads (server/notes, docs/spec/15-scratchpads.md); web/notes.ts keeps them.
     spaces: () => r<SpacesList>('GET', '/api/spaces'),
     checkouts: (repo?: string) => r<CheckoutsOverview>('GET', on(repo ? `/api/checkouts?repo=${enc(repo)}` : '/api/checkouts')),
