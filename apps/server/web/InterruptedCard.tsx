@@ -53,7 +53,7 @@ export function InterruptedCard({ incident, sessions, client, onOpen }: { incide
             <Icon name="reload" size={14} />
           </span>
         </span>
-        <span className="card-title">{title}</span>
+        <span className="card-title" tabIndex={-1}>{title}</span>
       </div>
       <p className="decision-body">
         {interruptedLine(incident, n > 1)}
