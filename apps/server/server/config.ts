@@ -302,8 +302,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     // Aliases always point at the latest model of each family.
     models: [
       { id: 'fable', name: 'Fable 5.2', args: ['--model', 'fable'], description: 'Most capable' },
-      { id: 'opus', name: 'Opus 5.5', args: ['--model', 'opus'], description: 'Deep work and long tasks' },
-      { id: 'sonnet', name: 'Sonnet 5.5', args: ['--model', 'sonnet'], description: 'Fast and capable' },
+      { id: 'opus', name: 'Opus 5.6', args: ['--model', 'opus'], description: 'Deep work and long tasks' },
+      { id: 'sonnet', name: 'Sonnet 5.6', args: ['--model', 'sonnet'], description: 'Fast and capable' },
       { id: 'haiku', name: 'Haiku 5.5', args: ['--model', 'haiku'], description: 'Quick, lightweight tasks' },
     ],
     effort: { args: ['--effort', '{level}'], levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
@@ -657,8 +657,9 @@ export const DEFAULT_PRESETS: Preset[] = [
     models: [
       { id: 'auto', name: 'Auto', args: ['--model', 'auto'], description: 'Copilot picks the model' },
       { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', args: ['--model', 'gpt-6.3-astra'], description: 'OpenAI flagship reasoning and coding model' },
-      { id: 'claude-opus-5-5', name: 'Opus 5.5', args: ['--model', 'claude-opus-5-5'], description: 'Deep work and long tasks' },
-      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', args: ['--model', 'claude-sonnet-5-5'], description: 'Fast and capable' },
+      // Copilot writes a Claude version with a dot; it refuses Anthropic's own "claude-opus-5-6".
+      { id: 'claude-opus-5.6', name: 'Opus 5.6', args: ['--model', 'claude-opus-5.6'], description: 'Deep work and long tasks' },
+      { id: 'claude-sonnet-5.6', name: 'Sonnet 5.6', args: ['--model', 'claude-sonnet-5.6'], description: 'Fast and capable' },
     ],
     settingsCommands: { model: '/model', effort: '/effort' },
     modelArgs: ['--model', '{model}'],

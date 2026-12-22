@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "d12d2559",
+      "uid": "9f3988dd",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "1114158",
+      "branch": "ah/claude-06b8",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797925430,
-      "createdAt": 1797925431,
+      "activity": 1797935471,
+      "createdAt": 1797935472,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,12 +57,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797925430,
+      "contentAt": 1797935471,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 41,
+        "dirty": 0,
         "pull": null
       }
     },
@@ -72,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "6bd9a6d1",
+      "uid": "191f2ca6",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -92,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797925433,
-      "createdAt": 1797925431,
+      "activity": 1797935474,
+      "createdAt": 1797935472,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1797925431,
-      "contentAt": 1797925433,
+      "busySince": 1797935472,
+      "contentAt": 1797935474,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1797925433349
+        "at": 1797935474153
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "f64b30fb",
+      "uid": "c5e2ac24",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -162,11 +162,11 @@
         ]
       },
       "answerable": true,
-      "askId": "c2e746608b7b9883",
+      "askId": "5a9654b20f375efd",
       "viewers": 0,
       "devices": [],
-      "activity": 1797925431,
-      "createdAt": 1797925431,
+      "activity": 1797935472,
+      "createdAt": 1797935472,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -174,7 +174,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1797925433
+        "since": 1797935473
       },
       "order": 200,
       "launch": null,
@@ -184,12 +184,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797925432,
+      "contentAt": 1797935473,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1797925431,
+      "turnSince": 1797935473,
       "recovery": null
     }
   ],
@@ -303,7 +303,7 @@
         },
         {
           "id": "opus",
-          "name": "Opus 5.5",
+          "name": "Opus 5.6",
           "args": [
             "--model",
             "opus"
@@ -313,7 +313,7 @@
         },
         {
           "id": "sonnet",
-          "name": "Sonnet 5.5",
+          "name": "Sonnet 5.6",
           "args": [
             "--model",
             "sonnet"
@@ -370,11 +370,11 @@
         "Do you want to (proceed|make this edit|create|allow)",
         "^\\s*❯\\s*1\\.\\s*Yes",
         "Enter to select · .*to navigate",
-        "trust this folder|Enter to confirm · Esc to cancel"
+        "trust this (folder|repository)|[Ee]nter to confirm · [Ee]sc to cancel"
       ],
       "questions": "claude",
       "trust": {
-        "pattern": "Yes, I trust this folder",
+        "pattern": "Yes, I trust this (folder|repository)",
         "accept": "^Yes, I trust"
       },
       "approveKeys": [
@@ -1308,20 +1308,20 @@
           "description": "OpenAI flagship reasoning and coding model"
         },
         {
-          "id": "claude-opus-5-5",
-          "name": "Opus 5.5",
+          "id": "claude-opus-5.6",
+          "name": "Opus 5.6",
           "args": [
             "--model",
-            "claude-opus-5-5"
+            "claude-opus-5.6"
           ],
           "description": "Deep work and long tasks"
         },
         {
-          "id": "claude-sonnet-5-5",
-          "name": "Sonnet 5.5",
+          "id": "claude-sonnet-5.6",
+          "name": "Sonnet 5.6",
           "args": [
             "--model",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5.6"
           ],
           "description": "Fast and capable"
         }
@@ -1771,9 +1771,9 @@
     "running": [],
     "waiting": [
       {
-        "id": "jb-b67cbe46",
+        "id": "jb-136d59ff",
         "name": "Storage",
-        "runId": "jr-1d81fb1d",
+        "runId": "jr-3aad44ca",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1781,13 +1781,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798011834,
-        "askedAt": 1797925434
+        "expiresAt": 1798021875,
+        "askedAt": 1797935475
       },
       {
-        "id": "jb-9491dc1b",
+        "id": "jb-c0e22576",
         "name": "Ship it today?",
-        "runId": "jr-391b70f3",
+        "runId": "jr-c2af5a1d",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1795,10 +1795,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798011834,
-        "askedAt": 1797925434,
+        "expiresAt": 1798021875,
+        "askedAt": 1797935475,
         "from": {
-          "uid": "f64b30fb",
+          "uid": "c5e2ac24",
           "title": "test-asker",
           "agent": "test-asker"
         }
