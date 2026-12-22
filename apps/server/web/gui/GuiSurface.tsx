@@ -344,15 +344,10 @@ const STARTERS: Array<{ icon: string; text: string }> = [
   { icon: 'search', text: 'Find TODOs worth doing next' },
 ];
 
-/** A new session: who's listening, ways to begin, and the project's recent sessions to pick back up instead. */
-function Blank({ agent, project, recent, onResume, onStart }: { agent: string | null; project: string; recent: HistoryItem[]; onResume: (h: HistoryItem) => void; onStart?: (text: string) => void }) {
+/** A new session: ways to begin, and the project's recent sessions to pick back up instead. */
+function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume: (h: HistoryItem) => void; onStart?: (text: string) => void }) {
   return (
     <div className="gui-blank">
-      <span className="chip xl" style={{ '--agent': look(agent).color } as React.CSSProperties}>
-        <AgentLogo id={agent} size={28} />
-      </span>
-      <p className="gui-blank-title">New conversation{project ? ` in ${project}` : ''}</p>
-      <p className="hint">{recent.length ? 'Type below to start, or pick up where you left off.' : 'Type below to start.'}</p>
       {onStart && (
         <ul className="gui-starters" aria-label="Ways to start">
           {STARTERS.map((s) => (
@@ -1131,8 +1126,6 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             {blank ? (
               <Blank
-                agent={w.agent}
-                project={w.project}
                 recent={onResume ? recent : []}
                 onResume={(h) => onResume?.(h)}
                 onStart={w.agent ? (text) => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text } })) : undefined}
