@@ -90,23 +90,23 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
         ...(a?.text !== undefined ? { text: str(a.text, 'text', 2000) } : {}),
         ...(a?.notes !== undefined ? { notes: str(a.notes, 'notes', 2000) } : {}),
       });
+      const prompt = promptSeen(body);
       if (body.chat === true) {
         // "Chat about this": decline the questions and talk it over instead.
-        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor);
+        await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor, prompt);
         audit(req, 'session.questions.chat', { uid: m[1] });
         return send(res, 200, { ok: true });
       }
       if (body.current) {
         // One question: the one the dialog shows now.
         const current = body.current as { question?: unknown; answer?: unknown };
-        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor);
+        await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor, prompt);
         audit(req, 'session.questions', { uid: m[1], count: 1 });
         return send(res, 200, { ok: true });
       }
       if (!Array.isArray(body.answers) || body.answers.length > 8) throw new HttpError(400, 'answers must be a list');
       const answers = body.answers.map(answerOf);
-      // One question (above) is matched by its text; a whole form's answers only by `prompt`.
-      await core.answerQuestions(m[1], answers, actor, promptSeen(body));
+      await core.answerQuestions(m[1], answers, actor, prompt);
       audit(req, 'session.questions', { uid: m[1], count: answers.length });
       return send(res, 200, { ok: true });
     }),

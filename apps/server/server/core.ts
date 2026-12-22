@@ -2326,8 +2326,7 @@ export class Core {
    */
   async answerQuestions(uid: string, answers: Answer[], actorUid?: string | null, prompt?: string) {
     this.assertControl(actorUid, uid, 'questions');
-    const w = await this.askingWindow(uid);
-    if (prompt && w.askId !== prompt) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
+    const w = await this.askingWindow(uid, prompt);
     const questions = w.ask?.questions;
     if (!questions) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     this.stepsOr400(() => claudeQuestionGroups(questions, answers));
@@ -2353,11 +2352,12 @@ export class Core {
   /**
    * Answers the one question the dialog shows now (windows without hooks, or a
    * dialog already half answered in the terminal). `question` is the text the
-   * caller saw; a different question on screen means its answer is stale.
+   * caller saw; a different question on screen means its answer is stale. So does `prompt`,
+   * the `askId` the caller saw, when it's given.
    */
-  async answerDialogQuestion(uid: string, question: string, answer: Answer, actorUid?: string | null) {
+  async answerDialogQuestion(uid: string, question: string, answer: Answer, actorUid?: string | null, prompt?: string) {
     this.assertControl(actorUid, uid, 'questions');
-    const w = await this.askingWindow(uid);
+    const w = await this.askingWindow(uid, prompt);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
     const asked = agy ? await this.agyAsked(w) : null;
@@ -2388,17 +2388,17 @@ export class Core {
         stale: 'the question on screen has changed; answer it again',
       },
     ];
-    await this.typeChecked(w, groups);
+    await this.typeChecked(w, groups, prompt);
   }
 
   /**
    * The dialog's "Chat about this": declines its questions and hands the conversation back, to
    * talk the choice over with the agent. `question`, when given, is the question the caller saw;
-   * a different one on screen means the request is stale.
+   * a different one on screen means the request is stale; `prompt`, its `askId`, likewise.
    */
-  async chatAboutQuestions(uid: string, question?: string, actorUid?: string | null) {
+  async chatAboutQuestions(uid: string, question?: string, actorUid?: string | null, prompt?: string) {
     this.assertControl(actorUid, uid, 'questions');
-    const w = await this.askingWindow(uid);
+    const w = await this.askingWindow(uid, prompt);
     const agy = this.preset(w.agent!).questions === 'agy';
     // What names agy's question when a short pane has cut off its header.
     const asked = agy ? await this.agyAsked(w) : null;
@@ -2416,7 +2416,7 @@ export class Core {
         },
         stale: 'the question on screen has changed; try again',
       },
-    ]);
+    ], prompt);
   }
 
   /**
@@ -2436,12 +2436,13 @@ export class Core {
     return asked;
   }
 
-  private async askingWindow(uid: string) {
+  private async askingWindow(uid: string, prompt?: string) {
     const state = await this.tick();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting' || w.ask?.kind !== 'choice') throw new CoreError(409, 'it is no longer asking', 'not_waiting');
     if (!this.preset(w.agent).questions) throw new CoreError(400, `answer ${w.agent} in its terminal`);
+    if (prompt && w.askId !== prompt) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     return w;
   }
 

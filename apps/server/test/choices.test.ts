@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startAh, cleanup, http, until, sleep } from './helpers.ts';
+import { startAh, cleanup, http, until, sleep, type Ah } from './helpers.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));
 const keys = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))).join('') : '');
@@ -292,6 +293,12 @@ async function pickerSession(mode: string, preset: object = {}) {
   }
 }
 
+/** `ah …` against that host. */
+const ahCli = (ah: Ah, ...args: string[]) =>
+  new Promise<{ code: number; out: string; err: string }>((resolve) => {
+    execFile(process.execPath, [fileURLToPath(new URL('../bin/ah.js', import.meta.url)), ...args], { env: { ...ah.env, AH_PORT: String(ah.port) } }, (e, out, err) => resolve({ code: e ? 1 : 0, out, err }));
+  });
+
 /** The agent's request goes, and another of the same shape is on screen (fixtures/picker.js). */
 const replaceAsk = (ah: { tmux: (...args: string[]) => string }, id: string) => process.kill(Number(ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}').trim()), 'SIGUSR2');
 
@@ -361,6 +368,19 @@ test("a whole form's answers go only to the form they were given for", async () 
     const stale = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers, prompt: w.askId } });
     assert.equal(stale.status, 409, stale.body);
     assert.equal(stale.json().code, 'prompt_changed');
+    // One question answered, or talked over instead, says which it was for the same way: its text
+    // alone may have been read after the change (`ah answer --pick` reads it as it answers).
+    const question = 'Pick a background';
+    for (const body of [{ current: { question, answer: { picked: [1] } } }, { chat: true, question }]) {
+      const late = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { ...body, prompt: w.askId } });
+      assert.deepEqual([late.status, late.json().code], [409, 'prompt_changed'], late.body);
+    }
+    const cli = (...args: string[]) => ahCli(ah, 'answer', uid, ...args);
+    for (const how of [['--pick', '2'], ['--answers', JSON.stringify(answers)], ['--text', 'Teal'], ['--chat']]) {
+      const late = await cli(...how, '--prompt', w.askId);
+      assert.notEqual(late.code, 0, `${how[0]}: ${late.out}`);
+      assert.match(late.err, /has changed/, how[0]);
+    }
     await sleep(300);
     assert.equal(keys(log), '', 'nothing typed');
     const ok = await http(ah, 'POST', `/api/sessions/${uid}/questions`, { body: { answers, prompt: next.askId } });
