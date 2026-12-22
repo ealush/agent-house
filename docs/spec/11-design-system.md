@@ -163,3 +163,21 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count.
 - **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
   you.", and hosts that are offline.
+
+## DS-11 · What needs you: one open, the rest in line — shipped
+
+- **One request is open**: a card with its answers, the only raised thing in the list. The first
+  to come in, or the one you tap; it stays open while others come and go, and once it's answered
+  the next takes its place. The others are rows between hairlines: who asks, what in one line, and
+  since when. A review alert is a row that opens its page.
+- **The card** (`decisionCard()`): one column, 16 pt inside, 16 pt corners, as tall as what it
+  says, no edge. A ring appears only while the keyboard answers it.
+- **One plum** (`DecisionGround`), solid: the same in the Inbox, in a session and over the terminal.
+- **A control looks like what it does.** Circles and squares, at the left, only where you pick
+  first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
+  filled, right under the command it runs, and never one that grants more than this once; the
+  others are quiet rows the card's whole width, a hairline apart. No answer has a box. Rows are
+  48 pt under a finger, 36 under a pointer; their keys show at the end only with a keyboard.
+- **A question isn't introduced**: no "Asked you" over it.
+- **One count.** The Inbox's tab, the iPad and Mac sidebar and the "Needs you" heading count the
+  same things (`HubStore.needsYou`), job decisions and cut-off sessions included.

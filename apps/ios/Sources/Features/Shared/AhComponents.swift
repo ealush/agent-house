@@ -493,3 +493,43 @@ extension ToolbarContent {
         #endif
     }
 }
+
+extension View {
+    /// A card of its own in a list, for the one kind of thing that gets one: a decision that waits
+    /// on you. Its own height, a gap from the next, the quiet tint of what needs you, no edge.
+    func decisionCard() -> some View { modifier(DecisionCard()) }
+}
+
+/// The ground of whatever waits on your answer: one plum, solid, so it's the same in the Inbox,
+/// in a session and over the terminal.
+struct DecisionGround: View {
+    let corner: CGFloat
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        shape.fill(theme.surface).overlay(shape.fill(theme.accentTint))
+    }
+}
+
+private struct DecisionCard: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    private var insets: EdgeInsets {
+        #if targetEnvironment(macCatalyst)
+        EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+        #else
+        EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { DecisionGround(corner: 16) }
+            .listRowBackground(Color.clear)
+            .listRowInsets(insets)
+            .listRowSeparator(.hidden)
+    }
+}
