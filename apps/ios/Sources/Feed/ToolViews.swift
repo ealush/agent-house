@@ -187,17 +187,24 @@ struct ToolPresentation: Equatable, Sendable {
         let verbs = kind.verbs
         let going = !awaiting && turnLive
         let shown = (running ? (going ? verbs.now : verbs.ask) : nil) ?? verbs.done
-        label = shown.isEmpty ? ToolPresentation.displayName(call.name) : kind == .shell ? "\(shown) \(ToolPresentation.runs(call))" : shown
-        summary = ToolPresentation.summary(kind: kind, call: call, result: result)
+        let tests = kind == .shell && call["description"].text.isEmpty
+            ? Self.testTarget((call["command"] ?? call["cmd"]).text) : nil
+        if tests != nil && (!running || going) {
+            label = running ? "Testing" : "Ran tests"
+        } else {
+            label = shown.isEmpty ? ToolPresentation.displayName(call.name) : kind == .shell ? "\(shown) \(ToolPresentation.runs(call))" : shown
+        }
+        let detail = tests ?? ToolPresentation.summary(kind: kind, call: call, result: result)
+        summary = detail.firstMatch(of: /^\s*(?:[\[{]|(?:await\s+)?[\w$.]+\s*\()/) == nil ? detail : ""
         if running {
             status = awaiting ? .awaiting : (turnLive ? .running : .stopped)
         } else {
             status = result?.isError == true ? .error : .done
         }
-        let took = result?.ms.flatMap { $0 >= 1000 ? ToolPresentation.took($0) : nil }
+        let took = result?.ms.map(Self.took)
         switch status {
         // A quick one says nothing more than its mark: that it's done is what's expected.
-        case .done: state = took.map { "Done in \($0)" }
+        case .done: state = took.map { tests == nil ? "Done in \($0)" : "Passed in \($0)" }
         case .error: state = took.map { "Failed after \($0)" } ?? "Failed"
         default: state = status.accessibilityLabel
         }
@@ -212,8 +219,21 @@ struct ToolPresentation: Equatable, Sendable {
         return (call["command"] ?? call["cmd"]) != nil || call["input"] == nil ? "a command" : "a script"
     }
 
+    static func testTarget(_ command: String) -> String? {
+        guard let match = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            .wholeMatch(of: #/(?:pnpm|npm|yarn|bun) (?:run )?test(?: ((?!-)[\w./-]+))?(?: --(?:filter|testNamePattern) ([\w./-]+))?(?: --runInBand)?/#)
+        else { return nil }
+        let parts = [match.1, match.2].compactMap { $0 }
+        return parts.isEmpty ? "project" : parts.joined(separator: " · ")
+    }
+
     /// "6s", "2m 5s", "1h 2m".
     static func took(_ ms: Double) -> String {
+        if ms < 1000 { return "\(Int(ms.rounded()))ms" }
+        if ms < 10_000 {
+            let tenths = Int((ms / 100).rounded())
+            if tenths % 10 != 0 { return "\(tenths / 10).\(tenths % 10)s" }
+        }
         let s = Int((ms / 1000).rounded())
         if s < 60 { return "\(s)s" }
         if s < 3600 { return "\(s / 60)m" + (s % 60 > 0 ? " \(s % 60)s" : "") }

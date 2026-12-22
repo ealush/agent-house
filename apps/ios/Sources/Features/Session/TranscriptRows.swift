@@ -701,8 +701,8 @@ struct ToolRowView: View {
                     Text(view.label).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text)
                     Text(view.summary).font(.ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
                     Spacer(minLength: 0)
-                    if let state = view.state {
-                        Text(state)
+                    Group {
+                        Text(view.state ?? view.status.accessibilityLabel)
                             .font(.ah(.caption2))
                             .foregroundStyle(view.status == .awaiting ? theme.accent : theme.faint)
                             .lineLimit(1)
@@ -713,7 +713,7 @@ struct ToolRowView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .frame(minHeight: 40)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -951,7 +951,23 @@ struct DayDivider: View {
 
 /// The agent at work: what it says it's doing (with a slow shimmer), how long it's been at
 /// it, and how to stop or steer from the keyboard. Still under Reduce Motion.
+struct WorkingTime: View {
+    let since: Double
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let value = WorkingRow.elapsed(context.date.timeIntervalSince1970 - since)
+            Text(verbatim: value)
+                .font(.ahMono(.caption).monospacedDigit())
+                .foregroundStyle(theme.run)
+                .accessibilityLabel("Working for \(value)")
+        }
+    }
+}
+
 struct WorkingRow: View {
+    let since: Double?
     let detail: String?
     var toolKind: ToolKind? = nil
     let queued: Int
@@ -962,7 +978,7 @@ struct WorkingRow: View {
     var toggleSteps: () -> Void = {}
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var since = Date()
+    @State private var appeared = Date()
 
     var body: some View {
         if let steps {
@@ -977,17 +993,12 @@ struct WorkingRow: View {
 
     private var line: some View {
         HStack(spacing: 10) {
-            ActivityGlyph(kind: ActivityKind.resolve(toolKind: toolKind, detail: detail), color: theme.accent)
+            ActivityGlyph(kind: ActivityKind.resolve(toolKind: toolKind, detail: detail), color: theme.run)
             Text(detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Working")
                 .font(.ah(.footnote).weight(.medium))
                 .foregroundStyle(theme.text2)
                 .lineLimit(1)
-                .modifier(Shimmer(active: !reduceMotion))
-            TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(Self.elapsed(context.date.timeIntervalSince(since)))
-                    .font(.ah(.footnote).monospacedDigit())
-                    .foregroundStyle(theme.faint)
-            }
+            WorkingTime(since: since.flatMap { $0 > 0 ? $0 : nil } ?? appeared.timeIntervalSince1970)
             Spacer(minLength: 8)
             if let steps {
                 // What a tap does: the steps it's taking, out or away again.
@@ -1015,7 +1026,8 @@ struct WorkingRow: View {
 
     static func elapsed(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds))
-        return s < 60 ? "\(s)s" : "\(s / 60)m \(s % 60)s"
+        if s < 60 { return "\(s)s" }
+        return s < 3600 ? String(format: "%d:%02d", s / 60, s % 60) : String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
     }
 }
 

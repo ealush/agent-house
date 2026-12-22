@@ -184,6 +184,9 @@ private struct RecordingHost: HTTPTransport {
     let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
     #expect(composer.text == "the plan")
+    #expect(composer.failedMessage == "the plan")
+    composer.dismissFailure()
+    #expect(composer.failedMessage == nil && composer.text == "the plan")
     #expect(composer.takeEvents() == [.failed("Couldn’t send: offline")])
     #expect(outbox.takeReturned("u1") == nil, "taken once")
 }
