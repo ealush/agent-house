@@ -284,6 +284,8 @@ const STOP_WAIT_MS = 1000;
 
 /** Nothing typed: the session's agent had exited, its shell left in the window (ah's look, or tmux's). */
 const AgentExited = t.ShellBehind;
+/** How long (s) a new agent session may take to come up before it's typed into regardless (sessions.ts promptUp). */
+const SLOW_START = 120;
 
 export class CoreError extends DomainError {}
 
@@ -922,7 +924,10 @@ export class Core {
         meta: { ...meta, 'ah.launchedAs': o.preset.id },
       });
       await o.beforeCommand?.();
-      if (o.command) await t.sendLine(windowId, o.command);
+      if (o.command) {
+        this.launchLine.set(windowId, o.command);
+        await t.sendLine(windowId, o.command);
+      }
       // Answer with the window already in the state, so the page that asked shows it at once
       // instead of polling for the next scheduled pass.
       await this.tick().catch(() => {});
@@ -2061,6 +2066,9 @@ export class Core {
    * whose agent quit is a shell again (its hooks had named the record theirs). A window ah
    * didn't start (no launch record) goes by its record.
    */
+  /** The line typed into a window's shell to start its agent, by window: what its screen ends with until the agent draws. */
+  private launchLine = new Map<string, string>();
+
   private launchedAgent(uid: string): boolean {
     const rec = this.registry.get(uid);
     const launched = rec?.meta?.['ah.launchedAs'];
@@ -2100,7 +2108,7 @@ export class Core {
     // read once more here: a dialog drawn since the last pass would take the Enter as a yes. And
     // the last turn's end is forgotten, or it would stand over the turn this message starts.
     if (hookOnlyEnds(w.agent)) {
-      if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!)))) throw new t.PromptUp();
+      if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) }))) throw new t.PromptUp();
       if (enter) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
     }
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).

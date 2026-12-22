@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { captureHistory, capturePane, listWindows, setWindowOption, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, listWindows, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -17,7 +17,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { compileGates, mayHaveScrolled, pickerAtBottom, readGate, type Gate } from './agentgate.ts';
+import { compileGates, mayHaveScrolled, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -497,11 +497,30 @@ const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) 
 
 /**
  * Something on the agent's screen takes what's typed as its answer: a message must not go in. Read
- * right before typing (Core.typeInto), for an agent whose hook wouldn't have said so.
+ * right before typing (Core.typeInto), for an agent whose hook wouldn't have said so. So does an
+ * agent that isn't up yet (a cold start, a busy machine: it hasn't taken the terminal for pastes,
+ * or has and drawn nothing): the terminal keeps what's typed, and whatever the agent draws first
+ * gets it. Its update offer took the Enter of a session's first message as "Update now", and
+ * Codex updated and quit with the message gone.
  */
-export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPatterns'>): Promise<boolean> {
-  const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-  return pickerAtBottom(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPatterns'>, o: { new?: boolean; launched?: string } = {}): Promise<boolean> {
+  // Whether it's up is asked of a new session only (`o.new`): one that has run for minutes is,
+  // however its terminal is set, and its messages must not wait on a flag it never raises.
+  const [screen, takes] = await Promise.all([capturePane(windowId, 0).catch(() => null), o.new ? takesPastes(windowId).catch(() => null) : null]);
+  // Not read (its window went meanwhile): the paste itself says so.
+  if (screen === null) return false;
+  const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  return (o.new && notUp(tail, takes, o.launched)) || !tail.length || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+}
+
+/**
+ * A new agent hasn't drawn yet: it hasn't asked for pastes in brackets (`takes`: what tmux says,
+ * null before tmux 3.6, which can't), or the line that started it (`launched`, typed into the
+ * window's shell) is still the last thing on its screen.
+ */
+export function notUp(tail: string[], takes: boolean | null, launched?: string): boolean {
+  const line = launched?.trim();
+  return takes === false || (!!line && !!tail.at(-1)?.endsWith(line));
 }
 
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {

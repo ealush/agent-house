@@ -9,8 +9,14 @@
 //   delegate N M  starts a subagent that works N seconds, and goes on itself for M
 //   lost …        swallowed: gone from the box, no turn, the first time it's sent
 //   anything      answers at once
+// With $CODEX_HOME/update-available there as it starts, it opens on its "Update available!" screen
+// (0.162's, captured): a picker that drops a paste and takes Enter as its highlighted row, "Update
+// now", which updates and quits. Each key it gets there is a line in $CODEX_HOME/update-keys.
+// That file may say, as JSON, how long it takes to draw anything ({"slow": ms}: a cold start, a busy
+// machine; what's typed meanwhile is read once it's up, as a terminal keeps it) and another footer
+// ({"foot": "…"}: later versions word it differently).
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const home = process.env.CODEX_HOME;
@@ -124,12 +130,47 @@ async function turn(text) {
   if (first) setTimeout(() => notify(threadId()), 200);
 }
 
+/** Its update screen, until a row is taken: 0 "Update now", 1 "Skip", 2 "Skip until next version". */
+let updating = existsSync(join(home, 'update-available')) ? 0 : null;
+const update = updating === null ? {} : JSON.parse(readFileSync(join(home, 'update-available'), 'utf8') || '{}');
+function drawUpdate() {
+  const rows = ['Update now (runs `npm install -g @openai/codex`)', 'Skip', 'Skip until next version'];
+  process.stdout.write(`\x1b[2J\x1b[H${['', '  ✨ Update available! 0.162.1 -> 0.163.0', '', '  Release notes: https://github.com/openai/codex/releases/latest', '', ...rows.map((r, i) => `${i === updating ? '›' : ' '} ${i + 1}. ${r}`), '', `  ${update.foot ?? 'Press enter to continue'}`].join('\r\n')}`);
+}
+function takeUpdateRow() {
+  const row = updating;
+  updating = null;
+  rmSync(join(home, 'update-available'), { force: true });
+  if (row !== 0) return draw();
+  writeFileSync(join(home, 'updated'), iso());
+  process.stdout.write('\x1b[2J\x1b[H\r\nUpdating Codex via `npm install -g @openai/codex`...\r\n\r\n🎉 Update ran successfully! Please restart Codex.\r\n');
+  process.exit(0);
+}
+
+if (update.slow) await sleep(update.slow);
 process.stdin.setRawMode(true);
 process.stdout.write('\x1b[?2004h');
-draw();
+if (updating === null) draw();
+else drawUpdate();
 let pasting = false;
 process.stdin.on('data', (d) => {
   let s = d.toString();
+  if (updating !== null) {
+    appendFileSync(join(home, 'update-keys'), `${JSON.stringify(s)}\n`);
+    // The picker: a paste is dropped; a row's number takes it, the arrows move, Enter takes the highlighted one.
+    const keys = s.replace(/\x1b\[200~[\s\S]*?(?:\x1b\[201~|$)/g, '');
+    for (const k of keys.match(/\x1b\[[AB]|[\s\S]/g) ?? []) {
+      if (updating === null) break;
+      if (k === '\x1b[A') updating = Math.max(0, updating - 1);
+      else if (k === '\x1b[B') updating = Math.min(2, updating + 1);
+      else if (k === '1' || k === '2' || k === '3') {
+        updating = Number(k) - 1;
+        takeUpdateRow();
+      } else if (k === '\r') takeUpdateRow();
+    }
+    if (updating !== null) drawUpdate();
+    return;
+  }
   while (s) {
     if (s.startsWith('\x1b[200~')) [pasting, s] = [true, s.slice(6)];
     else if (s.startsWith('\x1b[201~')) [pasting, s] = [false, s.slice(6)];

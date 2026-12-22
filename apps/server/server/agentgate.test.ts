@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, readGate, readLinks } from './agentgate.ts';
+import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -205,6 +205,16 @@ test('a picker counts at the bottom of the screen, under its own footer', () => 
   assert.equal(readGate(update, none), null, 'a picker, but not a sign-in');
   // The same rows with the agent's input box under them are its reply.
   assert.equal(pickerAtBottom([...update.slice(0, -1), '› Ask Codex to do anything', '  ⏎ send   ⌃C quit']), false);
+  // Before typing, its footer's words don't matter (the next version's are its own): a picker
+  // with nothing under it but a line or two is one. Not with an input box under it, a turn
+  // running, more of the screen below, or no cursor on a row (a list in a reply).
+  const reworded = [...update.slice(0, -1), '  enter confirm · esc skip'];
+  assert.equal(pickerAtBottom(reworded), false, 'not a footer it knows');
+  for (const screen of [update, reworded, update.slice(0, -1)]) assert.equal(pickerLast(screen), true, screen.at(-1) ?? '');
+  assert.equal(pickerLast([...update.slice(0, -1), '› Ask Codex to do anything', '  ⏎ send   ⌃C quit']), false);
+  assert.equal(pickerLast([...update.slice(0, -1), '• Working (3s • esc to interrupt)']), false);
+  assert.equal(pickerLast([...update.slice(0, -1), 'a', 'b', 'c']), false);
+  assert.equal(pickerLast(['Two ways:', '  1. Update now', '  2. Skip']), false);
 });
 
 test('links rejoin only from a line that reaches the edge', () => {

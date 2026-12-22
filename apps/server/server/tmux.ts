@@ -574,6 +574,16 @@ export async function paneCommand(windowId: string): Promise<string> {
   return (await tmux('display-message', '-p', '-t', windowId, '#{pane_current_command}')).trim();
 }
 
+/**
+ * Whether the program in a pane has asked for pastes in brackets, as an agent's TUI does once it has
+ * the terminal (and a shell only while at its own prompt). Null where tmux can't say (before 3.6
+ * the format is unknown, and reads as nothing).
+ */
+export async function takesPastes(windowId: string): Promise<boolean | null> {
+  const flag = (await tmux('display-message', '-p', '-t', windowId, '#{bracket_paste_flag}')).trim();
+  return flag === '1' ? true : flag === '0' ? false : null;
+}
+
 export async function capturePane(windowId: string, lines: number): Promise<string> {
   return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-lines));
 }
