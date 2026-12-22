@@ -638,10 +638,14 @@ button.pill {
 .app:not(.narrow) .requests .card-needs {
   margin: 0 -16px;
 }
+.narrow .requests .card-needs {
+  margin-inline: -12px;
+  padding-inline: 12px;
+}
 .app:not(.narrow) .requests .need-open + .need-open {
   margin-top: 12px;
 }
-.app:not(.narrow) .requests .card-needs > :not(.card-head) {
+.requests .card-needs > :not(.card-head) {
   margin-inline-start: 36px;
 }
 /* The mark sits on the title's own line, with no plate round it. */
@@ -759,7 +763,7 @@ a.card-title {
   grid-template-columns: 24px minmax(0, 1fr) auto;
   gap: 0 12px;
   min-height: 64px;
-  padding: 8px 16px;
+  padding: 8px 0;
 }
 .narrow .need-title {
   max-width: none;
@@ -829,7 +833,14 @@ a.card-title {
 }
 [data-touch] .quiet-toggle {
   min-height: var(--row);
-  margin-top: var(--space-8);
+}
+/* A finger's 44 px, with its words as far from the rows above and under them as a heading's are. */
+.narrow .quiet-toggle {
+  min-height: 44px;
+  margin-top: 12px;
+}
+.narrow .quiet-toggle + .rows {
+  margin-top: -4px;
 }
 /* Its hairline runs from the headings' edge to the times', as the requests' do. */
 .app:not(.narrow) .rows .session-entry-link {
@@ -893,6 +904,10 @@ a.card-title {
   border: 0;
   border-radius: 0;
   background: none;
+}
+.narrow .mission-inbox .rows .session-entry-link {
+  padding-inline: 0;
+  border-bottom: 1px solid var(--line);
 }
 /* Its mark and title are on the requests' own two edges. */
 .narrow .session-entry-link {
