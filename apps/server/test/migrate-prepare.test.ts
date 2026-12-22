@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Manifest } from '../server/migrate/manifest.ts';
-import { branchName, cloneable, described, make, propose, repoName, unmake } from '../server/migrate/prepare.ts';
+import { applyCommits, branchName, cloneable, described, make, propose, repoName, unmake } from '../server/migrate/prepare.ts';
 
 const REMOTE = 'https://github.example/owner/demo.git';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -145,6 +145,65 @@ test('made: the clone, with the session’s worktree at its commit; taken back, 
     symlinkSync(away, join(f.root, '.worktrees'));
     await assert.rejects(make(w, inRoot(f.root)), /isn't inside/);
     assert.deepEqual(readdirSync(away), []);
+  } finally {
+    f.close();
+  }
+});
+
+test('commits only on the source: put in the checkout the move made, at their commit; never one that was there, nor one changed since', async () => {
+  const f = forge();
+  try {
+    // The source: a clone with two commits of its own on its branch, the first since pushed by
+    // someone else (the destination's clone may not have it yet).
+    const src = join(f.dir, 'src');
+    git(f.dir, 'clone', '-q', REMOTE, src);
+    git(src, 'checkout', '-qb', 'ah/local-9');
+    writeFileSync(join(src, 'a.txt'), 'a\n');
+    git(src, 'add', '.');
+    git(src, 'commit', '-qm', 'a');
+    writeFileSync(join(src, 'b.txt'), 'b\n');
+    git(src, 'add', '.');
+    git(src, 'commit', '-qm', 'b');
+    const head = git(src, 'rev-parse', 'HEAD');
+    const bundle = join(f.dir, 'commits.bundle');
+    git(src, 'bundle', 'create', '-q', bundle, 'HEAD', '--not', '--remotes');
+
+    const m = manifest({ root: src, branch: 'ah/local-9', head, pushed: false, bundles: true });
+    const made = await make((await propose(m, { cwd: null, repoRoot: null, branch: null }, { roots: [f.root], home: '/x' }))!, inRoot(f.root));
+    assert.equal(made.owns, join(f.root, 'demo'));
+    assert.equal(git(made.cwd, 'branch', '--show-current'), 'ah/local-9');
+    await applyCommits(made, bundle, head);
+    assert.deepEqual([git(made.cwd, 'rev-parse', 'HEAD'), git(made.cwd, 'status', '--porcelain')], [head, '']);
+    // Again (a retried step): the same.
+    await applyCommits(made, bundle, head);
+    assert.equal(git(made.cwd, 'rev-parse', 'HEAD'), head);
+    await unmake(made);
+
+    // A bundle built on a commit the clone doesn't have yet: fetched from its origin first.
+    const later = join(f.dir, 'later');
+    git(f.dir, 'clone', '-q', REMOTE, later);
+    writeFileSync(join(later, 'c.txt'), 'c\n');
+    git(later, 'add', '.');
+    git(later, 'commit', '-qm', 'c');
+    const base = git(later, 'rev-parse', 'HEAD');
+    const fresh = (await propose(manifest({ branch: 'side', head: null }), { cwd: null, repoRoot: null, branch: null }, { roots: [f.root], home: '/x' }))!;
+    const made2 = await make(fresh, inRoot(f.root));
+    git(later, 'push', '-q', 'origin', 'HEAD:main');
+    writeFileSync(join(later, 'd.txt'), 'd\n');
+    git(later, 'add', '.');
+    git(later, 'commit', '-qm', 'd');
+    const tip = git(later, 'rev-parse', 'HEAD');
+    const b2 = join(f.dir, 'b2.bundle');
+    git(later, 'bundle', 'create', '-q', b2, 'HEAD', `^${base}`);
+    await applyCommits(made2, b2, tip);
+    assert.equal(git(made2.cwd, 'rev-parse', 'HEAD'), tip);
+    // Changed since it was made: left as it is.
+    writeFileSync(join(made2.cwd, 'README.md'), 'mine\n');
+    await assert.rejects(applyCommits(made2, bundle, head), /has changes since it was made/);
+    assert.equal(git(made2.cwd, 'rev-parse', 'HEAD'), tip);
+    await unmake(made2);
+    // Nothing the move made: refused.
+    await assert.rejects(applyCommits({ cwd: src, folders: [], worktree: null }, bundle, head), /nothing this move made/);
   } finally {
     f.close();
   }

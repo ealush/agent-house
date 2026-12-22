@@ -176,6 +176,11 @@ export async function hasCommit(dir: string, sha: string): Promise<boolean> {
   );
 }
 
+/** The commits at `dir`'s HEAD that no remote branch it knows of holds, as a git bundle written to `out`. */
+export async function bundleUnpushed(dir: string, out: string): Promise<void> {
+  await git(dir, 'bundle', 'create', '--quiet', out, 'HEAD', '--not', '--remotes');
+}
+
 /** Whether a remote branch this checkout knows of, as last fetched, holds `sha`: whether a clone elsewhere can have it. */
 export async function onRemote(dir: string, sha: string): Promise<boolean> {
   return (await git(dir, 'branch', '--remotes', '--contains', sha).catch(() => '')).trim() !== '';

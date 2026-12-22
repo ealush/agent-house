@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { http, until } from './helpers.ts';
 import { say, transcriptFile } from './fake-agents.ts';
@@ -84,7 +84,7 @@ test('moved to a machine without its project: cloned there, in its own worktree 
   }
 });
 
-test('a move that fails after the clone takes the clone back; one with its commit only here says so first', async () => {
+test('a move that fails after the clone takes the clone back; one with commits only here says they go with it, first', async () => {
   const { h } = await house();
   try {
     const { s } = await worktreeSession(h, false);
@@ -92,9 +92,9 @@ test('a move that fails after the clone takes the clone back; one with its commi
     const files = realpathSync(join(h.far.dir, 'files'));
     const pre = await move(h, s.uid, { hostId: h.farId, preview: true, prepare: true });
     assert.ok(pre.json().requirements, pre.body);
-    const missing = pre.json().requirements.find((r: any) => r.code === 'commit_missing');
-    assert.ok(missing && !missing.blocking, pre.body);
-    assert.match(missing.message, /push it from .* first/);
+    const travel = pre.json().requirements.find((r: any) => r.code === 'commits_travel');
+    assert.ok(travel && !travel.blocking, pre.body);
+    assert.match(travel.message, /aren't on https:\/\/github\.example\/owner\/demo\.git: they go with it, from .*, and nothing is pushed/);
     const ask = await move(h, s.uid, { hostId: h.farId, prepare: true });
     assert.equal(ask.json().code, 'needs_confirmation', ask.body);
     assert.equal(existsSync(join(files, 'demo')), false, 'nothing made before it was confirmed');
@@ -110,6 +110,33 @@ test('a move that fails after the clone takes the clone back; one with its commi
     assert.deepEqual([existsSync(join(files, 'demo')), existsSync(join(files, '.worktrees'))], [false, false], 'what it made there is gone');
     assert.ok(existsSync(join(files, 'proj', 'README.md')), 'and nothing else');
     await until(async () => { const x = await windowOf(h.hub, s.uid); return x?.harnessId === s.harnessId && !x.host && x; }, 20_000, 'here');
+  } finally {
+    await h.close();
+  }
+});
+
+test('commits only on the machine it leaves go with it: there at its commit, and nothing is pushed anywhere', async () => {
+  const { h, bare } = await house();
+  try {
+    const { s, cwd, branch, head } = await worktreeSession(h, false);
+    // Two of its own, the second after it started.
+    writeFileSync(join(cwd, 'more.txt'), 'more\n');
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-qm', 'more');
+    const tip = git(cwd, 'rev-parse', 'HEAD');
+    assert.notEqual(tip, head);
+    await say(h.hub, s.uid, 'The number is forty one');
+    const refs = git(bare, 'for-each-ref');
+    const hubRefs = git(h.project, 'for-each-ref');
+    const out = await move(h, s.uid, { hostId: h.farId, prepare: true, acceptWarnings: true });
+    assert.equal(out.status, 200, out.body);
+    const there = realpathSync(out.json().cwd.replace(/^~/, join(h.far.dir, 'home')));
+    assert.deepEqual([git(there, 'rev-parse', 'HEAD'), git(there, 'branch', '--show-current'), readFileSync(join(there, 'more.txt'), 'utf8'), git(there, 'status', '--porcelain')], [tip, branch, 'more\n', '']);
+    assert.equal(git(bare, 'for-each-ref'), refs, 'its origin has none of them');
+    assert.equal(git(h.project, 'for-each-ref'), hubRefs, 'nor did anything change here');
+    // The bundle it went in isn't left behind.
+    const outgoing = join(h.hub.dir, 'state', 'ah', 'outgoing');
+    await until(async () => !existsSync(outgoing) || readdirSync(outgoing).length === 0, 20_000, 'no bundle left');
   } finally {
     await h.close();
   }

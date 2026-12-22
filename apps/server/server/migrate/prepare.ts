@@ -25,7 +25,8 @@ export type Prepare =
   | { kind: 'folder'; path: string; cwd: string };
 
 /** What was made, for taking it back: only what wasn't there before. */
-export type Made = { cwd: string; folders: string[]; worktree: { repo: string; path: string; branch: string | null } | null };
+/** `owns`: the checkout this move made whose HEAD it may set (a clone, or a worktree on a branch it made): never one that was there. */
+export type Made = { cwd: string; folders: string[]; worktree: { repo: string; path: string; branch: string | null } | null; owns?: string | null };
 
 /** Transports a clone may use: never one that runs a command (`ext::`) or reads a descriptor. `file`: where this machine's own git config sends a remote (`url.<path>.insteadOf`). */
 const PROTOCOLS = ['https', 'ssh', 'git', 'file'];
@@ -137,6 +138,9 @@ export function described(p: Prepare, host: string): string {
   return existsSync(p.path) ? `it works in ${p.path} on ${host}` : `${host} makes the folder ${p.path} first`;
 }
 
+/** Whether `repo` has the branch `name` of its own. */
+export const hasBranch = (repo: string, name: string) => gitOk(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
+
 /** Where a branch of the session's starts here: its commit if this has it, else where the remote has the branch, else nowhere (null). */
 async function startOf(repo: string, branch: string, at: string | null): Promise<string | null> {
   if (at && (await gitOk(repo, ['cat-file', '-e', `${at}^{commit}`]))) return at;
@@ -195,8 +199,10 @@ export async function make(p: Prepare, inside: (path: string) => Promise<boolean
       });
       if (p.worktree) await addWorktree(p.into, p.worktree, made);
       else if (p.branch) await checkoutBranch(p.into, p.branch);
+      made.owns = p.worktree ? p.worktree.path : p.into;
     } else {
       await addWorktree(p.repo, p.worktree, made);
+      if (made.worktree?.branch) made.owns = p.worktree.path;
     }
     if (!existsSync(p.cwd)) await mkdir(p.cwd, { recursive: true });
     return made;
@@ -204,6 +210,28 @@ export async function make(p: Prepare, inside: (path: string) => Promise<boolean
     await unmake(made);
     throw err;
   }
+}
+
+/**
+ * The session's commits the origin doesn't have (a bundle from the machine it leaves), in the
+ * checkout this move made: fetched, and its HEAD set to `head`, which a clean checkout of its own
+ * loses nothing to. Prerequisites the bundle names that the checkout lacks are fetched from its origin
+ * first. Throws when it can't, and the move doesn't happen.
+ */
+export async function applyCommits(made: Made, bundle: string, head: string): Promise<void> {
+  const at = made.owns;
+  if (!at || !/^[0-9a-f]{40}$/.test(head)) throw new Error('nothing this move made to put its commits in');
+  const fromBundle = (args: string[]) => git(at, args, CLONE_MS);
+  if (!(await fromBundle(['bundle', 'verify', '--quiet', bundle]).then(() => true, () => false))) {
+    await git(at, ['fetch', '--quiet', 'origin'], CLONE_MS).catch(() => {});
+    await fromBundle(['bundle', 'verify', '--quiet', bundle]).catch((err) => {
+      throw new Error(`its commits need ones ${at} doesn't have, nor its origin: ${String((err as { stderr?: string }).stderr ?? '').trim().split('\n').pop()}`);
+    });
+  }
+  await fromBundle(['fetch', '--quiet', '--no-tags', bundle, 'HEAD']);
+  if ((await git(at, ['status', '--porcelain', '--untracked-files=no'])) !== '') throw new Error(`${at} has changes since it was made`);
+  await git(at, ['reset', '--quiet', '--keep', head]);
+  if ((await git(at, ['rev-parse', 'HEAD'])) !== head) throw new Error(`${at} isn't at ${head.slice(0, 7)}`);
 }
 
 /** Takes back what a move made that didn't happen. Never anything that was there before it. */

@@ -14,7 +14,8 @@ export type End = {
   name: string;
   /** Refused unless the session is at rest, as its own machine finds it now: just before it's stopped. */
   atRest: (uid: string) => Promise<void>;
-  manifest: (uid: string, id: string, running: boolean) => Promise<Manifest>;
+  /** `commits`: with its commits the origin doesn't have, for a folder the move made (#780). */
+  manifest: (uid: string, id: string, running: boolean, commits?: boolean) => Promise<Manifest>;
   read: (id: string, file: string) => Promise<Readable>;
   /** `prepare`: as it will be once what it proposes is made (#780). */
   preflight: (m: Manifest, cwd: string | null, uid: string, prepare?: boolean) => Promise<Preflight>;
@@ -105,12 +106,12 @@ export class Moves {
     return this.active.has(uid);
   }
 
-  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
+  private async looked(uid: string, hostId: string, cwd: string | null, running: boolean, prepare = false, commits = false): Promise<{ from: End; to: End; m: Manifest; pre: Preflight; cwd: string | null }> {
     const rec = this.d.record(uid);
     if (!rec) throw new HostError(404, 'session not found', 'session_not_found');
     const from = this.d.end(rec.hostId ?? this.d.self());
     const to = this.d.end(hostId, true);
-    const m = await from.manifest(uid, this.d.freshId(), running);
+    const m = await from.manifest(uid, this.d.freshId(), running, commits);
     let pre = await to.preflight(m, cwd, uid, prepare);
     // No folder it can tell is this project: the one it was in there before, or you last used for it there.
     for (const known of [() => this.was(uid)[hostId], () => this.d.folder(rec.cwd, rec.hostId ?? this.d.self(), hostId)]) {
@@ -172,7 +173,7 @@ export class Moves {
       try {
         if (o.prepare && plan.pre.resolvedBy === 'prepared') {
           made = await plan.to.prepare(plan.m);
-          plan = await this.looked(uid, hostId, made.cwd, !!w);
+          plan = await this.looked(uid, hostId, made.cwd, !!w, false, true);
           refuse(plan.pre, plan.to);
         }
         // What's known of it here can be from before a message it was just sent. One that ended can
@@ -188,7 +189,7 @@ export class Moves {
       try {
         if (w) await this.stopped(uid);
         // Read again: it has said its last word where it was.
-        const { from, to, m } = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false);
+        const { from, to, m } = plan.m.files.length && !w ? plan : await this.looked(uid, hostId, plan.cwd, false, false, !!made);
         // Ending it let go of what it never took.
         if (w) m.session.kept = plan.m.session.kept;
         this.d.setMeta(uid, 'ah.moving', [...this.arriving(uid), { hostId, id: m.id }]);
