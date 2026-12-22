@@ -22,7 +22,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
-import { Core, resolveDir, type SendResult, type State } from './core.ts';
+import { Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
@@ -66,6 +66,8 @@ import { portableApi } from './portable/api.ts';
 import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
 import { jobSession, Scheduler } from './jobs/scheduler.ts';
+import { HeldAlerts } from './heldAlerts.ts';
+import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
@@ -95,7 +97,7 @@ import { FRAME_MAX } from './hosts/protocol.ts';
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
-import { resolveSpawnSupervision, supervisionOf } from './supervision.ts';
+import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
 import { linesAfter, readAfter } from './jobs/transcript.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
@@ -356,6 +358,44 @@ async function checkJobLaunch(preset: string, sel: { model?: string; effort?: st
   return { dangerous: !!sel.mode && (modes?.find((m) => m.id === sel.mode)?.dangerous ?? true) };
 }
 
+/** Whether what a session raises for you waits for its supervisor first, as a prompt it's at would. */
+function alertsMuted(uid: string, since: number): boolean {
+  const supervision = supervisionOf(core.registry.get(uid)?.meta);
+  const up = supervision?.managedBy ? core.registry.get(supervision.managedBy) : undefined;
+  const liveUids = new Set(up && (up.lifecycle === 'live' || up.lifecycle === 'starting') ? [up.id] : []);
+  return shouldMuteAlert({ supervision, event: 'waiting', liveUids, waitingSince: since, now: Date.now() / 1000 });
+}
+
+/** What every session is called in the lists, as of the last pass: its conversation's title, when its window's name says nothing. */
+let titles = new Map<string, string>();
+const titleOf = (uid: string) => titles.get(uid);
+
+/** Ended for good: not cut off (it comes back), not being started again, moved, or going on in another window. */
+function sessionOver(uid: string): boolean {
+  const rec = core.registry.get(uid);
+  if (!rec) return true;
+  if (rec.lifecycle !== 'ended' || core.isRelaunching(uid) || core.moving(uid) || interruptedOf(rec)) return false;
+  return !rec.harnessId || !core.registry.everywhere().some((r) => r.id !== uid && r.harness === rec.harness && r.harnessId === rec.harnessId && (r.lifecycle === 'live' || r.lifecycle === 'starting'));
+}
+
+/** A session's supervisor hears, as that session's mail, of what it raised with you. */
+async function tellSupervisor(uid: string, subject: string, body: string): Promise<void> {
+  const to = supervisionOf(core.registry.get(uid)?.meta)?.managedBy;
+  if (!to) return;
+  try {
+    const msg = await mailbox.send({ fromUid: uid, toUid: to, kind: 'message', subject, body });
+    if ((await core.windowAnywhere(to))) await wakeWithMail(to, body, uid, { kind: 'mail', session: uid, mail: msg.id, subject });
+  } catch (err) {
+    console.warn(`telling ${to} what ${uid} raised:`, (err as Error).message);
+  }
+}
+
+/** Never typed into a session that waits on a prompt, nor into a shell, which would run it: the mail is in its inbox all the same. */
+async function wakeWithMail(uid: string, text: string, actor: string | null, from?: Sender): Promise<void> {
+  if (core.registry.get(uid)?.harness === 'shell' || (await core.windowAnywhere(uid))?.status === 'waiting') return;
+  await core.send(uid, text, true, undefined, { actorUid: actor, from });
+}
+
 // Scheduled and conditional work (server/jobs): runs from the core tick, launches only
 // configured agents through core.launch, speaks through core.send (queue ids = run ids).
 const scheduler = new Scheduler(getDb(), {
@@ -395,7 +435,8 @@ const scheduler = new Scheduler(getDb(), {
     await sessions.sendAs(o.uid, o.prompt, o.id);
   },
   send: async (target, text, id, actor, from) => {
-    const out = await sessions.sendAs(target, text, id, actor, from);
+    // A run counts on it from here: queued for good, or asked again under the same id.
+    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, actor, from));
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -417,6 +458,10 @@ const scheduler = new Scheduler(getDb(), {
     return w ? core.inputBox(w.id) : null;
   },
   alert: (p) => core.push.alert(p),
+  muted: alertsMuted,
+  titleOf,
+  over: sessionOver,
+  asked: (uid, q) => void tellSupervisor(uid, `Asked the user: ${q.title}`.slice(0, 200), [`I asked the user (question ${q.runId}): ${q.title}`, q.options?.length ? `Options: ${q.options.join(' | ')}` : '', q.body.length > 600 ? `${q.body.slice(0, 600)}…` : q.body, 'It is theirs to answer; I carry on with what does not depend on it.'].filter(Boolean).join('\n')),
   changed: () => sessions.changed(),
   limits: () => config.jobs,
   capacity: (harness) => usage.knownLimit(harness),
@@ -688,7 +733,11 @@ core.afterTick.add((state) => {
   }
 });
 // Sessions on this House's other hosts too: a Chief here hears of a worker there.
+core.afterTick.add((state) => void (titles = new Map([...state.windows, ...elsewhere.views().windows].map((w) => [w.uid, w.title]))));
 core.afterTick.add((state) => scheduler.tick([...state.windows, ...elsewhere.views().windows]));
+// What a muted session raised, told once its supervisor has had its time with it (server/heldAlerts.ts).
+const heldAlerts = new HeldAlerts({ sources: [() => scheduler.heldAlerts()], muted: alertsMuted, alert: (a) => core.push.alert(a) });
+core.afterTick.add(() => void heldAlerts.pass().catch((err) => console.error('held alerts:', err)));
 core.afterTick.add(() => checkouts.tick());
 
 // Moving stopped sessions between hosts (server/migrate): the source pushes to a peer with
@@ -1192,12 +1241,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     graph: () => core.supervisionGraph(),
     spaceOf: (uid) => core.spaceOf(uid),
     spaceNow: (name) => spaces.nameNow(name),
-    wake: async (uid, text, actor, from) => {
-      // Never type a mail wake-up note directly into a session currently waiting on a prompt/gate.
-      const live = await core.windowAnywhere(uid);
-      if (live?.status === 'waiting') return;
-      await core.send(uid, text, true, undefined, { actorUid: actor, from });
-    },
+    wake: wakeWithMail,
     audit,
   });
   if (path === '/api/notes' || path.startsWith('/api/notes/')) return notesApi(req, res, url, path, caller, {
@@ -1664,7 +1708,11 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said }),
+        say: async (uid, text, o) => {
+          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said });
+          // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
+          return o.id ? queuedForGood(core.registry, uid, out) : out;
+        },
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

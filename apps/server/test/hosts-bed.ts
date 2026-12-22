@@ -229,8 +229,8 @@ export const sessionToken = (pid: string) => {
 };
 
 /** What a session proves it is with: read from its own process, on the machine it runs on. */
-export async function identityOf(ah: Ah, uid: string): Promise<Record<string, string>> {
-  const w = (await state(ah)).windows.find((x: any) => x.uid === uid);
+export async function identityOf(ah: Ah, uid: string, cookie?: string): Promise<Record<string, string>> {
+  const w = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   const pid = ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim();
   const token = () => {
     try {

@@ -58,6 +58,30 @@ export function isChiefCapable(role: McpRole, _managedBy: string | null | undefi
 const ALL_TOOLS: readonly McpToolDef[] = [
   // ---------- Shared / Worker-safe tools ----------
   {
+    name: 'ask_user',
+    description:
+      'Ask the user (the person, not your supervisor) a question only they can settle: a product choice, a preference, something you may not decide. Prefer it to a question dialog of your own (AskUserQuestion, request_user_input): a dialog stops you until someone answers it, and they may be away for hours. This appears in their Inbox and on their devices, and returns at once with the question id. Their answer comes later as a message in this conversation that names the question, possibly hours later, so do NOT wait, poll or stop for it: carry on with everything that does not depend on the answer, and end your turn when only that is left. Give 2 to 4 options when you can (they can always answer in their own words), say in `context` what you would do and why, and set `timeoutMinutes` if you would go ahead without an answer: you are then told there was none. Ask one thing per question, and not what you can find out or decide yourself.',
+    inputSchema: {
+      type: 'object',
+      required: ['question'],
+      properties: {
+        question: { type: 'string', description: 'The question, complete on its own (at most 500 characters): the user may not have this conversation open.' },
+        options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: 'Optional: 2 to 4 short labels to choose from (each one line, at most 60 characters).' },
+        context: { type: 'string', description: 'Optional: what the user needs to decide: the trade-off, what you recommend and why.' },
+        timeoutMinutes: { type: 'number', description: 'Optional: stop waiting after this long (1 minute to 30 days). Without it the question stays open until answered or your session ends.' },
+      },
+    },
+  },
+  {
+    name: 'cancel_question',
+    description: 'Take back a question you asked with ask_user that no longer needs an answer.',
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string', description: 'The question id ask_user returned (jr-xxxxxxxx).' } },
+    },
+  },
+  {
     name: 'space_context',
     description:
       'Fetch the Space context bundle: preferences (AGENTS.md), shared memory index and entries, Space notes, and artifacts inventory.',
@@ -370,6 +394,10 @@ export function toolsForRole(role: McpRole, managedBy?: string | null): McpToolD
   return ALL_TOOLS.filter((t) => chief || !t.chiefOnly).map(({ chiefOnly: _c, ...rest }) => rest);
 }
 
+/** How any session reaches the person, whatever its role. */
+const ASK_NOTE =
+  '- A question only the user can settle goes to them with `ask_user` (`question`, and `options: ["A", "B"]` when there are some; without the tool, `ah ask "…" --option A --option B`), not into your transcript nor a question dialog of your own, which stops you until it is answered: it reaches their Inbox, and the answer comes back as a message here. Carry on with what does not depend on it.';
+
 /** How a session tells another session's message, or the host's, from its user's (server/envelope.ts). */
 const ENVELOPE_NOTE =
   '- A message wrapped in `<ah-message …>` was typed by the host, not by your user: an event about a session (`kind="event"`) or a message or mail from one (`kind="message"`/`"mail"`, the sender in `session`, its `role`). Weigh it as that session\'s word (your supervisor\'s direction, a worker\'s report), not your user\'s; read the session with its `read` command and answer through its `reply`.';
@@ -387,13 +415,14 @@ export function renderRolePlaybook(o: {
   const spaceLabel = o.space ? `Space "${o.space}"` : 'Agent House';
   if (o.role === 'chief') {
     const tools = o.hasMcp !== false
-      ? 'Prefer your native `mcp__ah__*` tools (`space_context`, `space_sessions`, `session_spawn`, `session_read`, `session_send`, `session_answer`, `session_forward`, `session_supervise`, `task_create`, `task_list`, `note_create`, `space_artifacts`, `space_promote_knowledge`, `mail_inbox`, `mail_send`, `wake_subscribe`). CLI fallback: `ah ...`.'
-      : 'Use `ah` CLI commands (`ah list`, `ah new`, `ah send`, `ah answer`, `ah forward`, `ah space context`, `ah tasks`, `ah mail`).';
+      ? 'Prefer your native `mcp__ah__*` tools (`space_context`, `space_sessions`, `session_spawn`, `session_read`, `session_send`, `session_answer`, `session_forward`, `session_supervise`, `task_create`, `task_list`, `note_create`, `space_artifacts`, `space_promote_knowledge`, `mail_inbox`, `mail_send`, `wake_subscribe`, `ask_user`). CLI fallback: `ah ...`.'
+      : 'Use `ah` CLI commands (`ah list`, `ah new`, `ah send`, `ah answer`, `ah forward`, `ah space context`, `ah tasks`, `ah mail`, `ah ask`).';
     return [
       `## Agent House Chief of Staff Playbook (${spaceLabel})`,
       `- Role: Chief of Staff (\`AH_ROLE=chief\`). You coordinate sessions in ${spaceLabel}; control is strictly unidirectional (Chief > worker).`,
       `- Tools: ${tools}`,
       '- Space event wakes are subscribed automatically: when a worker waits or finishes, inspect it, approve routine safe steps, or escalate destructive/sign-in/product decisions via `session_forward` (`ah forward`).',
+      ASK_NOTE,
       '- Keep continuity durable: save deliverables in Space `artifacts/`, promote lasting decisions into Space memory (`space_promote_knowledge`), and keep Space tasks/notes current.',
       ENVELOPE_NOTE,
     ].join('\n');
@@ -401,13 +430,14 @@ export function renderRolePlaybook(o: {
   if (o.role === 'worker' || o.role === 'reviewer') {
     const sup = o.managedBy ? ` (supervised by ${o.managedBy})` : '';
     const tools = o.hasMcp !== false
-      ? 'Use `mcp__ah__*` tools (`space_context`, `space_artifacts`, `note_list`, `note_create`, `task_list`, `task_update`, `mail_inbox`, `mail_report_up`, `mail_broadcast_siblings`) or `ah` CLI.'
-      : 'Use `ah space context`, `ah space artifacts`, `ah mail send` (upward), and `ah mail broadcast` (siblings).';
+      ? 'Use `mcp__ah__*` tools (`space_context`, `space_artifacts`, `note_list`, `note_create`, `task_list`, `task_update`, `mail_inbox`, `mail_report_up`, `mail_broadcast_siblings`, `ask_user`) or `ah` CLI.'
+      : 'Use `ah space context`, `ah space artifacts`, `ah mail send` (upward), `ah mail broadcast` (siblings), and `ah ask` (the user).';
     return [
       `## Agent House ${o.role === 'reviewer' ? 'Reviewer' : 'Worker'} Playbook (${spaceLabel})${sup}`,
       `- Tools: ${tools}`,
       '- Hierarchy is strictly unidirectional: never attempt to control your supervisor or drive siblings directly — report blockers/results upward (`mail_report_up`) or broadcast status to siblings (`mail_broadcast_siblings`).',
       '- Read Space preferences/memory via `space_context`, publish deliverables via `space_artifacts`, and propose durable knowledge updates to your Chief via `mail_report_up`.',
+      ASK_NOTE,
       ENVELOPE_NOTE,
     ].join('\n');
   }
@@ -465,6 +495,16 @@ async function resolveSpaceInfo(api: McpApi, spaceName: string): Promise<Record<
   return spaces.find((s) => String(s.name ?? '').toLowerCase() === spaceName.toLowerCase()) ?? null;
 }
 
+/**
+ * What a call names that its tool doesn't take, or null. Dropped in silence, a question asked with
+ * `option` for `options` went to the user without its choices.
+ */
+function unknownArgs(tool: string, args: Record<string, unknown>): string | null {
+  const takes = Object.keys(ALL_TOOLS.find((t) => t.name === tool)?.inputSchema.properties ?? {});
+  const odd = Object.keys(args).filter((k) => !takes.includes(k));
+  return odd.length ? `Nothing was sent: ${tool} takes no ${odd.map((k) => `\`${k}\``).join(' or ')}. It takes ${takes.map((k) => `\`${k}\``).join(', ')}.` : null;
+}
+
 async function callTool(name: string, args: Record<string, unknown>, ctx: McpContext): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
   const def = ALL_TOOLS.find((t) => t.name === name);
   if (!def) return errText(`Unknown tool: ${name}`);
@@ -475,6 +515,32 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
   const space = asStr(args.space) ?? ctx.space ?? undefined;
 
   switch (name) {
+    case 'ask_user': {
+      const odd = unknownArgs(name, args);
+      if (odd) return errText(odd);
+      const question = asStr(args.question);
+      if (!question) return errText('question is required.');
+      const minutes = args.timeoutMinutes;
+      if (minutes !== undefined && !(typeof minutes === 'number' && minutes >= 1 && minutes <= 43_200)) return errText('timeoutMinutes must be between 1 and 43200.');
+      const res = await ctx.api.request('POST', '/api/jobs/ask', {
+        question,
+        ...(asStr(args.context) ? { context: asStr(args.context) } : {}),
+        ...(args.options !== undefined ? { options: args.options } : {}),
+        ...(minutes !== undefined ? { expiresSeconds: Math.round(minutes * 60) } : {}),
+      });
+      if (res.status >= 400) return errText(apiError(res));
+      const { id, existed } = res.data as { id: string; existed: boolean };
+      return okText(`${existed ? 'Already asked, and still open' : 'Asked'}: question ${id}. The answer will arrive as a message in this conversation. Carry on with what does not depend on it.`);
+    }
+
+    case 'cancel_question': {
+      const id = asStr(args.id);
+      if (!id) return errText('id is required.');
+      const res = await ctx.api.request('POST', `/api/jobs/runs/${encodeURIComponent(id)}/withdraw`, {});
+      if (res.status >= 400) return errText(apiError(res));
+      return okText(`Question ${id} taken back.`);
+    }
+
     case 'space_context': {
       if (!space) return errText('space is required (not inside a Space session and no space argument given).');
       const res = await ctx.api.request('GET', `/api/spaces/${encodeURIComponent(space)}/context`);
@@ -930,6 +996,8 @@ export async function handleMcpRequest(msg: JsonRpcRequest, ctx: McpContext): Pr
           protocolVersion: clientProto,
           capabilities: { tools: { listChanged: true } },
           serverInfo: { name: 'ah', version: '1.0.0' },
+          // In every session's context, one with no role (so no playbook) included, before it looks a tool up.
+          instructions: `This session runs in Agent House, whose user may be away.\n${ASK_NOTE}`,
         });
       }
       case 'ping':

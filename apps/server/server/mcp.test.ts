@@ -39,7 +39,7 @@ test('toolsForRole hides downward orchestration tools from workers, reviewers, a
   const defaultNames = new Set(toolsForRole('default', null).map((t) => t.name));
 
   // Shared Space / reporting tools are present for everyone.
-  for (const shared of ['space_context', 'space_artifacts', 'mail_report_up', 'mail_broadcast_siblings', 'task_list', 'task_update']) {
+  for (const shared of ['space_context', 'space_artifacts', 'mail_report_up', 'mail_broadcast_siblings', 'task_list', 'task_update', 'ask_user', 'cancel_question']) {
     assert.ok(chiefNames.has(shared), `chief has ${shared}`);
     assert.ok(workerNames.has(shared), `worker has ${shared}`);
     assert.ok(reviewerNames.has(shared), `reviewer has ${shared}`);
@@ -65,10 +65,11 @@ test('handleMcpRequest initializes with listChanged, lists role-scoped tools, an
   };
 
   const init = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, workerCtx);
-  const initRes = init?.result as { protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: { listChanged?: boolean } } };
+  const initRes = init?.result as { instructions: string; protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: { listChanged?: boolean } } };
   assert.equal(initRes.protocolVersion, '2025-03-26');
   assert.equal(initRes.serverInfo.name, 'ah');
   assert.equal(initRes.capabilities.tools.listChanged, true);
+  assert.match(initRes.instructions, /ask_user/, 'how to reach the user, for a session no playbook tells');
 
   // Notifications produce no response.
   assert.equal(await handleMcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }, workerCtx), null);
@@ -214,4 +215,21 @@ test('ensureMcpConfigFile writes a secret-free MCP config and renderRolePlaybook
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('ask_user asks with the session’s words and says to carry on; cancel_question takes it back', async () => {
+  let existed = false;
+  const { api, calls } = fakeApi({
+    'POST /api/jobs/ask': () => ({ status: existed ? 200 : 201, data: { id: 'jr-00000001', jobId: 'jb-00000001', state: 'waiting', existed } }),
+    'POST /api/jobs/runs/jr-00000001/withdraw': () => ({ status: 200, data: { id: 'jr-00000001' } }),
+  });
+  const ctx: McpContext = { role: 'worker', sessionUid: 'w1', space: null, managedBy: 'c1', api };
+  const call = async (name: string, args: object) => (await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, ctx))!.result as { content: Array<{ text: string }>; isError?: boolean };
+  const asked = await call('ask_user', { question: 'Which?', options: ['A', 'B'], context: 'I lean to A', timeoutMinutes: 90 });
+  assert.deepEqual(calls[0].body, { question: 'Which?', context: 'I lean to A', options: ['A', 'B'], expiresSeconds: 5400 });
+  assert.match(asked.content[0].text, /question jr-00000001.*Carry on/);
+  existed = true;
+  assert.match((await call('ask_user', { question: 'Which?' })).content[0].text, /^Already asked/);
+  for (const args of [{}, { question: ' ' }, { question: 'Q', timeoutMinutes: 0.1 }, { question: 'Q', timeoutMinutes: '5' }, { question: 'Q', option: 'A' }]) assert.equal((await call('ask_user', args)).isError, true, JSON.stringify(args));
+  assert.equal((await call('cancel_question', { id: 'jr-00000001' })).isError, undefined);
 });

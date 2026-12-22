@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { actorUid, HttpError, readJson, send, str } from '../http.ts';
 import { checkSessionControl, isAncestor, type SupervisionGraph } from '../supervision.ts';
-import { ANSWER_MAX } from './question.ts';
+import { ANSWER_MAX, isQuestion } from './question.ts';
 import { type Action, type Scheduler } from './scheduler.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
@@ -92,6 +92,10 @@ function checkJobOwnership(actor: string | null, createdBy: string, action: Acti
     checkJobAction(actor, action, graph, spaceOf);
     return;
   }
+  // A question is between the session that asked it and you: no other session, supervised or not, takes it back or rewords it.
+  if (action.kind === 'decide' && isQuestion(action) && !action.then) {
+    throw new HttpError(403, `session ${actor} cannot change a question ${ownerSession} asked`, 'not_managed_by_caller');
+  }
   // A supervised worker/reviewer cannot pause, edit, run, or cancel jobs created by humans or other sessions.
   const actorSup = graph.get(actor);
   if (isAncestor(ownerSession, actor, graph)) {
@@ -128,6 +132,23 @@ export async function jobsApi(
     const job = await svc.create({ name: body.name === undefined ? 'Job' : str(body.name, 'name', 120), action: body.action, trigger: body.trigger, policy: body.policy, createdBy: who(caller, actor) });
     audit(req, 'job.create', { id: job.id, name: job.name, action: job.action.kind, trigger: job.trigger.kind });
     return send(res, 201, job);
+  }
+  // Any session may ask you something, whatever its role: it's yours to answer, and nothing else comes of it.
+  if (route('POST', '/ask')) {
+    const body = await readJson(req);
+    if (body.options !== undefined && !(Array.isArray(body.options) && body.options.every((o: unknown) => typeof o === 'string'))) throw new HttpError(400, 'options must be a list of labels', 'invalid_action');
+    const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: who(caller, actor) });
+    if (!existed) audit(req, 'job.ask', { run: run.id });
+    return send(res, existed ? 200 : 201, { id: run.id, jobId: run.jobId, state: run.state, existed });
+  }
+  if ((m = route('POST', `/runs/${RUN}/withdraw`))) {
+    if (actor) {
+      const job = await svc.jobOf(m[1]);
+      checkJobOwnership(actor, job.createdBy, job.action, supGraph(), spaceOf);
+    }
+    const out = await svc.withdraw(m[1], actor ? undefined : 'withdrawn');
+    audit(req, 'job.withdraw', { run: m[1] });
+    return send(res, 200, out);
   }
   if ((m = route('GET', `/runs/${RUN}`))) return send(res, 200, await svc.run(m[1]));
   if ((m = route('POST', `/runs/${RUN}/decide`))) {

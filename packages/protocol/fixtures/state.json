@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "d05af7ea",
+      "uid": "0ca80768",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -30,7 +30,7 @@
       "cwd": "/repo/apps/server",
       "project": "agent-house",
       "projectPath": "/home/me/code/agent-house",
-      "branch": "0671f9b",
+      "branch": "fb7858e",
       "worktree": true,
       "status": "idle",
       "detail": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797921251,
-      "createdAt": 1797921252,
+      "activity": 1797921274,
+      "createdAt": 1797921275,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,12 +57,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797921251,
+      "contentAt": 1797921274,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": {
-        "dirty": 39,
+        "dirty": 48,
         "pull": null
       }
     },
@@ -72,7 +72,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "24196a05",
+      "uid": "d4645ae8",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -92,8 +92,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1797921254,
-      "createdAt": 1797921252,
+      "activity": 1797921276,
+      "createdAt": 1797921275,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +108,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1797921252,
-      "contentAt": 1797921254,
+      "busySince": 1797921275,
+      "contentAt": 1797921277,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1797921254296
+        "at": 1797921277043
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +128,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "51d43489",
+      "uid": "41cc8670",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -165,8 +165,8 @@
       "askId": "9e5f71cb7685c43b",
       "viewers": 0,
       "devices": [],
-      "activity": 1797921252,
-      "createdAt": 1797921252,
+      "activity": 1797921275,
+      "createdAt": 1797921275,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -174,7 +174,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1797921254
+        "since": 1797921276
       },
       "order": 200,
       "launch": null,
@@ -184,12 +184,12 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1797921253,
+      "contentAt": 1797921276,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1797921253,
+      "turnSince": 1797921275,
       "recovery": null
     }
   ],
@@ -1722,6 +1722,7 @@
     "portable": 1,
     "migration": 1,
     "jobs": 3,
+    "askUser": 1,
     "recovery": 1,
     "reviewPulls": 1,
     "reviewLinks": 1,
@@ -1768,9 +1769,9 @@
     "running": [],
     "waiting": [
       {
-        "id": "jb-76e2e6ad",
+        "id": "jb-e8529895",
         "name": "Storage",
-        "runId": "jr-8ec9575c",
+        "runId": "jr-ca8975b5",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1778,7 +1779,27 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798007655
+        "expiresAt": 1798007678,
+        "askedAt": 1797921278
+      },
+      {
+        "id": "jb-105c235a",
+        "name": "Ship it today?",
+        "runId": "jr-6a7d8771",
+        "title": "Ship it today?",
+        "body": "",
+        "options": [
+          "Yes",
+          "Tomorrow"
+        ],
+        "freeText": true,
+        "expiresAt": 1798007678,
+        "askedAt": 1797921278,
+        "from": {
+          "uid": "41cc8670",
+          "title": "test-asker",
+          "agent": "test-asker"
+        }
       }
     ],
     "uncertain": []
