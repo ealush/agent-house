@@ -1163,12 +1163,12 @@ test('on a phone: the machine is in reach of the folder; one that went away is s
   assert.match((await gone.textContent()) ?? '', /Unavailable/);
   await shot(fresh, 'picker-desktop-unavailable');
   await fresh.goto(url(), { waitUntil: 'domcontentloaded' });
-  await fresh.locator('.row', { hasText: 'Record the jump' }).locator('.pill', { hasText: 'unavailable' }).waitFor();
+  await fresh.locator('.row', { hasText: 'Record the jump' }).locator('.status-word', { hasText: 'unavailable' }).waitFor();
   await fresh.locator('.side-session', { hasText: 'far unavailable' }).first().waitFor();
   await shot(fresh, 'inbox-desktop-unavailable');
   await page.goto(url(), { waitUntil: 'domcontentloaded' });
   const row = page.locator('.row', { hasText: 'Record the jump' });
-  await row.locator('.pill', { hasText: 'unavailable' }).waitFor();
+  await row.locator('.status-word', { hasText: 'unavailable' }).waitFor();
   assert.match((await row.locator('.sub').textContent()) ?? '', /^far · proj/);
   await shot(page, 'inbox-phone-unavailable');
   await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });

@@ -266,14 +266,26 @@ html {
    a session's status sat 1300px from its name. Padding, not a max-width, so the page
    still scrolls from the window's edge. Review's diffs take the width they get. */
 .app:not(.narrow) .page:not(.review-stack) {
-  padding-inline: max(32px, calc((100% - 1240px) / 2));
+  padding-inline: max(var(--space-32), calc((100% - var(--page-measure, var(--measure-list))) / 2));
+}
+/* Pages with a second pane inside them take its room too. */
+.notes-page.has-note,
+.page.settings {
+  --page-measure: 1160px;
 }
 
 .page-head {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 22px;
+  gap: var(--space-12);
+  margin-bottom: var(--space-24);
+}
+
+.page-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex: none;
 }
 
 .page-head h1 {
@@ -2208,10 +2220,10 @@ a.side-session {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  /* As tall as the fields it sits beside (40px), and a finger's 44px on touch; .small is
-     the compact one. 37px buttons sat lower and shorter than the field next to them. */
-  min-height: 40px;
-  padding: 7px 13px;
+  /* A pointer's 32px, a finger's 44 (tokens.css --control). Beside a field it stands as tall as
+     the field (.field + .btn). */
+  min-height: var(--control);
+  padding: 5px 12px;
   border-radius: 10px;
   border: 1px solid var(--line-2);
   background: transparent;
@@ -2270,8 +2282,23 @@ a.side-session {
 
 @media (pointer: coarse) {
   .btn:not(.small) {
-    min-height: 44px;
+    padding: 7px 14px;
   }
+}
+
+/* Every page's New button (PageHead.tsx): a quiet raised button. White on the dark page, it was
+   louder than what needs you. */
+.new-btn {
+  background: var(--raised);
+  border-color: var(--line);
+}
+.new-btn > svg {
+  margin-inline-start: -2px;
+  color: var(--muted);
+}
+:where(:root:not([data-touch])) .new-btn:hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--raised));
+  border-color: var(--line-2);
 }
 
 .btn.block {
@@ -2482,10 +2509,8 @@ a.btn {
 .menu .menu-section-label {
   display: block;
   padding: 6px 10px 3px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -2968,10 +2993,8 @@ a.btn {
 
 .switch-head {
   padding: 10px 16px 2px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -3163,10 +3186,8 @@ a.btn {
 }
 .menu-section {
   padding: 6px 10px 3px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -3337,10 +3358,8 @@ a.btn {
 
 .search-excerpt-role {
   flex: 0 0 auto;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted);
 }
 
@@ -4032,7 +4051,6 @@ a.btn {
   background: var(--sunken);
   font: 500 var(--type-20) var(--mono);
   font-variant-ligatures: none;
-  letter-spacing: 0.08em;
   text-align: center;
 }
 
@@ -4256,9 +4274,7 @@ a.btn {
   top: 0;
   z-index: 1;
   text-align: left;
-  font-size: var(--type-11);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--type-12);
   font-weight: 600;
   color: var(--faint);
   background: var(--surface);
@@ -4299,9 +4315,7 @@ a.btn {
 .keymap-group td {
   padding: 14px 8px 4px;
   border-bottom: 0;
-  font-size: var(--type-11);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--type-12);
   color: var(--faint);
 }
 
@@ -8306,8 +8320,6 @@ ul.queue-items {
 
 .ask-header {
   font: 500 var(--type-11) var(--ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--accent);
   padding: 2px 7px;
   border-radius: var(--radius-xs);
@@ -8879,10 +8891,8 @@ ul.queue-items {
 /* Recent, then All commands, at the palette's top (as the app's palette). */
 .palette-section {
   padding: 10px 10px 4px;
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -9276,9 +9286,7 @@ li:first-child > .palette-section {
 
 .submap strong {
   color: var(--accent);
-  font-size: var(--type-11);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--type-12);
 }
 
 .submap ul {
@@ -12022,7 +12030,6 @@ select:not([multiple]) {
   margin: 0 0 6px 16px;
   font-size: var(--type-13);
   font-weight: 400;
-  text-transform: uppercase;
   letter-spacing: 0.02em;
   color: var(--muted);
 }
@@ -13962,10 +13969,8 @@ button.note-went {
 .subsessions-label {
   flex: none;
   color: var(--muted);
-  font-size: var(--type-11);
+  font-size: var(--type-12);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 /* A worker is one pill: its name opens it, the # after the line references it in the box. */
@@ -14147,7 +14152,6 @@ button.note-went {
 
 /* A session's source control (scm.tsx): faint, beside its other marks. */
 .scm-mark { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; color: var(--faint); }
-.scm-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--limited); opacity: 0.85; }
 .scm-pull { display: inline-flex; }
 .scm-pull.draft { opacity: 0.7; }
 .scm-pull.fail { color: var(--danger); }

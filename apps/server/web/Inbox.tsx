@@ -1,5 +1,4 @@
 import { inboxTeams, workingSince } from './activity.ts';
-import { WorkingTime } from './WorkingTime.tsx';
 import { Fragment, memo, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
@@ -22,12 +21,13 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { Glide } from './Glide.tsx';
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
-import { QueueCount, StatusPill } from './states.tsx';
+import { QueueCount, StatusMark } from './states.tsx';
 import { statusCounts, statusParts, unseen } from './status.ts';
 import { statusTones, type StatusLabel } from './statusColors.ts';
 import { sessionLine, snippet } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
+import { NewButton } from './PageHead.tsx';
 import { Swipe } from './Swipe.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
@@ -377,17 +377,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
             <button className="icon-btn round" onClick={onSettings} aria-label="Settings">
               <Icon name="gear" size={18} />
             </button>
-            <button className="icon-btn round light" onClick={onNew} aria-label="New session">
-              <Icon name="plus" size={22} />
-            </button>
+            <NewButton round label="New session" onClick={onNew} />
           </>
         ) : (
           <>
             {!searching && !chosen && seg}
             {spaceMenu}
-            <button className="btn light" onClick={onNew}>
-              New session
-            </button>
+            <NewButton label="New session" command="new-session" onClick={onNew} />
           </>
         )}
       </header>
@@ -760,8 +756,9 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
     : where(w, machineName(w, multiHost));
   const [expanded, setExpanded] = useState(false);
   const since = workingSince(w);
-  const time = since ? <WorkingTime since={since} /> : age(lastActive(w), now);
-  const pill = <StatusPill w={w} />;
+  // A working session's mark has its time (StatusMark); any other says when it was last active.
+  const time = since ? null : age(lastActive(w), now);
+  const mark = <StatusMark w={w} />;
   const working = workers?.filter((child) => child.status === 'busy').length;
   const team = workers && (
     <button type="button" className="team-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -807,7 +804,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
                 <span className="age"><QueueCount count={w.queued} />{time}</span>
                 <span className="marks">
                   <ScmMark scm={w.scm} />
-                  {pill}
+                  {mark}
                 </span>
               </span>
             </>
@@ -821,7 +818,7 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
               </span>
               <span className="where" title={place}><bdi>{place}</bdi></span>
               <span className="message-count"><QueueCount count={w.queued} /></span>
-              <span className="meta state-cell">{pill}</span>
+              <span className="meta state-cell">{mark}</span>
               <span className="when"><ScmMark scm={w.scm} />{time}</span>
             </>
           )}

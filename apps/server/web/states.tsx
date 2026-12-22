@@ -2,7 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Win } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { statusTones, type StatusLabel } from './statusColors.ts';
+import { workingSince } from './activity.ts';
 import { statusClass, statusWord } from './status.ts';
+import { WorkingTime } from './WorkingTime.tsx';
 
 // The states every screen has, drawn one way (DS-04, DS-05, A11Y-05), as the app's
 // StatusDot, StatusPill, placeholders and empty views are.
@@ -26,9 +28,31 @@ export function StateLabel({ label, className = '' }: { label: StatusLabel; clas
   return <span className={`pill state-label ${className}`} data-tone={statusTones[label]}>{label}</span>;
 }
 
+/**
+ * A session's one mark in a list, at the row's end: never a dot and a pill and a word. Nothing
+ * while idle; the moving ring and its time while working; a green dot when it finished and you
+ * haven't looked; the filled pink "needs you" (`dense`, a sidebar's row: its pink dot); and a
+ * quiet word for what a dot can't say (limited, unavailable). The words are always there for a screen reader and on a pointer's rest.
+ */
+export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn' | 'busySince' | 'turnSince'>; pop?: boolean; dense?: boolean }) {
+  const word = statusWord(w);
+  if (word === 'idle') return null;
+  if (word === 'needs you' && !dense) return <StatusPill w={w} />;
+  if (word === 'limited' || word === 'unavailable') return <span className="status-word" data-tone={statusTones[word]}>{word}</span>;
+  const since = word === 'working' ? workingSince(w) : null;
+  return (
+    <span className="status-mark" title={word === 'working' ? undefined : word}>
+      <StatusDot w={w} pop={pop} />
+      {since ? <WorkingTime since={since} /> : null}
+    </span>
+  );
+}
+
 /** One component, not two: a patch redraws a pill for every session on screen (test/ui/speed.test.ts). */
 export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'> }) {
   const label = statusWord(w);
+  // Idle is the absence of a mark: a row, a header or a card with nothing to say says nothing.
+  if (label === 'idle') return null;
   return <span className={`pill state-label ${statusClass(w)}`} data-tone={statusTones[label]}>{label}</span>;
 }
 

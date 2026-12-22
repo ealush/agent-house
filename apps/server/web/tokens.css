@@ -107,6 +107,22 @@
   --ui: 'Rubik Variable', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'JetBrainsMono Nerd Font', 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
+  /* space: the only steps between and inside things. Inside a group is always tighter than
+     between groups (docs/spec/11-design-system.md DS-3). */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* measure: how wide a page's content runs before a wide window becomes air at its sides.
+     Prose (a transcript, a note) and lists (rows, settings, forms); a page sets
+     --page-measure to one of them, or to its own when it has a second pane. */
+  --measure-prose: 740px;
+  --measure-list: 920px;
+
   /* shape: radius-xs 4 · sm 6 · md 10 · lg 12 · xl 16 · field 22 · full 999 */
   --radius-xs: 4px; /* keycaps, inline code */
   --radius-sm: 6px; /* code blocks inside cards */
@@ -182,6 +198,10 @@
   /* hit areas: what a pointer can land on, a finger's 44pt on touch (.hit grows a small
      control's target to it without taking the room) */
   --hit: 32px;
+
+  /* a control's height and a list row's: a pointer's here, a finger's under (pointer: coarse) */
+  --control: 32px;
+  --row: 36px;
 
   /* materials: what glass a surface is, each resolving Reduce Transparency, Increase
      Contrast and browsers without backdrop compositing (below) in one place. Chrome is
@@ -331,6 +351,14 @@
 @media (any-pointer: coarse) {
   :root {
     --hit: 44px;
+  }
+}
+
+/* Where a finger is the main pointer (an iPad with a trackpad has both), controls and rows are its size. */
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+    --row: 60px;
   }
 }
 
