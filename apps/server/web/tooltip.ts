@@ -108,9 +108,10 @@ export function installTooltips() {
     if (e.pointerType === 'touch') return;
     const el = owner(e.target);
     if (el === showing) return;
-    hideTooltip();
-    // `pointerover` comes before the `pointermove` of a pointer that did move.
+    // The page changed under a pointer that lies still: that says nothing, and takes nothing away from the keyboard.
+    // (`pointerover` comes before the `pointermove` of a pointer that did move.)
     if (resting === `${e.clientX},${e.clientY}`) return;
+    hideTooltip();
     if (el !== pressed) pressed = null;
     if (!el || pressed) return;
     timer = window.setTimeout(() => show(el), performance.now() - hiddenAt < WARM_MS ? 0 : DELAY_MS);

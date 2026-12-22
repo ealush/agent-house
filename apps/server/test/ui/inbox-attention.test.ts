@@ -28,7 +28,8 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   state.interruptions = null;
   state.windows = Object.entries(sessions).map(([title, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
-    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: title === more.used ? now : now - 60 * (i + 1),
+    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : null,
     ask: status === 'waiting' ? { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] } : null,
   }));
@@ -327,6 +328,16 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await page.keyboard.press('Tab');
     await usage.focus();
     await tip.filter({ hasText: 'Usage' }).waitFor();
+    // Something new under the pointer, which lies still: the keyboard's tooltip stays.
+    await page.evaluate(() => new Promise<void>((done) => {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:600px;top:500px;width:200px;height:200px;z-index:9';
+      el.addEventListener('pointerover', () => done(), { once: true });
+      document.body.append(el);
+    }));
+    assert.equal(await tip.isVisible(), true, 'still said to the keyboard');
+    await page.mouse.move(300, 400);
+    await tip.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
     await ctx.close();
   });
