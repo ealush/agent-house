@@ -8578,6 +8578,7 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
+  line-height: 32px;
 }
 :where(:root:not([data-touch])) .ask-raw summary:hover {
   color: var(--text);
