@@ -175,7 +175,7 @@ test('desktop: panes that would be under 300×220 show one at a time, as tabs, a
   await page.locator('.ws-root > .pane[data-pane]').nth(2).waitFor();
   assert.equal(await tabs.count(), 0);
   // A narrower window: one at a time again, and back.
-  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.setViewportSize({ width: 1140, height: 900 });
   await tabs.first().waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('.ws-root > .pane[data-pane]').nth(2).waitFor();
