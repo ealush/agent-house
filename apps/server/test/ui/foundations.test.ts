@@ -69,6 +69,8 @@ after(async () => {
 /** A page that records every script and console error, to be asserted empty. */
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -126,7 +128,7 @@ test("phone: a quick flick opens a row's actions, and a flick back shuts them, w
   assert.equal(await row.evaluate((el) => el.classList.contains('open')), true, 'a flick opens the actions');
 
   // Shut it, then drag it open slowly past half, and flick back a little.
-  await page.locator('.tagline').first().tap();
+  await page.locator('.page-head').tap();
   await page.waitForFunction((el) => !el.classList.contains('open'), await row.elementHandle());
   await still(page);
   const slow = line(from, { x: from.x - 130, y }, 13, 40);
@@ -201,7 +203,7 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
   assert.deepEqual(await felt(page), [14, 14], 'a threshold tick each way past the point');
 
   // Held: the row lifts into its menu.
-  await page.locator('.tagline').first().tap();
+  await page.locator('.page-head').tap();
   await still(page);
   const mid = { x: box.x + box.width / 2, y };
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...mid, id: 1 }] });
@@ -451,7 +453,7 @@ test('desktop: every dialog has a name: its own, or its heading\'s', { skip, tim
   assert.equal(await named(), 'Search or jump');
   await page.keyboard.press('Escape');
   await page.locator('dialog[open]').waitFor({ state: 'detached' });
-  await page.locator('.tagline').first().click();
+  await page.locator('.page-head').click();
   await page.keyboard.press('Control+Shift+Slash');
   await page.locator('dialog[open]').waitFor();
   assert.equal(await named(), 'Keyboard shortcuts');
@@ -629,14 +631,18 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.waitForFunction(() => /(^|\) )Inbox · ah$/.test(document.title));
   assert.equal(await page.locator('h1').count(), 1, 'the inbox: one h1');
-  // A row of tabs (Group by: Status, Space) is one stop: Tab goes in on the chosen one, Tab again goes past it.
-  const tabs = page.getByRole('tablist', { name: 'Group by' });
+  // A row of tabs (a Space's Sessions, Notes) is one stop: Tab goes in on the chosen one, Tab again goes past it.
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Tabs', projects: [] } })).status, 201);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menuitemradio', { name: 'Tabs' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Tabs: sessions or notes' });
   await tabs.getByRole('tab').first().focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-selected')), 'true', 'in on the chosen tab');
   await page.keyboard.press('Tab');
-  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role="tablist"]')?.getAttribute('aria-label') ?? null), 'Group by', 'one Tab and it is past the row');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role="tablist"]')?.getAttribute('aria-label') ?? null), 'Tabs: sessions or notes', 'one Tab and it is past the row');
   // A session: its title in the tab, and its own h1 for a screen reader.
   await page.evaluate((uid) => (location.hash = uid), await uidOf('alpha'));
   await page.waitForFunction(() => /(^|\) )alpha · ah$/.test(document.title));

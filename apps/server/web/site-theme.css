@@ -350,8 +350,8 @@ button.pill {
 
 /* "Needs you" card. */
 .card-needs {
-  padding: 24px;
-  border: 1px solid transparent;
+  padding: 16px 20px;
+  border: 0;
   border-radius: 16px;
   background: var(--ask-ground);
 }
@@ -457,32 +457,6 @@ button.pill {
   .row {
     transition: background-color var(--dur-2);
   }
-}
-
-/* Column headers share the session-row grid so every label sits over its column. */
-.list-head {
-  display: grid;
-  grid-template-columns: 24px minmax(160px, 1.1fr) minmax(0, 1.4fr) 13rem 72px;
-  gap: 0 14px;
-  padding: 0 10px 6px;
-  font-size: var(--type-12);
-  font-weight: 500;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.list-head > :last-child {
-  text-align: right;
-}
-
-/* Waiting-card chips lay out as a trailing chip row. */
-.card-foot .meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  justify-content: flex-end;
-  white-space: normal;
 }
 
 /* Underlined tabs carry no side padding of their own, so the tab strip needs
@@ -623,64 +597,183 @@ button.pill {
   gap: 6px;
 }
 
-/* Status-first Inbox. The same tracks serve headings and rows at normal text sizes. */
-.mission-inbox {
-  --session-columns: 24px minmax(0, 1.05fr) minmax(0, 1.3fr) minmax(0, 1fr) 6.5rem 6.5rem 5rem;
+.narrow .mission-inbox .page-head {
+  margin-bottom: var(--space-12);
 }
-.mission-inbox .page-head {
-  align-items: center;
-  margin-bottom: 14px;
-}
-.mission-inbox .requests {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
-  gap: 10px;
-}
+/* The Inbox: what needs you, what works, what finished; the rest behind one line. */
 .requests .card-needs {
-  padding: 12px 16px;
-  gap: 6px;
+  gap: 0;
 }
-.requests .card-needs .glow::before {
+/* 12 px from what it asks to what you can answer. */
+.requests .card-needs > * + * {
+  margin-top: 12px;
+}
+.requests .card-needs > .card-head + * {
+  margin-top: 4px;
+}
+.requests .glow::before {
   content: none;
 }
-.requests .card-needs .card-foot {
-  margin-top: 0;
+/* The mark sits on the title's own line, with no plate round it. */
+.requests .card-head .chip {
+  width: 20px;
+  height: 20px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.requests .card-title {
+  min-height: 24px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .requests .ask-summary .card-kind:has(~ .ask-asked) {
   display: none;
 }
-@container page (min-width: 55em) {
-  .requests .card-needs:only-child:has(.ask-options):has(.ask-asked) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-    column-gap: 20px;
-    align-items: center;
-  }
-  .requests .card-needs:only-child:has(.ask-options):has(.ask-asked) .card-foot {
-    grid-column: 1;
-    grid-row: 2;
-    flex-wrap: wrap;
-  }
+/* Where it is and who asks, quiet beside the time. */
+.card-from {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-12);
 }
-.app:not(.narrow) .mission-inbox .list-head,
-.app:not(.narrow) .rows .session-entry-link {
-  grid-template-columns: var(--session-columns);
-  column-gap: 12px;
+.card-from .linkish {
+  font-size: inherit;
 }
-.mission-inbox .session-entry-link .where {
+.card-until {
+  color: var(--muted);
+  font-size: var(--type-12);
+  margin-inline-start: auto;
+}
+a.card-title {
+  color: inherit;
+  text-decoration: none;
+}
+:where(:root:not([data-touch])) a.card-title:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* The next ones: a line each, until you open it or answer the one before. */
+.need-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--need-line-bg);
+  color: var(--text);
+  text-align: start;
+}
+:where(:root:not([data-touch])) .need-line:hover {
+  background: var(--need-bg);
+}
+.need-line .chip {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.need-title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.need-ask {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: var(--type-13);
 }
-.app:not(.narrow) .rows .session-entry-link .meta {
-  justify-content: flex-start;
+.need-line > .card-age {
+  margin-inline-start: auto;
+}
+.narrow .need-line {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+}
+.narrow .need-title {
+  max-width: none;
+}
+.narrow .need-ask {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.inbox-clear {
+  margin: 0;
+  color: var(--muted);
+}
+.quiet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  margin: 24px 0 0 -8px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+:where(:root:not([data-touch])) .quiet-toggle:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+.quiet-toggle + .rows {
+  margin-top: 4px;
+}
+/* A pointer's row: what it is and what it last said; at the end, where it is, its one mark and time. */
+.app:not(.narrow) .rows .session-entry-link {
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+}
+.app:not(.narrow) .rows .session-entry-link.quiet {
+  min-height: var(--row);
+  padding-block: 4px;
+}
+.session-entry-link .where {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-12);
 }
 .session-entry-link .when {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
+  gap: 8px;
+}
+.app:not(.narrow) .session-entry-link .age {
+  min-width: 2rem;
+}
+/* The marks start on the headings' edge; the row's own ground reaches past it. */
+.app:not(.narrow) .inbox-lists .rows {
+  margin-inline: -10px;
 }
 :where(:root:not([data-touch])) .session-entry-link:hover {
   background: var(--raised);
@@ -717,18 +810,12 @@ button.pill {
 .team-rows .session-entry-link {
   padding-inline-start: 20px;
 }
-.narrow .mission-inbox .page-head {
-  align-items: flex-start;
-}
 .narrow .mission-inbox .page-head .tagline {
   font-size: var(--type-13);
   line-height: 1.4;
 }
-.narrow .mission-inbox .section-label {
-  margin-top: 12px;
-}
-.narrow .mission-inbox .card-needs {
-  padding: 10px 12px;
+.narrow .mission-inbox .section-label:not(.first) {
+  margin-top: 24px;
 }
 .narrow .session-entry-link {
   padding: 9px 10px;
@@ -736,14 +823,6 @@ button.pill {
 }
 .narrow .team-disclosure {
   min-height: 44px;
-}
-@container page (max-width: 46em) {
-  .app:not(.narrow) .rows a.row.session-entry-link {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
-    grid-template-areas: 'chip name when' '. detail detail' '. where where' '. meta queued';
-  }
-  .session-entry-link .where { grid-area: where; }
-  .session-entry-link .message-count { grid-area: queued; }
 }
 .side-session .working-time,
 .side-session .queue-count {
@@ -897,16 +976,6 @@ button.pill {
   padding-bottom: 10px;
 }
 .queue-tray .queue-steer { justify-content: center; }
-
-/* The inbox's counts, each part in its badge's color: the word is still the sentence. */
-.tagline .count-chip { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tagline .count-chip[data-tone='run'] { color: var(--status-run-ink, var(--run)); }
-.tagline .count-chip[data-tone='done'] { color: var(--status-done-ink, var(--done)); }
-.tagline .count-chip[data-tone='limited'] { color: var(--status-limited-ink, var(--limited)); }
-.tagline .count-chip[data-tone='danger'] { color: var(--status-danger-ink, var(--danger)); }
-.tagline .count-chip[data-tone='request'] { color: var(--accent); }
-.tagline .count-chip[data-tone='neutral'] { color: var(--text); }
-.tagline .count-chip[data-tone='quiet'] { color: var(--muted); font-weight: 500; }
 
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
 .stop-btn { gap: 5px; align-items: center; }

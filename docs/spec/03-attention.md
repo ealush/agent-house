@@ -46,8 +46,11 @@ the UI face at 13px; commands are code.
 
 ## ATT-2 · Inbox — shipped
 
-The home page. Large title "Inbox." and the status tagline, then the
-**search field** (ATT-5), on a phone and a desktop. On a phone, ah-native
+The home page, for three things: what needs you, what's working, and what
+finished that you haven't seen. Everything else is one quiet line. Large title
+"Inbox." with nothing under it while nothing is wrong (a phone, which has no
+sidebar, names a machine that's away). The page has no search field until one is
+asked for: `/`, ⌘K, ⌃⇧5 or the sidebar's Search (ATT-5). On a phone, ah-native
 keeps no search on the page: it's the tab bar's **Search**, alone at the
 bar's end. Tapped, the search field shows at the screen's foot over the tab
 bar (Search chosen in it), a ✕ beside it, and rises with the keyboard, the two
@@ -70,32 +73,46 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   that need you (review and job cards stay), the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
-  accent; a long name ends in an ellipsis), the tagline its counts ("On
-  mac ·" first with several hosts), and an empty Inbox says "Nothing
-  running in orbit-api.". New session, from the header or the empty state,
+  accent; a long name ends in an ellipsis), with "On mac" under it with several
+  hosts, and an empty Inbox says "Nothing running in orbit-api.". Its page has a New
+  session of its own, which
   starts in it: the folder of one of its live sessions, else of its newest
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
   Arrows, Enter and Escape work the menu, as the app's other menus.
 
-- **Group by** Status | Host | Project (segmented, per device; Host only
-  with several hosts). Status is the default. On a phone the control has a
-  row of its own under the title. **Needs you** leads in every grouping. By
-  project or host the rest of the page is the sidebar's blocks in the
-  sidebar's order (pinned first, then as arranged), one row per session,
-  leaving out the sessions already on top as cards; a block that would be
-  empty is not drawn. ah-native's Inbox does the same.
-- **Needs you**: one card per waiting session: title, agent mark, time; the
-  ask's summary (VIEW-6: what it wants, the command as code with its
-  description, or the question; "Show terminal text" on request); the
-  options as numbered rows (digits work from anywhere on the card); agent,
-  model and project tags; **Open**. Answering keeps focus on the card (SES-7).
-- **Working**: a table: Session, Detail (what it is doing now), Status ·
-  Project, Active (time).
-- **Idle and done**: the same table, quieter.
-- Empty: "All quiet." and the most recent conversations to resume.
-- Rows glide between sections as status changes (P25).
+- **Group by** Status | Host | Space: at the end of the title's menu, per device
+  (Host only with several hosts), offered while all sessions show. Status is the
+  default. **Needs you** leads in every grouping. By Space or host the rest of the
+  page is the sidebar's blocks in the sidebar's order (pinned first, then as
+  arranged), one row per session, leaving out the sessions already on top as cards;
+  a block that would be empty is not drawn.
+- **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
+  tab's title all show the same number (`needsYou`, status.ts). One column, 12 px apart:
+  the first is open as a card, as tall as what it asks; each next one is a line (mark,
+  title, question, time) that a click opens in place. An open card stays open until
+  it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
+  one meant for the last card doesn't answer this one. A card: agent mark, title (the
+  link to the session), its place and agent quietly beside the time; the ask's summary
+  (VIEW-6: what it wants, the command as code with its description, or the question;
+  "Show terminal text" on request); the options as plain lines (digits work from
+  anywhere on the card). Answering keeps focus on the card (SES-7).
+- **Working**, then **Finished** (ended while nobody looked): a row each, its title
+  over what it last said, and at its end where it is, its one mark and its time.
+- **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
+  counts), closed beside a sidebar, which lists them all already. A click opens
+  it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)
+  and on a chosen Space's page it starts open. One line each, unless what it says
+  waits on you (a draft, a limit). With nothing else on the page: "Nothing needs you."
+- **New session** is in the page's header only where the sidebar's isn't in sight,
+  or into the chosen Space.
+- Empty: "Nothing running." and the most recent conversations to resume.
+- Rows glide between sections as status changes (P25), but never under you: while the
+  pointer moves over the lists, a finger is on them or a key is pressed in them, and 4 s
+  after, each row stays where it is and only its mark changes. An answered card
+  leaves at once. The pointer leaving regroups them. The keyboard's focus follows its
+  session to its new place.
 - **Searching**: from the field's first focus, or while it holds text, the
   page below it is Search's (ATT-5) and the grouping and Needs you step
   aside. **Cancel** beside the field, Escape on an empty field, or letting go
@@ -190,8 +207,9 @@ is open.
 
 ## ATT-7 · Handoff card — shipped
 
-See CON-3. Sidebar top on desktop, Inbox top on a phone: "Continue from
-iPhone · 2m", the session's title, dismiss ✕.
+See CON-3. One quiet line, above the sidebar's footer on desktop and at the Inbox's
+top on a phone: the device as a small picture, the session's title, dismiss ✕; "Continue …
+from …" in its tooltip and to a screen reader.
 
 ## ATT-8 · Phone tab bar — shipped
 

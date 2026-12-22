@@ -86,8 +86,7 @@ test('a crash under three sessions: one card says so; Restore all brings them ba
   assert.equal(await rows.count(), 3);
   assert.match(await rows.nth(0).innerText(), /Fix the login redirect\s+was working/, 'the mid-turn one first');
   assert.match(await rows.nth(2).innerText(), /had finished/);
-  assert.match(await page.locator('.section-label.waiting').innerText(), /Needs you\s*1/i);
-  assert.equal(await page.locator('.page-head .tagline').innerText(), '3 interrupted.', 'not "All quiet."');
+  assert.match(await page.locator('.section-label').first().innerText(), /Needs you\s*1/i);
   assert.ok((await card.boundingBox())!.y < (await page.locator('.empty-state').boundingBox())!.y, 'the card before "Nothing running"');
   await shot(page, 'interrupted-desktop-inbox.png');
 

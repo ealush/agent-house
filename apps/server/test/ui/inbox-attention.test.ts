@@ -1,0 +1,198 @@
+// The Inbox is for what needs you, what works and what finished unseen (docs/spec/03-attention.md
+// ATT-2): the rest is one closed line beside a sidebar, and nothing moves under the pointer or
+// away from the keyboard. The state is pushed into the page, so each change is exact.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { build } from 'vite';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
+const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
+
+type Status = 'waiting' | 'busy' | 'attention' | 'idle';
+const now = Math.floor(Date.now() / 1000);
+/** The fixture's state with these sessions, by name. */
+function stateOf(sessions: Record<string, Status>) {
+  const state = fixture('state');
+  const one = state.windows[0];
+  state.jobs = null;
+  state.review = null;
+  state.notices = null;
+  state.interruptions = null;
+  state.windows = Object.entries(sessions).map(([title, status], i) => ({
+    ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
+    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : null,
+    ask: status === 'waiting' ? { kind: 'question', text: 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] } : null,
+  }));
+  return state;
+}
+
+async function open(browser: Browser, dist: string, size: { width: number; height: number }, sessions: Record<string, Status>) {
+  const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: size, hasTouch: size.width < 500 });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let state = stateOf(sessions);
+  await page.addInitScript(() => {
+    const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
+    w.feeds = [];
+    w.push = (s) => w.feeds.forEach((f) => f.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(s) })));
+    class Events extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor(url: string) {
+        super();
+        if (!url.includes('/feed/')) w.feeds.push(this);
+        setTimeout(() => this.dispatchEvent(new Event('open')), 10);
+      }
+      close() { this.readyState = 2; }
+    }
+    window.EventSource = Events as unknown as typeof EventSource;
+  });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    const api = url.pathname;
+    return route.fulfill({ json: api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities')
+      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
+  });
+  await page.goto('https://ah.test/');
+  await page.locator('h1.page-title').waitFor();
+  const push = (next: Record<string, Status>) => {
+    state = stateOf(next);
+    return page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), state);
+  };
+  return { ctx, page, errors, push };
+}
+
+/** What the page lists, in order: its headings, cards and rows. */
+const lists = (page: Page) => page.locator('main .inbox-lists').evaluate((box) =>
+  [...box.querySelectorAll<HTMLElement>('.section-name, .quiet-toggle, .card-title, .need-title, .rows .name')].map((el) => el.textContent!.trim()));
+const reads = async (page: Page, want: string[], why: string) => {
+  const end = Date.now() + 8000;
+  let got: string[] = [];
+  while (Date.now() < end) {
+    got = await lists(page);
+    if (JSON.stringify(got) === JSON.stringify(want)) return;
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(got, want, why);
+};
+
+test('the Inbox leads with what matters, keeps the rest closed, and holds still while you use it', { skip: !executablePath && 'no Chromium', timeout: 120_000 }, async (t) => {
+  const dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : mkdtempSync(join(tmpdir(), 'ah-inbox-'));
+  if (!process.env.AH_UI_DIST) {
+    t.after(() => rmSync(dist, { recursive: true, force: true }));
+    await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  }
+  const browser = await chromium.launch({ executablePath });
+  t.after(() => browser.close());
+  const desktop = { width: 1440, height: 900 };
+  const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };
+
+  await t.test('desktop: needs you, working, finished, then one closed line that remembers', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, all);
+    const closed = ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet'];
+    await reads(page, closed, 'the quiet ones are one line');
+    const quiet = page.locator('.quiet-toggle');
+    assert.equal(await quiet.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
+    assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.badge').innerText(), '1', 'the badge is what needs you');
+    await quiet.click();
+    await reads(page, [...closed, 'Rests', 'Sleeps'], 'opened by a click');
+    await page.reload();
+    await reads(page, [...closed, 'Rests', 'Sleeps'], 'and still open after a reload');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('phone: nothing else lists them, so the quiet ones start open', async () => {
+    const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, all);
+    await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet', 'Rests', 'Sleeps'], 'every session');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the first that needs you is open, the next a line each; the count is one, everywhere', async () => {
+    for (const size of [desktop, { width: 393, height: 852 }]) {
+      const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting' });
+      await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+      assert.equal(await page.locator('.card-needs').count(), 1, 'one card');
+      const lines = page.locator('.need-line');
+      assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
+      assert.match(await page.locator('.section-label').first().innerText(), /3$/);
+      assert.equal(await page.locator(size.width > 500 ? '.nav-item .badge' : '.tabbar .badge').first().innerText(), '3');
+      assert.match(await page.title(), /^\(3\) /);
+      // Opened in place, with the keyboard in it; the first stays open.
+      await lines.filter({ hasText: 'C' }).focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.card-needs', { hasText: 'C' }).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('.card-needs')?.querySelector('.card-title')?.textContent), 'C');
+      assert.equal(await page.locator('.card-needs').count(), 2);
+      // Both answered: the one left opens by itself, and lets a press meant for the last one pass.
+      await page.evaluate(() => {
+        const w = window as unknown as { settled: boolean[] };
+        w.settled = [];
+        new MutationObserver(() => {
+          const b = [...document.querySelectorAll('.need-open')].find((e) => e.querySelector('.card-title')?.textContent === 'B');
+          if (b) w.settled.push(b.hasAttribute('inert'));
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['inert'] });
+      });
+      await push({ A: 'idle', B: 'waiting', C: 'idle' });
+      await page.locator('.need-open:not([inert]) .card-title', { hasText: 'B' }).waitFor();
+      assert.equal(await page.evaluate(() => (window as unknown as { settled: boolean[] }).settled[0]), true, 'inert at first');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  });
+
+  await t.test('the keyboard reaches a quiet session and opens it', async () => {
+    const { ctx, page, errors } = await open(browser, dist, desktop, { Works: 'busy', Rests: 'idle' });
+    await reads(page, ['Working', 'Works', '1 quiet'], 'closed');
+    await page.locator('.quiet-toggle').focus();
+    await page.keyboard.press('Enter');
+    await reads(page, ['Working', 'Works', '1 quiet', 'Rests'], 'open');
+    await page.keyboard.press('ArrowDown');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /Rests/, 'the arrows go on into it');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash.length > 1);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('nothing moves under the pointer; the lists regroup once it leaves', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy', Done: 'attention' });
+    const before = ['Working', 'One', 'Two', 'Finished', 'Done'];
+    await reads(page, before, 'before');
+    const row = page.locator('main .rows .row', { hasText: 'Two' });
+    const at = (await row.boundingBox())!;
+    await page.mouse.move(at.x + 200, at.y + at.height / 2, { steps: 3 });
+    await push({ One: 'attention', Two: 'waiting', Done: 'attention' });
+    await row.locator('.state-label', { hasText: 'needs you' }).waitFor();
+    assert.deepEqual(await lists(page), before, 'each row stays where it was');
+    assert.ok(Math.abs((await row.boundingBox())!.y - at.y) < 1, 'and the one under the pointer has not moved');
+    await page.mouse.move(100, 500);
+    await reads(page, ['Needs you', 'Two', 'Finished', 'One', 'Done'], 'the pointer gone, they regroup');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the keyboard stays on its session when its row moves', async () => {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy' });
+    await reads(page, ['Working', 'One', 'Two'], 'before');
+    await page.locator('main .rows .row', { hasText: 'One' }).focus();
+    await push({ One: 'attention', Two: 'busy' });
+    await reads(page, ['Working', 'Two', 'Finished', 'One'], 'moved');
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /One/, 'the focus went with it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+});

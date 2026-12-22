@@ -81,6 +81,11 @@ export function snippet(w: Win, open = false): ReactNode {
   return null;
 }
 
+/** Its line asks something of you (its question, a draft you left, its limit): shown even where quiet rows are one line. */
+export function waitsOnYou(w: Win, open = false): boolean {
+  return (w.status === 'waiting' && !!w.ask) || (!open && !!w.draft?.text.trim()) || (!!w.limit && w.status !== 'busy');
+}
+
 function doing(w: Win, open: boolean): ReactNode {
   const said = snippet(w, open);
   if (said !== null) return said;

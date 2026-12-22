@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { age } from './agents.ts';
 import type { Win } from './api.ts';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
+
+/** The device as a small picture of its kind (api.ts deviceName: iPhone, iPad, Android, Mac, Linux…). */
+const deviceIcon = (device: string): IconName => (/iphone|android|phone/i.test(device) ? 'phone' : /ipad|tablet/i.test(device) ? 'tablet' : 'computer');
 
 /**
  * Handoff, like Apple's: the session you were just using on another device,
@@ -13,11 +16,12 @@ export function HandoffOffer({ w, device, at, onOpen, onDismiss }: { w: Win; dev
   return (
     <div className="handoff" role="status">
       <button className="handoff-open" onClick={onOpen} title={`Continue "${w.title}" from ${device}${ago && ago !== 'now' ? `, ${ago} ago` : ''}`}>
-        <Icon name="chevron-right" size={14} />
+        <Icon name={deviceIcon(device)} size={16} />
         <span className="handoff-title">
-          Continue <bdi>{w.title}</bdi>
+          <span className="sr-only">Continue </span>
+          <bdi>{w.title}</bdi>
+          <span className="sr-only"> from {device}</span>
         </span>
-        <span className="handoff-from">{device}</span>
       </button>
       <button className="icon-btn small" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">
         <Icon name="close" size={12} />

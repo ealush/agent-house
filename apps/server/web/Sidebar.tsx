@@ -22,7 +22,7 @@ import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { needsYou, unseen } from './status.ts';
 import { StatusMark, QueueCount } from './states.tsx';
-import { snippet } from './sessionLine.tsx';
+import { snippet, waitsOnYou } from './sessionLine.tsx';
 
 export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
 
@@ -463,7 +463,7 @@ type SideRowProps = { /** The Space (or project) it's in, when the list doesn't 
 const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api, spaceName }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
-  const waitsOnYou = (w.status === 'waiting' && !!w.ask) || (!active && !seen && !!w.draft?.text.trim()) || (!!w.limit && w.status !== 'busy');
+  const asks = waitsOnYou(w, active || seen);
   // On a machine joined to this one: which, and whether it's there.
   const machine = machineNote(w, false);
   const { color } = look(w.agent);
@@ -566,7 +566,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
               machine that's away. What it last said is the Inbox's line and this row's tooltip; a finger
               has no tooltip, so there it is under every title (styles.css .side-snippet.said). */}
           {(said !== null || machine) && (
-            <span className={`side-snippet${machine || waitsOnYou ? '' : ' said'}`}>
+            <span className={`side-snippet${machine || asks ? '' : ' said'}`}>
               {machine}
               {machine && said !== null && ' · '}
               {said}
@@ -590,7 +590,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
           </span>
         )}
         <ScmMark scm={w.scm} />
-        <QueueCount count={w.queued} />
+        <QueueCount count={w.queued} dense />
         <StatusMark key={w.status} w={w} pop={pop} dense />
         {w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} title={w.terminal.busy ? `Attached terminal running ${w.terminal.command}` : 'Terminal attached'} aria-label={w.terminal.busy ? 'Attached terminal active' : 'Terminal attached'}><Icon name="terminal" size={13} /></span>}
       </a>

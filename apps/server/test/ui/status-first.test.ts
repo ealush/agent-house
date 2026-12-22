@@ -92,10 +92,12 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const row = page.locator('.session-entry-link', { hasText: 'Payments' });
     assert.equal(await row.locator('.queue-count').innerText(), '1 queued');
     assert.match(await row.locator('.working-time').innerText(), /^8:/);
-    const chips = await page.locator('.tagline .count-chip').allTextContents();
-    assert.ok(chips.some((c) => /working\.$/.test(c)) && chips.includes('1 queued.'), `counts as colored parts: ${chips}`);
-    const tone = (t: string) => page.locator(`.tagline .count-chip[data-tone="${t}"]`).first().evaluate((e) => getComputedStyle(e).color);
-    assert.notEqual(await tone('run'), await tone('request'), 'working and needs-you counts are not the same color');
+    // The sections count: one needs you, one works with a worker under it; the two marks differ in colour.
+    assert.match(await page.locator('.section-label', { hasText: 'Needs you' }).innerText(), /^Needs you\s*1$/);
+    assert.match(await page.locator('.section-label', { hasText: 'Working' }).innerText(), /^Working\s*1 \+ 1 worker$/);
+    const badge = page.locator(width > 500 ? '.nav-item .badge' : '.tabbar .badge').first();
+    assert.notEqual(await page.locator('main .working-time').first().evaluate((e) => getComputedStyle(e).color), await badge.evaluate((e) => getComputedStyle(e).backgroundColor), 'working and needs you are not the same colour');
+    assert.equal(await badge.innerText(), '1', 'the badge is the same count');
     await row.click();
     await page.locator('.tool-head', { hasText: 'Testing' }).click();
     await page.locator('.tool-body', { hasText: 'pnpm test payments' }).waitFor();
