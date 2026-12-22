@@ -825,29 +825,24 @@ struct SessionRowView: View, Equatable {
         // row's width instead of a few letters.
         let stacked = typeSize.isAccessibilitySize
         let onAccent = prominence == .increased
-        // A status in words ("needs you") on the sidebar's narrow row goes on the line under
-        // the title: beside it, it left the title a few letters ("Rotate…").
-        let wordsUnder = dense && !stacked && !row.unavailable && row.word.asksForAttention
         if dense || stacked {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent)
                 VStack(alignment: .leading, spacing: 2) {
                     titleLine(onAccent: onAccent)
-                    if wordsUnder {
-                        HStack(alignment: .center, spacing: 6) {
+                    if stacked {
+                        detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2)
+                        status(compact: false)
+                    } else {
+                        HStack(spacing: 6) {
                             detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(1)
                             Spacer(minLength: 4)
-                            status(onAccent: onAccent, compact: false).fixedSize()
+                            status(compact: !row.unavailable && !row.word.asksForAttention).fixedSize()
                         }
-                    } else {
-                        detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(stacked ? 2 : 1)
                     }
-                    if stacked { status(onAccent: onAccent, compact: false) }
                 }
-                // The title takes the room first; the status keeps its own size beside it.
                 .layoutPriority(1)
                 Spacer(minLength: 4)
-                if !stacked && !wordsUnder { status(onAccent: onAccent, compact: dense && !row.unavailable && !row.word.asksForAttention).fixedSize() }
             }
         } else {
             // A page's row, with room: a larger mark, the title with when it last moved
@@ -870,10 +865,8 @@ struct SessionRowView: View, Equatable {
                         // Two lines, as a chat list shows a conversation's last message.
                         detailText(onAccent, empty: " ").font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.muted).lineLimit(2)
                         Spacer(minLength: 6)
-                        if row.dto.queued > 0 {
-                            Text("\(row.dto.queued) queued").font(.ah(.caption2)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint).contentTransition(.numericText(value: Double(row.dto.queued)))
-                        }
-                        if row.unavailable { unavailable(onAccent) } else if row.word != .idle { StatusPill(word: row.word, detail: row.dto.detail) }
+                        QueueCount(count: row.dto.queued)
+                        if row.unavailable { unavailable(compact: false) } else if row.word != .idle { StatusPill(word: row.word, detail: row.dto.detail) }
                     }
                 }
             }
@@ -931,16 +924,16 @@ struct SessionRowView: View, Equatable {
         onAccent ? AnyShapeStyle(.white.opacity(0.8)) : selectable ? AnyShapeStyle(.tertiary) : AnyShapeStyle(theme.faint)
     }
 
-    private func status(onAccent: Bool, compact: Bool) -> some View {
+    private func status(compact: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            if row.unavailable { unavailable(onAccent) } else { StatusPill(word: row.word, compact: compact, detail: row.dto.detail) }
-            if row.dto.queued > 0 { Text("\(row.dto.queued) queued").font(.ah(.caption2)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint).contentTransition(.numericText(value: Double(row.dto.queued))) }
+            if row.unavailable { unavailable(compact: compact) } else { StatusPill(word: row.word, compact: compact, detail: row.dto.detail) }
+            QueueCount(count: row.dto.queued)
         }
     }
 
     /// In its status's place while its machine isn't there: the status is only as last seen.
-    private func unavailable(_ onAccent: Bool) -> some View {
-        Text("Unavailable").font(.ah(.caption)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.faint)
+    private func unavailable(compact: Bool) -> some View {
+        StateLabel(state: .unavailable, compact: compact)
     }
 
     /// Where it is (host, Space/project) and the last thing said in it (`SessionSnippet`).
