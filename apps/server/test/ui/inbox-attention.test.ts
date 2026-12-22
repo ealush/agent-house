@@ -49,7 +49,11 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
       constructor(url: string) {
         super();
         if (!url.includes('/feed/')) w.feeds.push(this);
-        setTimeout(() => this.dispatchEvent(new Event('open')), 10);
+        // As the host's stream does: open, then the whole state.
+        setTimeout(async () => {
+          this.dispatchEvent(new Event('open'));
+          if (!url.includes('/feed/')) this.dispatchEvent(new MessageEvent('state', { data: await (await fetch('/api/state')).text() }));
+        }, 10);
       }
       close() { this.readyState = 2; }
     }
@@ -152,6 +156,20 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       assert.deepEqual(errors, []);
       await ctx.close();
     }
+  });
+
+  await t.test('a long title takes two lines at most, and pushes nothing off the page', async () => {
+    const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
+    const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });
+    await page.locator('.need-line').waitFor();
+    for (const sel of ['a.card-title', '.need-title', '.rows .name']) {
+      const { lines, right } = await page.locator(sel).first().evaluate((e) => ({ lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), right: e.getBoundingClientRect().right }));
+      assert.ok(lines < 2.3, `${sel} takes ${lines} lines`);
+      assert.ok(right <= 393, `${sel} stays on the page`);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 393);
+    assert.deepEqual(errors, []);
+    await ctx.close();
   });
 
   await t.test('the keyboard reaches a quiet session and opens it', async () => {
