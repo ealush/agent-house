@@ -1,4 +1,4 @@
-import { lazy, type ComponentType } from 'react';
+import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react';
 
 /** Whether the host answers at all (any build). A chunk that failed with it out of reach isn't gone. */
 export async function hostAnswers(): Promise<boolean> {
@@ -51,4 +51,21 @@ export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ de
       }
     }
   });
+}
+
+/**
+ * lazyRetry for a page, which `fetch` can bring ahead of its first visit. Once it's here it's drawn
+ * at once: React.lazy would still show its placeholder first, and React holds one for 300 ms.
+ */
+export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  let here: T | null = null;
+  const get = async () => {
+    const m = await load();
+    here = m?.default ?? null;
+    return m;
+  };
+  const Lazy = lazyRetry(get);
+  // One or the other for as long as it's up: changing which would start the page over.
+  const Page = (props: ComponentProps<T>) => createElement(useState(() => here ?? Lazy)[0] as ComponentType<any>, props);
+  return Object.assign(Page, { fetch: () => void get().catch(() => {}) });
 }

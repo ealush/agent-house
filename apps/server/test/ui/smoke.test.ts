@@ -194,6 +194,28 @@ test("desktop: the palette and the shortcut table say what each command does (th
   await ctx.close();
 });
 
+test('desktop: the pages are fetched once the first screen is idle, so a first visit to one never shows a blank page', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await open(ctx);
+  const pages = ['ReviewPage', 'NotesView', 'JobsView', 'UsageView', 'Settings'];
+  await until(async () => page.evaluate((names) => names.every((n) => performance.getEntriesByType('resource').some((r) => new RegExp(`/${n}-[^/]+\\.js$`).test(r.name))), pages), 20_000, 'their code is here');
+  // Every element that stands in for a page still loading is an empty .page: none may appear.
+  await page.evaluate(() => {
+    const w = window as unknown as { blanks: number };
+    w.blanks = 0;
+    new MutationObserver((all) => {
+      for (const m of all) for (const n of m.addedNodes) if (n instanceof HTMLElement && n.className === 'page' && !n.childNodes.length) w.blanks++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  for (const name of ['Review', 'Notes', 'Jobs', 'Usage', 'Settings']) {
+    await page.evaluate((h) => void (location.hash = h), `#${name.toLowerCase()}`);
+    await page.getByRole('heading', { level: 1, name }).waitFor();
+  }
+  assert.equal(await page.evaluate(() => (window as unknown as { blanks: number }).blanks), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("Mac: the ⌘ chords the app teaches work here too (one keymap, packages/protocol/keymap.json), and the table shows them", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
