@@ -33,9 +33,9 @@ export async function markConversation(adapter: string, file: string | null): Pr
  * it says yes: what can't be confirmed is never typed twice.
  */
 export async function conversationHas(mark: ConversationMark, file: string, text: string): Promise<boolean> {
-  const needle = needleFor(text);
-  if (!needle) return true;
-  return said(await entriesAfter(mark, file), needle);
+  const lines = linesFor(text);
+  if (!lines) return true;
+  return said(await entriesAfter(mark, file), lines);
 }
 
 /**
@@ -44,11 +44,11 @@ export async function conversationHas(mark: ConversationMark, file: string, text
  * no. When it can't be told, it says yes: what can't be confirmed is never typed twice.
  */
 export async function conversationAnswered(mark: ConversationMark, file: string, text: string): Promise<boolean> {
-  const needle = needleFor(text);
-  if (!needle) return true;
+  const lines = linesFor(text);
+  if (!lines) return true;
   const entries = await entriesAfter(mark, file);
   if (!entries) return true;
-  const at = entries.findIndex((e) => said([e], needle));
+  const at = entries.findIndex((e) => said([e], lines));
   return at >= 0 && entries.slice(at + 1).some((e) => e.role === 'assistant' || e.role === 'tool');
 }
 
@@ -97,27 +97,54 @@ async function entriesAfter(mark: ConversationMark, file: string): Promise<Entry
 const after = (mark: ConversationMark) => (e: Entry) => !e.at || e.at >= mark.at - CLOCK_SLACK_MS;
 
 /** Null: unreadable, so taken as said (never typed twice). */
-function said(entries: Entry[] | null, needle: string): boolean {
+function said(entries: Entry[] | null, lines: string[]): boolean {
   if (!entries) return true;
-  return entries.some((e) => e.role === 'user' && squash(e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' ')).includes(needle));
+  return entries.some((e) => e.role === 'user' && holds(e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), lines));
 }
 
 /**
- * What to look for in the conversation to know `text` arrived: its longest line, image
+ * What to look for in the conversation to know `text` arrived: every line of it, image
  * paths left out (an agent swaps a pasted picture's path for its own token), with no
- * whitespace (agents re-wrap and trim). Null when nothing's left to tell it by.
+ * whitespace (agents re-wrap and trim). All of them, never the longest alone: messages made
+ * from one template share that one, and one's arrival would be taken for the other's.
+ * Null when nothing's left to tell it by.
  */
-export function needleFor(text: string): string | null {
+export function linesFor(text: string): string[] | null {
   // Never the line ah put after a session's link, nor the tag around a message it typed for
   // another session: transcripts are read without them (feed.ts).
   // The tag's lines go first, whole: a picture's path in a sender's title mustn't split one up.
   const words = text.split('\n').filter((l) => !isEnvelopeLine(l)).join('\n');
-  const lines = words.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).map((l) => l.trim()).filter((l) => !isLinkHint(l));
-  const longest = lines.reduce((a, b) => (b.length > a.length ? b : a), '');
-  return longest.length >= 4 ? squash(longest).slice(0, 60) : null;
+  const lines = words.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).filter((l) => !isLinkHint(l)).map((l) => squash(l)).filter(Boolean);
+  return lines.some((l) => l.length >= 4) ? lines : null;
 }
 
-const squash = (s: string) => s.replace(/\s+/g, '');
+/**
+ * Whether `message` has every one of `lines`, in order. The last must end where a word of the
+ * message does: "review #80" isn't in "review #801".
+ */
+function holds(message: string, lines: string[]): boolean {
+  const words = message.replace(TAGS, ' ').split(/\s+/).map(squash).filter(Boolean);
+  const all = words.join('');
+  let at = 0;
+  for (const line of lines.slice(0, -1)) {
+    const found = all.indexOf(line, at);
+    if (found < 0) return false;
+    at = found + line.length;
+  }
+  const ends = new Set<number>();
+  for (let i = 0, n = 0; i < words.length; i++) ends.add((n += words[i].length));
+  const last = lines[lines.length - 1];
+  for (let found = all.indexOf(last, at); found >= 0; found = all.indexOf(last, found + 1)) {
+    const end = found + last.length;
+    if (ends.has(end) || !WORD.test(all[end]) || !WORD.test(all[end - 1])) return true;
+  }
+  return false;
+}
+
+/** Tags the feed takes out of a message of yours (adapters/claude.ts, codex.ts), wherever they came from. */
+const TAGS = /<\/?(?:pasted_content|image)\b[^>]*>/g;
+const WORD = /[\p{L}\p{N}]/u;
+const squash = (s: string) => s.replace(TAGS, '').replace(/\s+/g, '');
 
 /** More than this after the mark and the prompt is surely in there (it lands at the start). */
 const LANDED_READ = 64 << 20;
