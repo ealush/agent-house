@@ -67,6 +67,7 @@ import {
 } from './supervision.ts';
 import { fingerprint } from './env.ts';
 import { features } from './features.ts';
+import type { NoticesState } from './notices/store.ts';
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
@@ -113,6 +114,8 @@ export type State = {
   checkouts?: CheckoutsState | null;
   /** Fleet coordination (server/fleet): when `revision` moves, Space tasks / mailbox changed. */
   fleet?: { revision: number } | null;
+  /** What agents want you to know (server/notices), until you dismiss it. */
+  notices?: NoticesState | null;
   /**
    * The machines sessions run on (server/hosts), once another joined this one; null before. Not
    * `hosts`, which are this ah and its peers.
@@ -129,6 +132,7 @@ export type CoreViews = {
   spaces: () => SpacesState | null;
   checkouts?: () => CheckoutsState | null;
   fleet?: () => { revision: number } | null;
+  notices?: () => NoticesState;
   /** Undefined: there has only been this one. */
   executionHosts?: () => HostView[] | null | undefined;
   /** Sessions on this House's other hosts (server/hosts/elsewhere.ts). Only what's published has them: `current()` is this machine. */
@@ -693,6 +697,7 @@ export class Core {
         spaces: this.views.spaces(),
         checkouts: this.views.checkouts?.() ?? null,
         fleet: this.views.fleet?.() ?? null,
+        notices: this.views.notices?.() ?? null,
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;

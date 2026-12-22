@@ -13,6 +13,7 @@ import { gitRoutes, type GitRouteDeps } from './git.ts';
 import { hostsRoutes, type HostsRouteDeps } from './hosts.ts';
 import { inputRoutes, type InputRouteDeps } from './input.ts';
 import { lifecycleRoutes, type LifecycleRouteDeps } from './lifecycle.ts';
+import { noticesRoutes, type NoticesRouteDeps } from './notices.ts';
 import { previewsRoutes, type PreviewsRouteDeps } from './previews.ts';
 import { pushRoutes, type PushRouteDeps } from './push.ts';
 import { queueRoutes, type QueueRouteDeps } from './queue.ts';
@@ -39,6 +40,7 @@ export type ApiDeps = AuthRouteDeps &
   HostsRouteDeps &
   InputRouteDeps &
   LifecycleRouteDeps &
+  NoticesRouteDeps &
   PreviewsRouteDeps &
   PushRouteDeps &
   QueueRouteDeps &
@@ -79,6 +81,7 @@ export function apiRoutes(d: ApiDeps): { auth: Route[]; routes: Route[] } {
     ...spacesRoutes(d),
     ...filesRoutes(d),
     ...pushRoutes(d),
+    ...noticesRoutes(d),
     ...envRoutes(d),
     ...systemRoutes(d),
     ],

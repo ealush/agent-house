@@ -39,7 +39,7 @@ test('toolsForRole hides downward orchestration tools from workers, reviewers, a
   const defaultNames = new Set(toolsForRole('default', null).map((t) => t.name));
 
   // Shared Space / reporting tools are present for everyone.
-  for (const shared of ['space_context', 'space_artifacts', 'mail_report_up', 'mail_broadcast_siblings', 'task_list', 'task_update', 'ask_user', 'cancel_question']) {
+  for (const shared of ['space_context', 'space_artifacts', 'mail_report_up', 'mail_broadcast_siblings', 'task_list', 'task_update', 'ask_user', 'cancel_question', 'notify_user']) {
     assert.ok(chiefNames.has(shared), `chief has ${shared}`);
     assert.ok(workerNames.has(shared), `worker has ${shared}`);
     assert.ok(reviewerNames.has(shared), `reviewer has ${shared}`);
@@ -232,4 +232,15 @@ test('ask_user asks with the session’s words and says to carry on; cancel_ques
   assert.match((await call('ask_user', { question: 'Which?' })).content[0].text, /^Already asked/);
   for (const args of [{}, { question: ' ' }, { question: 'Q', timeoutMinutes: 0.1 }, { question: 'Q', timeoutMinutes: '5' }, { question: 'Q', option: 'A' }]) assert.equal((await call('ask_user', args)).isError, true, JSON.stringify(args));
   assert.equal((await call('cancel_question', { id: 'jr-00000001' })).isError, undefined);
+});
+
+test('notify_user tells the user, quietly unless it says it is worth their attention', async () => {
+  const { api, calls } = fakeApi({ 'POST /api/notices': () => ({ status: 201, data: { id: 'nt-00000001', level: 'info', existed: false } }) });
+  const ctx: McpContext = { role: 'worker', sessionUid: 'w1', space: null, managedBy: 'c1', api };
+  const call = async (args: object) => (await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'notify_user', arguments: args } }, ctx))!.result as { content: Array<{ text: string }>; isError?: boolean };
+  assert.match((await call({ text: 'Done' })).content[0].text, /Inbox \(nt-00000001\)/);
+  await call({ text: 'Broken', level: 'attention' });
+  assert.deepEqual(calls.map((c) => c.body), [{ text: 'Done' }, { text: 'Broken', level: 'attention' }]);
+  assert.equal((await call({ text: ' ' })).isError, true);
+  assert.equal((await call({ text: 'x', urgency: 'high' })).isError, true);
 });

@@ -122,6 +122,8 @@ export const HELP = `usage: ah <command>
   ask "…" [--option "…" --option "…"] [--context "…"] [--expires 2h] [--json] | ask --cancel <id>
                                               ask the user something from any session: it's in their Inbox at once, and the answer
                                               comes back to this session as a message (outside a session: --wait [--timeout SECS])
+  notify "…" [--attention] [--json]           tell the user something that needs no answer: in their Inbox until they dismiss it
+                                              (--attention: on their devices too)
   decide --title "…" [--body "…"] [--option "…" --option "…"] [--free-text] [--expires 2h] [--then-send TARGET TEXT | --then-launch AGENT CWD PROMPT] [--wait [--timeout SECS]] [--json]
                                               ask the user for a decision in Inbox + push (optionally wait for their answer);
                                               with 2 to 4 options or --free-text, \`{{answer}}\` in the follow-up is what they said
@@ -1945,6 +1947,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       }
       if (json) return console.log(JSON.stringify(out, null, 2));
       return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; answer with: ${howToDecide({ runId: out.id, options, freeText: true })}`}`);
+    }
+    case 'notify': {
+      const json = flag(args, '--json');
+      const level = flag(args, '--attention') ? 'attention' : 'info';
+      const text = args.join(' ').trim();
+      if (!text || args.some((a) => a.startsWith('--'))) fail('usage: ah notify "…" [--attention] [--json]');
+      const out = await call('POST', '/api/notices', { text, level });
+      return console.log(json ? JSON.stringify(out, null, 2) : `${out.id}  ${out.existed ? 'already in the Inbox' : 'in the Inbox'}`);
     }
     case 'decide': {
       const json = flag(args, '--json');

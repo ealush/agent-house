@@ -36,6 +36,8 @@ const PINNED: Record<string, string> = {
   'forward.json': 'POST /api/sessions/:uid/forward',
   'fleet-task.json': 'POST /api/fleet/tasks',
   'fleet-tasks.json': 'GET /api/fleet/tasks',
+  'notice.json': 'POST /api/notices',
+  'notices.json': 'GET /api/notices',
   'fleet-mail.json': 'POST /api/fleet/mailbox',
   'fleet-mailbox.json': 'GET /api/fleet/mailbox',
   'error-code.json': 'error',

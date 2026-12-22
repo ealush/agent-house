@@ -70,6 +70,7 @@ import { HeldAlerts } from './heldAlerts.ts';
 import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
+import { NoticesStore } from './notices/store.ts';
 import { Handoffs, MaybeArrived } from './notes/handoff.ts';
 import { notesApi } from './notes/api.ts';
 import { MailboxStore } from './fleet/mailbox.ts';
@@ -379,12 +380,12 @@ function sessionOver(uid: string): boolean {
 }
 
 /** A session's supervisor hears, as that session's mail, of what it raised with you. */
-async function tellSupervisor(uid: string, subject: string, body: string): Promise<void> {
+async function tellSupervisor(uid: string, subject: string, body: string, wake = true): Promise<void> {
   const to = supervisionOf(core.registry.get(uid)?.meta)?.managedBy;
   if (!to) return;
   try {
     const msg = await mailbox.send({ fromUid: uid, toUid: to, kind: 'message', subject, body });
-    if ((await core.windowAnywhere(to))) await wakeWithMail(to, body, uid, { kind: 'mail', session: uid, mail: msg.id, subject });
+    if (wake && (await core.windowAnywhere(to))) await wakeWithMail(to, body, uid, { kind: 'mail', session: uid, mail: msg.id, subject });
   } catch (err) {
     console.warn(`telling ${to} what ${uid} raised:`, (err as Error).message);
   }
@@ -500,6 +501,18 @@ const bumpFleet = () => {
 };
 const mailbox = new MailboxStore(getDb(), bumpFleet);
 const fleetTasks = new TaskStore(getDb(), bumpFleet);
+
+// What agents want you to know (server/notices). Its supervisor has it as mail, and is woken only for what's worth your attention.
+const notices = new NoticesStore(getDb(), {
+  session: (uid) => {
+    const rec = core.registry.get(uid);
+    return rec ? { title: titleOf(uid) || rec.title || '', agent: rec.harness ?? null } : null;
+  },
+  muted: alertsMuted,
+  alert: (a) => core.push.alert(a),
+  told: (uid, n) => void tellSupervisor(uid, `Told the user: ${n.text.split('\n')[0]}`.slice(0, 200), `I told the user (${n.level}): ${n.text}`, n.level === 'attention'),
+  changed: () => sessions.changed(),
+});
 
 // Scratchpads (server/notes): notes the devices write, offline or not, and meet here.
 // Handed to an agent through core.send like a typed message (queue ids = hand-off ids).
@@ -736,7 +749,7 @@ core.afterTick.add((state) => {
 core.afterTick.add((state) => void (titles = new Map([...state.windows, ...elsewhere.views().windows].map((w) => [w.uid, w.title]))));
 core.afterTick.add((state) => scheduler.tick([...state.windows, ...elsewhere.views().windows]));
 // What a muted session raised, told once its supervisor has had its time with it (server/heldAlerts.ts).
-const heldAlerts = new HeldAlerts({ sources: [() => scheduler.heldAlerts()], muted: alertsMuted, alert: (a) => core.push.alert(a) });
+const heldAlerts = new HeldAlerts({ sources: [() => scheduler.heldAlerts(), () => notices.heldAlerts()], muted: alertsMuted, alert: (a) => core.push.alert(a) });
 core.afterTick.add(() => void heldAlerts.pass().catch((err) => console.error('held alerts:', err)));
 core.afterTick.add(() => checkouts.tick());
 
@@ -1032,6 +1045,7 @@ core.connect({
     spaces: () => spaces.state(),
     checkouts: () => checkouts.state(),
     fleet: () => ({ revision: fleetRevision }),
+    notices: () => notices.state(),
     executionHosts: () => hostLinks.state(),
     elsewhere: () => elsewhere.views(),
     historyFilter: (live) => spaces.historyFilter(live),
@@ -1055,7 +1069,7 @@ core.connect({
     if (!core.isRelaunching(r.id)) void scheduler.cancelByOwner(`system:chief:${r.id}`).catch(() => {});
   },
   onRekey: async (oldUid, newUid) => {
-    await Promise.all([fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid)]);
+    await Promise.all([fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
   },
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
@@ -1097,7 +1111,7 @@ houseUpdate?.resume();
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, envStore, spaces,
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
     const s = await core.published();
@@ -1627,6 +1641,10 @@ await hosts.load();
 await core.loadPrompts();
 await elsewhere.load();
 await notes.load().catch((err) => console.error('notes: reading the cursor failed:', err));
+await notices.load().catch((err) => console.error('notices: reading what is open failed:', err));
+const pruneNotices = () => notices.prune().catch((err) => console.error('notices: forgetting old ones failed:', err));
+await pruneNotices();
+setInterval(() => void pruneNotices(), 3600_000).unref();
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
 // Continuations a restart interrupted: watched again, or marked failed if nothing launched.
 await portable.recover().then(

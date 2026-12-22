@@ -676,3 +676,22 @@ model FleetTask {
   @@index([assignedUid])
   @@index([space])
 }
+
+// What an agent wants you to know (server/notices/store.ts): in the Inbox until you dismiss it.
+model Notice {
+  id          String  @id
+  /// info | attention (your devices are told of it)
+  level       String
+  text        String
+  /// The session it's from, and what it was called then: it may be long gone when you read this.
+  fromUid     String?
+  fromTitle   String  @default("")
+  fromAgent   String?
+  /// Your devices are yet to be told: the session's supervisor has it first (server/heldAlerts.ts).
+  held        Boolean @default(false)
+  createdAt   Int     @default(0)
+  dismissedAt Int?
+
+  @@index([dismissedAt, createdAt])
+  @@index([fromUid, createdAt])
+}
