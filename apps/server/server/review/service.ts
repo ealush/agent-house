@@ -1596,6 +1596,19 @@ export class ReviewService {
     return this.view(id);
   }
 
+  /** Marks each layer reviewed at the head named for it, all of them or none: one that has moved on refuses the rest. */
+  private async approveAll(id: string, heads: ReadonlyMap<number, string>): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      for (const [pr, head] of heads) {
+        const l = await tx.reviewLayer.findUnique({ where: { stackId_pr: { stackId: id, pr } } });
+        const cur = l?.currentRevId ? await tx.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+        if (cur?.headSha !== head) throw new ReviewError(409, `#${pr} moved on${cur ? ` (${cur.headSha.slice(0, 7)})` : ''} — refresh and review it first`);
+        await tx.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { approved: true, reviewedRevId: cur.id } });
+      }
+    });
+    await this.refreshState();
+  }
+
   // ---------- findings
 
   async findings(id: string, pr?: number): Promise<FindingView[]> {
@@ -2117,11 +2130,12 @@ export class ReviewService {
    * Yours to ask for, so asked of GitHub even while it has this host slowed down (server/githubLimit.ts):
    * the fresh read of the head it merges, the merge, and the look at whether it landed.
    */
-  merge(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = {}): Promise<MergeOutcome> {
+  merge(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; heads?: ReadonlyMap<number, string> } = {}): Promise<MergeOutcome> {
     return githubLimit.byHand(() => this.mergeNow(id, pr, opts));
   }
 
-  private async mergeNow(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean } = {}): Promise<MergeOutcome> {
+  /** `heads`: what each layer that lands must still be at, the ones GitHub's stack merge takes along under `pr` included. */
+  private async mergeNow(id: string, pr: number, opts: { outOfOrder?: boolean; expectedHead?: string; approveHead?: boolean; heads?: ReadonlyMap<number, string> } = {}): Promise<MergeOutcome> {
     await this.sync(id, true);
     const s = await this.stack(id);
     let v = await this.view(id, { autoSync: false });
@@ -2131,6 +2145,12 @@ export class ReviewService {
     const head = l.current?.headSha ?? l.headSha;
     if (opts.expectedHead && head !== opts.expectedHead) {
       throw new ReviewError(409, `a new commit landed on #${pr} (${head.slice(0, 7)}) — refresh and review it first`);
+    }
+    for (const x of v.layers) {
+      if (x.state !== 'open' || (x !== l && !(l.ghStack !== null && x.ghStack === l.ghStack && x.ghPos! < l.ghPos!))) continue;
+      const at = x.current?.headSha ?? x.headSha;
+      const named = opts.heads?.get(x.pr);
+      if (named && named !== at) throw new ReviewError(409, `a new commit landed on #${x.pr} (${at.slice(0, 7)}) — refresh and review it first`);
     }
     if (opts.approveHead) {
       if (!opts.expectedHead || head !== opts.expectedHead) throw new ReviewError(400, 'approveHead requires matching expectedHead');
@@ -2199,9 +2219,12 @@ export class ReviewService {
     if (end < 0) throw new ReviewError(opts.upTo === undefined ? 409 : 404, opts.upTo === undefined ? 'nothing left to merge' : `#${opts.upTo} is not an open layer of this stack`);
     const todo = open.slice(0, end + 1);
     const toMark = new Map<number, string>();
+    // What was checked here is what lands: each step holds its layers to these heads again.
+    const checked = new Map<number, string>();
     for (const l of todo) {
       const seen = opts.heads?.[l.pr];
       const head = l.current?.headSha ?? l.headSha;
+      checked.set(l.pr, head);
       if (seen && seen !== head) throw new ReviewError(409, `a new commit landed on #${l.pr} (${head.slice(0, 7)}) — refresh and review it first`);
       if (!opts.markReviewed || !l.gates.some((g) => g.key === 'reviewed' && !g.ok)) continue;
       if (!seen) throw new ReviewError(409, `${label(l)}: which commit you reviewed wasn't said — reload the page and try again`);
@@ -2214,7 +2237,7 @@ export class ReviewService {
       if (!opts.markReviewed && l.gates.some((g) => g.key === 'reviewed' && !g.ok)) throw new ReviewError(409, `${label(l)}: not marked reviewed at its current head`);
       heads.add(l.headRef);
     }
-    for (const [pr, head] of toMark) await this.approve(id, pr, true, head);
+    if (toMark.size) await this.approveAll(id, toMark);
     const out: StackMergeOutcome = { merged: [], restack: [], waiting: null, stopped: null, next: null };
     for (let i = 0; i < todo.length; ) {
       let j = i;
@@ -2225,9 +2248,11 @@ export class ReviewService {
         break;
       }
       try {
-        const step = await this.merge(id, todo[j].pr, { outOfOrder: true });
+        const step = await this.merge(id, todo[j].pr, { outOfOrder: true, heads: checked });
         out.merged.push(...step.merged);
         out.restack.push(...step.restack);
+        // GitHub rebases what's left of its stack itself: those have new heads, held to the same patch by their gate.
+        if (todo[j].ghStack !== null) for (const l of todo.slice(j + 1)) if (l.ghStack === todo[j].ghStack) checked.delete(l.pr);
         if (step.waiting) {
           out.waiting = step.waiting;
           break;

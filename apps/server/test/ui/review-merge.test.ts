@@ -39,7 +39,7 @@ before(async () => {
   w.g('checkout', '-q', '-b', 'docs');
   await w.commit('README.md', '# c\n', 'docs');
   const h3 = w.publish('docs', 3);
-  writeFileSync(w.stateFile, JSON.stringify({ prs: [pr(1, 'base', 'main', h1, { title: 'Add b' }), pr(2, 'feat', 'base', h2, { title: 'Add c' }), pr(3, 'docs', 'feat', h3, { title: 'Document c' })], threads: [], remote: w.remote }));
+  writeFileSync(w.stateFile, JSON.stringify({ prs: [pr(1, 'base', 'main', h1, { title: 'Add b' }), pr(2, 'feat', 'base', h2, { title: 'Add c' }), pr(3, 'docs', 'feat', h3, { title: 'Document c' })], threads: [], remote: w.remote, viewer: 'someone-else' }));
 
   const dist = join(scratch, 'dist');
   execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
@@ -142,6 +142,32 @@ test('a push while the merge dialog is open: nothing is marked or merged, and th
   await dialog.locator('.mark-heads li').filter({ hasText: pushed.slice(0, 7) }).waitFor({ timeout: 30_000 });
   assert.equal(await optIn.isChecked(), false);
   if (shots) await dialog.screenshot({ path: join(shots, 'desktop-dialog-moved.png') });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
+  await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
+  const dialog = page.locator('dialog').filter({ hasText: 'Straight to its author' });
+  await dialog.getByRole('radio', { name: /^Approve/ }).check();
+  const opened = /at ([0-9a-f]{7})/.exec((await dialog.innerText()))![1];
+  w.g('checkout', '-q', 'docs');
+  await w.commit('README.md', '# c, and more still\n', 'while you write');
+  const pushed = w.publish('docs', 3);
+  const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  now.prs.find((p: { number: number }) => p.number === 3).headRefOid = pushed;
+  writeFileSync(w.stateFile, JSON.stringify(now));
+  // The page under the dialog reads the new commit.
+  const read = page.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith(`/stacks/${stackId}`) && (await r.text()).includes(pushed), { timeout: 40_000 });
+  assert.equal((await http(ah, 'POST', `/api/review/stacks/${stackId}/sync`, { body: {} })).status, 200);
+  await read;
+  await page.waitForTimeout(300);
+  assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
+  await dialog.getByRole('button', { name: /^Approve/ }).click();
+  await dialog.getByRole('alert').filter({ hasText: `#3 moved on (${pushed.slice(0, 7)})` }).waitFor({ timeout: 20_000 });
+  assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

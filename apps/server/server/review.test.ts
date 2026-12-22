@@ -246,6 +246,50 @@ test('review: merging the stack marks and lands the heads you were shown, never 
   });
 });
 
+test('review: a commit swapped in while the stack merges stops it there, the same patch or not; marks go on together or not at all', async () => {
+  const t = await setup();
+  await withGh(t.w, async () => {
+    let v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id);
+    v = await t.svc.view(v.id);
+    const heads = shown(v);
+    // Between the check and the marks, a sync reads a newer revision of #4: #1 isn't marked either.
+    const view = t.svc.view.bind(t.svc);
+    const layer = await t.db.reviewLayer.findFirstOrThrow({ where: { stackId: v.id, pr: 4 } });
+    const { id: _id, ...rev } = await t.db.reviewRevision.findUniqueOrThrow({ where: { id: layer.currentRevId! } });
+    t.svc.view = async (...a) => {
+      const out = await view(...a);
+      // The merge's own look at the stack, not the sync's before it.
+      if (a.length > 1) return out;
+      t.svc.view = view;
+      const newer = await t.db.reviewRevision.create({ data: { ...rev, headSha: 'e'.repeat(40) } });
+      await t.db.reviewLayer.update({ where: { stackId_pr: { stackId: v.id, pr: 4 } }, data: { currentRevId: newer.id } });
+      return out;
+    };
+    await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4, heads }), /#4 moved on \(eeeeeee\)/);
+    assert.deepEqual((await t.svc.view(v.id, { autoSync: false })).layers.map((l) => l.approved), [false, false, false, false]);
+    await t.db.reviewLayer.update({ where: { stackId_pr: { stackId: v.id, pr: 4 } }, data: { currentRevId: layer.currentRevId } });
+
+    // #4's commit is replaced by one with the same patch once #1 has landed: not the one named, so it stays.
+    const merge = t.svc.merge.bind(t.svc);
+    t.svc.merge = async (id, pr, opts) => {
+      if (pr === 4) {
+        t.w.g('checkout', '-q', 'fix');
+        t.w.g('commit', '-q', '--amend', '-m', 'the same patch, another commit');
+        const swapped = t.w.publish('fix', 4);
+        await t.setState((s) => {
+          s.prs.find((p) => p.number === 4)!.headRefOid = swapped;
+        });
+      }
+      return merge(id, pr, opts);
+    };
+    const out = await t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4, heads });
+    assert.deepEqual(out.merged, [1]);
+    assert.equal(out.stopped?.pr, 4);
+    assert.match(out.stopped!.why, /a new commit landed on #4/);
+  });
+});
+
 test('review: the whole stack merges in order, marking it reviewed if you say so, and refuses what a gate holds back', async () => {
   const t = await setup();
   await withGh(t.w, async () => {
