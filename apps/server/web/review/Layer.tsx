@@ -515,7 +515,7 @@ export function LayerView({
   const approve = (on: boolean) =>
     run(
       async () => {
-        onStack(await api.approve(stack.id, layer.pr, on));
+        onStack(await api.approve(stack.id, layer.pr, on, rev?.headSha));
         toast(on ? `Marked ${label} reviewed` : 'Review withdrawn');
       },
       "Couldn't update review state",

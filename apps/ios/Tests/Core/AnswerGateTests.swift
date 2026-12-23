@@ -10,7 +10,8 @@ import Testing
 // into a live agent, or could have.
 
 private let enter = 0x28, two = 0x1F
-private func at(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: 1000 + seconds) }
+private let start = ContinuousClock.now
+private func at(_ seconds: Double) -> ContinuousClock.Instant { start + .seconds(seconds) }
 
 @MainActor
 @Test func aHeldKeyNeverAnswersTheRequestThatLandsUnderIt() {
