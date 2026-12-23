@@ -201,7 +201,8 @@ struct ToolPresentation: Equatable, Sendable {
         } else {
             status = result?.isError == true ? .error : .done
         }
-        let took = result?.ms.map(Self.took)
+        // Under a tenth of a second is no time at all (a task handed off and answered for at once).
+        let took = result?.ms.flatMap { $0 < 100 ? nil : Self.took($0) }
         switch status {
         // A quick one says nothing more than its mark: that it's done is what's expected.
         case .done: state = took.map { tests == nil ? "Done in \($0)" : "Passed in \($0)" }
@@ -359,7 +360,6 @@ struct ToolPresentation: Equatable, Sendable {
 /// A run of consecutive calls: shown as its last few (the rest a tap away), or, with
 /// steps hidden, as one line unless something in it is asking you.
 struct ToolGroupSummary: Equatable, Sendable {
-    static let keep = 3
     let count: Int
     let running: Bool
     let failed: Int
@@ -381,7 +381,60 @@ struct ToolGroupSummary: Equatable, Sendable {
         return text
     }
 
-    static func hiddenCount(total: Int, showAll: Bool) -> Int {
-        showAll ? 0 : max(0, total - keep)
+    /// A run of calls as it's shown: the finished ones next to each other are one line, and what
+    /// runs, failed, waits on you or is worth its own row (a question, a plan, a delegated task,
+    /// which is a session) stays out of it.
+    enum Step: Equatable, Sendable, Identifiable {
+        case one(ToolCall)
+        case finished([ToolCall])
+
+        var id: String {
+            switch self {
+            case .one(let call): call.id
+            case .finished(let calls): "finished:\(calls[0].id)"
+            }
+        }
+    }
+
+    static func steps(_ calls: [ToolCall], results: [String: ToolResult], awaitingCall: String?) -> [Step] {
+        var steps: [Step] = [], run: [ToolCall] = []
+        func close() {
+            if run.count > 1 { steps.append(.finished(run)) } else { steps += run.map(Step.one) }
+            run = []
+        }
+        for call in calls {
+            let folds = switch ToolKind(name: call.name) {
+            case .question, .plan, .todos, .agent: false
+            default: call.id != awaitingCall && results.finished(call.id) && results[call.id]?.isError != true
+            }
+            if folds { run.append(call) } else { close(); steps.append(.one(call)) }
+        }
+        close()
+        return steps
+    }
+
+    /// What finished steps did, in the order it began: "Read 3 files, ran 2 commands".
+    static func said(_ calls: [ToolCall]) -> String {
+        var order: [String] = [], said: [String: (one: String, many: String, things: [String])] = [:]
+        for call in calls {
+            let kind = ToolKind(name: call.name)
+            let words: (key: String, one: String, many: String) = switch kind {
+            case .shell: ("ran", "ran a command", "ran # commands")
+            case .edit, .patch: ("edited", "edited a file", "edited # files")
+            case .write: ("wrote", "wrote a file", "wrote # files")
+            case .read: ("read", "read a file", "read # files")
+            case .search: ("searched", "searched", "searched # times")
+            case .web, .webExtract: ("fetched", "fetched a page", "fetched # pages")
+            case .webSearch: ("web", "searched the web", "searched the web # times")
+            case .waiting: ("waited", "waited for a command", "waited for a command")
+            default: ("used", "used a tool", "used # tools")
+            }
+            if said[words.key] == nil { order.append(words.key); said[words.key] = (words.one, words.many, []) }
+            // The same file read twice is one file; the same command run twice is two.
+            let path = ToolPresentation.summary(kind: kind, call: call, result: nil)
+            if !kind.summaryIsPath || path.isEmpty || said[words.key]?.things.contains(path) == false { said[words.key]?.things.append(path) }
+        }
+        let text = order.compactMap { said[$0] }.map { $0.things.count == 1 ? $0.one : $0.many.replacing("#", with: "\($0.things.count)") }.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }

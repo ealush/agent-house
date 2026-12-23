@@ -133,7 +133,11 @@ struct TranscriptCollection: View {
     @FocusState private var browseFocused: Bool
 
     private var focused: Bool { scene.app.preferences.focusMode && !session.stepsShown }
-    private var shownBlocks: [FeedBlock] { focused ? session.focusedBlocks : session.blocks }
+    private var shownBlocks: [FeedBlock] {
+        let blocks = focused ? session.focusedBlocks : session.blocks
+        guard let call = session.callOnCard else { return blocks }
+        return FeedProjection.without(call: call, in: blocks)
+    }
 
     var body: some View {
         let blocks = shownBlocks
@@ -171,8 +175,8 @@ struct TranscriptCollection: View {
                 // Animated here alone: on the whole transcript, leaving the end handed the
                 // animation to every row that changed with it (a page going in), and they grew
                 // into their new heights frame by frame, each frame measured again.
-                // One jump control: when an unanswered Ask is waiting off-screen below, it turns
-                // into the raised hand instead of adding a second floating button beside the arrow.
+                // One jump control: when an unanswered Ask is waiting off-screen below, it says
+                // "Question" instead of adding a second floating button beside the arrow.
                 let waiting = scroll.askOffscreen
                 let showsJump = (waiting || (!scroll.atBottom && !blocks.isEmpty)) && !session.composer.floats
                 let emphasized = waiting || scroll.unseen
@@ -188,14 +192,12 @@ struct TranscriptCollection: View {
                             }
                         } label: {
                             HStack(spacing: 6) {
-                                // A Mac's header leaves "Needs you" to the request: out of sight, this says it.
-                                if MacCheck.on, waiting { Text("Question").font(.ah(.callout).weight(.semibold)) }
-                                Image(systemName: waiting && !MacCheck.on ? "hand.point.up.fill" : "arrow.down")
-                                    .font(.system(size: MacCheck.on ? 13 : 15, weight: .semibold))
-                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                                // The header leaves "Needs you" to the request: out of sight, this says it.
+                                if waiting { Text("Question").font(.ah(MacCheck.on ? .callout : .subheadline).weight(.semibold)) }
+                                Image(systemName: "arrow.down").font(.system(size: MacCheck.on ? 13 : 15, weight: .semibold))
                             }
                             .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
-                            .padding(.horizontal, MacCheck.on && waiting ? 14 : 0)
+                            .padding(.horizontal, waiting ? (MacCheck.on ? 14 : 16) : 0)
                             .frame(minWidth: MacCheck.on ? 32 : 40, minHeight: MacCheck.on ? 32 : 40)
                             .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Capsule())
                                 .touchTarget()
@@ -610,7 +612,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                         if let end = content.ends[block.id] {
                             // The line under a reply and the room over it: a tap there is on the reply.
                             TurnFooter(end: end)
-                                .padding(.top, MacCheck.on ? MacSpace.s : 18)
+                                .padding(.top, MacSpace.s)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { [weak self] in self?.messageTapped(item) }
@@ -1377,7 +1379,10 @@ private struct Arrival: ViewModifier {
 /// keep what's in view still; the two together brought more unmeasured rows into view each
 /// pass, measured them inside the same pass, and so on until UIKit gave up.
 final class TranscriptLayout: UICollectionViewLayout {
-    static let spacing: CGFloat = 18
+    /// Where the speaker changes.
+    static let spacing: CGFloat = 24
+    /// Over what the agent is doing or asks, at the end of what it said.
+    static let near: CGFloat = 16
     static let margin: CGFloat = 12
     /// Under the last row: room for the line hung under a bubble on its way, clear of the box.
     static let end: CGFloat = 22
@@ -1385,7 +1390,12 @@ final class TranscriptLayout: UICollectionViewLayout {
 
     var item: (IndexPath) -> TranscriptItem? = { _ in nil }
     /// The room between two neighbours.
-    var gap: (TranscriptItem, TranscriptItem) -> CGFloat = { _, _ in TranscriptLayout.spacing }
+    var gap: (TranscriptItem, TranscriptItem) -> CGFloat = { _, below in
+        switch below {
+        case .working, .ask: TranscriptLayout.near
+        default: TranscriptLayout.spacing
+        }
+    }
     private var heights: [TranscriptItem: CGFloat] = [:]
 
     /// The height a row drew at, as the layout keeps it.

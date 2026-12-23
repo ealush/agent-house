@@ -252,6 +252,23 @@ enum FeedProjection {
         }
     }
 
+    /// The blocks without one tool call, and without what it leaves empty: a request that's on a
+    /// card isn't a step as well. Looked for from the end, where a waiting call is.
+    static func without(call id: String, in blocks: [FeedBlock]) -> [FeedBlock] {
+        for index in blocks.indices.reversed() {
+            guard case .agent(let key, let seq, let at, var items) = blocks[index] else { continue }
+            for place in items.indices {
+                guard case .tools(let group, let calls) = items[place], calls.contains(where: { $0.id == id }) else { continue }
+                let left = calls.filter { $0.id != id }
+                if left.isEmpty { items.remove(at: place) } else { items[place] = .tools(key: group, calls: left) }
+                var out = blocks
+                if items.isEmpty { out.remove(at: index) } else { out[index] = .agent(key: key, seq: seq, at: at, items: items) }
+                return out
+            }
+        }
+        return blocks
+    }
+
     /// Consecutive assistant and tool entries form one agent turn; within a turn,
     /// consecutive tool calls form one group. Results fold into their call by id.
     static func project(_ entries: [FeedEntry]) -> [FeedBlock] {

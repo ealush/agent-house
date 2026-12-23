@@ -14,53 +14,42 @@ struct WidgetView: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.hostFiles) private var hostFiles
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Int?
+    #if targetEnvironment(macCatalyst)
+    private static let choiceHeight: CGFloat = 36
+    #else
+    private static let choiceHeight: CGFloat = 48
+    #endif
     @State private var asTable = false
 
     var body: some View {
-        if answered, case .choices(let prompt, let options) = model {
+        if answered || picked != nil, case .choices(let prompt, let options) = model {
             SettledChoices(question: prompt, options: options, chosen: picked ?? model.chosen(by: answer))
         } else {
-            live
+            // On the page, as the words around it: what's raised is what waits for you.
+            content.padding(.vertical, MacCheck.on ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var live: some View {
-        content
-            // On a Mac it's part of the page: no ground or outline of its own.
-            .padding(.vertical, MacCheck.on ? 8 : 12).padding(.horizontal, MacCheck.on ? 0 : 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MacCheck.on ? .clear : theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(border, lineWidth: 1))
-    }
-
-    private var border: Color {
-        if MacCheck.on { return .clear }
-        if case .card(_, _, let tone, _) = model {
-            switch tone {
-            case .success: return theme.done.opacity(0.5)
-            case .warning: return theme.limited.opacity(0.5)
-            case .danger: return theme.danger.opacity(0.5)
-            case .info: return .clear
-            }
+    /// How a verdict turned out, as a shape before its title; nothing on one that only informs.
+    private func mark(_ tone: WidgetModel.Tone) -> String? {
+        switch tone {
+        case .success: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .danger: "xmark.octagon.fill"
+        case .info: nil
         }
-        return .clear
-    }
-
-    private var toneDot: Color? {
-        guard case .card(_, _, let kind, _) = model, kind != .info else { return nil }
-        return tone(kind)
     }
 
     @ViewBuilder
     private var content: some View {
         switch model {
-        case .card(let title, let body, _, let actions):
-            VStack(alignment: .leading, spacing: 10) {
+        case .card(let title, let body, let tone, let actions):
+            VStack(alignment: .leading, spacing: 8) {
                 if !title.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        // Without the card's outline, its tone is a dot before its title.
-                        if MacCheck.on, let dot = toneDot { Circle().fill(dot).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let mark = mark(tone) { Image(systemName: mark).imageScale(.small).foregroundStyle(self.tone(tone)).accessibilityHidden(true) }
                         Text(title).font(.ah(.headline))
                     }
                 }
@@ -86,30 +75,28 @@ struct WidgetView: View {
                 }
             }
         case .choices(let prompt, let options):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 if !prompt.isEmpty { Text(prompt).font(.ah(.headline)) }
-                ForEach(Array(options.enumerated()), id: \.offset) { i, option in
-                    Button {
-                        guard picked == nil else { return }
-                        picked = i
-                        Haptics.selection()
-                        reply(option.reply)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            if i < 9 { Text("\(i + 1)").font(.ahMono(.caption).weight(.bold)).foregroundStyle(theme.muted) }
+                // Each is an answer sent at once: a plain row, as a permission's are.
+                VStack(spacing: 0) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+                        Button {
+                            guard picked == nil else { return }
+                            Haptics.selection()
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { picked = i }
+                            reply(option.reply)
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(option.label).foregroundStyle(theme.text)
-                                if let d = option.description { Text(d).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                                if let d = option.description { Text(d).font(.ah(.footnote)).foregroundStyle(theme.muted) }
                             }
-                            Spacer()
-                            if picked == i { Image(systemName: "checkmark").foregroundStyle(theme.done) }
+                            .frame(maxWidth: .infinity, minHeight: Self.choiceHeight, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .padding(10)
-                        .background(picked == i ? theme.accent.opacity(0.15) : theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .buttonStyle(.plain)
+                        .ahHover()
+                        if i < options.count - 1 { Rectangle().fill(theme.line).frame(height: 0.5) }
                     }
-                    .buttonStyle(.plain)
-                    .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .disabled(picked != nil && picked != i)
                 }
             }
         case .table(let title, let columns, let rows):
@@ -222,48 +209,48 @@ struct WidgetView: View {
 
     private func tableView(title: String, columns: [String], rows: [[String]]) -> some View {
         let width = max(columns.count, rows.map(\.count).max() ?? 0)
-        let numeric = (0..<width).map { Self.isNumeric(column: $0, rows: rows) }
+        let numeric = (0..<width).map { c in TableFit.isNumbers(rows.map { c < $0.count ? $0[c] : "" }) }
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
-            ScrollView(.horizontal, showsIndicators: false) {
-                let top = columns.isEmpty ? 0 : 1
-                TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
-                    if !columns.isEmpty {
-                        ForEach(0..<width, id: \.self) { c in
-                            Text(c < columns.count ? columns[c] : "")
-                                .font(.ah(.caption).weight(.semibold))
-                                .foregroundStyle(theme.muted)
-                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: c))
+            let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? $0[c].count : 0 } }
+            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4, named: columns.contains { !$0.isEmpty }) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    let top = columns.isEmpty ? 0 : 1
+                    TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
+                        if !columns.isEmpty {
+                            ForEach(0..<width, id: \.self) { c in
+                                Text(c < columns.count ? columns[c] : "")
+                                    .font(.ah(.caption).weight(.semibold))
+                                    .foregroundStyle(theme.muted)
+                                    .layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: c))
+                            }
+                        }
+                        ForEach(rows.indices, id: \.self) { r in
+                            ForEach(0..<width, id: \.self) { c in
+                                Text(c < rows[r].count ? rows[r][c] : "")
+                                    .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
+                                    .fontWeight(c == 0 ? .rests : .regular)
+                                    .foregroundStyle(theme.text)
+                                    .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
+                            }
+                            if r + top > 0 {
+                                Divider().overlay(theme.faint.opacity(0.2)).layoutValue(key: TableLayout.Rule.self, value: r + top - 1)
+                            }
                         }
                     }
-                    ForEach(rows.indices, id: \.self) { r in
-                        ForEach(0..<width, id: \.self) { c in
-                            Text(c < rows[r].count ? rows[r][c] : "")
-                                .font(numeric[c] ? .ah(.callout).monospacedDigit() : .ah(.callout))
-                                .fontWeight(c == 0 ? .rests : .regular)
-                                .foregroundStyle(theme.text)
-                                .layoutValue(key: TableLayout.Cell.self, value: .init(row: r + top, column: c))
-                        }
-                        if r + top > 0 {
-                            Divider().overlay(theme.faint.opacity(0.2)).layoutValue(key: TableLayout.Rule.self, value: r + top - 1)
-                        }
-                    }
+                    .padding(.horizontal, 2)
                 }
-                .padding(.horizontal, 2)
+                .scrollEdgeFade()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
+            } cell: { row, c in
+                let cells = row.map { rows[$0] } ?? columns
+                Text(c < cells.count ? cells[c] : "")
+                    .font(row == nil || c == 1 ? .ah(.footnote) : .ah(.callout))
+                    .foregroundStyle(row == nil || c == 1 ? theme.muted : theme.text)
+            } said: { row, c in
+                let cells = row.map { rows[$0] } ?? columns
+                return c < cells.count ? cells[c] : ""
             }
-            .scrollEdgeFade()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
-        }
-    }
-
-    /// A column of numbers (units and signs allowed: "412 ms", "+24", "12%", "$3.20") lines
-    /// up on the right.
-    static func isNumeric(column: Int, rows: [[String]]) -> Bool {
-        let cells = rows.compactMap { column < $0.count ? $0[column].trimmingCharacters(in: .whitespaces) : nil }.filter { !$0.isEmpty }
-        guard !cells.isEmpty else { return false }
-        return cells.allSatisfy { cell in
-            let core = cell.trimmingCharacters(in: CharacterSet(charactersIn: "+-−$€£%×x ").union(.letters))
-            return !core.isEmpty && Double(core.replacingOccurrences(of: ",", with: "")) != nil
         }
     }
 

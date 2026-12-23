@@ -72,12 +72,11 @@ struct SessionScreen: View {
 
     /// How wide the conversation and its composer grow on a big screen: past this, lines get
     /// too long to read.
-    #if targetEnvironment(macCatalyst)
     static let readableWidth: CGFloat = 784
     /// Beside the conversation and its composer, whose edges are the same: 752 between them.
+    #if targetEnvironment(macCatalyst)
     static let gutter: CGFloat = 16
     #else
-    static let readableWidth: CGFloat = 860
     static let gutter: CGFloat = 12
     #endif
 
@@ -444,6 +443,7 @@ private struct SessionHeader: View {
     var paneFocused = true
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var renameFocused: Bool
     @State private var renameShake = 0
@@ -463,7 +463,7 @@ private struct SessionHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 if showsSidebarButton {
                     Button {
                         scene.perform("toggle-sidebar")
@@ -474,70 +474,20 @@ private struct SessionHeader: View {
                     .accessibilityLabel("Show Sidebar")
                     .help("Show Sidebar")
                 }
-                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 24)
+                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 28)
                     .modifier(PaneDragHandle(pane: pane))
-                if session.renaming != nil {
-                    TextField("Name", text: Binding(get: { session.renaming ?? "" }, set: { session.renaming = $0 }))
-                        .font(.ah(.headline))
-                        // The theme's field, not the system's black rounded box.
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(theme.tile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.accent.opacity(0.6), lineWidth: 1))
-                        .focused($renameFocused)
-                        .ahShake(trigger: renameShake, cornerRadius: 8)
-                        .onSubmit {
-                            let trimmed = (session.renaming ?? "").trimmingCharacters(in: .whitespaces)
-                            if trimmed.isEmpty {
-                                renameShake += 1
-                                Haptics.failure()
-                                session.notify("Session name can’t be empty", tone: .error)
-                                renameFocused = true
-                            } else {
-                                Task { await session.commitRename() }
-                            }
-                        }
-                        .onKeyPress(.escape) {
-                            session.renaming = nil
-                            return .handled
-                        }
-                        .onAppear { renameFocused = true }
-                } else {
-                    Text(session.title)
-                        .font(compact ? .ah(.subheadline).weight(.semibold) : .ah(.headline))
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                        .layoutPriority(1)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                if let note = scene.connectionNote(session.key) {
-                    // Its status is as of the last word from the host: say that instead.
-                    Label(note, systemImage: "wifi.slash")
-                        .font(.ah(.caption).weight(.semibold))
-                        .foregroundStyle(theme.danger)
-                        .labelStyle(.titleAndIcon)
-                        .fixedSize()
-                        .transition(.opacity)
-                } else if let row = session.row {
-                    StatusMark(word: row.word, since: row.dto.workingSince)
-                }
-                if let pane, scene.workspace.zoom, let leaves = scene.workspace.layout?.leaves(), let index = leaves.firstIndex(where: { $0.path == pane }) {
-                    // Maximized: which pane of how many, and the way back to the split.
-                    Button {
-                        scene.perform("maximize-pane")
-                    } label: {
-                        Label("\(index + 1) of \(leaves.count)", systemImage: "arrow.down.right.and.arrow.up.left")
-                            .font(.ah(.caption).weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(theme.tile, in: Capsule())
+                // One bar: its name and how it stands, and where it is, quietly, under them.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 8) {
+                        name
+                        zoomed
                     }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .ahHover(mac: Capsule())
-                    .accessibilityLabel("Maximized, pane \(index + 1) of \(leaves.count). Restore the layout")
+                    if !compact, let row = session.row {
+                        metadataStrip(row).font(.ah(.caption))
+                    }
                 }
                 Spacer(minLength: 4)
+                if !tight, let row = session.row { reviewControl(row) }
                 if session.isLive && session.hasGUI && !session.isShell {
                     if tight {
                         let other: SceneSnapshot.Surface = session.surface == .gui ? .terminal : .gui
@@ -575,23 +525,140 @@ private struct SessionHeader: View {
             if !compact, session.isSubagent {
                 SubagentCaption(session: session, scene: scene)
             }
-            if !compact, let row = session.row {
-                metadataStrip(row)
-                    .font(.ah(.caption))
-            }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         // The shield arrives and leaves, and the view switch turns its glyph over, in place.
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: session.launch.warning != nil)
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: session.surface)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Glyphs in the label color, as a bar's are; status and branch keep their own.
         .tint(.primary)
-        .background(.bar)
+        // The page's own ground, a hairline under it: a bar of another grey read as a second window.
+        .background(theme.surface)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(theme.line).frame(height: 1 / displayScale)
+        }
         .opacity(pane == nil || paneFocused ? 1 : 0.72)
         .contextMenu {
             if !scene.narrow { PaneMenuItems(scene: scene, path: pane) }
+        }
+    }
+
+    /// Its name (or the field to change it), and how it stands right after.
+    @ViewBuilder private var name: some View {
+        if session.renaming != nil {
+            TextField("Name", text: Binding(get: { session.renaming ?? "" }, set: { session.renaming = $0 }))
+                .font(.ah(.headline))
+                // The theme's field, not the system's black rounded box.
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(theme.tile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.accent.opacity(0.6), lineWidth: 1))
+                .focused($renameFocused)
+                .ahShake(trigger: renameShake, cornerRadius: 8)
+                .onSubmit {
+                    let trimmed = (session.renaming ?? "").trimmingCharacters(in: .whitespaces)
+                    if trimmed.isEmpty {
+                        renameShake += 1
+                        Haptics.failure()
+                        session.notify("Session name can’t be empty", tone: .error)
+                        renameFocused = true
+                    } else {
+                        Task { await session.commitRename() }
+                    }
+                }
+                .onKeyPress(.escape) {
+                    session.renaming = nil
+                    return .handled
+                }
+                .onAppear { renameFocused = true }
+        } else {
+            Text(session.title)
+                .font(compact ? .ah(.subheadline).weight(.semibold) : .ah(.headline))
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .layoutPriority(1)
+                .accessibilityAddTraits(.isHeader)
+        }
+        if let note = scene.connectionNote(session.key) {
+            // Its status is as of the last word from the host: say that instead.
+            Label(note, systemImage: "wifi.slash")
+                .font(.ah(.caption).weight(.semibold))
+                .foregroundStyle(theme.danger)
+                .labelStyle(.titleAndIcon)
+                .fixedSize()
+                .transition(.opacity)
+        } else if let row = session.row, !(session.surface == .gui && session.hasGUI && AskRow.shows(session)) {
+            // What it asks is on its card, and the button at the foot says so when that's out of sight.
+            StatusMark(word: row.word, since: row.dto.workingSince)
+        }
+    }
+
+    @ViewBuilder private var zoomed: some View {
+        if let pane, scene.workspace.zoom, let leaves = scene.workspace.layout?.leaves(), let index = leaves.firstIndex(where: { $0.path == pane }) {
+            // Maximized: which pane of how many, and the way back to the split.
+            Button {
+                scene.perform("maximize-pane")
+            } label: {
+                Label("\(index + 1) of \(leaves.count)", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .font(.ah(.caption).weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(theme.tile, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .ahHover(mac: Capsule())
+            .accessibilityLabel("Maximized, pane \(index + 1) of \(leaves.count). Restore the layout")
+        }
+    }
+
+    /// Its pull request in Review, or the way to start one: the bar's one control for either.
+    @ViewBuilder private func reviewControl(_ row: SessionRow) -> some View {
+        if row.isLocal, let match = scene.hub?.reviewLink(for: session.ref, branch: row.dto.branch, project: row.dto.project) {
+            Button {
+                Haptics.selection()
+                scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
+            } label: {
+                Label(match.label, systemImage: "square.stack.3d.up")
+                    .font(.ah(.caption).weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background((match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accentStrong).opacity(0.14), in: Capsule())
+                    .foregroundStyle(match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accent)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .ahHover(mac: Capsule())
+            .accessibilityLabel("Open \(match.stackTitle) in Review")
+        } else if row.dto.branch != nil, scene.reviewable(session) {
+            let opening = scene.openingReviewForSession == session.ref
+            Button {
+                Haptics.selection()
+                Task {
+                    let opened = await scene.openReview(forSession: session.ref, branch: row.dto.branch, project: row.dto.project)
+                    if !opened { session.panel = .stack }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if opening {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "square.stack.3d.up")
+                    }
+                    Text(opening ? "Opening…" : "Review")
+                }
+                .font(.ah(.caption).weight(.medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(theme.tile, in: Capsule())
+                .foregroundStyle(theme.text2)
+            }
+            .buttonStyle(.plain)
+            .ahHover(mac: Capsule())
+            .disabled(opening)
+            .accessibilityLabel("Open or start Review for this session")
         }
     }
 
@@ -626,18 +693,6 @@ private struct SessionHeader: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(theme.muted)
                 .accessibilityLabel("Open \(effectiveSpace) Space Portal")
-            } else if row.hostPlacesSpaces {
-                Button {
-                    scene.openSpace(.outside)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "tray").imageScale(.small)
-                        Text("No Space").lineLimit(1)
-                    }
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(theme.faint)
-                .accessibilityLabel("Not in a Space. Shows the sessions in none")
             }
             if row.dto.supervision?.role == .chief {
                 if workers.isEmpty {
@@ -701,55 +756,7 @@ private struct SessionHeader: View {
                 .accessibilityLabel("Branch \(branch)")
                 .accessibilityHint(session.reach.actions ? "Switch branch" : "")
             }
-            if row.isLocal, let match = scene.hub?.reviewLink(for: session.ref, branch: row.dto.branch, project: row.dto.project) {
-                Button {
-                    Haptics.selection()
-                    scene.openReview(ReviewRoute(stack: match.stackId, pr: match.pr))
-                } label: {
-                    Label(match.label, systemImage: "square.stack.3d.up")
-                        .font(.ah(.caption).weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background((match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accentStrong).opacity(0.14), in: Capsule())
-                        .foregroundStyle(match.readyToMerge ? theme.done : match.needsYou > 0 || match.status == "rereview" ? theme.brand : theme.accent)
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .ahHover(mac: Capsule())
-                .accessibilityLabel("Open \(match.stackTitle) in Review")
-            } else if row.dto.branch != nil, scene.reviewable(session) {
-                let opening = scene.openingReviewForSession == session.ref
-                Button {
-                    Haptics.selection()
-                    Task {
-                        let opened = await scene.openReview(forSession: session.ref, branch: row.dto.branch, project: row.dto.project)
-                        if !opened { session.panel = .stack }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        if opening {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "square.stack.3d.up")
-                        }
-                        Text(opening ? "Opening…" : "Review")
-                    }
-                    .font(.ah(.caption).weight(.rests))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(theme.tile, in: Capsule())
-                    .foregroundStyle(theme.text2)
-                }
-                .buttonStyle(.plain)
-                .ahHover(mac: Capsule())
-                .disabled(opening)
-                .accessibilityLabel("Open or start Review for this session")
-            }
-            if let launch = row.dto.launch { Text(launch).foregroundStyle(theme.faint).lineLimit(1) }
             if let limit = row.dto.limit { Label(limit, systemImage: "hourglass").foregroundStyle(theme.limited) }
-            if !session.otherDevices.isEmpty {
-                Label("Also open on \(session.otherDevices.joined(separator: ", "))", systemImage: "rectangle.on.rectangle").foregroundStyle(theme.faint)
-            }
             if let fork = row.dto.fork {
                 Button {
                     scene.sheet = .forks(session.key)

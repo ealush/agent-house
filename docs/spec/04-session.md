@@ -224,7 +224,8 @@ edit, a question) marks the call it is about.
   commands, read 2 files"); one that failed, is running, waits for you, or that you
   opened stays a row of its own, and so does the newest step of a turn still going.
   What the agent thought on the way is inside that line (one step's, first in its
-  details); thinking that no step follows shows its first words. One command is one row: the script Codex wraps it in is read for what
+  details); thinking that no step follows shows its first words. The app draws its
+  steps the same way (DS-13). One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".

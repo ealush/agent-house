@@ -134,13 +134,15 @@ struct MarkdownView: View {
                 // Selectable: prose that follows on is one text view, so a drag selects across it.
                 ForEach(Array(Self.runs(blocks).enumerated()), id: \.offset) { _, entry in
                     switch entry.run {
-                    case .prose(let prose): SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
-                    case .block(let block): BlockView(block: block, source: sources?[entry.at])
+                    case .prose(let prose):
+                        SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
+                            .spaceOver(space(over: entry.at, in: blocks))
+                    case .block(let block): BlockView(block: block, source: sources?[entry.at]).spaceOver(space(over: entry.at, in: blocks))
                     }
                 }
             } else {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    BlockView(block: block, source: sources?[index])
+                    BlockView(block: block, source: sources?[index]).spaceOver(space(over: index, in: blocks))
                 }
             }
         }
@@ -187,6 +189,10 @@ struct MarkdownView: View {
 }
 
 extension MarkdownView {
+    private func space(over index: Int, in blocks: [MarkdownBlock]) -> CGFloat? {
+        index == 0 ? nil : MarkdownRhythm.space(after: blocks[index - 1], before: blocks[index], compact: compact)
+    }
+
     /// `Markdown.runs`, each with the place of its first block among `blocks`.
     private static func runs(_ blocks: [MarkdownBlock]) -> [(run: MarkdownRun, at: Int)] {
         var at = 0
@@ -261,7 +267,6 @@ private struct BlockView: View {
                 .font(level <= 2 ? .ah(style).bold() : .ah(style))
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, 4)
         case .paragraph(let inlines):
             ParagraphView(inlines: inlines)
         case .code(let language, let text):
@@ -361,6 +366,24 @@ extension View {
     }
 }
 
+/// The room between two blocks: a heading stands off what's over it and close to what it heads.
+enum MarkdownRhythm {
+    static func space(after: MarkdownBlock, before: MarkdownBlock, compact: Bool) -> CGFloat {
+        if case .heading = after { return compact ? 6 : 8 }
+        if case .heading = before { return compact ? 10 : 16 }
+        return compact ? 6 : 10
+    }
+}
+
+/// The room a block wants over it in a `BlockStack`; nil takes the stack's own.
+private struct SpaceOverKey: LayoutValueKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension View {
+    fileprivate func spaceOver(_ space: CGFloat?) -> some View { layoutValue(key: SpaceOverKey.self, value: space) }
+}
+
 /// Blocks one under another, as a leading `VStack` stacks them, but each at the side its own
 /// words start from: a Hebrew paragraph narrower than the stack sits at its right, an English
 /// one under it at its left. The stack is as wide as its widest block (a bubble hugs its words).
@@ -375,7 +398,7 @@ struct BlockStack: Layout {
         for (i, view) in subviews.enumerated() {
             let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             width = max(width, size.width)
-            height += size.height + (i > 0 ? spacing : 0)
+            height += size.height + (i > 0 ? view[SpaceOverKey.self] ?? spacing : 0)
         }
         return CGSize(width: width, height: height)
     }
@@ -383,7 +406,7 @@ struct BlockStack: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for (i, view) in subviews.enumerated() {
-            if i > 0 { y += spacing }
+            if i > 0 { y += view[SpaceOverKey.self] ?? spacing }
             let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             // SwiftUI mirrors a layout's placements in a right-to-left place, so its leading side
             // is always minX here: a block reading against the stack's way goes to the far side.
@@ -610,42 +633,66 @@ private struct TableBlock: View {
     @State private var key = Int.random(in: 0..<Int.max)
     @State private var width: CGFloat = 0
 
+    /// Pictures keep their columns side by side, a before beside its after.
+    private var least: CGFloat {
+        guard !rows.contains(where: { $0.contains { $0.contains { $0.picture != nil } } }) else { return 0 }
+        let lengths = header.indices.map { c in ([header] + rows).map { $0.indices.contains(c) ? $0[c].map(\.plain).joined().count : 0 } }
+        return TableFit.width(columns: lengths, spacing: 14) + 2 * Self.inset
+    }
+
+    /// On a Mac it's part of the page, without a ground of its own.
+    private static let inset: CGFloat = MacCheck.on ? 0 : 10
+
     var body: some View {
-        ScrollView(.horizontal) {
-            TableLayout(room: width > 0 ? width - (MacCheck.on ? 0 : 20) : 480, alignments: header.indices.map(alignment)) {
-                ForEach(header.indices, id: \.self) { i in
-                    cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
-                }
-                ForEach(rows.indices, id: \.self) { r in
-                    ForEach(rows[r].indices, id: \.self) { i in
-                        cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
+        FittedTable(columns: header.count, rows: rows.count, least: least) {
+            ScrollView(.horizontal) {
+                TableLayout(room: width > 0 ? width - 2 * Self.inset : 480, alignments: header.indices.map(alignment)) {
+                    ForEach(header.indices, id: \.self) { i in
+                        cell(header[i], row: 0, column: i).font(.ah(.callout).weight(.semibold)).layoutValue(key: TableLayout.Cell.self, value: .init(row: 0, column: i))
                     }
+                    ForEach(rows.indices, id: \.self) { r in
+                        ForEach(rows[r].indices, id: \.self) { i in
+                            cell(rows[r][i], row: r + 1, column: i).font(.ah(.callout)).foregroundStyle(theme.text2).layoutValue(key: TableLayout.Cell.self, value: .init(row: r + 1, column: i))
+                        }
+                    }
+                    Divider()
                 }
-                Divider()
+                .padding(.vertical, MacCheck.on ? 4 : 10).padding(.horizontal, Self.inset)
             }
-            // On a Mac it's part of the page, without a ground of its own.
-            .padding(.vertical, MacCheck.on ? 4 : 10).padding(.horizontal, MacCheck.on ? 0 : 10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .scrollEdgeFade()
+        } cell: { row, column in
+            if let row {
+                if rows[row].indices.contains(column) {
+                    cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
+                        .font(.ah(column == 1 ? .footnote : .callout))
+                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : theme.text2)
+                }
+            } else {
+                words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)
+            }
+        } said: { row, column in
+            row.map { rows[$0].indices.contains(column) ? rows[$0][column] : [] } .map { $0.map(\.plain).joined() } ?? header[column].map(\.plain).joined()
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .scrollEdgeFade()
+        .padding(.horizontal, MacCheck.on ? 0 : 2)
         .background(theme.sunken.opacity(MacCheck.on ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// A cell's words: its chips drawn as a paragraph's are, each link led by its mark (`LinkMark`).
-    private func words(_ inlines: [MarkdownInline]) -> some View {
+    private func words(_ inlines: [MarkdownInline], style: Font.TextStyle = .callout) -> some View {
         let direction = Bidi.direction(inlines)
-        let font = AhType.uiFont(.callout)
-        return InlineText.text(inlines, theme: theme, style: .callout, direction: direction)
+        let font = AhType.uiFont(style)
+        return InlineText.text(inlines, theme: theme, style: style, direction: direction)
             .chips(InlineText.hasChips(inlines), font: font, tint: theme.accent, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
     }
 
     /// A cell's words, and under them its pictures (a table of screenshots, side by side).
     /// Row 0 is the header. Its words are marked for the row's selection (`selectsAcross`).
-    @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int) -> some View {
+    @ViewBuilder private func cell(_ inlines: [MarkdownInline], row: Int, column: Int, style: Font.TextStyle = .callout) -> some View {
         let pictures = inlines.compactMap(\.picture)
         if pictures.isEmpty {
-            words(inlines)
+            words(inlines, style: style)
                 .background { mark(inlines, row: row, column: column) }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -667,11 +714,12 @@ private struct TableBlock: View {
     }
 
     private func alignment(_ i: Int) -> HorizontalAlignment {
-        guard alignments.indices.contains(i) else { return .leading }
-        switch alignments[i] {
+        switch alignments.indices.contains(i) ? alignments[i] : nil {
         case .center: return .center
         case .trailing: return .trailing
-        default: return .leading
+        case .leading: return .leading
+        // Not said by whoever wrote it: numbers line up on the right, as in a widget's table.
+        default: return TableFit.isNumbers(rows.map { $0.indices.contains(i) ? $0[i].map(\.plain).joined() : "" }) ? .trailing : .leading
         }
     }
 }

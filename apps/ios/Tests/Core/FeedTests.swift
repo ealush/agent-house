@@ -224,7 +224,27 @@ private let result = ToolResult(callId: "c1", text: "ok", isError: false, data: 
     #expect(group.asking)
     #expect(group.running)
     #expect(group.foldedLabel == "2 steps")
-    #expect(ToolGroupSummary.hiddenCount(total: 5, showAll: false) == 2)
+}
+
+@Test func finishedStepsAreOneLineAndTheRestStayOut() {
+    func made(_ id: String, _ name: String, _ path: String = "") -> ToolCall { ToolCall(id: id, name: name, args: path.isEmpty ? [:] : ["file_path": .string(path)]) }
+    func over(_ id: String, failed: Bool = false) -> ToolResult { ToolResult(callId: id, text: "", isError: failed, data: nil, images: nil, truncated: nil) }
+    let calls = [made("1", "Read", "/a.ts"), made("2", "Read", "/b.ts"), made("3", "Read", "/a.ts"), made("4", "Bash"), made("5", "Bash"), made("6", "Agent"), made("7", "Read", "/c.ts"), made("8", "Bash")]
+    var results = Dictionary(uniqueKeysWithValues: ["1", "2", "3", "4", "6", "7"].map { ($0, over($0)) })
+    results["5"] = over("5", failed: true)
+    // The failure, the delegated task, a lone step and the one still running are rows of their own.
+    #expect(ToolGroupSummary.steps(calls, results: results, awaitingCall: nil) == [.finished(Array(calls[0...3])), .one(calls[4]), .one(calls[5]), .one(calls[6]), .one(calls[7])])
+    #expect(ToolGroupSummary.said(Array(calls[0...3])) == "Read 2 files, ran a command")
+    // What a prompt waits on never folds.
+    #expect(ToolGroupSummary.steps(Array(calls[0...1]), results: results, awaitingCall: "2") == [.one(calls[0]), .one(calls[1])])
+}
+
+@Test func aTableStacksWhenItsColumnsCannotBeRead() {
+    // Severity, file, and a sentence: a table on an iPad, stacked on a phone.
+    let findings = TableFit.width(columns: [[8, 4, 3], [4, 12, 14], [7, 47, 27]], spacing: 20)
+    #expect(findings > 340 && findings < 600)
+    // Two short columns stay a table anywhere.
+    #expect(TableFit.width(columns: [[5, 8], [5, 6]], spacing: 20) < 200)
 }
 
 @Test func anAnsweredQuestionStaysOpenWithYourAnswersInTheOrderAsked() {
@@ -571,6 +591,31 @@ private struct UnsavedDrafts: HTTPTransport {
     #expect(shown.map(\.id) == ["u", "b", "c"])
     guard case .agent(_, _, _, let items) = shown[1] else { Issue.record("not an agent block"); return }
     #expect(items.map(\.id) == ["b.0", "b.2"])
+}
+
+@Test func aRequestOnItsCardIsNotAStepAsWell() {
+    let read = ToolCall(id: "c1", name: "Read", args: [:]), run = ToolCall(id: "c2", name: "Bash", args: [:])
+    let said = FeedItem.part(key: "b.0", part: .text("Looking."))
+    let blocks: [FeedBlock] = [
+        .user(key: "u", seq: 1, at: 0, parts: [.text("go")]),
+        .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [read, run])]),
+    ]
+    #expect(FeedProjection.without(call: "c2", in: blocks) == [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [read])])])
+    // Nothing left of its run, or of the message: they go as well.
+    #expect(FeedProjection.without(call: "c2", in: [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said, .tools(key: "b.1", calls: [run])])])
+        == [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [said])])
+    #expect(FeedProjection.without(call: "c2", in: [blocks[0], .agent(key: "b", seq: 2, at: 0, items: [.tools(key: "b.1", calls: [run])])]) == [blocks[0]])
+    #expect(FeedProjection.without(call: "other", in: blocks) == blocks)
+}
+
+@Test func numbersLineUpAndNamesWithDigitsDont() {
+    for column in [["412 ms", "1.2 s"], ["+24", "-3", ""], ["12%", "7%"], ["$3.20", "€1,204"], ["3x", "4×"]] { #expect(TableFit.isNumbers(column), "\(column)") }
+    for column in [["p95", "p99"], ["v2"], ["", ""], ["412", "none"], ["ms"], ["3 of 4"], ["2026-12-23"]] { #expect(!TableFit.isNumbers(column), "\(column)") }
+}
+
+@Test func onlyANumberWithoutAUnitNeedsItsColumnsName() {
+    for text in ["412", " 1,204 ", "-3.5", "0"] { #expect(TableFit.isBareNumber(text), "\(text)") }
+    for text in ["412 ms", "12%", "$3", "v2", "", "nan", "inf", "3 of 4"] { #expect(!TableFit.isBareNumber(text), "\(text)") }
 }
 
 @Test func focusModeKeepsAQuestionYouAnsweredWithoutTheStepsAroundIt() {

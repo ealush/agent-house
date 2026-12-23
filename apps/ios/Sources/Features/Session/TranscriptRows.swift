@@ -190,7 +190,7 @@ struct BlockRow: View {
                     LinkButtons(place: messagePlace, scene: scene)
                 }
         case .agent(_, _, _, let items):
-            VStack(alignment: .leading, spacing: MacCheck.on ? 8 : 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(items) { item in
                     switch item {
                     case .part(_, let part):
@@ -513,9 +513,7 @@ struct UserBubble: View {
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    // ah's Message: your words on a raised card with a hairline.
                     .background(theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(theme.line, lineWidth: 1))
             }
             if let pending, !captionHangs {
                 Text(pending).font(.ah(.caption2)).foregroundStyle(theme.faint)
@@ -584,7 +582,8 @@ private struct PartView: View {
                             Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(showReasoning ? 90 : 0))
                         }
                         .font(.ah(.footnote))
-                        .contentShape(Rectangle())
+                        .frame(minHeight: ToolRowView.height)
+                        .contentShape(Rectangle().inset(by: -ToolRowView.reach))
                     }
                     .buttonStyle(.plain)
                     .ahHover()
@@ -611,65 +610,76 @@ private struct PartView: View {
     }
 }
 
-/// A run of tool calls: its last few, or one line with steps hidden (never while one asks you;
-/// a question you answered stays out of the line, with your answers).
+/// A run of tool calls: what finished is one line saying what was done, what runs, failed or asks
+/// is a row. With steps hidden, all of it is one line (never while one asks you; a question you
+/// answered stays out of the line, with your answers).
 private struct ToolGroupView: View {
     let calls: [ToolCall]
     let session: SessionModel
     let stepsHidden: Bool
-    @State private var showAll = false
-    @State private var unfolded = false
+    @State private var unfolded: Set<String> = []
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
 
     var body: some View {
-        let summary = ToolGroupSummary(calls: calls, results: session.feed.results, awaitingCall: session.awaitingCall, turnLive: session.turnLive)
-        // A Mac's step is a line of 32: a run of them needs no gaps.
-        VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 6) {
+        // Looked up once for the lot, not once a row: finding the call a prompt waits on reads
+        // the whole feed.
+        let awaiting = session.awaitingCall, turnLive = session.turnLive, results = session.feed.results
+        let summary = ToolGroupSummary(calls: calls, results: results, awaitingCall: awaiting, turnLive: turnLive)
+        VStack(alignment: .leading, spacing: 0) {
             if stepsHidden && !summary.asking {
                 let said = calls.filter { ToolKind(name: $0.name) == .question }
                 let steps = calls.filter { ToolKind(name: $0.name) != .question }
-                let folded = ToolGroupSummary(calls: steps, results: session.feed.results, awaitingCall: session.awaitingCall, turnLive: session.turnLive)
+                let folded = ToolGroupSummary(calls: steps, results: results, awaitingCall: awaiting, turnLive: turnLive)
                 if !steps.isEmpty {
-                    Button {
-                        rowWillResize?()
-                        withAnimation(.snappy) { unfolded.toggle() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if folded.running { ProgressView().controlSize(.mini) }
-                            Text(folded.foldedLabel)
-                            Image(systemName: "chevron.right").rotationEffect(.degrees(unfolded ? 90 : 0))
-                        }
-                        .font(.ah(.footnote))
-                        .foregroundStyle(folded.failed > 0 ? theme.danger : theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                    .ahHover()
-                    if unfolded { rows(steps) }
+                    fold("steps", folded.foldedLabel, running: folded.running, failed: folded.failed > 0)
+                    if unfolded.contains("steps") { rows(steps, awaiting, turnLive, results) }
                 }
-                rows(said)
+                rows(said, awaiting, turnLive, results)
             } else {
-                let hidden = ToolGroupSummary.hiddenCount(total: calls.count, showAll: showAll)
-                if hidden > 0 {
-                    Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") {
-                        rowWillResize?()
-                        withAnimation(.snappy) { showAll = true }
+                ForEach(ToolGroupSummary.steps(calls, results: results, awaitingCall: awaiting)) { step in
+                    switch step {
+                    case .one(let call):
+                        rows([call], awaiting, turnLive, results)
+                    case .finished(let calls):
+                        fold(step.id, ToolGroupSummary.said(calls), running: false, failed: false)
+                        if unfolded.contains(step.id) { rows(calls, awaiting, turnLive, results).padding(.leading, 22) }
                     }
-                        .font(.ah(.footnote))
-                        .buttonStyle(.plain)
-                        .ahHover()
-                        .foregroundStyle(theme.muted)
                 }
-                rows(Array(calls.suffix(calls.count - hidden)))
             }
         }
     }
 
-    @ViewBuilder
-    private func rows(_ calls: [ToolCall]) -> some View {
-        // Looked up once for the lot, not once a row: finding the call a prompt waits on reads
-        // the whole feed.
-        let awaiting = session.awaitingCall, turnLive = session.turnLive, results = session.feed.results
+    private func fold(_ id: String, _ words: String, running: Bool, failed: Bool) -> some View {
+        let open = unfolded.contains(id)
+        return Button {
+            rowWillResize?()
+            withAnimation(.snappy) { _ = open ? unfolded.remove(id) : unfolded.insert(id).memberAfterInsert }
+        } label: {
+            HStack(spacing: 8) {
+                Group {
+                    if running { ProgressView().controlSize(.mini) } else {
+                        Image(systemName: failed ? "xmark" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(failed ? theme.danger : theme.faint)
+                    }
+                }
+                .frame(width: 14)
+                Text(words).lineLimit(1)
+                Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                Spacer(minLength: 0)
+            }
+            .font(.ah(.footnote))
+            .foregroundStyle(failed ? theme.danger : theme.muted)
+            .frame(minHeight: ToolRowView.height)
+            .contentShape(Rectangle().inset(by: -ToolRowView.reach))
+        }
+        .buttonStyle(.plain)
+        .ahHover()
+        .accessibilityIdentifier("tool-steps")
+        .accessibilityLabel(words)
+        .accessibilityHint(open ? "Hides each step" : "Shows each step")
+    }
+
+    private func rows(_ calls: [ToolCall], _ awaiting: String?, _ turnLive: Bool, _ results: [String: ToolResult]) -> some View {
         ForEach(calls) { call in
             ToolRowView(view: ToolPresentation(call: call, result: results[call.id], awaiting: awaiting == call.id, turnLive: turnLive))
         }
@@ -683,6 +693,25 @@ struct ToolRowView: View {
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
     @Environment(\.openSubagent) private var openSubagent
+
+    /// A line, not a card. A finger's reach goes past it, over and under (`reach`).
+    static let height: CGFloat = 32
+    #if targetEnvironment(macCatalyst)
+    static let reach: CGFloat = 0
+    #else
+    static let reach: CGFloat = 6
+    #endif
+
+    /// What a tap does on a delegated task: opens the agent it started.
+    private var opens: (() -> Void)? {
+        guard view.kind == .agent, let openSubagent else { return nil }
+        return { openSubagent(view.callId) }
+    }
+
+    /// The row's word, for what its mark alone doesn't say: that a test passed, that it failed, runs or waits.
+    private var said: String? {
+        view.status == .done ? view.state.flatMap { $0.hasPrefix("Passed") ? $0 : nil } : view.state ?? view.status.accessibilityLabel
+    }
 
     init(view: ToolPresentation) {
         self.view = view
@@ -700,6 +729,8 @@ struct ToolRowView: View {
             // button's own: from it, the header was drawn halfway down the card as it opened and
             // rose back up over the details.
             Button {
+                // A delegated task is a session of its own: its row opens it, whole.
+                if let opens { return opens() }
                 rowWillResize?()
                 var still = Transaction()
                 still.disablesAnimations = true
@@ -707,66 +738,49 @@ struct ToolRowView: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     statusMark
-                    Text(view.label).font(.ah(.footnote).weight(.semibold)).foregroundStyle(theme.text)
-                    // A command waiting for a yes is described in its request, below: once is enough.
-                    if !(MacCheck.on && view.status == .awaiting && view.kind == .shell) {
-                        Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
-                    }
+                    Text(view.label).font(.ah(.footnote).weight(.medium)).foregroundStyle(theme.text2)
+                    Text(view.summary).font(MacCheck.on && !view.kind.summaryIsPath ? .ah(.footnote) : .ahMono(.footnote)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(view.kind.summaryIsPath ? .middle : .tail)
                     if !MacCheck.on { Spacer(minLength: 0) }
-                    // A Mac's finished step says how long it took in its details.
-                    if !(MacCheck.on && view.status == .done) {
-                        Text(view.state ?? view.status.accessibilityLabel)
-                            .font(.ah(.caption2))
-                            .foregroundStyle(MacCheck.on ? theme.muted : view.status == .awaiting ? theme.accent : theme.faint)
+                    // Done is its mark; how long it took is with the details.
+                    if let said {
+                        Text(said)
+                            .font(.ah(.caption))
+                            .foregroundStyle(view.status == .awaiting ? theme.accent : theme.muted)
                             .lineLimit(1)
                             .fixedSize()
                     }
                     if view.truncated { Text("trimmed").font(.ah(.caption2)).foregroundStyle(theme.faint) }
-                    Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open ? 90 : 0))
+                    Image(systemName: "chevron.right").font(.ah(.caption2)).foregroundStyle(theme.faint).rotationEffect(.degrees(open && opens == nil ? 90 : 0))
                     if MacCheck.on { Spacer(minLength: 0) }
                 }
-                .padding(.horizontal, MacCheck.on ? 0 : 10)
-                .padding(.vertical, MacCheck.on ? 4 : 8)
-                .frame(minHeight: MacCheck.on ? 32 : 44)
-                .contentShape(Rectangle())
+                .frame(minHeight: Self.height)
+                .contentShape(Rectangle().inset(by: -Self.reach))
             }
             .buttonStyle(.plain)
             .ahHover()
             .accessibilityLabel("\(view.label) \(view.summary), \(view.state ?? view.status.accessibilityLabel)")
-            .accessibilityHint(open ? "Collapses the details" : "Shows the details")
-            if open {
-                if MacCheck.on, view.status == .done, let state = view.state {
-                    Text(state).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.leading, 22).padding(.bottom, 8)
+            .accessibilityHint(opens != nil ? "Opens the conversation of the agent this spawned" : open ? "Collapses the details" : "Shows the details")
+            .contextMenu {
+                if opens != nil {
+                    Button(open ? "Hide Details" : "Show Details", systemImage: "text.justify.left") {
+                        rowWillResize?()
+                        open.toggle()
+                    }
                 }
-                ToolBodyView(body: view.body)
-                    .padding(.leading, MacCheck.on ? 22 : 10).padding(.trailing, MacCheck.on ? 0 : 10)
-                    .padding(.bottom, 10)
             }
-            // A delegated task is a session of its own: its whole conversation, one tap away.
-            if view.kind == .agent, let openSubagent {
-                Button {
-                    openSubagent(view.callId)
-                } label: {
-                    Label("Open Subagent", systemImage: "arrow.up.right")
-                        .font(.ah(.caption).weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 8)
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                        .contentShape(Rectangle())
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ToolBodyView(body: view.body)
+                    if view.status == .done, let state = view.state {
+                        Text(state).font(.ah(.caption)).foregroundStyle(theme.faint)
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(theme.accent)
-                .ahHover()
-                .accessibilityHint("Opens the conversation of the agent this spawned")
+                .padding(.leading, 22)
+                .padding(.bottom, 10)
             }
         }
-        // The details fold up inside the card: unclipped, they slid up over its header and out
-        // past its edge as it closed.
-        .clipShape(RoundedRectangle(cornerRadius: MacCheck.on ? 0 : 12, style: .continuous))
-        // ah's ToolRow: a raised card with a hairline; what waits on you is pink-edged. On a Mac a
-        // step is a line of the conversation, without a ground: the request itself is raised.
-        .background(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentTint : theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MacCheck.on ? .clear : view.status == .awaiting ? theme.accentLine : theme.line, lineWidth: 1))
+        // The details fold up under the row: unclipped, they slid up over it as it closed.
+        .clipped()
     }
 
     /// The row's state as a shape of its own: a green check done, a cyan ring running, pink waiting on you, red
@@ -781,7 +795,7 @@ struct ToolRowView: View {
             // Failed has a shape of its own: red against green is the pair color blindness
             // takes away.
             case .error: Image(systemName: "xmark").font(.system(size: 7, weight: .black)).foregroundStyle(theme.danger).frame(width: 8, height: 8)
-            case .done: Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(theme.done)
+            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.faint)
             }
         }
         .frame(width: 8, height: 8)
@@ -916,29 +930,20 @@ struct ChecklistView: View {
     }
 }
 
-/// The end of an answered turn: how long the agent took, and (at the other edge) when it
-/// finished, so a glance says how long ago that was.
+/// The end of an answered turn: when it finished, the one time a turn shows. How long the agent
+/// took is said by VoiceOver and shown under a pointer.
 struct TurnFooter: View {
     let end: TurnEnd
     @Environment(\.theme) private var theme
 
     var body: some View {
         let clock = end.clock()
-        HStack(alignment: .firstTextBaseline) {
-            if MacCheck.on {
-                // One quiet time a turn; how long it took is in the tooltip.
-                Text(clock).monospacedDigit().help("The agent took \(WorkingRow.elapsed(end.seconds))")
-                Spacer(minLength: 0)
-            } else {
-                Label("Done in \(WorkingRow.elapsed(end.seconds))", systemImage: "checkmark.circle")
-                Spacer(minLength: 12)
-                Text(clock).monospacedDigit()
-            }
-        }
-        .font(.ah(.caption2))
-        .foregroundStyle(MacCheck.on ? theme.muted : theme.faint)
-        .lineLimit(1)
-        .padding(.horizontal, MacCheck.on ? 0 : 4)
+        Text(clock)
+            .monospacedDigit()
+            .font(.ah(.caption))
+            .foregroundStyle(theme.muted)
+            .lineLimit(1)
+            .help("Took \(WorkingRow.elapsed(end.seconds))")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent took \(WorkingRow.elapsed(end.seconds)), finished at \(clock)")
     }

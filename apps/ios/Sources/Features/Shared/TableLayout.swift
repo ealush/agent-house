@@ -40,7 +40,10 @@ struct TableLayout: Layout {
 
     private func space(after row: Int) -> CGFloat { row == 0 || ruled ? 2 * lead : lead }
 
-    private func width(_ plan: Plan) -> CGFloat { max(room, plan.widths.reduce(0, +) + gap * CGFloat(max(0, plan.widths.count - 1))) }
+    /// Where the last column ends: a line under a row goes that far.
+    private func columns(_ plan: Plan) -> CGFloat { plan.widths.reduce(0, +) + gap * CGFloat(max(0, plan.widths.count - 1)) }
+
+    private func width(_ plan: Plan) -> CGFloat { max(room, columns(plan)) }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Plan) -> CGSize {
         let plan = plan(subviews, &cache)
@@ -58,7 +61,7 @@ struct TableLayout: Layout {
             guard let at = view[Cell.self] else {
                 let row = view[Rule.self]
                 guard top.indices.contains(row) else { continue }
-                view.place(at: CGPoint(x: bounds.minX, y: top[row] + plan.heights[row] + lead), anchor: .leading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+                view.place(at: CGPoint(x: bounds.minX, y: top[row] + plan.heights[row] + lead), anchor: .leading, proposal: ProposedViewSize(width: columns(plan), height: nil))
                 continue
             }
             let width = plan.widths[at.column]
