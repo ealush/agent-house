@@ -549,6 +549,22 @@ export function notUp(tail: string[], takes: boolean | null, launched?: string):
   return takes === false || (!!line && !!tail.at(-1)?.endsWith(line));
 }
 
+/**
+ * How long an agent ah started may take to draw anything before it's taken to be up (seconds). Short:
+ * one that never prints until it's spoken to (`cat`) gets its first message only after it.
+ */
+const DRAW_WAIT = 8;
+
+/**
+ * Nothing of the agent's own on its screen yet: it's empty, or ends with the line that started it
+ * (`launched`), however the window wrapped that. Loading isn't idle: read by output alone, a slow start
+ * was idle after `idleAfter` seconds and working as it drew, with nobody having asked anything.
+ */
+export function undrawn(tail: string[], launched: string): boolean {
+  const bare = (x: string) => x.replace(/\s+/g, '');
+  return bare(tail.join('')).endsWith(bare(launched)) || !tail.some((l) => l.trim());
+}
+
 export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
   const shown = lines.filter((l) => l.trim());
   const tail = shown.slice(-12).join('\n');
@@ -743,6 +759,7 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
  * that would replace the one launch chose, and the session would vanish under it.
  * A window tmux has made and not yet named to ah may be any new one: while there is one
  * (its session's uid stands in for it here), every window without a uid waits a pass.
+ * `launchLine`: the line ah typed to start each window's agent.
  */
 /**
  * One read of tmux into windows at a time. Reading registers what it finds — a window
@@ -756,13 +773,13 @@ let reading: Promise<unknown> = Promise.resolve();
 /** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
 let lastRead = 0;
 
-export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set()): Promise<WindowView[]> {
-  const run = reading.then(() => readWindows(config, viewerMap, registry, launching));
+export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set(), launchLine: ReadonlyMap<string, string> = new Map()): Promise<WindowView[]> {
+  const run = reading.then(() => readWindows(config, viewerMap, registry, launching, launchLine));
   reading = run.catch(() => {});
   return run;
 }
 
-async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>): Promise<WindowView[]> {
+async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
   const server = serverSeen().pid;
   const sameServer = server > 0 && server === lastRead;
@@ -843,6 +860,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // the question dialog, its review step, or a prompt rule over a numbered picker.
       const dialog = !!gate || (!hooked && !!agent && rules.length > 0 && promptDrawn(tail, rules));
       const inTurn = onlyEnds && turnRowShows(tail, now - content.at);
+      // Started and still loading: working, as the start of a turn is. Its hooks, once they speak, know better.
+      const line = agent && !reported && now - w.createdAt < DRAW_WAIT ? launchLine.get(w.windowId) : undefined;
+      const loading = line !== undefined && undrawn(tail, line);
       const { status, source } = computeStatus({
         now,
         activity: w.activity,
@@ -855,7 +875,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
         // terminal the turn left (its interrupted turns report no end).
-        toolRunning: onlyEnds && tail.length > 0 ? inTurn : detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter),
+        toolRunning: loading || (onlyEnds && tail.length > 0 ? inTurn : detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter)),
       });
 
       // Register every window, shells included (F3).
