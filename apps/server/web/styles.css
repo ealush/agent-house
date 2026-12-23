@@ -2519,8 +2519,28 @@ a.btn {
   background: var(--line);
 }
 
+/* Its line alone is lit, wherever the keyboard was before. */
+.menu:has(> .ah-item[data-open]) > .ah-item:not([data-open]) {
+  background: none;
+}
+
 .menu .menu-back {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   font-weight: 600;
+  background: var(--glass-sheet-fill);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.menu .menu-value {
+  margin-inline-start: 12px;
+  color: var(--faint);
+}
+
+.menu .menu-value.mono {
+  font-size: var(--type-12);
 }
 
 [dir='rtl'] .menu :is([data-sub] > svg:last-child, .menu-back > svg) {
@@ -11026,8 +11046,8 @@ a:active {
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-depth), var(--elev-2);
-  color: var(--accent);
+  box-shadow: var(--elev-2);
+  color: var(--text);
   font-size: var(--type-17);
   font-weight: 600;
 }

@@ -118,9 +118,17 @@ test('phone: a second level slides in the same sheet; its first line goes back t
   const codex = sheet.getByRole('menuitem', { name: 'Continue in Codex' });
   for (const name of ['Codex', 'Third Assistant With a Long Name']) assert.equal(await sheet.getByText(name, { exact: true }).evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().width > 0), true, `${name} is whole`);
   assert.ok((await codex.boundingBox())!.height >= 48);
+  // The sheet keeps its height, so the way back is in one place whatever is under it.
+  const top = async () => Math.round((await sheet.locator('.menu-back').boundingBox())!.y);
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
+  const at = await top();
   await sheet.getByRole('menuitem', { name: 'Back from Continue in' }).tap();
   await sheet.getByRole('menuitem', { name: 'Rename session' }).waitFor();
   assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Continue in/, 'on the line it came from');
+  await openLevel(page, 'Open panel');
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
+  assert.equal(await top(), at);
+  await sheet.locator('.menu-back').tap();
   // A hardware keyboard's Escape: back first, then away.
   await openLevel(page, 'More');
   await page.keyboard.press('Escape');
@@ -135,6 +143,8 @@ test("a sidebar row's menu has the same shape", { skip, timeout: 60_000 }, async
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   await page.locator('.side-row', { hasText: 'Many ways' }).first().click({ button: 'right' });
   await page.getByRole('menu', { name: 'Actions for Many ways' }).waitFor();
+  const side = (await page.locator('.sidebar').boundingBox())!;
+  assert.ok((await page.getByRole('menu', { name: 'Actions for Many ways' }).boundingBox())!.x >= side.x + side.width, 'beside the sidebar: it covers no other session');
   const { first, all } = await menuEntries(page);
   assert.ok(first.length <= 10, `${first}`);
   assert.deepEqual(first.slice(0, 5), ['Open', 'Rename session', 'Fork session…', 'Send to…', 'Pin']);

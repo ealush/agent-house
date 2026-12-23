@@ -100,13 +100,20 @@ function entries(items: MenuEntry[], close: () => void, into?: (id: string) => v
   });
 }
 
-export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', className = '' }: AhMenuProps) {
+export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', beside, className = '' }: AhMenuProps) {
   // React Aria gives focus back to what had it before the menu opened (the terminal, for a menu
   // opened by a chord). When that can't take it (a row's ···, hidden once its menu is shut),
   // focus would be lost: it goes to the button, or to the menu's `returnFocus`.
   // On the current choice when there is one, as a native menu opens; else the first item.
   const body = useRef<HTMLDivElement>(null);
   const level = useLevels(items);
+  // The sheet keeps the first level's height when it turns, so the way back is always in one place;
+  // a longer list scrolls under it.
+  const tall = useRef(0);
+  const into = (id: string) => {
+    tall.current = Math.max(body.current?.offsetHeight ?? 0, 340);
+    level.into(id);
+  };
   useEffect(() => {
     const id = requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]')?.focus());
     return () => cancelAnimationFrame(id);
@@ -146,6 +153,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
           ref={body}
           aria-label={level.sub ? `${label}: ${level.sub.label}` : label}
           className={`menu ah-menu sheet ${level.sub ? 'turn-in' : level.from ? 'turn-back' : ''} ${className}`}
+          style={level.sub ? { height: tall.current } : undefined}
           autoFocus="first"
           onClose={close}
         >
@@ -155,7 +163,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
               <span className="grow">{level.sub.label}</span>
             </MenuItem>
           )}
-          {entries(level.entries, close, level.into)}
+          {entries(level.entries, close, into)}
         </Menu>
       </ActionSheet>,
       document.body,
@@ -166,7 +174,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     </Menu>
   );
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={`bottom ${align}`} data-align={align} offset={6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? 'right top' : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
       {menu}
     </Popover>
   );

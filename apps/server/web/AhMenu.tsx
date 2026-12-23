@@ -80,6 +80,8 @@ export type AhMenuProps = {
   sheet?: boolean;
   /** Which edge of the button it lines up with: its end (a ··· at a row's end), or its start (a title). */
   align?: 'start' | 'end';
+  /** Beside the button instead of under it: a sidebar row's, so it covers no other row. */
+  beside?: boolean;
   className?: string;
 };
 

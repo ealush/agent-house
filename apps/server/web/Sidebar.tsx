@@ -605,7 +605,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
       <button ref={more} className="row-more" aria-label={`Actions for ${w.title}`} aria-expanded={menu} onClick={() => api.setMenuKey(menu ? null : w.key)}>
         <Icon name="more" size={14} />
       </button>
-      <AhMenu label={`Actions for ${w.title}`} trigger={more} returnFocus={row} open={menu} onOpenChange={(open) => api.setMenuKey(open ? w.key : null)} items={items} className="row-menu" />
+      <AhMenu label={`Actions for ${w.title}`} trigger={more} returnFocus={row} open={menu} onOpenChange={(open) => api.setMenuKey(open ? w.key : null)} items={items} beside className="row-menu" />
     </div>
   );
 });

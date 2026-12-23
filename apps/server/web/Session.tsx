@@ -931,7 +931,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const recovery: MenuEntry[] =
     there && w.agent && (features?.recovery ?? 0) > 0
       ? [
-          { separator: true },
           ...(w.recovery && w.recovery.state !== 'resuming' && w.recovery.state !== 'needs_user' ? [{ id: 'recovery-retry', label: 'Go on now', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'retry' })) }] : []),
           ...(w.recovery && ['scheduled', 'waiting_capacity', 'recoverable'].includes(w.recovery.state) ? [{ id: 'recovery-pause', label: 'Pause recovery', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'pause' })) }] : []),
           ...(w.recovery?.state === 'stopped' ? [{ id: 'recovery-resume', label: 'Resume recovery', onAction: () => void act(() => client.recoveryAction(w.uid, { action: 'resume' })) }] : []),
@@ -968,7 +967,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   ];
   const agents: MenuEntry[] =
     w.feed && onStartSession
-      ? otherAgents.map((p) => ({ id: `continue-${p.id}`, label: otherAgents.length > 1 ? p.name : `Continue in ${p.name}`, ariaLabel: `Continue in ${p.name}`, icon: <AgentLogo id={p.id} size={16} />, onAction: go(() => void continueIn(p.id)) }))
+      ? otherAgents.map((p) => ({ id: `continue-${p.id}`, label: otherAgents.length > 1 ? p.name : `Continue in ${p.name}`, ariaLabel: `Continue in ${p.name}`, icon: <AgentLogo id={p.id} size={narrow ? 20 : 16} />, onAction: go(() => void continueIn(p.id)) }))
       : [];
   const splits: MenuEntry[] = [
     ...(onSplit
@@ -1008,6 +1007,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             end: <span className="menu-value mono">ah attach {w.uid}</span>,
           },
         ]),
+    { separator: true },
     // Everything else this session can do; on a touch screen, the palette's only way in.
     { id: 'all-commands', label: 'All commands…', onAction: go(() => runCommand('command-palette')), end: <ShortcutHint id="command-palette" /> },
   ];
