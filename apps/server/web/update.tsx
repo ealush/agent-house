@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { settleDrafts } from './useDraftSync.ts';
+import { unsent } from './unsent.ts';
 
 /**
  * A page open for days (the home-screen app, an iPad) outlives the build it loaded: after a
@@ -9,7 +10,8 @@ import { settleDrafts } from './useDraftSync.ts';
  * (vite.config.ts) with its own: when the host is back after a drop (a deploy restarts it),
  * when the device comes back to the page, and now and then while it's in front. Then it offers
  * Reload, and reloads by itself once put down, never over a draft the host hasn't got or an
- * open dialog. None in dev, where Vite serves what's on disk.
+ * open dialog, or words only the page has (unsent.ts). A part of the page that's gone from the
+ * host waits for those too (reloadWhenKept.ts), and says so here. None in dev, where Vite serves what's on disk.
  */
 
 /** This page's build; null in dev. */
@@ -33,8 +35,19 @@ async function servedBuild(): Promise<string | null> {
 export const UpdateOffer = memo(function UpdateOffer() {
   const [updated, setUpdated] = useState(false);
   const [later, setLater] = useState(false);
-  const [word, setWord] = useState<'saving' | 'unsaved' | null>(null);
+  const [word, setWord] = useState<'saving' | 'unsaved' | 'unsent' | null>(null);
   const updatedRef = useRef(false);
+
+  // A part you asked for is only in the new build, and what you've written holds the reload.
+  useEffect(() => {
+    const onWaits = () => {
+      setLater(false);
+      setWord('unsent');
+      setUpdated(true);
+    };
+    window.addEventListener('ah:reload-waits', onWaits);
+    return () => window.removeEventListener('ah:reload-waits', onWaits);
+  }, []);
 
   useEffect(() => {
     if (!BUILD) return;
@@ -44,11 +57,11 @@ export const UpdateOffer = memo(function UpdateOffer() {
     /** Put down with a new build waiting: nobody sees the reload. Not over what only the page holds. */
     const reloadUnseen = async () => {
       if (!updatedRef.current || reloading || document.visibilityState !== 'hidden') return;
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]') || unsent()) return;
       reloading = true;
       const saved = await settleDrafts();
       reloading = false;
-      if (saved && document.visibilityState === 'hidden' && !document.querySelector('dialog[open]')) location.reload();
+      if (saved && document.visibilityState === 'hidden' && !document.querySelector('dialog[open]') && !unsent()) location.reload();
     };
     const ask = async (often = false) => {
       if (updatedRef.current || asking || (!often && Date.now() - asked < SHOW_EVERY_MS)) return;
@@ -76,6 +89,7 @@ export const UpdateOffer = memo(function UpdateOffer() {
   }, []);
 
   const reload = async (anyway = false) => {
+    if (!anyway && unsent()) return setWord('unsent');
     setWord('saving');
     if ((await settleDrafts()) || anyway) return location.reload();
     setWord('unsaved');
@@ -88,10 +102,10 @@ export const UpdateOffer = memo(function UpdateOffer() {
         <div className="top-pill update-offer">
           <span className="words">
             ah was updated
-            <small>{word === 'unsaved' ? "A draft hasn't reached the host yet" : word === 'saving' ? 'Saving your draft…' : "What you've typed is kept"}</small>
+            <small>{word === 'unsent' ? "What you've written may not be saved yet" : word === 'unsaved' ? "A draft hasn't reached the host yet" : word === 'saving' ? 'Saving your draft…' : "What you've typed is kept"}</small>
           </span>
-          <button className="btn small primary" disabled={word === 'saving'} onClick={() => void reload(word === 'unsaved')}>
-            {word === 'unsaved' ? 'Reload anyway' : 'Reload'}
+          <button className="btn small primary" disabled={word === 'saving'} onClick={() => void reload(word === 'unsaved' || word === 'unsent')}>
+            {word === 'unsaved' || word === 'unsent' ? 'Reload anyway' : 'Reload'}
           </button>
           <button className="icon-btn small" aria-label="Later" title="Later" onClick={() => setLater(true)}>
             <Icon name="close" size={12} />

@@ -1,6 +1,7 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HistoryItem, HostApi, SendResult, State, Win } from './api.ts';
 import { lazyRetry } from './hostReach.ts';
+import { withGuiStyles } from './gui/styles.ts';
 import { noteTitle } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 import { Session } from './Session.tsx';
@@ -14,7 +15,7 @@ import { Glide } from './Glide.tsx';
 import { foldLayout, type Fold, type ScreenBox } from './fold.ts';
 
 // A note in a pane: the Notes page's editor, loaded with that page's code when one is shown.
-const NotePane = lazyRetry(() => import('./NotesView.tsx').then((m) => ({ default: m.NotePane })));
+const NotePane = lazyRetry(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotePane })));
 // What a new pane shows, chosen in it: not with the page, but fetched as soon as the page is idle,
 // so it's here before a split asks (and its filter takes the first keystroke).
 const loadPicker = () => import('./PanePicker.tsx');

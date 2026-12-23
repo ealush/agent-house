@@ -82,7 +82,7 @@ test('a project with sessions is under Projects, and becomes a Space with them i
   await page.locator('.side-block .side-label', { hasText: 'atlas' }).waitFor({ timeout: 20_000 });
   const said = await sidebar(page);
   assert.ok(said.Projects?.includes('atlas'), JSON.stringify(said));
-  assert.deepEqual(said.Spaces, [], 'no Space here, and none claimed');
+  assert.equal(said.Spaces, undefined, 'no Space here, and no heading over nothing');
   assert.deepEqual((await spaces()).spaces, []);
   await shot(page, 'space-1-projects.png');
 

@@ -438,6 +438,7 @@ GET /api/state.windows: array
 GET /api/state.windows[].activity: number
 GET /api/state.windows[].agent: null|string
 GET /api/state.windows[].answerable: boolean
+GET /api/state.windows[].ask.cut: boolean
 GET /api/state.windows[].ask.kind: string
 GET /api/state.windows[].ask.options: array
 GET /api/state.windows[].ask.options[].key: string
@@ -920,6 +921,7 @@ POST /api/notices.id: string
 POST /api/notices.level: string
 POST /api/notices: object
 POST /api/sessions/:uid/forward.answerable: boolean
+POST /api/sessions/:uid/forward.ask.cut: boolean
 POST /api/sessions/:uid/forward.ask.kind: string
 POST /api/sessions/:uid/forward.ask.options: array
 POST /api/sessions/:uid/forward.ask.options[].key: string
@@ -1180,6 +1182,7 @@ SSE /api/events state.windows: array
 SSE /api/events state.windows[].activity: number
 SSE /api/events state.windows[].agent: null|string
 SSE /api/events state.windows[].answerable: boolean
+SSE /api/events state.windows[].ask.cut: boolean
 SSE /api/events state.windows[].ask.kind: string
 SSE /api/events state.windows[].ask.options: array
 SSE /api/events state.windows[].ask.options[].key: string

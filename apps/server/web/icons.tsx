@@ -36,6 +36,7 @@ const PATHS: Record<string, string> = {
   check: 'M20 6 9 17l-5-5',
   alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5v5.5M12 16.5h.01',
   commands: 'M4 7h16M4 12h7M4 17h16M14 10l3 2-3 2',
+  sliders: 'M4 8h8M18 8h2M12 8a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 16h2M12 16h8M6 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   keyboard: 'M2 5h20v14H2zM5.5 8h3.2v2.6H5.5zM10.4 8h3.2v2.6h-3.2zM15.3 8h3.2v2.6h-3.2zM5.5 13h13v2.4h-13z',
   'panel-right': 'M4 5h16v14H4zM15 5v14',
   'chevron-up': 'M6 14l6-6 6 6',
@@ -74,6 +75,9 @@ const PATHS: Record<string, string> = {
   effort: 'M12 14l4-4M4.5 18a9 9 0 1 1 15 0',
   flag: 'M5 21V4M5 4h12l-2.5 4.5L17 13H5',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+  tablet: 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+  computer: 'M4 5h16v11H4zM9 20h6M12 16v4',
   picture: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4',
 };

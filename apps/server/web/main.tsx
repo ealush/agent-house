@@ -15,7 +15,7 @@ import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { hostAnswers, lazyRetry } from './hostReach.ts';
+import { hostUp, lazyRetry, reloadComing } from './hostReach.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
@@ -39,6 +39,8 @@ installCaretDirection();
 // A radio group or a row of tabs is one Tab stop (rove.ts); a control's title shows to the keyboard too (tooltip.ts).
 installTabStops();
 installTooltips();
+// What you write in any box, so the page never loads again over it (unsent.ts).
+watchBoxes();
 // ⌘↵ / Ctrl+↵ presses the main button, signed in or on the lock screen (confirm.ts).
 window.addEventListener('keydown', confirmKey);
 // A deploy replaced the build this tab loaded, and a chunk it now asks for is gone: load the
@@ -47,23 +49,21 @@ window.addEventListener('keydown', confirmKey);
 // "Can't reach" and lose the page); the import fails where it was asked, and the page stays.
 // Vite says the same of an error thrown by what runs right after an import (`import(…).then(…)`):
 // that one is for whoever asked, and reloading would only take the page away.
+// Never over words only this page has (unsent.ts): it waits until they're sent or gone, and the
+// part that was asked for shows its placeholder meanwhile.
 window.addEventListener('vite:preloadError', (e) => {
   if (!isMissingChunk(e.payload)) return;
-  const key = 'ah.chunkReload';
   try {
-    if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 30_000) return;
+    if (Date.now() - Number(sessionStorage.getItem(RELOADED) ?? 0) < 30_000) return;
   } catch {
     return;
   }
   e.preventDefault();
-  void hostAnswers().then((up) => {
-    if (!up) return;
-    try {
-      sessionStorage.setItem(key, String(Date.now()));
-    } catch {
-      return;
-    }
-    location.reload();
+  if (reloadComing.now) return; // one is on its way already
+  reloadComing.now = hostUp();
+  void reloadComing.now.then((up) => {
+    if (up) void reloadWhenKept();
+    else reloadComing.now = null;
   });
 });
 // Fonts ship with the app: nothing loads from third parties.
@@ -73,6 +73,8 @@ import './tokens.css';
 import './styles.css';
 import './site-theme.css';
 import { whenIdle } from './idle.ts';
+import { RELOADED, reloadWhenKept } from './reloadWhenKept.ts';
+import { watchBoxes } from './unsent.ts';
 import { loadMarkdown } from './Markdown.tsx';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';

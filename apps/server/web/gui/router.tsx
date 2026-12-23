@@ -5,32 +5,14 @@ import type { Part, ToolResult } from '../../server/feed/schema.ts';
 import type { Item } from './reducer.ts';
 import { Markdown } from './Markdown.tsx';
 import { WidgetView } from './widgets.tsx';
-import { ToolGroup } from './tools.tsx';
+import { Reasoning, ToolGroup, type Step } from './tools.tsx';
 import { useGui } from './context.ts';
 import { namePictures, placeUploads, type Upload } from '../uploads.ts';
 import { Icon } from '../icons.tsx';
-import { useStepsHidden } from './steps.ts';
 import { Pictures, type Picture } from './Gallery.tsx';
 
 type PartOf<T extends Part['type']> = Extract<Part, { type: T }>;
 type PartRenderers = { [T in Part['type']]: (p: PartOf<T>) => ReactNode };
-
-function Reasoning({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  // Thinking is a step too: with steps hidden it isn't drawn at all.
-  if (useStepsHidden()) return null;
-  return (
-    <div className={`reasoning ${open ? 'open' : ''}`}>
-      <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Thinking
-        {/* Folded, its first words on one line (the app's reasoning preview). */}
-        {!open && <span className="reasoning-peek" dir="auto">{text.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim()}</span>}
-        <span aria-hidden>›</span>
-      </button>
-      {open && <Markdown text={text} />}
-    </div>
-  );
-}
 
 const PARTS: PartRenderers = {
   text: (p) => <Markdown text={p.text} />,
@@ -100,15 +82,38 @@ export function PartView({ part }: { part: Part }) {
   return <>{(PARTS[part.type] as (p: Part) => ReactNode)(part)}</>;
 }
 
+/** A turn's items as they're drawn: what it thought and did between two things it said is one group of steps. */
+export type Group = { key: string; item: Item } | { key: string; steps: Item[] };
+const isStep = (item: Item) => item.kind === 'tools' || item.part.type === 'reasoning';
+export function grouped(items: Item[]): Group[] {
+  const out: Group[] = [];
+  for (const item of items) {
+    const last = out.at(-1);
+    if (!isStep(item)) out.push({ key: item.key, item });
+    else if (last && 'steps' in last) last.steps.push(item);
+    else out.push({ key: item.key, steps: [item] });
+  }
+  return out;
+}
+
 /** Whether `item`'s tool calls have the same results in both: the only ones it draws. */
 export const sameResults = (item: Item, a: Record<string, ToolResult>, b: Record<string, ToolResult>) =>
   a === b || item.kind !== 'tools' || item.calls.every((c) => a[c.id] === b[c.id]);
 
-type ItemProps = { item: Item; results: Record<string, ToolResult> };
+const stepsOf = (items: Item[]): Step[] =>
+  items.flatMap((i): Step[] => (i.kind === 'tools' ? i.calls : i.part.type === 'reasoning' ? [{ id: i.key, thought: i.part.text }] : []));
+
+/** `newest`: the last thing in a turn that's still going, so its latest step stays in view. */
+type GroupProps = { group: Group; results: Record<string, ToolResult>; newest?: boolean };
+const itemsOf = (g: Group) => ('steps' in g ? g.steps : [g.item]);
 /** Memoized: a turn that grew draws its new item, and a result draws the call it answers. */
-export const ItemView = memo(
-  function ItemView({ item, results }: ItemProps) {
-    return item.kind === 'tools' ? <ToolGroup calls={item.calls} results={results} /> : <PartView part={item.part} />;
+export const GroupView = memo(
+  function GroupView({ group, results, newest }: GroupProps) {
+    if (!('steps' in group)) return group.item.kind === 'part' ? <PartView part={group.item.part} /> : null;
+    return <ToolGroup steps={stepsOf(group.steps)} results={results} newest={newest} />;
   },
-  (a: ItemProps, b: ItemProps) => a.item === b.item && sameResults(a.item, a.results, b.results),
+  (a: GroupProps, b: GroupProps) => {
+    const [x, y] = [itemsOf(a.group), itemsOf(b.group)];
+    return a.newest === b.newest && x.length === y.length && x.every((item, i) => item === y[i] && sameResults(item, a.results, b.results));
+  },
 );
