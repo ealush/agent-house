@@ -743,7 +743,7 @@ struct StackCockpitView: View {
                 #endif
             } else if let error = model.error {
                 if MacCheck.on {
-                    EmptyState(symbol: "exclamationmark.triangle", title: "This Review Didn’t Open", message: error)
+                    EmptyState(symbol: "exclamationmark.triangle", title: "This Review Didn’t Open", message: error, action: ("Back to Review", { scene.reviewPath = [] }))
                 } else {
                     Banner(text: error, tone: .error).padding()
                 }

@@ -260,8 +260,8 @@ struct InboxView: View {
         .modifier(MacListColumn())
         #endif
         // Sections a short step apart: the grouped list's own gap kept the first session a
-        // screen's third down.
-        .listSectionSpacing(12)
+        // screen's third down. A Mac's search keeps its Inbox's step between groups.
+        .listSectionSpacing(MacCheck.on && searching ? MacSpace.xl : 12)
         // The search right under the bar: the grouped list's gap over its first section stood
         // between them.
         .contentMargins(.top, 0, for: .scrollContent)
@@ -1867,10 +1867,11 @@ struct SearchResults: View {
     @State private var allHistory = false
 
     /// Where and when: the project (the folder's name), how long ago, and the host when
-    /// there's more than one.
-    private func searchMeta(_ hit: SearchHit, live: SessionRow?) -> String {
+    /// there's more than one. The time is as short as the rows' over it ("20m"); `spoken`, in full.
+    private func searchMeta(_ hit: SearchHit, live: SessionRow?, spoken: Bool = false) -> String {
         let project = live?.dto.project ?? (hit.cwd as NSString).lastPathComponent
-        let when = hit.at > 0 ? Date(timeIntervalSince1970: hit.at / 1000).formatted(.relative(presentation: .named)) : nil
+        let at = hit.at / 1000
+        let when = hit.at <= 0 ? nil : spoken ? Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)) : ElapsedWords.short(since: at, now: Date().timeIntervalSince1970)
         let host = (scene.hub?.multiHost ?? false) || hit.hostId != nil ? hit.host : nil
         return [project, when, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -1886,6 +1887,7 @@ struct SearchResults: View {
                     HStack(spacing: 6) {
                         Text(live?.title ?? hit.title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
                         Text([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live)].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
+                            .accessibilityLabel([hit.kind == "chat" ? "side chat" : nil, searchMeta(hit, live: live, spoken: true)].compactMap { $0 }.joined(separator: " · "))
                     }
                     .lineLimit(1)
                     ForEach(Array(hit.excerpts.prefix(2).enumerated()), id: \.offset) { _, excerpt in
@@ -1969,6 +1971,15 @@ struct SearchResults: View {
         if model.query.from != nil { on.append((SearchSince(from: model.query.from).label, { model.query.from = nil })) }
         if let host = model.query.host { on.append((host, { model.query.host = nil })) }
         return on
+    }
+
+    /// The filters' row. On a Mac it's a section of its own, a short step over the first group:
+    /// the groups' step there pushed the first one down.
+    private struct Narrowing<Row: View>: View {
+        @ViewBuilder let row: Row
+        var body: some View {
+            if MacCheck.on { Section { row }.listSectionSpacing(12) } else { row }
+        }
     }
 
     /// A group of results under its name. On a Mac the name is a line of the list, over the rows'
@@ -2132,6 +2143,7 @@ struct SearchResults: View {
                         }
                     }
                     Text(searchMeta(hit, live: live)).font(.ah(.caption2)).foregroundStyle(theme.faint).lineLimit(1)
+                        .accessibilityLabel(searchMeta(hit, live: live, spoken: true))
                 }
             }
             .padding(.vertical, 4)
@@ -2156,7 +2168,7 @@ struct SearchResults: View {
             // Who said it, when, where, what state: in the page, always in reach (in the bar they hid
             // behind the search field). When and where narrow the lists too; who said it, what was
             // said; the status, the lists alone.
-            narrowing
+            Narrowing { narrowing }
                 .listRowBackground(Color.clear)
                 .listRowInsets(Self.filterInsets)
                 .listRowSeparator(.hidden)

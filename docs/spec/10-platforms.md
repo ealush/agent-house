@@ -308,7 +308,10 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   shortcuts' search is their first row. A sheet you fill in keeps Cancel and its one button.
 - **Jobs, Usage, Worktrees and Keyboard Shortcuts** are flat lists on their sheet: one text
   edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
-  what stops it; being scheduled says nothing more. Usage's totals are four numbers in a
+  what stops it; being scheduled says nothing more. One whose question stands over the list, under
+  "Needs you", doesn't ask again in its row. A schedule is in words where they're exact ("Mondays
+  at 10:00", "Every 15 minutes"), else as it was written; its time, like every other in the app's
+  Jobs and Usage, has the device's own 12 or 24 hours. Usage's totals are four numbers in a
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
@@ -317,7 +320,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   is 12 pt, semibold. ⌘+ and ⌘− scale all of it.
 - **Search** (⇧⌘F) is typed in one place, the sidebar's field; the results are the page,
   in the Inbox's column: one line a session, past conversation or note, and what was said
-  with the words that matched. ↑ and ↓ move through all of them while you type, Return opens
+  with the words that matched. Groups are 24 pt apart, as the Inbox's; every time is short ("20m",
+  in full for VoiceOver), and a row with nothing to mark ends with it on the marks' edge. ↑ and ↓ move through all of them while you type, Return opens
   the marked one, Esc empties the field and then goes back to where you were. The filters are
   the bar's one menu (Status, Look In, Said By, When, Host, Space, Clear Filters); over the
   results stand only those that are on, each a 28 pt button that takes it off. ⌘K is the
@@ -354,6 +358,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the bottom, the newest layer on top, a hollow ring to review, a check once reviewed, the
   merge glyph once merged. Reading goes up it, and so do ⌥⌘↑, ↑ and K (⌥⌘↓, ↓ and J go
   down). Under 760 pt of room the rail is a menu, "0 of 3 reviewed".
+  - A review the host doesn't have any more says that, that it may have been deleted, and has a
+    button back to the list: an empty page's one button is 28 pt high, neutral.
   - *Stack · 0 of 3 reviewed*, over the rail, opens its details: what it's for, who made it and where
     fixes go, decisions, plan, drafts, and *Review #101*, the next to read (⌘↩).
   - A layer's name, number, branches and author are in the window's bar. Under it, one row:
