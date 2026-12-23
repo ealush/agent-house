@@ -1,56 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { HostApi, Job, JobRun, JobTrigger, State } from './api.ts';
+import type { HostApi, Job, JobRun, State } from './api.ts';
 import { age, look } from './agents.ts';
 import { askConfirm } from './ask.tsx';
+import { contextMenu } from './contextMenu.ts';
 import { DecisionCard } from './DecisionCard.tsx';
 import { errorText } from './errors.ts';
 import { JobEditor, editable } from './JobEditor.tsx';
 import { AhMenu } from './AhMenu.tsx';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
+import { cronWords, isOver, jobGroups, nextWords, triggerWords, whenWords } from './jobWords.ts';
+import { NewButton, PageHead, SectionLabel } from './PageHead.tsx';
+import { Keycaps } from './shortcuts.tsx';
+import { plainSnippet } from './snippet.ts';
 import { useSteady } from './standing.ts';
 import { EmptyState, Loading } from './states.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 
-const STATE_WORD: Record<string, string> = { scheduled: 'scheduled', waiting: 'needs you', paused: 'paused', done: 'done', failed: 'failed', cancelled: 'cancelled' };
-const RUN_WORD: Record<string, string> = { eligible: 'waiting its turn', running: 'running', succeeded: 'done', failed: 'failed', uncertain: 'uncertain', cancelled: 'cancelled', skipped: 'skipped', waiting: 'needs you' };
+const RUN_WORD: Record<string, string> = { eligible: 'Waiting its turn', running: 'Running', succeeded: 'Done', failed: 'Failed', uncertain: 'Not sure it arrived', cancelled: 'Cancelled', skipped: 'Skipped', waiting: 'Needs you' };
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** What can be done to a job: the same list for its buttons, its menu, its keys and its swipe. */
+type Verb = { id: 'run' | 'pause' | 'resume' | 'edit' | 'cancel'; label: string; icon: IconName; key: string; danger?: boolean; run: () => void };
 
-/** A trigger as you'd say it. */
-export function triggerWords(t: JobTrigger, jobs: Job[]): string {
-  switch (t.kind) {
-    case 'at':
-      return `At ${when(t.at)}`;
-    case 'every': {
-      const s = t.seconds;
-      const span = s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : s % 60 === 0 ? `${s / 60}m` : `${s}s`;
-      return `Every ${span}`;
-    }
-    case 'cron': {
-      const m = t.expr.match(/^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)$/);
-      if (m) return `${m[3] === '*' ? 'Every day' : 'Weekdays'} at ${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')} (${t.tz})`;
-      return `On schedule ${t.expr} (${t.tz})`;
-    }
-    case 'after': {
-      const name = jobs.find((j) => j.id === t.job)?.name ?? t.job;
-      return t.on === 'any' ? `After ${name}` : `After ${name} ${t.on === 'success' ? 'succeeds' : 'fails'}`;
-    }
-    case 'session': {
-      const who = t.uid === '*' ? 'any session' : 'its session';
-      const what = t.on === 'waiting' ? 'needs you' : t.on === 'stalled' ? 'stalls' : t.on === 'idle' ? 'finishes a turn' : 'ends';
-      return `${t.repeat ? 'Whenever' : 'When'} ${who} ${what}`;
-    }
-    case 'overlap':
-      return `${t.repeat ? 'Whenever' : 'When'} checkouts overlap${t.repo ? ` in ${t.repo}` : ''}`;
-    default:
-      return 'When you run it';
-  }
-}
-
-type Props = { state: State; client: HostApi; onOpenSession: (uid: string) => void };
+type Props = { state: State; client: HostApi; narrow: boolean; onOpenSession: (uid: string) => void };
 
 /** Scheduled and conditional agent work on this host (server/jobs). */
-export function JobsView({ state, client, onOpenSession }: Props) {
+export function JobsView({ state, client, narrow, onOpenSession }: Props) {
   const machineOf = (id: string) => state.executionHosts?.find((h) => h.id === id)?.name ?? 'another machine';
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,45 +49,42 @@ export function JobsView({ state, client, onOpenSession }: Props) {
   const act = (id: string, verb: 'pause' | 'resume' | 'cancel' | 'run') => void client.jobVerb(id, verb).then(reload, (e) => setError(errorText(e)));
   // Cancelling can't be taken back: asked first, in the app's words.
   const cancel = async (j: Job) => {
-    const ok = await askConfirm({ title: `Cancel “${j.name}”?`, body: "It won't run again, and runs waiting their turn are cancelled. A run already talking to an agent finishes.", confirm: 'Cancel Job', cancel: 'Keep It', danger: true });
+    const ok = await askConfirm({ title: `Cancel “${j.name}”?`, body: "It won't run again, and runs waiting their turn are cancelled. A run already talking to an agent finishes.", confirm: 'Cancel job', cancel: 'Keep it', danger: true });
     if (ok) act(j.id, 'cancel');
   };
-  /** What can be done to a job now, as its menu says it (a phone's ··· and the app's context menu). */
-  const verbs = (j: Job): Array<{ label: string; run: () => void; danger?: boolean }> => [
-    ...(j.state !== 'cancelled' ? [{ label: 'Run now', run: () => act(j.id, 'run') }] : []),
-    ...(j.state === 'paused' ? [{ label: 'Resume', run: () => act(j.id, 'resume') }] : ['scheduled', 'waiting'].includes(j.state) ? [{ label: 'Pause', run: () => act(j.id, 'pause') }] : []),
-    ...(editable(j) && j.state !== 'cancelled' ? [{ label: 'Edit…', run: () => setEditing(j) }] : []),
-    ...(!['cancelled', 'done'].includes(j.state) ? [{ label: 'Cancel Job…', danger: true, run: () => void cancel(j) }] : []),
-  ];
-  /** Swiped left, as the app's: Run Now, and Pause or Resume. */
-  const swipes = (j: Job): SwipeAction[] => [
-    ...(j.state !== 'cancelled' ? [{ label: 'Run now', icon: 'send' as const, tone: 'accent' as const, run: () => act(j.id, 'run') }] : []),
-    ...(j.state === 'paused' ? [{ label: 'Resume', icon: 'reload' as const, run: () => act(j.id, 'resume') }] : ['scheduled', 'waiting'].includes(j.state) ? [{ label: 'Pause', icon: 'stop' as const, run: () => act(j.id, 'pause') }] : []),
+  const verbs = (j: Job): Verb[] => [
+    ...(j.state !== 'cancelled' ? [{ id: 'run' as const, label: 'Run now', icon: 'play' as const, key: 'R', run: () => act(j.id, 'run') }] : []),
+    ...(j.state === 'paused'
+      ? [{ id: 'resume' as const, label: 'Resume', icon: 'reload' as const, key: 'P', run: () => act(j.id, 'resume') }]
+      : ['scheduled', 'waiting'].includes(j.state)
+        ? [{ id: 'pause' as const, label: 'Pause', icon: 'pause' as const, key: 'P', run: () => act(j.id, 'pause') }]
+        : []),
+    ...(editable(j) && j.state !== 'cancelled' ? [{ id: 'edit' as const, label: 'Edit…', icon: 'edit' as const, key: 'E', run: () => setEditing(j) }] : []),
+    ...(!isOver(j) ? [{ id: 'cancel' as const, label: 'Cancel job…', icon: 'close' as const, key: 'Delete', danger: true, run: () => void cancel(j) }] : []),
   ];
   const waiting = state.jobs?.waiting ?? [];
   const steady = useSteady(waiting.map((d) => d.runId));
   const uncertain = state.jobs?.uncertain ?? [];
+  const running = new Set((state.jobs?.running ?? []).map((r) => r.id));
+  const { live, over } = jobGroups(jobs ?? []);
+  // What's over is there to look up, not to read past; with nothing else to show, it's the page.
+  const [showOver, setShowOver] = useState(false);
+  const row = (j: Job) => (
+    <JobRow key={j.id} job={j} verbs={verbs(j)} jobs={jobs ?? []} place={j.action.kind === 'launch' && j.action.hostId ? machineOf(j.action.hostId) : null} running={running.has(j.id)} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)}>
+      <JobDetail job={j} runs={runs} verbs={verbs(j)} machineOf={machineOf} canOpen={(uid) => state.windows.some((w) => w.uid === uid)} onOpenSession={onOpenSession} />
+    </JobRow>
+  );
 
   return (
-    <div className="page" data-title="Jobs">
-      <header className="page-head">
-        <div className="grow">
-          <h1 className="page-title">
-            Jobs<span className="period">.</span>
-          </h1>
-          <p className="tagline">Agent work on a schedule, after other work, or when a session settles. It runs here, with no page open.</p>
-        </div>
-        <button className="btn primary" onClick={() => setEditing('new')}>
-          New job
-        </button>
-      </header>
+    <div className="page jobs-page" data-title="Jobs">
+      <PageHead title="Jobs">{jobs?.length !== 0 && <NewButton label="New job" round={narrow} onClick={() => setEditing('new')} />}</PageHead>
       {error && <p className="form-error" role="alert">{error}</p>}
       {editing && <JobEditor job={editing === 'new' ? null : editing} state={state} client={client} jobs={jobs ?? []} onSaved={() => (setEditing(null), reload())} onClose={() => setEditing(null)} />}
       {waiting.length > 0 && (
         <>
-          <h2 className="section-label waiting first">
-            Needs your decision <span className="count">{waiting.length}</span>
-          </h2>
+          <SectionLabel first count={waiting.length}>
+            Needs you
+          </SectionLabel>
           <div className="cards" {...steady}>
             {waiting.map((d) => (
               <DecisionCard key={d.runId} d={d} client={client} onDone={reload} />
@@ -123,7 +94,7 @@ export function JobsView({ state, client, onOpenSession }: Props) {
       )}
       {uncertain.length > 0 && (
         <>
-          <h2 className="section-label">Not sure it arrived</h2>
+          <SectionLabel first={!waiting.length}>Not sure it arrived</SectionLabel>
           <p className="hint">ah stopped while delivering these. Check the session, then send again or leave it.</p>
           <ul className="rows">
             {uncertain.map((u) => (
@@ -155,96 +126,162 @@ export function JobsView({ state, client, onOpenSession }: Props) {
           title="No jobs"
           detail="A job starts an agent or messages a session at a time, every morning, or after another job. It runs on the host, with no page open."
           action={
-            <button className="btn primary" onClick={() => setEditing('new')}>
-              New job
-            </button>
+            <NewButton label="New job" onClick={() => setEditing('new')} />
           }
         />
       )}
-      {jobs && jobs.length > 0 && (
-        <ul className="rows jobs-list">
-          {jobs.map((j) => (
-            <li key={j.id} className={open === j.id ? 'open' : undefined}>
-              <Swipe actions={swipes(j)}>
-              <div className="row quiet job-row">
-                <button className="stack grow" onClick={() => setOpen(open === j.id ? null : j.id)} aria-expanded={open === j.id}>
-                  <span className="name">{j.name}</span>
-                  <span className="sub">
-                    {triggerWords(j.trigger, jobs)}
-                    {j.action.kind === 'launch' ? ` · starts ${look(j.action.preset).name}${j.action.hostId ? ` on ${machineOf(j.action.hostId)}` : ''}` : j.action.kind === 'send' ? ' · messages a session' : ' · asks you'}
-                    {j.nextRunAt ? ` · next ${when(j.nextRunAt)}` : ''}
-                  </span>
-                </button>
-                <span className={`pill ${j.state === 'waiting' ? 'waiting' : j.state === 'failed' ? 'danger' : ''}`}>{STATE_WORD[j.state] ?? j.state}</span>
-                <JobMenu items={verbs(j)} name={j.name} />
-                <span className="row-actions job-acts">
-                  {j.state !== 'cancelled' && (
-                    <button className="btn small ghost" onClick={() => act(j.id, 'run')}>
-                      Run now
-                    </button>
-                  )}
-                  {j.state === 'paused' ? (
-                    <button className="btn small ghost" onClick={() => act(j.id, 'resume')}>
-                      Resume
-                    </button>
-                  ) : ['scheduled', 'waiting'].includes(j.state) ? (
-                    <button className="btn small ghost" onClick={() => act(j.id, 'pause')}>
-                      Pause
-                    </button>
-                  ) : null}
-                  {editable(j) && j.state !== 'cancelled' && (
-                    <button className="btn small ghost" onClick={() => setEditing(j)}>
-                      Edit
-                    </button>
-                  )}
-                  {!['cancelled', 'done'].includes(j.state) && (
-                    <button className="btn small ghost danger" onClick={() => void cancel(j)}>
-                      Cancel
-                    </button>
-                  )}
-                </span>
-              </div>
-              </Swipe>
-              {open === j.id && (
-                <ul className="job-runs">
-                  {runs.length === 0 && <li className="hint">It hasn't run yet.</li>}
-                  {runs.slice(0, 10).map((r) => (
-                    <li key={r.id}>
-                      <span className={`pill ${r.state === 'failed' || r.state === 'uncertain' ? 'danger' : r.state === 'waiting' ? 'waiting' : ''}`}>{RUN_WORD[r.state] ?? r.state}</span>
-                      <span className="grow">
-                        {r.startedAt ? age(r.startedAt) : r.scheduledFor ? `due ${when(r.scheduledFor)}` : ''}
-                        {r.attempt > 1 ? ` · try ${r.attempt}` : ''}
-                        {r.error ? ` · ${r.error}` : r.outcome.skippedBecause ? ` · ${r.outcome.skippedBecause}` : r.outcome.reply ? ` · ${r.outcome.reply.split('\n')[0].slice(0, 140)}` : ''}
-                      </span>
-                      {/* Only while it's there to open. */}
-                      {r.sessionUid && state.windows.some((w) => w.uid === r.sessionUid) && (
-                        <button className="btn small ghost" onClick={() => onOpenSession(r.sessionUid!)}>
-                          Open session
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
+      {live.length > 0 && (
+        <>
+          {(waiting.length > 0 || uncertain.length > 0 || over.length > 0) && <SectionLabel first={!waiting.length && !uncertain.length}>Scheduled</SectionLabel>}
+          <ul className="rows jobs-list" data-rove=".job-open">
+            {live.map(row)}
+          </ul>
+        </>
+      )}
+      {over.length > 0 && (
+        <>
+          <button className="jobs-over" aria-expanded={showOver || live.length === 0} disabled={live.length === 0} onClick={() => setShowOver(!showOver)}>
+            Finished <span className="count">{over.length}</span>
+            {live.length > 0 && <Icon name={showOver ? 'chevron-down' : 'chevron-right'} size={14} />}
+          </button>
+          {(showOver || live.length === 0) && (
+            <ul className="rows jobs-list" data-rove=".job-open">
+              {over.map(row)}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-/** A phone's row: what can be done to the job, in a menu (an action sheet) under its ···. */
-function JobMenu({ items, name }: { items: Array<{ label: string; run: () => void; danger?: boolean }>; name: string }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  if (!items.length) return null;
+/** How a job stands, when that's more than "scheduled": one mark, or its next time. */
+function JobState({ job: j, running }: { job: Job; running: boolean }) {
+  if (running)
+    return (
+      <span className="job-state run">
+        <span className="dot busy" /> Running
+      </span>
+    );
+  if (j.state === 'waiting') return <span className="job-state">Waiting for you</span>;
+  if (j.state === 'failed') return <span className="job-state bad">Failed</span>;
+  if (j.state === 'paused') return <span className="job-state">Paused</span>;
+  if (isOver(j)) return <span className="job-state">{j.state === 'cancelled' ? 'Cancelled' : 'Done'} · {age(j.updatedAt)}</span>;
+  const next = nextWords(j);
+  return next ? <span className="job-state">{next}</span> : null;
+}
+
+/**
+ * One job: its name, when it runs, and what's next. What can be done to it is under the pointer
+ * (buttons, a right click), a key away on the row (R, P, E, Delete), and on touch in its swipe,
+ * its ··· and its detail.
+ */
+function JobRow({ job: j, verbs, jobs, place, running, open, onToggle, children }: { job: Job; verbs: Verb[]; jobs: Job[]; /** The machine it starts on, when that isn't this one. */ place: string | null; running: boolean; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  const quick = verbs.filter((v) => v.id === 'run' || v.id === 'pause' || v.id === 'resume');
+  const swipes: SwipeAction[] = quick.map((v) => ({ label: v.label, icon: v.icon, ...(v.id === 'run' ? { tone: 'accent' as const } : {}), run: v.run }));
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const verb = verbs.find((v) => v.key.toLowerCase() === e.key.toLowerCase() || (v.key === 'Delete' && e.key === 'Backspace'));
+    if (!verb) return;
+    e.preventDefault();
+    verb.run();
+  };
+  const failed = j.lastRun?.state === 'failed' && j.state !== 'failed';
   return (
-    <span className="menu-wrap job-more">
-      <button ref={button} className="icon-btn small" aria-label={`${name}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="more" size={16} />
-      </button>
-      <AhMenu label={name} trigger={button} open={open} onOpenChange={setOpen} sheet items={items.map((it) => ({ id: it.label, label: it.label, onAction: it.run, danger: it.danger }))} />
-    </span>
+    <li className={open ? 'open' : undefined}>
+      <Swipe actions={swipes}>
+        <div className="row job-row" {...(verbs.length ? contextMenu(() => setMenu(true)) : {})}>
+          <button ref={main} className="stack job-open" onClick={onToggle} onKeyDown={onKeyDown} aria-expanded={open}>
+            <span className="name" dir="auto">{j.name}</span>
+            <span className="sub">
+              {triggerWords(j.trigger, jobs)}
+              {place && ` · on ${place}`}
+              {failed && <span className="job-bad"> · Last run failed</span>}
+            </span>
+            <JobState job={j} running={running} />
+          </button>
+          {verbs.length > 0 && (
+            <span className="job-acts" data-open={menu || undefined}>
+              {quick.map((v) => (
+                <button key={v.id} className="icon-btn small job-quick" aria-label={`${v.label}: ${j.name}`} data-tip={`${v.label} (${v.key})`} onClick={v.run}>
+                  <Icon name={v.icon} size={16} />
+                </button>
+              ))}
+              <button ref={more} className="icon-btn small" aria-label={`${j.name}: more`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+                <Icon name="more" size={16} />
+              </button>
+              <AhMenu label={j.name} trigger={more} returnFocus={main} open={menu} onOpenChange={setMenu} sheet={!!main.current?.closest('.narrow')} items={verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, end: <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> }))} />
+            </span>
+          )}
+        </div>
+      </Swipe>
+      {open && children}
+    </li>
+  );
+}
+
+/** What a job does, how it went, and what can be done to it: the row, opened. */
+function JobDetail({ job: j, runs, verbs, machineOf, canOpen, onOpenSession }: { job: Job; runs: JobRun[]; verbs: Verb[]; machineOf: (id: string) => string; canOpen: (uid: string) => boolean; onOpenSession: (uid: string) => void }) {
+  const a = j.action;
+  const starts = a.kind === 'launch' ? a : null;
+  const facts = starts
+    ? [`Starts ${look(starts.preset).name}`, starts.hostId && `on ${machineOf(starts.hostId)}`, starts.cwd.split('/').filter(Boolean).at(-1), starts.model, starts.effort, starts.worktree && 'its own worktree']
+    : [a.kind === 'send' ? 'Messages a session' : 'Asks you first'];
+  const says = a.kind === 'launch' ? a.prompt : a.kind === 'send' ? a.text : a.kind === 'decide' ? a.title : '';
+  return (
+    <div className="job-detail">
+      {says && (
+        <p className="job-says" dir="auto">
+          {says}
+        </p>
+      )}
+      <p className="job-facts" title={starts?.cwd}>
+        {facts.filter(Boolean).join(' · ')}
+        {j.trigger.kind === 'cron' && !cronWords(j.trigger.expr) && (
+          <>
+            {' · '}
+            <code dir="ltr">{j.trigger.expr}</code>
+          </>
+        )}
+      </p>
+      {runs.length > 0 && (
+        <ul className="job-runs" aria-label="Runs">
+          {runs.slice(0, 10).map((r) => {
+            const note = r.error ?? r.outcome.skippedBecause ?? (r.outcome.reply && plainSnippet(r.outcome.reply.split('\n')[0]).slice(0, 140));
+            return (
+              <li key={r.id}>
+                <span className={`job-state ${r.state === 'failed' || r.state === 'uncertain' ? 'bad' : r.state === 'waiting' ? 'ask' : r.state === 'running' ? 'run' : ''}`}>{RUN_WORD[r.state] ?? r.state}</span>
+                <span className="job-run-at">
+                  {r.startedAt ? age(r.startedAt) : r.scheduledFor ? whenWords(r.scheduledFor) : ''}
+                  {r.attempt > 1 ? ` · try ${r.attempt}` : ''}
+                </span>
+                <span className="job-run-note" dir="auto">
+                  {note}
+                </span>
+                {/* Only while it's there to open. */}
+                {r.sessionUid && canOpen(r.sessionUid) && (
+                  <button className="btn small ghost" onClick={() => onOpenSession(r.sessionUid!)}>
+                    Open session
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {runs.length === 0 && j.runCount === 0 && <p className="job-facts">It hasn't run yet.</p>}
+      {verbs.length > 0 && (
+        <div className="job-verbs">
+          {verbs.map((v) => (
+            <button key={v.id} className={`btn small ${v.danger ? 'ghost danger' : ''}`} onClick={v.run}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

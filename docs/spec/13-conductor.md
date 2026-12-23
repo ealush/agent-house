@@ -487,8 +487,10 @@ Decisions and failures notify your devices (Web Push and APNs, as "needs you").
 ### Surfaces
 
 - **Web:** Jobs (Ctrl+Shift+6, the sidebar with a badge when something waits on you):
-  jobs, their triggers in words, runs with what each delivered, Run now / Pause / Resume /
-  Cancel, *New job* (an agent with a prompt, now, at a time, every day, or after a job).
+  one row per job, its trigger in words; it opens to its runs, with what each delivered.
+  Run now (R), Pause or Resume (P), Edit (E) and Cancel (Delete) are in the row's ···, on
+  hover and on right-click; a finger swipes. *New job* reads as a sentence (an agent with a
+  prompt, now, at a time, every day, or after a job), with its name under Options.
   Decisions also show in the Inbox's **Needs you** with *Go ahead* / *Stop here*.
 - **CLI:** `ah jobs`, `ah job add … [--at|--in|--daily|--cron|--after|--when-idle|--when-ended]`,
   `ah job show|pause|resume|cancel|run <id>`, `ah job decide <run> yes|no|--choice …|--text …`,

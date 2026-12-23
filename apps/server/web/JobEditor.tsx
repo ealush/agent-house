@@ -1,17 +1,20 @@
-// New and Edit Job (as the app's JobEditor): what it does (start an agent, message a session,
-// or ask you first and then do one of those), when (now, at a time, every day, weekdays, on a
-// schedule, after another job, when a session settles, only when you run it), and how it runs
-// (retries, a time limit, a cap on runs, notifications, recovery, a dangerous mode allowed).
+// New and Edit Job, read as a sentence: what to ask, in which project, when. What it's named
+// comes from what it says; the agent, how it runs and the rest wait in one Options row, which says
+// only what differs from the defaults. It can also message a session, or ask you first and then
+// do one of those (the choice beside the title).
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExecutionHost, HostApi, Job, State } from './api.ts';
 import { catalogOf, effortsFor, fitting } from './presets.ts';
 import { errorText } from './errors.ts';
+import { Icon } from './icons.tsx';
+import { cronWords } from './jobWords.ts';
+import { knownProjects, projectName } from './spaces.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { MachineSelect } from './MachineSelect.tsx';
 import { HOSTS_PAGE, JOBS_THERE, machinesOf } from './machines.ts';
 import { folderOn, lastPlace, onMachine } from './newPlace.ts';
-import { draftFromJob, draftRequest, emptyDraft, missing, type JobDraft } from './jobDraft.ts';
+import { draftFromJob, draftRequest, emptyDraft, missing, shownName, type JobDraft } from './jobDraft.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 
@@ -32,11 +35,15 @@ export const editable = (job: Job) => draftFromJob(job) !== null;
 export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job: Job | null; state: State; client: HostApi; jobs: Job[]; onSaved: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
-  useEffect(() => dialog.current?.showModal(), []);
+  // On what it asks: the first thing to say, not the choice beside the title.
+  useEffect(() => {
+    dialog.current?.showModal();
+    dialog.current?.querySelector<HTMLElement>('form .field :is(textarea, input)')?.focus();
+  }, []);
   const sessions = state.windows.filter((w) => w.agent && (!w.host || w.host === state.hostname));
   const others = jobs.filter((j) => j.id !== job?.id);
   const agentsOn = (m: ExecutionHost | undefined) => catalogOf(state, m).filter((p) => p.available && !p.hidden && p.command && p.id !== 'shell');
-  const [d, setDraft] = useState<JobDraft>(() => (job && draftFromJob(job)) || emptyDraft(agentsOn(undefined)[0]?.id ?? '', state.windows.find((w) => w.agent && !w.runsOn)?.cwd ?? '~'));
+  const [d, setDraft] = useState<JobDraft>(() => (job && draftFromJob(job)) || emptyDraft(agentsOn(undefined)[0]?.id ?? '', state.windows.find((w) => w.agent && !w.runsOn)?.projectPath ?? '~'));
   const set = (patch: Partial<JobDraft>) => setDraft((x) => ({ ...x, ...patch }));
   // Where it starts: this ah, or a machine joined to it, with what that one can run.
   const machines = machinesOf(state, JOBS_THERE);
@@ -66,6 +73,24 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     // Unless you've typed another, or picked another machine, meanwhile.
     setDraft((x) => (x.machine === id && x.cwd === from.cwd ? { ...x, cwd } : x));
   }
+  /** Its folder typed, for one no session is in yet. */
+  const [typing, setTyping] = useState(false);
+  // The projects it can work in, by name: where sessions and other jobs are on that machine.
+  const onIt = (id: string | undefined) => (id ?? '') === d.machine;
+  const listed = knownProjects(
+    [
+      ...state.windows.filter((w) => onIt(w.runsOn?.id)).map((w) => w.projectPath),
+      ...jobs.map((j) => (j.action.kind === 'launch' && onIt(j.action.hostId ?? undefined) ? j.action.cwd : null)),
+    ],
+    '/dev/null',
+  );
+  const here = d.cwd.trim();
+  const projects = here && !typing && !listed.includes(here) ? [here, ...listed] : listed;
+  // Two of one name say whose they are.
+  const nameOf = (path: string) => {
+    const name = path === '~' ? 'Home' : projectName(path);
+    return projects.filter((x) => projectName(x) === projectName(path)).length > 1 ? `${name} (${path.split('/').filter(Boolean).at(-2) ?? path})` : name;
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preset = agents.find((p) => p.id === d.preset);
@@ -73,7 +98,8 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
   const dangerous = !!preset?.modes?.find((m) => m.id === d.mode)?.dangerous;
   const title = job ? 'Edit job' : 'New job';
   const needsLaunch = d.kind === 'launch' || (d.kind === 'decide' && d.followUp === 'launch');
-  const lack = needsLaunch && d.machine && !machine ? 'Choose a machine: the one it started on isn’t in this House any more.' : missing(d);
+  const gone = needsLaunch && d.machine && !machine ? 'Choose a machine: the one it started on isn’t in this House any more.' : null;
+  const lack = gone ?? missing(d);
   const needsSend = d.kind === 'send' || (d.kind === 'decide' && d.followUp === 'send');
 
   async function save(e: React.FormEvent) {
@@ -107,12 +133,21 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
       </select>
     </div>
   );
+  /** A choice inside a line of the sentence: its name for a screen reader alone. */
+  const pick = (label: string, value: string, onChange: (v: string) => void, options: Array<[string, string]>) => (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+    </select>
+  );
   const sessionOptions = (value: string): Array<[string, string]> => [['', 'Choose…'], ...sessions.map((w): [string, string] => [w.uid, w.title]), ...(value && !sessions.some((w) => w.uid === value) ? [[value, value] as [string, string]] : [])];
-  const count = (label: string, value: number, max: number, onChange: (n: number) => void, hint: string) => (
+  const count = (label: string, value: number, max: number, onChange: (n: number) => void) => (
     <div className="field job-count">
       <label htmlFor={`${ids}${label}`}>{label}</label>
-      <input id={`${ids}${label}`} type="number" inputMode="numeric" min={0} max={max} value={value} onChange={(e) => onChange(Math.max(0, Math.min(max, Math.floor(Number(e.target.value) || 0))))} />
-      <small className="hint">{hint}</small>
+      <input id={`${ids}${label}`} type="number" inputMode="numeric" min={0} max={max} value={value || ''} placeholder="None" onChange={(e) => onChange(Math.max(0, Math.min(max, Math.floor(Number(e.target.value) || 0))))} />
     </div>
   );
   const toggle = (label: string, on: boolean, onChange: (v: boolean) => void) => (
@@ -122,28 +157,42 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
     </label>
   );
 
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  // What isn't as it would be by itself, for the closed Options row.
+  const chosen = [
+    ...(needsLaunch
+      ? [
+          d.preset !== agents[0]?.id && preset?.name,
+          d.model && (preset?.models?.find((m) => m.id === d.model)?.name ?? d.model),
+          d.effort && `${d.effort[0].toUpperCase()}${d.effort.slice(1)} effort`,
+          d.mode && (preset?.modes?.find((m) => m.id === d.mode)?.name ?? d.mode),
+          d.worktree && 'Own worktree',
+        ]
+      : []),
+    d.retries && plural(d.retries, 'retry').replace('retrys', 'retries'),
+    d.timeoutMinutes && `${d.timeoutMinutes} min limit`,
+    d.maxRuns && `Stops after ${plural(d.maxRuns, 'run')}`,
+    d.untilDelivered && "Doesn't wait for the agent",
+    d.notify && 'Tells you',
+    d.autoRecover && 'Goes on through limits',
+  ].filter(Boolean);
+  const kinds: Array<[string, string]> = [
+    ['launch', 'Starts an agent'],
+    ['send', 'Messages a session'],
+    ['decide', 'Asks me first'],
+  ];
+
   return (
     <dialog ref={dialog} className="dialog new-session job-editor" aria-label={title} {...dialogProps}>
-      <SheetBar onClose={dismiss} />
+      <SheetBar onClose={dismiss} title={title} />
       <form onSubmit={(e) => void save(e)}>
         <header className="ns-head">
-          <h2>{title}</h2>
+          <h2 className="in-bar">{title}</h2>
+          <span className="job-kind">{pick('Does', d.kind, (v) => set({ kind: v as JobDraft['kind'] }), kinds)}</span>
         </header>
-        <fieldset className="job-section">
-          {choose('Does', d.kind, (v) => set({ kind: v as JobDraft['kind'] }), [
-            ['launch', 'Start an agent'],
-            ['send', 'Message a session'],
-            ['decide', 'Ask me first'],
-          ])}
-          <div className="field">
-            <label htmlFor={`${ids}Name`}>Name</label>
-            <input id={`${ids}Name`} value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nightly tests" maxLength={120} />
-          </div>
-        </fieldset>
 
         {d.kind === 'decide' && (
-          <fieldset className="job-section">
-            <legend>Your decision</legend>
+          <>
             <div className="field">
               <label htmlFor={`${ids}What to ask you`}>What to ask you</label>
               <input id={`${ids}What to ask you`} value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Deploy to staging?" />
@@ -157,117 +206,130 @@ export function JobEditor({ job, state, client, jobs, onSaved, onClose }: { job:
               ['send', 'Message a session'],
               ['none', 'Nothing else'],
             ])}
-            <p className="hint">It waits in your Inbox until you answer.</p>
-          </fieldset>
+          </>
         )}
 
         {needsLaunch && (
-          <fieldset className="job-section">
-            <legend>{d.kind === 'decide' ? 'Then start' : 'Start'}</legend>
-            {(machines.length > 0 || !!d.machine) && (
-              <div className="field">
-                <label htmlFor={`${ids}Machine`}>Machine</label>
-                <MachineSelect id={`${ids}Machine`} machines={machines} value={d.machine} onChange={(id) => void toMachine(id)} />
-              </div>
-            )}
-            {choose('Agent', d.preset, (v) => set({ preset: v, model: null, effort: null, mode: null }), agents.map((p) => [p.id, p.name]))}
-            <div className="field">
-              <label htmlFor={`${ids}Folder`}>Folder</label>
-              <input id={`${ids}Folder`} value={d.cwd} onChange={(e) => set({ cwd: e.target.value })} placeholder="~/code/project" autoCapitalize="off" spellCheck={false} />
-            </div>
+          <>
             <div className="field">
               <label htmlFor={`${ids}What to ask`}>What to ask</label>
               <textarea id={`${ids}What to ask`} value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} rows={3} placeholder="Run the test suite and fix what fails." />
             </div>
-            {!!preset?.models?.length && choose('Model', d.model ?? '', (v) => set({ model: v || null, effort: null }), [['', 'Default'], ...preset.models.map((m): [string, string] => [m.id, m.name])])}
-            {efforts.length > 0 && choose('Effort', d.effort ?? '', (v) => set({ effort: v || null }), [['', 'Default'], ...efforts.map((e): [string, string] => [e, e[0].toUpperCase() + e.slice(1)])])}
-            {!!preset?.modes?.length && choose('Permissions', d.mode ?? '', (v) => set({ mode: v || null }), [['', 'Default'], ...preset.modes.map((m): [string, string] => [m.id, m.name])])}
-            {toggle('Its own worktree', d.worktree, (v) => set({ worktree: v }))}
-          </fieldset>
+            <div className="job-line">
+              <span className="job-word">In</span>
+              {pick('Project', typing ? '' : here, (v) => (v ? (setTyping(false), set({ cwd: v })) : setTyping(true)), [...projects.map((x): [string, string] => [x, nameOf(x)]), ['', 'Another folder…']])}
+              {(machines.length > 0 || !!d.machine) && (
+                <>
+                  <span className="job-word">on</span>
+                  <MachineSelect id={`${ids}Machine`} machines={machines} value={d.machine} onChange={(id) => void toMachine(id)} />
+                </>
+              )}
+              {typing && <input aria-label="Folder" autoFocus value={d.cwd} onChange={(e) => set({ cwd: e.target.value })} placeholder="~/code/project" autoCapitalize="off" spellCheck={false} />}
+            </div>
+          </>
         )}
 
         {needsSend && (
-          <fieldset className="job-section">
-            <legend>{d.kind === 'decide' ? 'Then send' : 'Send'}</legend>
+          <>
             {choose('Session', d.target, (v) => set({ target: v }), sessionOptions(d.target))}
             <div className="field">
               <label htmlFor={`${ids}Message`}>Message</label>
               <textarea id={`${ids}Message`} value={d.text} onChange={(e) => set({ text: e.target.value })} rows={2} placeholder="Pull main and rerun the checks." />
             </div>
-          </fieldset>
+          </>
         )}
 
-        <fieldset className="job-section">
-          <legend>When</legend>
-          {choose('When', d.when, (v) => set({ when: v as JobDraft['when'] }), WHEN.filter(([k]) => (k !== 'now' || !job) && (k !== 'after' || others.length > 0 || d.when === 'after') && (k !== 'session' || sessions.length > 0 || d.when === 'session')))}
-          {d.when === 'at' && (
-            <div className="field">
-              <label htmlFor={`${ids}Date`}>Date</label>
-              <input id={`${ids}Date`} type="datetime-local" value={d.at} onChange={(e) => set({ at: e.target.value })} />
-            </div>
-          )}
+        <div className="job-line">
+          <span className="job-word">Runs</span>
+          {pick('When', d.when, (v) => set({ when: v as JobDraft['when'] }), WHEN.filter(([k]) => (k !== 'now' || !job) && (k !== 'after' || others.length > 0 || d.when === 'after') && (k !== 'session' || sessions.length > 0 || d.when === 'session')))}
+          {d.when === 'at' && <input aria-label="Date" type="datetime-local" value={d.at} onChange={(e) => set({ at: e.target.value })} />}
           {(d.when === 'daily' || d.when === 'weekdays') && (
-            <div className="field">
-              <label htmlFor={`${ids}Time`}>Time</label>
-              <input id={`${ids}Time`} type="time" value={d.time} onChange={(e) => set({ time: e.target.value })} />
-            </div>
+            <>
+              <span className="job-word">at</span>
+              <input aria-label="Time" type="time" value={d.time} onChange={(e) => set({ time: e.target.value })} />
+            </>
           )}
           {d.when === 'cron' && (
-            <div className="field">
-              <label htmlFor={`${ids}Schedule`}>Schedule</label>
-              <input id={`${ids}Schedule`} className="mono" value={d.cron} onChange={(e) => set({ cron: e.target.value })} placeholder="0 9 * * 1-5" autoCapitalize="off" spellCheck={false} />
-              <small className="hint">Minute, hour, day, month, weekday ({d.tz}).</small>
-            </div>
+            <>
+              <input aria-label="Schedule" className="mono" value={d.cron} onChange={(e) => set({ cron: e.target.value })} placeholder="0 9 * * 1-5" autoCapitalize="off" spellCheck={false} />
+              <small className="hint" aria-live="polite">{cronWords(d.cron) ?? 'Minute, hour, day, month, weekday'} ({d.tz.split('/').at(-1)!.replaceAll('_', ' ')} time)</small>
+            </>
           )}
           {d.when === 'after' && (
             <>
-              {choose('After', d.afterJob, (v) => set({ afterJob: v }), [['', 'Choose…'], ...others.map((j): [string, string] => [j.id, j.name])])}
-              {choose('When it', d.afterOn, (v) => set({ afterOn: v as JobDraft['afterOn'] }), [
-                ['success', 'Succeeds'],
-                ['failure', 'Fails'],
-                ['any', 'Ends either way'],
+              {pick('After', d.afterJob, (v) => set({ afterJob: v }), [['', 'Choose…'], ...others.map((j): [string, string] => [j.id, j.name])])}
+              {pick('When it', d.afterOn, (v) => set({ afterOn: v as JobDraft['afterOn'] }), [
+                ['success', 'succeeds'],
+                ['failure', 'fails'],
+                ['any', 'ends either way'],
               ])}
             </>
           )}
           {d.when === 'session' && (
             <>
-              {choose('Session it waits on', d.sessionUid, (v) => set({ sessionUid: v }), sessionOptions(d.sessionUid))}
-              {choose('When it', d.sessionOn, (v) => set({ sessionOn: v as JobDraft['sessionOn'] }), [
-                ['idle', 'Finishes a turn'],
-                ['ended', 'Ends'],
-                ...(d.sessionOn === 'waiting' ? [['waiting', 'Needs you'] as [string, string]] : []),
-                ...(d.sessionOn === 'stalled' ? [['stalled', 'Stalls'] as [string, string]] : []),
+              {pick('Session it waits on', d.sessionUid, (v) => set({ sessionUid: v }), sessionOptions(d.sessionUid))}
+              {pick('When it', d.sessionOn, (v) => set({ sessionOn: v as JobDraft['sessionOn'] }), [
+                ['idle', 'finishes a turn'],
+                ['ended', 'ends'],
+                ...(d.sessionOn === 'waiting' ? [['waiting', 'needs you'] as [string, string]] : []),
+                ...(d.sessionOn === 'stalled' ? [['stalled', 'stalls'] as [string, string]] : []),
               ])}
             </>
           )}
-        </fieldset>
+        </div>
 
-        <fieldset className="job-section">
-          <legend>How it runs</legend>
-          <div className="job-counts">
-            {count('Retries', d.retries, 10, (n) => set({ retries: n }), d.retries ? `Tries again ${d.retries} time${d.retries === 1 ? '' : 's'}` : 'No retries')}
-            {count('Time limit (min)', d.timeoutMinutes, 1440, (n) => set({ timeoutMinutes: n }), d.timeoutMinutes ? `Fails after ${d.timeoutMinutes} min` : 'No time limit')}
-            {count('Stops after (runs)', d.maxRuns, 1000, (n) => set({ maxRuns: n }), d.maxRuns ? `Stops after ${d.maxRuns} run${d.maxRuns === 1 ? '' : 's'}` : 'Runs every time')}
-          </div>
-          {toggle('Done once the agent has the message', d.untilDelivered, (v) => set({ untilDelivered: v }))}
-          {toggle('Tell my devices when it finishes', d.notify, (v) => set({ notify: v }))}
-          {toggle('Keep the agent going through limits', d.autoRecover, (v) => set({ autoRecover: v }))}
-          {dangerous && toggle('Allow a mode that skips permissions', d.allowDangerous, (v) => set({ allowDangerous: v }))}
-        </fieldset>
+        {/* It names itself by what it says unless you do. */}
+        <div className="job-line">
+          <label className="job-word" htmlFor={`${ids}Name`}>
+            Name
+          </label>
+          <input id={`${ids}Name`} value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder={shownName(d) === 'Job' ? 'From what you ask' : shownName(d)} dir="auto" maxLength={120} />
+        </div>
 
+        <details className="job-more-options">
+          <summary>
+            <Icon name="chevron-right" size={14} /> Options
+            {chosen.length > 0 && <span className="job-chosen">{chosen.join(' · ')}</span>}
+          </summary>
+          <fieldset className="job-section" aria-label="Options">
+            {needsLaunch && (
+              <>
+                <div className="job-counts">
+                  {choose('Agent', d.preset, (v) => set({ preset: v, model: null, effort: null, mode: null }), agents.map((p) => [p.id, p.name]))}
+                  {!!preset?.models?.length && choose('Model', d.model ?? '', (v) => set({ model: v || null, effort: null }), [['', 'Default'], ...preset.models.map((m): [string, string] => [m.id, m.name])])}
+                  {efforts.length > 0 && choose('Effort', d.effort ?? '', (v) => set({ effort: v || null }), [['', 'Default'], ...efforts.map((e): [string, string] => [e, e[0].toUpperCase() + e.slice(1)])])}
+                  {!!preset?.modes?.length && choose('Permissions', d.mode ?? '', (v) => set({ mode: v || null }), [['', 'Default'], ...preset.modes.map((m): [string, string] => [m.id, m.name])])}
+                </div>
+                {dangerous && toggle('Allow a mode that skips permissions', d.allowDangerous, (v) => set({ allowDangerous: v }))}
+                {toggle('Its own worktree', d.worktree, (v) => set({ worktree: v }))}
+              </>
+            )}
+            {toggle('Tell my devices when it finishes', d.notify, (v) => set({ notify: v }))}
+            {toggle('Keep the agent going through limits', d.autoRecover, (v) => set({ autoRecover: v }))}
+            {toggle("Don't wait for the agent: the job is done once this is sent", d.untilDelivered, (v) => set({ untilDelivered: v }))}
+            <div className="job-counts">
+              {count('Retries', d.retries, 10, (n) => set({ retries: n }))}
+              {count('Time limit (min)', d.timeoutMinutes, 1440, (n) => set({ timeoutMinutes: n }))}
+              {count('Stops after (runs)', d.maxRuns, 1000, (n) => set({ maxRuns: n }))}
+            </div>
+          </fieldset>
+        </details>
+
+        {gone && <p className="hint">{gone}</p>}
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
         <div className="actions">
-          <span className="hint job-missing" role="status">
+          {/* Why it can't start yet: on the button, and said to a screen reader; the empty field shows it. */}
+          <span className="sr-only" role="status">
             {lack ?? ''}
           </span>
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
-          <button type="submit" className="btn primary" disabled={!!lack || saving}>
+          <button type="submit" className="btn primary" title={lack ?? undefined} disabled={!!lack || saving}>
             {job ? 'Save' : d.when === 'now' ? 'Start' : 'Schedule'}
           </button>
         </div>
