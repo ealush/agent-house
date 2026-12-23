@@ -817,6 +817,12 @@ for (const [width, height] of [[1024, 1366], [1366, 1024]] as const) {
     execFileSync('git', ['init', '-q', '-b', 'quiet-line', folder]);
     execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'start']);
     const uid = await session('iPad header');
+    // Just finished, and it stays so: its reply is on the page, so the header has no "Done" to add.
+    const { id } = await windowOf(uid);
+    ah.tmux('set-option', '-w', '-t', id, '@ah-harness', 'claude');
+    ah.tmux('set-option', '-w', '-t', id, '@ah-state', 'done');
+    ah.tmux('set-option', '-w', '-t', id, '@ah-state-at', String(Math.floor(Date.now() / 1000) + 3600));
+    await until(async () => (await windowOf(uid))?.status === 'attention', 10_000, 'just finished');
     const geometry = () =>
       page.evaluate(() => {
         const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
