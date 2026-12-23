@@ -455,6 +455,16 @@ final class AppModel {
         }
     }
 
+    /// Pairs from Setup: signs in, moves the window to the host, then does what can wait. In that
+    /// order: a window shows its first host as soon as it's signed in, and moving it closes what's
+    /// open, so a move that waited for `later` closed a session opened meanwhile. `later` has a task
+    /// of its own: Setup is gone by then, and nothing waits for it.
+    func pair(address: String, code: String, label: String, moved: (AccountSession) -> Void, later: @escaping @MainActor () async -> Void) async throws {
+        let session = try await enroll(address: address, code: code, label: label)
+        moved(session)
+        Task { await later() }
+    }
+
     func removeLocally(_ session: AccountSession) async {
         notes.detach(origin: session.origin)
         await session.forget()

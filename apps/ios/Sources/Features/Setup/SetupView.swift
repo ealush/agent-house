@@ -330,10 +330,12 @@ struct SetupView: View {
         error = nil
         defer { busy = false }
         do {
-            let session = try await app.enroll(address: address.trimmingCharacters(in: .whitespaces), code: code.trimmingCharacters(in: .whitespaces), label: label)
-            Haptics.success()
-            await PushRegistrar.shared.registerIfAuthorized()
-            done(session)
+            try await app.pair(address: address.trimmingCharacters(in: .whitespaces), code: code.trimmingCharacters(in: .whitespaces), label: label) { session in
+                Haptics.success()
+                done(session)
+            } later: {
+                await PushRegistrar.shared.registerIfAuthorized()
+            }
         } catch {
             Haptics.failure()
             self.error = (error as? LocalizedError)?.errorDescription ?? APIError.wrap(error).message

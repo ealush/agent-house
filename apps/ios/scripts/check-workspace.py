@@ -43,6 +43,30 @@ def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args], cwd=REPO, stderr=subprocess.DEVNULL)
 
 
+def linux_lines(text: str):
+    """The numbered lines of a Swift file that Linux compiles too, without comments and strings.
+
+    A condition is Apple's when it asks for one of Apple's modules, systems or the Xcode build
+    (`!SWIFT_PACKAGE`). Anything else (`DEBUG`) may hold on Linux.
+    """
+    apple = re.compile(r"(?<!!)canImport\((?!FoundationNetworking|Glibc|Musl)|!canImport\((?:FoundationNetworking|Glibc|Musl)|!\s*SWIFT_PACKAGE|(?<!!)os\((?!Linux)|(?<!!)targetEnvironment")
+    linux = re.compile(r"^(SWIFT_PACKAGE|os\(Linux\)|canImport\((?:FoundationNetworking|Glibc|Musl)\)|!canImport\((?!FoundationNetworking|Glibc|Musl).*\))$")
+    stack: list[tuple[bool, bool]] = []  # this branch is Apple's; the #else is
+    for n, line in enumerate(text.splitlines(), 1):
+        word = line.strip()
+        if word.startswith("#if"):
+            condition = word[3:].split("//")[0].strip()
+            stack.append((bool(apple.search(condition)) and "||" not in condition, bool(linux.match(condition))))
+        elif word.startswith("#elseif") and stack:
+            stack[-1] = (bool(apple.search(word)) and "||" not in word, False)
+        elif word.startswith("#else") and stack:
+            stack[-1] = (stack[-1][1], False)
+        elif word.startswith("#endif") and stack:
+            stack.pop()
+        elif not any(is_apple for is_apple, _ in stack):
+            yield n, re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//")[0]
+
+
 def check(port_kit: Path | None) -> list[str]:
     problems: list[str] = []
     skipped: list[str] = []
@@ -189,6 +213,20 @@ def check(port_kit: Path | None) -> list[str]:
                     depth -= 1
                 elif depth == 0 and (found := imported.match(line)) and found[1] not in portable:
                     problems.append(f"{swift.relative_to(ROOT)}:{n}: imports {found[1]}, but this file is also built on Linux; Foundation has CGFloat, CGSize and CGRect, anything else goes under #if canImport({found[1]})")
+
+    # Foundation's networking is a module of its own on Linux, and a Mac doesn't miss the import.
+    networking = re.compile(r"\b(?:URLRequest|(?:HTTP)?URLResponse|URLSession(?:Configuration|\w*Task|\w*Delegate|\w*Metrics)?|URLProtocol|URLCache|HTTPCookie\w*)\b")
+    for folder, left_out in apart.items():
+        for swift in sorted((ROOT / folder).rglob("*.swift")):
+            if swift.relative_to(ROOT / folder).parts[0] in left_out:
+                continue
+            text = swift.read_text(encoding="utf-8")
+            if re.search(r"^#if canImport\(FoundationNetworking\)\s*\n\s*import FoundationNetworking\b", text, re.M):
+                continue
+            for n, line in linux_lines(text):
+                if found := networking.search(line):
+                    problems.append(f"{swift.relative_to(ROOT)}:{n}: names {found[0]}, but this file is also built on Linux, where that needs #if canImport(FoundationNetworking) / import FoundationNetworking / #endif")
+                    break
 
     print(f"Scanned {len(files)} native workspace files; checked scaffold, links, plist, provenance and 89 command rows.")
     if not skipped:
