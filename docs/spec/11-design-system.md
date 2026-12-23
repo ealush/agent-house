@@ -100,8 +100,8 @@ The parts every page is made of, one component each:
   page, its shortcut in the tooltip; a round plus on a phone.
 - **Status mark** (`StatusMark`): one per session per row, at the row's end. Idle:
   nothing. Working: the moving cyan ring and the time. Finished and unseen: a green
-  dot and a bolder title. Needs you: the filled pink pill. Limited and unavailable:
-  a quiet word. In the sidebar needs you is a small pink label with its words. Uncommitted changes are said where they can be acted on, not as a dot.
+  dot and a bolder title. Needs you: the filled pink pill. Limited and offline (its
+  machine can't be reached; the row is dimmed): a quiet word. In the sidebar needs you is a small pink label with its words. Uncommitted changes are said where they can be acted on, not as a dot.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
   lines and a ··· for a finger. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
