@@ -1243,9 +1243,9 @@ struct LayerView: View {
                 // Another layer opens at its top, not wherever the last one was read to.
                 .id(layer.pr)
                 .transition(.opacity)
-                // Its buttons have a ground of their own: no blurred box under them, which the system
-                // lays behind a bar with no glass in it.
-                .scrollEdgeEffectHidden(!MacCheck.on, for: .bottom)
+                // The page fades out under the buttons, so nothing reads between them. Left to itself, the
+                // system lays a blurred box with a hard top there: the bar has no glass of its own.
+                .scrollEdgeEffectStyle(MacCheck.on ? .automatic : .soft, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     VStack(spacing: 8) {
                         // Out of reach, the page stays as it was last read, and says so: it

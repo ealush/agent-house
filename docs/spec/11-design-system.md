@@ -99,6 +99,8 @@ ground, pink cursor) use the same values.
   shadow is drawn around them. Buttons in the system's bar at the top keep the system's glass.
   Each piece is glass of its own, never in a shared `GlassEffectContainer`: a menu's button in one
   loses the choices that lie over it.
+- **The page fades out under a pull request's buttons** on iPhone and iPad (the system's soft scroll
+  edge), so no line of it reads between them.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.
