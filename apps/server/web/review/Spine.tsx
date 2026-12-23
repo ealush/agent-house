@@ -1,6 +1,6 @@
 // The stack drawn as a spine: trunk at the top, the layers under it in merge
-// order, each with one dot in the shared status vocabulary. Wide beside the
-// overview, a column of labels beside a layer, a bar on the list.
+// order, each with one dot in the shared status vocabulary: a column of labels
+// beside the overview and a layer, a bar on the list.
 import { useEffect, useRef } from 'react';
 import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
@@ -42,51 +42,6 @@ function useIntoView<T extends HTMLElement>(on: boolean) {
   return ref;
 }
 
-function Row({ l, on, onPick }: { l: Layer; on: boolean; onPick: () => void }) {
-  const ref = useIntoView<HTMLButtonElement>(on);
-  const tone = toneOf(l.status);
-  return (
-    <li>
-      <button ref={ref} className={`spine-row ${tone} ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={onPick}>
-        <span className="spine-rail">
-          <Dot tone={tone} />
-        </span>
-        <span className="spine-text">
-          <span className="spine-name">
-            <span className="role-chip">{l.role || `#${l.pr}`}</span>
-            <span className="t">{l.title}</span>
-          </span>
-          <span className="spine-sub">{layerLine(l)}</span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-/** Beside the overview: every layer with its title and what it waits on. */
-export function Spine({ stack, pr, onPick }: { stack: Stack; pr: number | null; onPick: (pr: number | null) => void }) {
-  return (
-    <nav className="spine" aria-label="Layers" data-rove="button.spine-row, button.spine-top">
-      <button className={`spine-top ${pr === null ? 'on' : ''}`} aria-current={pr === null ? 'page' : undefined} onClick={() => onPick(null)}>
-        <Icon name="queue" size={15} />
-        <span className="grow">Overview</span>
-        {stack.decisions.length > 0 && <span className="count" title="Pinned decisions">{stack.decisions.length}</span>}
-      </button>
-      <div className="spine-trunk mono">
-        <span className="spine-rail">
-          <span className="sdot trunk sm" aria-hidden />
-        </span>
-        {stack.trunk}
-      </div>
-      <ol className="spine-list">
-        {stack.layers.map((l) => (
-          <Row key={l.pr} l={l} on={l.pr === pr} onPick={() => onPick(l.pr)} />
-        ))}
-      </ol>
-    </nav>
-  );
-}
-
 function Chip({ l, on, onPick }: { l: Layer; on: boolean; onPick: () => void }) {
   const ref = useIntoView<HTMLButtonElement>(on);
   const tone = toneOf(l.status);
@@ -103,11 +58,11 @@ function Chip({ l, on, onPick }: { l: Layer; on: boolean; onPick: () => void }) 
   );
 }
 
-/** Beside a layer: the stack as a column of labels, so the diff gets the room. */
+/** Beside the overview and every layer: the stack as a column of labels, in the same place as you move. */
 export function SpineColumn({ stack, pr, onPick }: { stack: Stack; pr: number | null; onPick: (pr: number | null) => void }) {
   return (
     <nav className="spine-col" aria-label="Layers" data-rove="button">
-      <button className="spine-chip top" aria-label="Stack overview" title="Stack overview" onClick={() => onPick(null)}>
+      <button className={`spine-chip top ${pr === null ? 'on' : ''}`} aria-current={pr === null ? 'page' : undefined} aria-label="Stack overview" title="Stack overview" onClick={() => onPick(null)}>
         <Icon name="queue" size={15} />
       </button>
       <ol>

@@ -64,7 +64,9 @@ test('"#" completes the reviews here: picking a layer puts its link in the box, 
 test("Copy link copies a stack's link from Review's list, and a layer's from its menu", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(desktop, 'review', 'dark');
   const copy = page.getByRole('button', { name: 'Copy a link to Add b' });
-  await copy.waitFor({ timeout: 20_000 });
+  await copy.waitFor({ state: 'attached', timeout: 20_000 });
+  // The row's actions come with the pointer on it.
+  await page.locator('.stack-row').filter({ has: copy }).hover();
   if (shots) await page.locator('li').filter({ has: copy }).first().screenshot({ path: join(shots, 'list.png') });
   await copy.click();
   await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === link(), 5_000, "the stack's link");

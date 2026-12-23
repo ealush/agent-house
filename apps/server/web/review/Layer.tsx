@@ -917,7 +917,7 @@ export function LayerView({
         <>
           <span className="spacer" />
           <span className="glance-stat mono">
-            {rev.files}f <span className="add-n">+{rev.additions}</span> <span className="del-n">−{rev.deletions}</span>
+            {rev.files} file{rev.files === 1 ? '' : 's'} <span className="add-n">+{rev.additions}</span> <span className="del-n">−{rev.deletions}</span>
           </span>
         </>
       )}

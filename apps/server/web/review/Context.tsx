@@ -10,6 +10,8 @@ import { Dot, layerLine } from './Spine.tsx';
 
 const ms = (iso: string) => Date.parse(iso);
 /** "Nov 10, 2026", or nothing for a date GitHub didn't give (a bad one must not break the page). */
+/** Someone GitHub still names: a deleted account answers as "ghost", which says nothing. */
+const known = (login: string) => !!login && login !== 'ghost';
 const dayOf = (iso: string) => (Number.isFinite(ms(iso)) ? dayYear(ms(iso)) : '');
 
 /** "3h ago", "yesterday", "Oct 3", for a line that also says what happened. */
@@ -165,16 +167,24 @@ export function ContextCard({
     <section className={`ctx-card ${narrow ? 'narrow' : ''}`} aria-label="About this pull request">
         {g ? (
           <p className="ctx-meta">
-            <span className="avatar" aria-hidden>
-              {commenter(g.author.login).slice(0, 1).toUpperCase()}
-            </span>
-            <b>{commenter(g.author.login)}</b>
-            <span>
-              opened it <Time iso={g.createdAt} text={dayOf(g.createdAt)} /> <span className="faint">({span(g.createdAt)})</span>
-            </span>
-            <span className="faint">
-              · updated <Time iso={g.updatedAt} />
-            </span>
+            {known(g.author.login) && (
+              <>
+                <span className="avatar" aria-hidden>
+                  {commenter(g.author.login).slice(0, 1).toUpperCase()}
+                </span>
+                <b>{commenter(g.author.login)}</b>
+              </>
+            )}
+            {g.createdAt && (
+              <span>
+                {known(g.author.login) ? 'opened it' : 'Opened'} <Time iso={g.createdAt} text={dayOf(g.createdAt)} /> <span className="faint">({span(g.createdAt)})</span>
+              </span>
+            )}
+            {g.updatedAt && (
+              <span className="faint">
+                {g.createdAt ? '· updated' : 'Updated'} <Time iso={g.updatedAt} />
+              </span>
+            )}
             {g.draft && <span className="glance-pill warn">Draft</span>}
             {g.labels.map((l) => (
               <span key={l.name} className="gh-label" style={{ '--label': `#${l.color}` } as React.CSSProperties}>
@@ -452,17 +462,16 @@ const lines = (l: Layer) => (l.current ? l.current.additions + l.current.deletio
 
 /**
  * The top of a stack: what it's for (the plan, or its first PR's description), who started it and
- * when, how big it is, and a strip of its layers in merge order, each as wide as its change and
- * the colour of where it stands.
+ * when, and how big it is.
  */
-export function StackAbout({ api, stack, plan, image, onOpen, onPlan }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onOpen: (pr: number) => void; onPlan: () => void }) {
+export function StackAbout({ api, stack, plan, image, onPlan }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void }) {
   const root = stack.layers[0];
   const [started, setStarted] = useState<{ pr: number; who: string; at: string } | null>(null);
   useEffect(() => {
     if (!root || started?.pr === root.pr) return;
     let live = true;
     api.context(stack.id, root.pr).then(
-      (c) => live && c.github && setStarted({ pr: root.pr, who: c.github.author.login, at: c.github.createdAt }),
+      (c) => live && c.github?.createdAt && known(c.github.author.login) && setStarted({ pr: root.pr, who: c.github.author.login, at: c.github.createdAt }),
       () => {},
     );
     return () => {
@@ -472,10 +481,8 @@ export function StackAbout({ api, stack, plan, image, onOpen, onPlan }: { api: R
   const files = stack.layers.reduce((n, l) => n + (l.current?.files ?? 0), 0);
   const add = stack.layers.reduce((n, l) => n + (l.current?.additions ?? 0), 0);
   const del = stack.layers.reduce((n, l) => n + (l.current?.deletions ?? 0), 0);
-  const merged = stack.layers.filter((l) => l.status === 'merged').length;
   const reviewed = stack.layers.filter((l) => l.status === 'approved' || l.status === 'merged').length;
   const purpose = (plan ?? '').replace(/^\(No plan file; this is the root PR's description\.\)\n/, '');
-  const biggest = Math.max(1, ...stack.layers.map(lines));
   return (
     <section className="stack-about" aria-label="About this stack">
       <p className="ctx-meta">
@@ -491,26 +498,13 @@ export function StackAbout({ api, stack, plan, image, onOpen, onPlan }: { api: R
           </>
         )}
         <span>
-          {stack.layers.length} layer{stack.layers.length === 1 ? '' : 's'} into <span className="mono">{stack.trunk}</span>
-        </span>
-        <span className="faint">·</span>
-        <span>
           {files} files <span className="add-n">+{add.toLocaleString()}</span> <span className="del-n">−{del.toLocaleString()}</span>
         </span>
         <span className="faint">·</span>
         <span>
-          {reviewed} of {stack.layers.length} reviewed, {merged} merged
+          {reviewed} of {stack.layers.length} reviewed
         </span>
       </p>
-      <ol className="stack-strip" aria-label="The layers in merge order, each as wide as its change">
-        {stack.layers.map((l) => (
-          <li key={l.pr} style={{ flexGrow: 3 + Math.round(Math.sqrt(lines(l) / biggest) * 9) }}>
-            <button className={`strip-seg ${toneOf(l.status)}`} onClick={() => onOpen(l.pr)} title={`${l.role || `#${l.pr}`} · ${l.title} · ${layerLine(l)}${l.current ? ` · +${l.current.additions} −${l.current.deletions}` : ''}`}>
-              <span className="mono">{l.role || `#${l.pr}`}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
       {purpose.trim() && (
         <div className="stack-purpose">
           <p className="card-label">
