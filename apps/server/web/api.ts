@@ -267,6 +267,8 @@ export type SlashCommand = { name: string; description: string; source: 'built-i
 export type Ask = {
   kind: 'command' | 'tool' | 'question' | 'screen' | 'choice';
   text: string;
+  /** Whether the beginning of `text` may be missing, having scrolled off the agent's screen. Absent from older hosts, which cut at eight lines without a word. */
+  cut?: boolean;
   /** `choice`: the agent's multiple-choice questions, when its hook reported them. */
   questions?: Question[];
   /** Rows of a numbered picker on screen; `key` is what gets typed, `description` the line under it. */

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, useAskShown } from './askGuard.ts';
@@ -75,23 +75,57 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
   return (
     <div className="ask-summary" id={id}>
       <span className="card-kind">{parts.kind}</span>
-      {parts.command && (
-        <pre className="ask-command">
-          <span className="prompt" aria-hidden>
-            ${' '}
-          </span>
-          {parts.command}
-        </pre>
-      )}
       {parts.description && <span className="ask-desc" dir="auto">{parts.description}</span>}
       {parts.question && <p className="ask-asked" dir="auto">{parts.question}</p>}
-      {terminalText && parts.context && (parts.command || parts.context !== parts.question) && (
+      {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
+      {parts.cut && (
+        <p className="ask-cut">
+          <Icon name="alert" size={16} />
+          Part of this may be missing. Read it in the terminal before you answer.
+        </p>
+      )}
+      {terminalText && parts.context && (
         <details className="ask-raw">
           <summary>Show terminal text</summary>
           <pre className="ask-box ask-context code">{parts.context}</pre>
         </details>
       )}
     </div>
+  );
+}
+
+/** What an answer approves, open right above the answers: about eight lines, and a button that says how many there are when that isn't all. */
+function Approves({ text, command }: { text: string; command: boolean }) {
+  const box = useRef<HTMLPreElement>(null);
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const measure = () => setMore(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [open]);
+  const lines = text.split('\n').length;
+  return (
+    <>
+      <pre className={`ask-command ${open ? 'open' : more ? 'more' : ''}`} id={id} ref={box} dir="ltr" tabIndex={open ? 0 : undefined}>
+        {command && (
+          <span className="prompt" aria-hidden>
+            ${' '}
+          </span>
+        )}
+        {text}
+      </pre>
+      {(more || open) && (
+        <button type="button" className="ask-all" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : lines > 8 ? `Show all ${lines} lines` : 'Show all'}
+        </button>
+      )}
+    </>
   );
 }
 

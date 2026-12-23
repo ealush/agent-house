@@ -8606,8 +8606,42 @@ ul.queue-items {
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 160px;
+  /* Eight lines and its padding; more is behind "Show all". */
+  max-height: calc(8lh + 18px);
+  overflow: hidden;
+}
+.ask-command.more {
+  mask-image: linear-gradient(to top, transparent, #000 2lh);
+}
+.ask-command.open {
+  max-height: 60vh;
   overflow: auto;
+}
+.ask-all {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--type-13);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+:root[data-touch] .ask-all {
+  height: 44px;
+}
+.ask-cut {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: var(--type-13);
+  color: var(--text);
+}
+.ask-cut .icon {
+  flex: none;
 }
 .ask-command .prompt {
   color: var(--faint);

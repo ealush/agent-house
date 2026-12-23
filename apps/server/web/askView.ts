@@ -1,9 +1,10 @@
 // What a waiting agent asks, in parts, so every place that shows it (the Inbox
 // card, the GUI's ask panel, the bar under the terminal) draws the same thing:
-// what it wants, the concrete thing (a command, or its question), and the
-// screen text only on request. Never the raw screen as the message.
+// what it wants, what an answer approves (a command, a file and its change, a tool
+// and its input) or its question. What an answer approves is never left out: when
+// it can't be told apart from the rest of the screen, all of it counts as that.
 import type { Win } from './api.ts';
-import { cleanScreen, questionLine } from './screenText.ts';
+import { cleanScreen, questionLine, unwrap } from './screenText.ts';
 
 export type Ask = NonNullable<Win['ask']>;
 
@@ -16,6 +17,10 @@ export type AskParts = {
   description?: string;
   /** Its question, when it asked one ("Do you want to make this edit to app.tsx?"). */
   question?: string;
+  /** What an answer approves, whole and as drawn: the command, or else all the prompt says but its question. */
+  approves?: string;
+  /** Some of `approves` is missing here, or may be: only the terminal has it all. */
+  cut?: true;
   /** The rest of what the screen shows, for "Show terminal text". */
   context?: string;
 };
@@ -28,35 +33,64 @@ export const KIND_LABEL: Record<Ask['kind'], string> = {
   choice: 'Asked you',
 };
 
-/** A TUI's heading over a permission prompt ("Bash command"): a frame, not content. */
-const HEADING = /^(bash|shell|run) command$/i;
+/** A TUI's heading over a command to approve ("Bash command", Codex's question): a frame, not content. */
+const HEADING = /^(?:(?:bash|shell|run) command|would you like to run the following command\?)$/i;
 /** The generic confirm under a command: the kind line already says it. */
-const GENERIC = /^do you want to proceed\?$/i;
+const GENERIC = /^(?:do you want to proceed|would you like to run the following command)\?$/i;
+/** The rules a TUI draws round things. A line of dashes isn't one: it may be the file's own. */
+const RULE = /^\s*[─━═╌╍┄┅┈┉╴╶]{3,}\s*$/;
+/** A host that doesn't say whether it cut (`ask.cut`) sent at most this many lines, and nothing when it left some out. */
+const OLD_MAX = 8;
+
+const tight = (s: string) => s.replace(/\s+/g, '');
+
+/** The prompt's lines as drawn, moved to the left edge, without its rules and without `drop`. */
+function body(text: string, drop: (line: string) => boolean): string[] {
+  const lines = text.split('\n').filter((l) => !RULE.test(l) && !drop(l.trim())).map((l) => l.trimEnd());
+  while (lines.length && !lines[0]) lines.shift();
+  while (lines.length && !lines.at(-1)) lines.pop();
+  const indent = Math.min(...lines.filter(Boolean).map((l) => l.length - l.trimStart().length));
+  return lines.map((l) => l.slice(indent));
+}
 
 export function readAsk(ask: Ask, detail?: string | null): AskParts {
-  const kind = KIND_LABEL[ask.kind];
   const text = ask.text ?? '';
-  const question = questionLine(text) ?? undefined;
-  if (ask.kind === 'command') {
-    const lines = cleanScreen(text)
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l && !HEADING.test(l) && l !== question);
-    // A hook's detail ("$ pnpm test --filter auth") is the command exactly; the screen's
-    // first line is the same command when there is no hook, hard-wrapped at 80 columns.
-    const hooked = detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
-    const command = hooked ?? lines[0];
-    const rest = hooked ? lines.filter((l) => !hooked.includes(l)) : lines.slice(1);
-    const description = rest.length === 1 ? rest[0] : undefined;
-    return {
-      kind,
-      command,
-      description,
-      question: question && !GENERIC.test(question) ? question : undefined,
-      context: text.includes('\n') ? cleanScreen(text) : undefined,
-    };
+  if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
+  const asked = questionLine(text) ?? undefined;
+  const drawn = text.split('\n').map((l) => l.trim());
+  const cut = ask.cut ?? drawn.length >= OLD_MAX;
+  const runs = ask.kind === 'command' || drawn.some((l) => HEADING.test(l));
+  if (!runs) {
+    const lines = body(text, (l) => l === asked);
+    // One line that asks nothing and approves nothing in particular ("Waiting for your input").
+    if (ask.kind === 'question' && !asked && lines.length === 1) return { kind: KIND_LABEL.question, question: lines[0].trim() };
+    return { kind: KIND_LABEL[ask.kind], question: asked, approves: lines.join('\n') || undefined, ...(cut ? { cut } : {}) };
   }
-  if (ask.kind === 'choice') return { kind, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
-  const context = cleanScreen(text, question);
-  return { kind, question, context: context || undefined };
+
+  const lines = body(text, (l) => HEADING.test(l) || l === asked);
+  const rest = {
+    kind: KIND_LABEL.command,
+    question: asked && !GENERIC.test(asked) ? asked : undefined,
+    context: text.includes('\n') ? cleanScreen(text) : undefined,
+  };
+  // A hook's detail ("$ pnpm test --filter auth") is the command exactly, if it's the one on screen
+  // (another may have run since) and the hook didn't shorten it.
+  const hooked = ask.kind === 'command' && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
+  const first = tight(lines.find((l) => l.trim()) ?? '');
+  if (hooked && !hooked.endsWith('…') && (tight(lines.join('')).includes(tight(hooked)) || (cut && first && tight(hooked).includes(first)))) {
+    const left = lines.map((l) => l.trim()).filter((l) => l && !hooked.includes(l));
+    return { ...rest, command: hooked, approves: hooked, description: left.join(' ') || undefined };
+  }
+  const missing = cut || (!rest.context && text.endsWith('…')) ? { cut: true as const } : {};
+  // Codex marks its command with a "$", under the reason it gives.
+  const at = lines.findIndex((l) => l.startsWith('$ '));
+  if (at >= 0) {
+    const command = [lines[at].slice(2), ...lines.slice(at + 1)].join('\n');
+    return { ...rest, command, approves: command, description: lines.slice(0, at).map((l) => l.trim()).filter(Boolean).join(' ') || undefined, ...missing };
+  }
+  // The command, hard-wrapped by the window, and perhaps a line about it. With more lines than that
+  // nothing says where the command ends: all of them are what's approved.
+  const joined = unwrap(lines.filter((l) => l.trim()));
+  if (joined.length <= 2) return { ...rest, command: joined[0], approves: joined[0], description: joined[1], ...missing };
+  return { ...rest, command: lines[0], approves: lines.join('\n'), ...missing };
 }
