@@ -31,6 +31,7 @@ struct InterruptedCard: View {
             }
             .disabled(busy)
         }
+        .settles(as: incident.id)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

@@ -1175,20 +1175,7 @@ final class ConversationLayoutUITests: XCTestCase {
     private func open(_ title: String, keepDraft: Bool = false) {
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let row = app.descendants(matching: .any).matching(identifier: "session:\(title)").firstMatch
-        // A phone's Inbox has the cards that need you on top: a row further down is scrolled to,
-        // clear of the tab bar. By frame: hittability can't be asked while the tab pops back.
-        if isPhone {
-            _ = row.waitForExistence(timeout: 5)
-            settle(0.5)
-            let bar = app.tabBars.firstMatch
-            func inReach() -> Bool { row.exists && row.frame.height > 0 && row.frame.minY >= topEdge && (!bar.exists || row.frame.maxY <= bar.frame.minY) }
-            // By short drags that end at rest: a swipe flings a row that's just out of reach past the top.
-            for _ in 0..<12 where !inReach() {
-                let above = row.exists && row.frame.height > 0 && row.frame.minY < topEdge
-                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.4 : 0.65))
-                from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: above ? 200 : -200)), withVelocity: .default, thenHoldForDuration: 0.15)
-            }
-        }
+        app.reach(row)
         // An iPad in portrait may have put its sidebar away behind the session.
         if !isPhone, !row.waitForExistence(timeout: 3), app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 15), "no session row for \(title)")
@@ -1538,6 +1525,14 @@ struct DemoHost {
         let state = try await call("GET", "/api/state") as? [String: Any]
         let windows = state?["windows"] as? [[String: Any]] ?? []
         return windows.first { $0["title"] as? String == title }?["status"] as? String == "waiting"
+    }
+
+    /// What its agent asks now, as the host read it; nil while it asks nothing.
+    func asks(_ title: String) async throws -> String? {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let window = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == title }
+        guard window?["status"] as? String == "waiting" else { return nil }
+        return String(describing: window?["ask"] ?? "")
     }
 
     /// Waits until its agent asks (or no longer does).

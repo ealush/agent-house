@@ -292,6 +292,7 @@ struct JobDecisionCard: View {
             .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
+        .settles(as: decision.runId)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

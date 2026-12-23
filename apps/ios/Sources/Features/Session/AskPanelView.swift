@@ -263,6 +263,7 @@ struct AskPanelView: View {
                     }
                 }
             }
+            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])))
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
             .padding(compact ? 0 : 16)
