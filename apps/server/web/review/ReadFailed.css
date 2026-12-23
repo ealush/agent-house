@@ -1,0 +1,47 @@
+/* ---------- a read that failed: what didn't come, why, and Try again */
+
+.read-failed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--text);
+  font-size: var(--type-14);
+}
+
+.read-failed > svg {
+  flex: none;
+  color: var(--danger);
+}
+
+.read-failed > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.read-failed .why {
+  color: var(--muted);
+}
+
+.read-failed .btn {
+  flex: none;
+}
+
+/* What was read before, still on show after a refresh failed (the toast said why). */
+.read-stale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.read-stale > .grow {
+  flex: 1;
+  min-width: 0;
+}

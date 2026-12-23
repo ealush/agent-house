@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
-import { cleanup, startAh, type Ah } from '../helpers.ts';
+import { cleanup, startAh, type Ah, until } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -80,11 +80,18 @@ test("a page whose chunk a deploy took away loads the new build once, and opens 
   const { ctx, page, loads, go } = await counting('');
   // The tab's build had a Settings chunk the host no longer has; the reloaded page has its own.
   // On the context: the page's service worker (public/sw.js) asks the host for /assets/ itself.
-  let gone = true;
-  await ctx.route('**/assets/Settings-*.js', (route) => (gone ? ((gone = false), route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
+  let documents = 0;
+  let missed = 0;
+  page.on('request', (r) => void (r.isNavigationRequest() && documents++));
+  await ctx.route('**/assets/Settings-*.js', (route) => (documents < 2 ? (missed++, route.fulfill({ status: 404, body: 'Not found' })) : route.continue()));
   await go();
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
-  await page.evaluate(() => (location.hash = '#settings'));
+  // Fetched ahead of its first visit, it's missed already: nobody asked for it, so the page stays.
+  await until(() => missed > 0, 10_000, 'the page fetched ahead');
+  await page.waitForTimeout(1000);
+  assert.equal(loads(), 1, 'no reload for a page nobody opened');
+  // After this call has answered: the reload it leads to ends the page the call is made in.
+  await page.evaluate(() => void setTimeout(() => (location.hash = '#settings'), 50));
   await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor({ timeout: 15_000 });
   assert.equal(loads(), 2, 'one reload');
   assert.equal(await page.getByText('Something broke').count(), 0);

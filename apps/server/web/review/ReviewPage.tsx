@@ -45,7 +45,8 @@ function useRoute() {
   const go = useCallback((stack: string | null, pr: number | null, opts: { replace?: boolean; pick?: boolean } = {}) => {
     const url = `#${reviewHash(stack, pr, opts.pick)}`;
     const entry = { ah: { page: 'review', selected: null }, back: { page: 'review', selected: null } };
-    if (opts.replace) history.replaceState({ ...history.state, ...entry }, '', url);
+    // Fixing up a place keeps what's behind it, which may be nothing (a link opened straight at it).
+    if (opts.replace) history.replaceState({ ...history.state, ah: entry.ah }, '', url);
     else history.pushState(entry, '', url);
     setRoute({ stack, pr, pick: !!opts.pick });
   }, []);
@@ -503,7 +504,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
 
   const order = useMemo(() => stack?.layers.map((l) => l.pr) ?? [], [stack]);
   const layer = stack && pr !== null ? stack.layers.find((l) => l.pr === pr) : null;
-  const open = (p: number | null) => go(id, p, { replace: !narrow || p !== null });
+  // On a phone a layer is a page over the stack's, so Back finds the stack; from layer to layer it stays one page.
+  const open = (p: number | null) => go(id, p, { replace: !narrow || (p !== null && pr !== null) });
 
   // j / k are the next and previous layer. ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt off a Mac) go the way they point: the
   // trunk is at the bottom, so up is the next one. Not while typing.
@@ -917,7 +919,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       narrow={narrow}
       menu={layerItems(layer)}
       reviewerButton={reviewerButton}
-      onBack={() => (narrow ? history.back() : open(null))}
+      // A phone's Back is where you came from; opened by a link, with nothing behind, it's the stack's page.
+      onBack={() => (!narrow ? open(null) : history.state?.back ? history.back() : go(stack.id, null, { replace: true }))}
       onStack={(s) => (s ? setStack(s) : load())}
       onRemoved={() => go(null, null)}
       onFindings={loadFindings}

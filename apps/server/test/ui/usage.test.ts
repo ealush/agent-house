@@ -228,3 +228,25 @@ test('phone: a conversation\'s usage is a sheet over the page', { skip, timeout:
   await sheet.waitFor({ state: 'detached' });
   await ctx.close();
 });
+
+test('a usage read that failed says so with Try again, never that nothing was used', { skip, timeout: 60_000 }, async () => {
+  const page = await browser.newPage();
+  let down = true;
+  await page.route(/\/api\/usage(\/|\?|$)/, (route) => (down ? route.fulfill({ status: 500, json: { error: 'the index is locked' } }) : route.continue()));
+  await page.goto(`http://localhost:${ah.port}/#usage`, { waitUntil: 'domcontentloaded' });
+  const failed = page.locator('.usage-page .read-failed');
+  await failed.waitFor();
+  assert.match(await failed.innerText(), /Couldn't read the usage\.[\s\S]*the index is locked/);
+  assert.equal(await page.locator('.stat-tiles, .usage-chart, .usage-foot').count(), 0, 'no numbers that were never read');
+  await shot(page, 'usage-failed.png');
+  down = false;
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.usage-table').first().waitFor();
+  assert.equal(await failed.count(), 0);
+  // What was read stays when a later read fails; the page says it's from before.
+  down = true;
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await page.locator('.usage-page .read-stale').waitFor();
+  assert.equal(await page.locator('.stat-tiles').count(), 1);
+  await page.close();
+});
