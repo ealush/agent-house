@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Header, Menu, MenuItem, MenuSection, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
-import { useLevels, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
+import { useLevels, useSteady, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
 import { ActionSheet } from './sheet.tsx';
 import { Icon } from './icons.tsx';
 
@@ -57,11 +57,19 @@ function Sub({ e, close, into, left }: { e: MenuSub; close: () => void; into?: (
     <SubmenuTrigger>
       {line}
       <Popover className="ah-menu-popover" data-sub="" placement={left ? 'left top' : 'right top'} offset={-2} crossOffset={-6} containerPadding={8}>
-        <Menu className="menu ah-menu" onClose={close}>
-          {entries(e.sub, close)}
-        </Menu>
+        <Behind sub={e.sub} close={close} />
       </Popover>
     </SubmenuTrigger>
+  );
+}
+
+/** What a flyout holds: drawn while it's open only, so its lines are held from then. */
+function Behind({ sub, close }: { sub: MenuEntry[]; close: () => void }) {
+  const items = useSteady(sub, 'sub');
+  return (
+    <Menu className="menu ah-menu" onClose={close}>
+      {entries(items, close)}
+    </Menu>
   );
 }
 
@@ -100,6 +108,18 @@ function entries(items: MenuEntry[], close: () => void, into?: (id: string) => v
   });
 }
 
+/** Where the button was when its menu opened: the page may still settle around it, and the menu's lines stay under
+ *  your finger. A window of another size places it anew; a phone's or tablet's only when it's turned, as its
+ *  keyboard makes the window lower too. */
+function useStandingPlace(): (button: Element) => DOMRect {
+  const stood = useRef<{ rect: DOMRect; size: string } | null>(null);
+  return useCallback((button) => {
+    const size = 'touch' in document.documentElement.dataset ? `${innerWidth}` : `${innerWidth} ${innerHeight}`;
+    if (stood.current?.size !== size) stood.current = { rect: button.getBoundingClientRect(), size };
+    return stood.current.rect;
+  }, []);
+}
+
 export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, items, sheet, align = 'end', beside, className = '' }: AhMenuProps) {
   // React Aria gives focus back to what had it before the menu opened (the terminal, for a menu
   // opened by a chord). When that can't take it (a row's ···, hidden once its menu is shut),
@@ -107,10 +127,11 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
   // On the current choice when there is one, as a native menu opens; else the first item.
   const body = useRef<HTMLDivElement>(null);
   const level = useLevels(items);
+  const placeOf = useStandingPlace();
+  const at = open && !sheet && trigger.current ? placeOf(trigger.current) : undefined;
   // Beside its row: down from the row's top, or near the window's foot up from its bottom.
-  const low = !!beside && open && (trigger.current?.getBoundingClientRect().bottom ?? 0) > innerHeight / 2;
+  const low = !!beside && (at?.bottom ?? 0) > innerHeight / 2;
   // A second level opens to the right, or to the left where the window ends; its line's arrow points there.
-  const at = open && !sheet ? trigger.current?.getBoundingClientRect() : undefined;
   const left = !!at && (beside ? at.right + 260 : align === 'end' ? at.right : at.left + 260) + 260 > innerWidth;
   // The sheet keeps the first level's height when it turns, so the way back is always in one place;
   // a longer list scrolls under it.
@@ -189,7 +210,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     </Menu>
   );
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} className="ah-menu-popover" aria-label={label}>
+    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} getTargetRect={placeOf} className="ah-menu-popover" aria-label={label}>
       {menu}
     </Popover>
   );
