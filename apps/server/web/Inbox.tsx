@@ -220,7 +220,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
   // Each session's place, kept while someone is choosing from the lists (inboxLayout.ts).
   const ordered = [...waiting, ...pinsFirst(topLevel.filter((w) => w.status === 'busy')), ...byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'))];
-  const { layout, on: holding } = useHeldLayout(ordered.map((w) => ({ key: w.key, place: placeOf(w) })));
+  const { layout, on: holding } = useHeldLayout(ordered.map((w) => ({ key: w.key, place: placeOf(w) })), cards > 0);
   const byKey = new Map(state.windows.map((w) => [w.key, w]));
   const placed = (place: InboxPlace) => layout.flatMap((p) => (p.place === place && byKey.has(p.key) ? [byKey.get(p.key)!] : []));
   const [asking, running, finished, quiet] = [placed('needs'), placed('working'), placed('finished'), placed('quiet')];
