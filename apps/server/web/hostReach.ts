@@ -9,11 +9,17 @@ export async function hostAnswers(): Promise<boolean> {
   }
 }
 
+/**
+ * The page is about to load again for a part that's gone (main.tsx): resolves to whether it really
+ * is. Null when none is coming.
+ */
+export const reloadComing: { now: Promise<boolean> | null } = { now: null };
+
 /** Asked again this often while the host is away; at once when the device or the stream is back. */
 const AGAIN_MS = 5000;
 
 /** Resolves once the host answers again. */
-async function hostBack(): Promise<void> {
+export async function hostBack(): Promise<void> {
   for (;;) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -46,6 +52,8 @@ export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ de
         if (!m?.default) throw new Error("this part of the page didn't load");
         return m;
       } catch (e) {
+        // The page loads again once that loses nothing of yours: the placeholder till then.
+        if (await reloadComing.now) return await new Promise<never>(() => {});
         if (await hostAnswers()) throw e;
         await hostBack();
       }

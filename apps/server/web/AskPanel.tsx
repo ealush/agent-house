@@ -4,6 +4,7 @@ import { showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
+import { useUnsent } from './unsent.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
@@ -303,6 +304,8 @@ export function QuestionForm({ keys, labelId, questions, initial, progress, onSu
     setDraftsState(next);
   };
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  // Half answered: a pick of yours, or words.
+  useUnsent(state !== 'sent' && drafts.some((d, i) => !!d.text.trim() || String(d.picked) !== String(initial?.[i] ?? [])));
   const form = useRef<HTMLFormElement>(null);
   const instant = questions.length === 1 && !questions[0].multiSelect;
   const answered = (d: Draft, q: Question) => (q.multiSelect ? d.picked.length > 0 || (d.other && !!d.text.trim()) : d.picked.length === 1 || (d.other && !!d.text.trim()));

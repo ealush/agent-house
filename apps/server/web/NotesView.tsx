@@ -387,7 +387,7 @@ export function NoteEditor({ note, book, narrow, offline, state, client, onNewSe
             <Icon name="back" />
           </button>
         )}
-        <input className="note-title" value={note.title} placeholder={noteTitle({ title: '', markdown: note.markdown })} aria-label="Title" maxLength={200} onChange={(e) => book.edit(note.id, { title: e.target.value })} />
+        <input data-unsent="kept" className="note-title" value={note.title} placeholder={noteTitle({ title: '', markdown: note.markdown })} aria-label="Title" maxLength={200} onChange={(e) => book.edit(note.id, { title: e.target.value })} />
         <div className="seg" role="radiogroup" aria-label="Show">
           <button role="radio" aria-checked={!preview} className={preview ? '' : 'on'} onClick={() => setPreview(false)}>
             Edit

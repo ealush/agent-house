@@ -291,7 +291,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
   const searchBar = (
     <div className="inbox-search" ref={bar}>
       <label className="field">
-        <input
+        <input data-unsent="search"
           ref={field}
           type="search"
           value={query}

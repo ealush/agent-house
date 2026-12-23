@@ -215,7 +215,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
     <div className="keymap">
       <div className="keymap-bar">
         <label className="field keymap-search">
-          <input
+          <input data-unsent="search"
             autoFocus={focusSearch}
             value={query}
             placeholder="Search commands and keybindings"
@@ -524,7 +524,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
           </Fragment>
         ))}
       </nav>
-      <input
+      <input data-unsent="search"
         ref={input}
         value={query}
         placeholder={here && stack.length > 1 ? `Search ${here.label}…` : 'Search commands and categories…'}

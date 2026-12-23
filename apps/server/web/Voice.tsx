@@ -318,7 +318,7 @@ function TypedVoice({ voice, disabled, onChange }: { voice: string; disabled: bo
   return (
     <label className="field">
       <span>Voice</span>
-      <input value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
+      <input data-saved={voice} value={typed} disabled={disabled} spellCheck={false} autoCapitalize="off" onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />
     </label>
   );
 }

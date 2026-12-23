@@ -178,6 +178,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
             }}
           >
             <textarea
+              data-unsent="kept"
               ref={box}
               rows={1}
               value={text}

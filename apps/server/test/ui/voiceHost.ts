@@ -100,6 +100,8 @@ export async function voiceHost({ speech = [{ talk: 2, pause: 1 }], heard, failF
     ah,
     provider,
     browser,
+    /** The built page it serves. */
+    dist,
     groq,
     /** Pick the stand-in for what the host's voice does, as Settings → Voice would. */
     async use(change: Record<string, unknown>) {
