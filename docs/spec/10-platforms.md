@@ -284,6 +284,10 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
+- **Search** (⇧⌘F) is the Inbox's column under the name Search: a 32 pt field, flat 28 pt
+  filters, and one line a session, past conversation or note. **A note's** words are at most
+  760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does
+  (attach, dictate, send, New Session, save) is one row of flat buttons on the words' edges.
 - **Settings is a window** (⌘,) named after the section it shows; no page repeats the name
   under its bar. The sections stand on the main window's sidebar ground. A row that does
   something is ink, not pink; the palette in use wears a ring of ink. A section's link is in

@@ -860,7 +860,7 @@ final class SceneModel {
         switch route {
         case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
-        case .inbox: return shownInboxProject?.title ?? "Inbox"
+        case .inbox: return searchOpen ? "Search" : shownInboxProject?.title ?? "Inbox"
         case .review: return shownStack.map { $0.layer?.title ?? $0.stack.title } ?? "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"

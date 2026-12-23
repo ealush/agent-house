@@ -237,6 +237,9 @@ struct InboxView: View {
             }
         }
         .modifier(InboxListStyle())
+        #if targetEnvironment(macCatalyst)
+        .modifier(MacListColumn())
+        #endif
         // Sections a short step apart: the grouped list's own gap kept the first session a
         // screen's third down.
         .listSectionSpacing(12)
@@ -1696,27 +1699,7 @@ struct HistoryRowView: View {
     @State private var resuming = false
 
     var body: some View {
-        Button {
-            scene.open(item.id)
-        } label: {
-            HStack(spacing: 10) {
-                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: typeSize.isAccessibilitySize ? 22 : 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
-                        Text(item.dto.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).foregroundStyle(theme.text)
-                    }
-                    Text([item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
-                    if typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at).font(.ah(.caption)).foregroundStyle(theme.faint) }
-                }
-                Spacer()
-                if !typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .ahHover()
+        row
         .swipeActions(edge: .leading) {
             Button { resume() } label: { Image(systemName: "play.fill") }.accessibilityLabel("Resume").tint(theme.swipe(\.done))
         }
@@ -1738,6 +1721,40 @@ struct HistoryRowView: View {
             }
             Button("Hide from History", systemImage: "eye.slash", role: .destructive) { hide() }
         }
+    }
+
+    private var place: String {
+        [item.place(multiHost: hub.multiHost), item.dto.host?.online == false ? "unavailable" : nil, item.dto.project, item.dto.fork.map { "fork of \($0.parentTitle)" }, item.dto.continued.map { c in "↪\u{FE0E} from \(hub.presets(host: item.isLocal ? nil : item.host).first { $0.id == c.fromHarness }?.name ?? c.fromHarness)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var row: some View {
+        #if targetEnvironment(macCatalyst)
+        MacSearchRow(title: item.dto.title, detail: place, at: item.dto.at, pinned: item.dto.pinned) { scene.open(item.id) } mark: {
+            AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: 22)
+        }
+        #else
+        Button {
+            scene.open(item.id)
+        } label: {
+            HStack(spacing: 10) {
+                AgentMark(agent: item.dto.harness == "shell" ? nil : item.dto.harness, size: typeSize.isAccessibilitySize ? 22 : 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        if item.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(theme.faint) }
+                        Text(item.dto.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).foregroundStyle(theme.text)
+                    }
+                    Text(place)
+                        .font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1)
+                    if typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at).font(.ah(.caption)).foregroundStyle(theme.faint) }
+                }
+                Spacer()
+                if !typeSize.isAccessibilitySize { Elapsed(seconds: item.dto.at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.faint) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .ahHover()
+        #endif
     }
 
     private func resume() {
@@ -1773,6 +1790,11 @@ struct HistoryRowView: View {
 /// The Inbox's search: every session, running and past (History lives here), narrowed as
 /// words are typed, then what was said, full text, in every conversation and side chat on
 /// every host. Rows of the Inbox's list, in place of what needs you while the search is open.
+/// Where a past conversation's row stands: on the Mac it brings its own line.
+private struct HistoryPlace: ViewModifier {
+    func body(content: Content) -> some View { if MacCheck.on { content } else { content.ahRow() } }
+}
+
 struct SearchResults: View {
     let scene: SceneModel
     @Bindable var model: SearchModel
@@ -1800,8 +1822,8 @@ struct SearchResults: View {
         ScrollView(.horizontal, showsIndicators: false) { filterChips }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             #if targetEnvironment(macCatalyst)
-            // The first chip starts where the title and the rows do, not at the sidebar's edge.
-            .contentMargins(.leading, 15, for: .scrollContent)
+            // The first chip starts where the rows do.
+            .contentMargins(.leading, MacSpace.l, for: .scrollContent)
             #endif
     }
 
@@ -1866,6 +1888,9 @@ struct SearchResults: View {
             }
         }
         .menuOrder(.fixed)
+        #if targetEnvironment(macCatalyst)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #endif
     }
 
     private func filterChip(_ title: String, symbol: String, on: Bool) -> some View {
@@ -1874,14 +1899,37 @@ struct SearchResults: View {
             Text(title).lineLimit(1)
             Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
         }
-        .font(.ah(.footnote).weight(.medium))
-        .foregroundStyle(on ? theme.accent : theme.text2)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
+        .font(Font.ah(MacCheck.on ? .callout : .footnote).weight(.medium))
+        .foregroundStyle(on ? (MacCheck.on ? theme.text : theme.accent) : theme.text2)
+        .padding(.horizontal, MacCheck.on ? 10 : 12)
+        .frame(minHeight: MacCheck.on ? 28 : 32)
+        .modifier(MacChipGround(on: on))
+    }
+
+    /// A chip's ground: a Mac's is a flat, neutral button, stronger while it narrows.
+    private struct MacChipGround: ViewModifier {
+        let on: Bool
+        @Environment(\.theme) private var theme
+        func body(content: Content) -> some View {
+            if MacCheck.on {
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                content.background(theme.text.opacity(on ? 0.16 : 0.06), in: shape).contentShape(shape).fixedSize()
+            } else {
+                content.modifier(ChipGround(on: on))
+            }
+        }
+    }
+
+    private struct ChipGround: ViewModifier {
+        let on: Bool
+        @Environment(\.theme) private var theme
+        func body(content: Content) -> some View {
+            content
         .background(on ? theme.accentTint : theme.tile, in: Capsule())
         .overlay(Capsule().strokeBorder(on ? theme.accentLine : theme.line, lineWidth: 1))
         .contentShape(Capsule())
         .fixedSize()
+        }
     }
 
     /// A past conversation's rows shown while words are typed, before Show All: what the
@@ -1942,10 +1990,16 @@ struct SearchResults: View {
             if let hub = scene.hub, !live.isEmpty {
                 Section {
                     ForEach(live) { row in
+                        #if targetEnvironment(macCatalyst)
+                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil) { scene.openClicked(row.key) }
+                            .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+                            .modifier(MacSearchPlace())
+                        #else
                         SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .ahRow()
+                        #endif
                     }
                 } header: {
                     AhSectionHeader(title: "Sessions", count: live.count)
@@ -1956,8 +2010,15 @@ struct SearchResults: View {
             if !notes.isEmpty {
                 Section {
                     ForEach(notes) { note in
+                        #if targetEnvironment(macCatalyst)
+                        MacSearchRow(title: note.title, detail: note.project?.name ?? "", at: nil) { scene.goTo(note.key) } mark: {
+                            Image(systemName: "note.text").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
+                        }
+                        .contextMenu { NoteRowMenu(note: note, scene: scene) }
+                        #else
                         NoteRowView(note: note, showsProject: true) { scene.goTo(note.key) }
                             .ahRow()
+                        #endif
                     }
                 } header: {
                     AhSectionHeader(title: "Notes", count: notes.count)
@@ -1968,14 +2029,14 @@ struct SearchResults: View {
                     // Nothing typed: the whole of History, a day at a time.
                     ForEach(HistoryFilter.byDay(shownPast), id: \.day) { day in
                         Section {
-                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub).ahRow() }
+                            ForEach(day.rows) { item in HistoryRowView(item: item, scene: scene, hub: hub).modifier(HistoryPlace()) }
                         } header: {
                             AhSectionHeader(title: "History · \(day.day)", count: day.rows.count)
                         }
                     }
                 } else {
                     Section {
-                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub).ahRow() }
+                        ForEach(shownPast) { item in HistoryRowView(item: item, scene: scene, hub: hub).modifier(HistoryPlace()) }
                         if shownPast.count < past.count {
                             Button("Show All \(past.count)") { allHistory = true }.ahRow()
                         }

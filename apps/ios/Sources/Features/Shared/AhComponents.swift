@@ -333,15 +333,15 @@ struct AhSearchField: View {
             }
             .font(.ah(.body))
             .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(theme.tile, in: Capsule())
-            .contentShape(Capsule())
+            .frame(minHeight: MacCheck.on ? 32 : 44)
+            .background(theme.tile, in: RoundedRectangle(cornerRadius: MacCheck.on ? 8 : 22, style: .continuous))
+            .contentShape(Rectangle())
             .onTapGesture { focused.wrappedValue = true }
             if let onCancel {
                 Button("Cancel", action: onCancel)
                     .font(.ah(.body))
                     .buttonStyle(.borderless)
-                    .tint(theme.accent)
+                    .tint(MacCheck.on ? theme.text2 : theme.accent)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
