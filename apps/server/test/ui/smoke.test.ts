@@ -585,7 +585,8 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   ah.tmux('new-window', '-t', 'it', '-n', 'zz-agent-keys', 'claude');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  const card = page.locator('.card-needs', { hasText: 'zz-agent-keys' });
+  // One that comes while the Inbox is open takes no press for its first 0.4 s.
+  const card = page.locator('.need-open:not([inert]) .card-needs', { hasText: 'zz-agent-keys' });
   await card.waitFor({ timeout: 30_000 });
   await card.locator('.card-title').focus();
   // The keys drawn on the choices work from the card's title, where ↓ lands.
