@@ -231,8 +231,12 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   the session's subagents and commits; there's no handle to pull. Panels are the
   window bar's.
 - **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
-  the conversations to pick up, one line each with when at its end. Whose it is and where
-  it works are in the bar.
+  one quiet row that opens Search for an earlier one. Whose it is and where it works are in
+  the bar.
+- **The conversation** is flat: a finished step is one 32 pt line (its mark, what it did, a
+  chevron) and says how long it took in its details. A finding, a table and a verdict are
+  headings, words and a small button on the page's ground; a verdict's tone is a dot before
+  its title. A turn has one quiet time under it, with how long it took in the tooltip.
 - **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
   36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
   at its end. The terminal and talking it over are under "More ways to answer". The ring is
