@@ -61,7 +61,7 @@ ground, pink cursor) use the same values.
   size, a pane and a diff 0. Segmented controls and state labels are capsules. Concentric corners come from
   padding, not new radii.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
-  desktop, iPad, iPhone); 44 pt is what a finger's own controls aim for. `--control` (32 / 44) is a control's height,
+  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
-import { lazyRetry } from './hostReach.ts';
+import { lazyPage, lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { catalogOf } from './presets.ts';
@@ -92,14 +92,14 @@ import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
-const Settings = lazyRetry(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
+const Settings = lazyPage(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
 // New session: fetched once the page is idle (main.tsx), or when it opens; not in the page's first load.
 const NewDialog = lazyRetry(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
-const ReviewPage = lazyRetry(() => import('./review/ReviewPage.tsx'));
-const JobsView = lazyRetry(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
-const UsageView = lazyRetry(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
-const NotesView = lazyRetry(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
+const ReviewPage = lazyPage(() => import('./review/ReviewPage.tsx'));
+const JobsView = lazyPage(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
+const UsageView = lazyPage(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
+const NotesView = lazyPage(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
@@ -113,6 +113,11 @@ const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ d
 const loadSwitcher = () => import('./Switcher.tsx');
 const Switcher = lazyRetry(() => loadSwitcher().then((m) => ({ default: m.Switcher })));
 whenIdle(() => void loadSwitcher().catch(() => {}));
+// The pages too, so the first visit to one isn't a blank page; not where data is being saved.
+if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData)
+  whenIdle(() => {
+    for (const page of [ReviewPage, NotesView, JobsView, UsageView, Settings]) page.fetch();
+  });
 const ChatSearchDialog = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatSearchDialog })));
 
 /**

@@ -6,6 +6,7 @@ import { PageHead, SectionLabel } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { whenWords } from './jobWords.ts';
+import { ReadFailed } from './review/ReadFailed.tsx';
 import { modelName, short, usd } from './usageWords.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
@@ -78,6 +79,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
   };
   const known = (uid: string) => state.history.some((h) => h.ref === uid) || state.windows.some((w) => w.uid === uid);
   const titleOf = (uid: string) => state.history.find((h) => h.ref === uid)?.title ?? state.windows.find((w) => w.uid === uid)?.title ?? uid;
+  const read = byModel !== null;
   const grouped = group === 'model' ? byModel : byProvider;
 
   const sum = useMemo(() => {
@@ -109,7 +111,8 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
           ))}
         </div>
       </PageHead>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {/* A read that failed is said as one, never as no tokens at all. */}
+      {error && <ReadFailed what="Couldn't read the usage." error={error} stale={read} onRetry={() => setReads((n) => n + 1)} />}
 
       {/* First: what decides whether you can go on now. */}
       {limits && (limits.windows.length > 0 || limits.cooldowns.length > 0) && (
@@ -143,14 +146,16 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
         </section>
       )}
 
-      <dl className="stat-tiles">
-        <Stat label="Estimated cost" value={usd(sum.cost)} title="At list price, not your bill" />
-        <Stat label="Tokens in" value={short(sum.input)} title="Prompts and cache writes" />
-        <Stat label="Tokens out" value={short(sum.output)} title="Replies, reasoning included" />
-        <Stat label="Cache reads" value={short(sum.cache)} title="Context read again from the cache" />
-      </dl>
+      {(read || !error) && (
+        <dl className="stat-tiles">
+          <Stat label="Estimated cost" value={read ? usd(sum.cost) : '–'} title="At list price, not your bill" />
+          <Stat label="Tokens in" value={read ? short(sum.input) : '–'} title="Prompts and cache writes" />
+          <Stat label="Tokens out" value={read ? short(sum.output) : '–'} title="Replies, reasoning included" />
+          <Stat label="Cache reads" value={read ? short(sum.cache) : '–'} title="Context read again from the cache" />
+        </dl>
+      )}
 
-      <section className="usage-section">
+      {(read || !error) && <section className="usage-section">
         <SectionLabel
           action={
             <button className="btn small ghost" onClick={() => setAsTable(!asTable)} aria-pressed={asTable}>
@@ -161,7 +166,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
           Tokens per day
         </SectionLabel>
         {byDay && (asTable ? <DayTable rows={byDay.rows} /> : <DayChart rows={byDay.rows} from={day(days - 1)} days={days} />)}
-      </section>
+      </section>}
 
       {grouped && (byModel?.rows.length ?? 0) > 0 && (
         <section className="usage-section">
@@ -230,13 +235,13 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
           {unmetered.length > 0 && ` Running here without usage records: ${unmetered.join(', ')}.`}
         </p>
       )}
-      <div className="usage-foot">
+      {(read || !error) && <div className="usage-foot">
         <button className="btn small ghost" disabled={reading} onClick={() => void readAgain()}>
           {reading ? 'Reading…' : 'Read again'}
         </button>
         {/* The file is this ah's own usage. */}
         {!other && <Export client={client} key={reads} />}
-      </div>
+      </div>}
     </div>
   );
 }

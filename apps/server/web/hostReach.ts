@@ -1,4 +1,5 @@
-import { lazy, type ComponentType } from 'react';
+import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react';
+import { loadNewBuild } from './newBuild.ts';
 
 /** Whether the host answers at all (any build). */
 export async function hostUp(): Promise<boolean> {
@@ -56,6 +57,10 @@ export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ de
   return lazy(() => loadRetry(load, (m) => !!m?.default));
 }
 
+let ahead = 0;
+/** Pages nobody has opened yet are loading: one that's missing is no reason to reload (main.tsx). */
+export const fetchingAhead = () => ahead > 0;
+
 /** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
 export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
   for (;;) {
@@ -65,8 +70,31 @@ export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => bool
       if (!whole(m)) throw new Error("this part of the page didn't load");
       return m;
     } catch (e) {
+      // Missed while pages were fetched ahead: this one is wanted, so the new build is loaded for it.
+      loadNewBuild(e);
       if (await hostAnswers()) throw e;
       await hostBack();
     }
   }
+}
+
+/**
+ * lazyRetry for a page, which `fetch` can bring ahead of its first visit. Once it's here it's drawn
+ * at once: React.lazy would still show its placeholder first, and React holds one for 300 ms.
+ */
+export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  let here: T | null = null;
+  const get = async () => {
+    const m = await load();
+    here = m?.default ?? null;
+    return m;
+  };
+  const Lazy = lazyRetry(get);
+  // One or the other for as long as it's up: changing which would start the page over.
+  const Page = (props: ComponentProps<T>) => createElement(useState(() => here ?? Lazy)[0] as ComponentType<any>, props);
+  const fetch = () => {
+    ahead++;
+    void get().catch(() => {}).finally(() => ahead--);
+  };
+  return Object.assign(Page, { fetch });
 }

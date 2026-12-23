@@ -3976,6 +3976,43 @@ button.findings-label {
   }
 }
 
+/* On touch what's drawn smaller than a finger answers across --hit, around it (.hit, styles.css);
+   a pull request's tabs are as tall as their bar. */
+:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round),
+:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn,
+:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button),
+:root[data-touch] :is(.layer-picker, .viewed-box) {
+  position: relative;
+}
+
+:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round)::after,
+:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn::after,
+:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button)::after,
+:root[data-touch] :is(.layer-picker, .viewed-box)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
+}
+
+/* Cut at its sides only: over and under the line is where a finger lands. */
+:root[data-touch] .layer-sub {
+  overflow: clip visible;
+}
+
+:root[data-touch] .layer-tools.diff-bar {
+  min-height: 44px;
+}
+
+:root[data-touch] .view-tabs {
+  align-items: stretch;
+  min-height: 44px;
+}
+
+:root[data-touch] .stack-details > summary,
+:root[data-touch] .stack-rail .rail-row.top {
+  min-height: 44px;
+}
+
 /* ---------- Conversation ---------- */
 .talk {
   display: flex;
@@ -4284,57 +4321,11 @@ button.findings-label {
   color: var(--danger);
 }
 
-/* ---------- a read that failed: what didn't come, why, and Try again */
-
-.read-failed {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0;
-  padding: 10px 12px;
-  border-radius: var(--corner-block);
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
-  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
-  color: var(--text);
-  font-size: var(--type-14);
-}
-
-.read-failed > svg {
-  flex: none;
-  color: var(--danger);
-}
-
-.read-failed > .grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.read-failed .why {
-  color: var(--muted);
-}
-
-.read-failed .btn {
-  flex: none;
-}
+/* ---------- a read that failed (ReadFailed.css), in a page's own margins */
 
 .layer > .read-failed,
 .review-stack > .read-failed {
   margin: 12px 18px 0;
-}
-
-/* What was read before, still on show after a refresh failed (the toast said why). */
-.read-stale {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 0;
-  color: var(--muted);
-  font-size: var(--type-13);
-}
-
-.read-stale > .grow {
-  flex: 1;
-  min-width: 0;
 }
 
 .layer > .read-stale,

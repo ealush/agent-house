@@ -628,9 +628,10 @@ UsageRow = { key, provider, harness, model, uid,
 
 ### Surfaces
 
-- **Web:** Usage (Ctrl+Shift+7): tiles (tokens in, out, cache reads, the estimate marked
-  *estimate* with your billing), tokens per day (a chart with a readout, or a table), the
-  limit windows with their source, by model, the busiest conversations, CSV/JSON export.
+- **Web:** Usage (Ctrl+Shift+7): the limit windows first, as they decide whether you can go
+  on; then tiles (the estimated cost, tokens in, out, cache reads), tokens per day (a chart
+  with a readout, or a table), by model or provider, the busiest conversations, CSV/JSON
+  export. A read that failed says so with Try again, never as zero.
 - **CLI:** `ah usage [--days N] [--by …] [--json]`, `ah usage limits`, `ah usage export [--json]`.
 
 ## CND-7 Live Activities (`activityPush` v1)

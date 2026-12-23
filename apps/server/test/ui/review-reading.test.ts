@@ -651,6 +651,55 @@ test('phone: over a layer’s title, where you are in the stack on every tab, an
   if (shots) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, 'phone-layer-picker.png') }));
   await layers.first().tap();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
+  // Opened by a link, there's nothing behind it: Back is still the stack's page, which has the tabs.
+  await page.locator('header.layer-head [data-back]').tap();
+  await until(async () => page.url().endsWith(`#review/${host.stackId}`), 20_000, "the stack's page");
+  await page.locator('.tabdock').waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: Back from a layer opened on its stack’s page is that page, however many layers you went through, then the list', { skip, timeout: 120_000 }, async () => {
+  // With nothing waiting on it: a stack that came back from its agent opens straight at that layer.
+  await fetched(2);
+  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review', 'dark');
+  const at = (hash: string, why: string) => until(async () => page.url().endsWith(hash), 20_000, why);
+  await page.locator('.stack-row').first().tap();
+  await at(`#review/${host.stackId}`, "the stack's page");
+  await page.locator('.review-stack.phone').getByRole('button', { name: /Add c/ }).first().tap();
+  await at('/2', 'on #2');
+  await page.locator('.layer-picker').tap();
+  await page.getByRole('menu', { name: 'Layers in this stack' }).getByRole('menuitemradio').first().tap();
+  await at('/3', 'on #3');
+  await page.locator('header.layer-head [data-back]').tap();
+  await at(`#review/${host.stackId}`, "the stack's page again");
+  await page.getByRole('button', { name: 'All stacks' }).tap();
+  await at('#review', 'the list');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('iPad: what a layer draws small answers a finger 20px over and under its middle', { skip, timeout: 120_000 }, async () => {
+  await fetched(3);
+  const { ctx, page, errors } = await host.open(devices['iPad Pro 11'], `review/${host.stackId}/3`, 'dark');
+  await page.locator('.review-diff .diff-block').first().waitFor({ timeout: 20_000 });
+  for (const small of [
+    page.locator('header.layer-head [data-back]'),
+    page.locator('header.layer-head').getByRole('button', { name: 'Reviewer', exact: true }),
+    page.locator('header.layer-head').getByRole('button', { name: 'Mark reviewed' }),
+    page.getByRole('tab', { name: /^Conversation/ }),
+    page.getByRole('tab', { name: /^History/ }),
+    page.getByRole('button', { name: /^Files/ }),
+  ]) {
+    const got = await small.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = r.x + r.width / 2;
+      const y = r.y + r.height / 2;
+      return { name: el.getAttribute('aria-label') ?? el.textContent, over: el.contains(document.elementFromPoint(x, y - 20)), under: el.contains(document.elementFromPoint(x, y + 20)) };
+    });
+    assert.deepEqual(got, { name: got.name, over: true, under: true });
+  }
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { errorText } from '../errors.ts';
 import { Icon } from '../icons.tsx';
 import { dismissToast, toast } from '../toast.tsx';
+import './ReadFailed.css';
 
 /** Why a read failed, from what it threw. */
 export const failed = (e: unknown) => errorText(e);

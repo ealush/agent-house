@@ -83,6 +83,22 @@ async function signedIn(options: BrowserContextOptions) {
   return ctx;
 }
 
+test('desktop: where there can be no passkey, the setup page says why once, and offers no field for a code', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  // By its number: a passkey belongs to a name.
+  await page.goto(`http://127.0.0.1:${ah.port}/`);
+  await page.getByRole('heading', { level: 1, name: /Set up ah|Add this device/ }).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByText('Passkeys need a name, not an IP.').count(), 1);
+  assert.equal(await page.getByRole('textbox').count(), 0);
+  await shot(page, 'setup-no-passkey.png');
+  // By its name, the code goes in and makes one.
+  await page.goto(`http://localhost:${ah.port}/`);
+  await page.getByRole('textbox', { name: 'Setup code' }).fill('abcde-fghij');
+  assert.equal(await page.getByRole('button', { name: 'Create a passkey' }).isEnabled(), true);
+  await ctx.close();
+});
+
 test("desktop: the app's enrolled devices are listed in Security, and Remove asks first, then ends that device's sign-in", { skip, timeout: 90_000 }, async () => {
   const phone = await enroll('Test iPhone');
   await enroll('Test iPad');
