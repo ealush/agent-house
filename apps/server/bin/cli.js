@@ -1,6 +1,6 @@
 // Client commands: a thin view over the local daemon's HTTP API (F5), also usable by
 // agents to drive other agents (F37):  ah send reviewer "check this diff" && ah wait reviewer && ah read reviewer
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -51,6 +51,8 @@ export const HELP = `usage: ah <command>
   mcp                                         run the built-in stdio MCP server (role-scoped tools for agents)
   open [id|name]                              open this tmux window (or that session) in ah's window
   doctor [--json]                             what this machine still needs, and the command that fixes each
+  setup [--yes] [--no-tailscale]              set this machine up: what \`ah doctor\` finds missing, from the background
+                                              service to an address your phone can open. Asks first; safe to run again
   setup tailscale [--off]                     expose ah on your tailnet via \`tailscale serve\` (once)
   setup desktop [--off]                       add ah to the app launcher, in its own window (Omarchy web app)
   update [--check] [--json]                   update this host from GitHub's main: build, restart, and go back
@@ -2264,6 +2266,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       return;
     }
     case 'setup': {
+      if (!args[0] || args[0].startsWith('--')) return setUp(args);
       if (args[0] === 'desktop') {
         // A launcher entry (SUPER+SPACE on Omarchy) that opens ah in its own app window.
         const { desktopStatus, installDesktop, removeDesktop } = await import('../server/desktop.ts');
@@ -2276,7 +2279,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         if (!off) console.log(`For a key, add to ~/.config/hypr/bindings.conf:\n  ${desktopStatus(PORT).bind}`);
         return;
       }
-      if (args[0] !== 'tailscale') fail('usage: ah setup tailscale [--off] | desktop [--off]');
+      if (args[0] !== 'tailscale') fail('usage: ah setup [--yes] [--no-tailscale] | tailscale [--off] | desktop [--off]');
       // A one-time, persistent Serve config owned by tailscaled. ah itself never changes
       // its exposure; it only ever listens on loopback.
       const off = flag(args, '--off');
@@ -3125,6 +3128,62 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
     default:
       console.log(HELP);
       process.exit(cmd === 'help' || cmd === '--help' || cmd === '-h' ? 0 : 1);
+  }
+}
+
+/** `ah setup`: says what it will do, asks once, does it, and says what's next (server/setup.ts). */
+async function setUp(args) {
+  const yes = flag(args, '--yes');
+  const tailscale = !flag(args, '--no-tailscale');
+  if (args.length) fail(`ah setup doesn't know ${args[0]}: ah setup [--yes] [--no-tailscale]`);
+  if (targetHost) fail('ah setup sets up the machine it runs on: run it there');
+  if (PORT !== config.port) fail(`AH_PORT is ${PORT} here, and the background service uses the port in config.json (${config.port}). Unset it, or set "port" there`);
+  const { diagnose, thisMachine } = await import('../server/doctor.ts');
+  const { blockers, carryOut, ending, plan } = await import('../server/setup.ts');
+  const m = await thisMachine({ root: resolve(dirname(AH), '..'), port: PORT, config, stateDir: STATE });
+  const report = await diagnose(m);
+  const first = blockers(report);
+  if (first.length) fail(`install ${first.length > 1 ? 'these' : 'this'} first, then run \`ah setup\` again:\n${first.map((c) => `  ${c.name}: ${c.detail}\n    → ${c.fix}`).join('\n')}`);
+  const env = { ...process.env, PATH: m.path };
+  const hands = {
+    home: homedir(),
+    path: m.path,
+    env,
+    say: (line) => console.log(line),
+    show: (command, rest) =>
+      new Promise((done) => {
+        console.log(`  $ ${[command, ...rest].join(' ')}`);
+        spawn(command, rest, { env, stdio: 'inherit' }).on('error', () => done(127)).on('close', (code) => done(code ?? 1));
+      }),
+  };
+  const steps = plan(report, m, hands, { tailscale });
+  let failed = [];
+  if (steps.length) {
+    console.log(`ah setup will:\n${steps.map((s, i) => `  ${i + 1}. ${s.does}${s.note ? `\n     (${s.note})` : ''}`).join('\n')}`);
+    if (!yes) {
+      if (!process.stdin.isTTY) fail('nothing was changed. `ah setup --yes` does this');
+      if (!(await agreed('\nGo ahead? [Y/n] '))) return console.log('Nothing was changed.');
+    }
+    failed = await carryOut(steps, hands);
+    console.log('');
+  }
+  // The first device's code: only into a terminal, where someone is there to use it.
+  const status = await m.server();
+  const code = status?.enabled && !status.enrolled && !m.hub && process.stdout.isTTY ? (await call('POST', '/api/auth/code')).code : null;
+  console.log(await ending(m, code, { tailscale }));
+  process.exitCode = failed.length ? 1 : 0;
+}
+
+/** A yes-or-no question in the terminal: Enter is yes. */
+async function agreed(question) {
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return /^(y|yes|)$/i.test((await rl.question(question)).trim());
+  } catch {
+    return false; // Ctrl-C, Ctrl-D
+  } finally {
+    rl.close();
   }
 }
 

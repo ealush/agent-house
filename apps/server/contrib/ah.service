@@ -1,3 +1,4 @@
+# `ah setup` installs this with your machine's own folders in it. By hand:
 # systemd user unit: starts ah at boot (with lingering), on loopback only. Tailnet
 # access is a one-time, persistent `node bin/ah.js setup tailscale` — tailscaled keeps
 # that config across reboots; ah never changes its own exposure. Live session
