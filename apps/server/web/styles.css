@@ -8415,6 +8415,11 @@ ul.queue-items {
 
 /* ---------- answering a waiting agent (AskPanel) */
 
+/* What a session asks, while it's new there: nothing in it takes a press yet, or looks pressed (standing.ts). */
+:is([data-new], [data-moved]) > * {
+  pointer-events: none;
+}
+
 .ask-panel {
   display: flex;
   flex-direction: column;

@@ -789,7 +789,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} />}
-      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact />}
+      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
       {!inline && (
         <div className="card-foot">
           {w.answerable ? (

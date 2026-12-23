@@ -7,6 +7,7 @@ import { haptic } from './haptic.ts';
 import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
+import { useStanding } from './standing.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
@@ -17,7 +18,8 @@ import { shortcutTitle } from './shortcuts.tsx';
 // nothing picked, as the app's RowCursor starts at nil (AskPanelView.swift): Space or Enter
 // right then must not approve a prompt nobody has read. An arrow puts the cursor on a
 // choice, a digit picks one, Esc goes back to the input. A key held or pressed again as the
-// question changes never answers the new one (askGuard.ts).
+// question changes never answers the new one (askGuard.ts), nor does a finger that taps twice
+// (standing.ts).
 
 export type AskHandle = { focus: (options?: FocusOptions) => boolean };
 
@@ -51,6 +53,8 @@ type Props = {
   compact?: boolean;
   /** A compact card that leaves the line over a question to the panel. */
   head?: boolean;
+  /** The card around it takes no press while it's new there (the Inbox's), so the panel needn't. */
+  guarded?: boolean;
 };
 
 export { cleanScreen, questionLine } from './screenText.ts';
@@ -149,7 +153,7 @@ function Approves({ text, command }: { text: string; command: boolean }) {
   );
 }
 
-export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact, head = !compact }, ref) {
+export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact, head = !compact, guarded }, ref) {
   const ask = w.ask;
   const root = useRef<HTMLDivElement>(null);
   const keys = useRef<AskKeys['current']>(null);
@@ -161,6 +165,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     },
   }));
   const shown = useAskShown(w);
+  const standing = useStanding(w, guarded);
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
@@ -183,6 +188,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       role="group"
       aria-label={`${w.title} needs you`}
       aria-describedby={asked}
+      {...standing}
       onFocusCapture={(e) => {
         landed.current = landing();
         if (!e.currentTarget.contains(e.relatedTarget)) came.current = landed.current;
