@@ -85,6 +85,8 @@ ground, pink cursor) use the same values.
 - **In the app, what floats over content is the system's glass** on iPhone and iPad: toasts, nudges,
   notices, dictation's cues, the terminal's state, the maximized pane's badge (`floats(in:)`). It has
   its own edge and depth, so no line or shadow is drawn around it. An error leads with its glyph.
+  Each piece is glass of its own, never in a shared `GlassEffectContainer`: a menu's button in one
+  loses the choices that lie over it.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.

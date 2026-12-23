@@ -994,13 +994,9 @@ struct LaunchChips<Trailing: View>: View {
     private var scrolling: some View {
         ZStack(alignment: .trailing) {
             ScrollView(.horizontal) {
-                // Glass of its own: a chip cut off at the scroll's edge still has its whole
-                // shape, and in the composer's glass it ran into the button beyond.
-                GlassEffectContainer {
-                    chips(.compact)
-                        // Room inside the scroll for the glass's own shadow, which it clips.
-                        .padding(.vertical, 4)
-                }
+                chips(.compact)
+                    // Room inside the scroll for the glass's own shadow, which it clips.
+                    .padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
             // At rest the first chip is where the row starts; at the end the last one clears
