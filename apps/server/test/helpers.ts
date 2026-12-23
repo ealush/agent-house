@@ -130,7 +130,10 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   // folder, and where its length put a command's end in a row's last column, or wrapped the
   // command just before a word a test looks for, that test failed on that machine only.
   for (const f of ['.bashrc', '.bash_profile']) if (!existsSync(join(dir, 'home', f))) writeFileSync(join(dir, 'home', f), "PS1='$ '\n");
-  writeFileSync(join(dir, 'config', 'ah', 'config.json'), JSON.stringify({ defaultSession: 'it', projectRoots: [files], files: { roots: [files] }, ...config }));
+  // Never the conformance suite by itself: a stand-in CLI whose version changes under a test is an
+  // update to this ah, and it ran the developer's real agents and left their tmux server behind.
+  const conformance = { onUpdate: false };
+  writeFileSync(join(dir, 'config', 'ah', 'config.json'), JSON.stringify({ defaultSession: 'it', projectRoots: [files], files: { roots: [files] }, conformance, ...config }));
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: join(dir, 'home'),
