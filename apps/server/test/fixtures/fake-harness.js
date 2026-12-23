@@ -44,7 +44,10 @@ const tmuxSet = (opts) => {
     execFileSync('tmux', a, { stdio: 'ignore' });
   } catch {}
 };
-const state = (s) => tmuxSet({ '@ah-state': s, '@ah-state-at': String(Math.floor(Date.now() / 1000)) });
+const state = (s) => {
+  const at = String(Math.floor(Date.now() / 1000));
+  tmuxSet({ '@ah-state': s, '@ah-state-at': at, ...(s === 'done' ? { '@ah-done-at': at } : {}) });
+};
 
 /** A Codex thread's id, as the real one makes them (UUID v7): later ones sort after earlier ones, within a second too. */
 let made = 0;
@@ -264,7 +267,7 @@ function submit(text) {
     }
     else reply(`Got: ${first.slice(0, 80)}`);
     busy = false;
-    state('idle');
+    state('done');
     console.log(`DONE ${first.slice(0, 40)}`);
     if (queue.length) submit(queue.shift());
     if (bgtask && kind === 'claude') void wake(Number(bgtask[1]));
@@ -281,7 +284,7 @@ async function wake(times) {
     claudeLine('user', `<task-notification>\n<task-id>bg${i}</task-id>\n<status>running</status>\n<summary>Background command still running</summary>\n</task-notification>`);
     await sleep(2500);
     busy = false;
-    state('idle');
+    state('done');
     if (queue.length) submit(queue.shift());
   }
 }
