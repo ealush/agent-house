@@ -250,14 +250,19 @@ struct APIClient: Sendable {
             throw error
         }
     }
-    /// One-tap Approve / Deny. `prompt`: the `askId` the answer is about (a notification's);
+    /// One-tap Approve / Deny. `prompt`: the `askId` the answer is about (what was on screen, a notification's);
     /// the host refuses it (409) if the session asks something else now. Older hosts ignore it.
     func answer(_ uid: String, approve: Bool, prompt: String? = nil) async throws {
         var body = ["answer": approve ? "approve" : "deny"]
         if let prompt { body["prompt"] = prompt }
         try await perform("POST", "\(s(uid))/answer", json: body)
     }
-    func choose(_ uid: String, key: String) async throws -> ChooseResult { try await call("POST", "\(s(uid))/choose", json: ["key": key]) }
+    /// Picks a numbered row. `prompt` as in `answer`; a host that doesn't know it here ignores it.
+    func choose(_ uid: String, key: String, prompt: String? = nil) async throws -> ChooseResult {
+        var body = ["key": key]
+        if let prompt { body["prompt"] = prompt }
+        return try await call("POST", "\(s(uid))/choose", json: body)
+    }
     /// Types what the screen in front of the prompt asks for (a code, an API key); the host
     /// never keeps it. Or, with `back`, Esc where the screen says Esc goes back.
     func answerGate(_ uid: String, text: String) async throws { try await perform("POST", "\(s(uid))/gate", json: ["text": text]) }
