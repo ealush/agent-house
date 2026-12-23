@@ -93,8 +93,8 @@ struct MacPageRow: View {
     }
 }
 
-/// A session on one line of the Mac's sidebar: its agent, its name, its project while there's room,
-/// and its one mark at the end. Everything else about it (what was last said, its branch's files and
+/// A session on one line of the Mac's sidebar: its agent, its name and its one mark at the end (on a
+/// page, its project too). Everything else about it (its project, what was last said, its branch's files and
 /// pull request, a terminal, a fork) is in the tooltip and on its own page.
 struct MacSessionRow: View {
     let row: SessionRow
@@ -112,7 +112,7 @@ struct MacSessionRow: View {
         HStack(spacing: when ? 10 : MacSpace.s) {
             AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: when ? 22 : 18)
             ViewThatFits(in: .horizontal) {
-                if let place { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize() }
+                if when, let place { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize() }
                 title
             }
             Spacer(minLength: MacSpace.xs)
@@ -132,7 +132,7 @@ struct MacSessionRow: View {
     }
 
     private var title: some View {
-        Text(row.title).font(.ah(.callout).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
     }
 
     @ViewBuilder private var marks: some View {
@@ -195,7 +195,7 @@ struct MacNoteRow: View {
     var body: some View {
         HStack(spacing: MacSpace.s) {
             Image(systemName: "note.text").font(.system(size: 13)).foregroundStyle(theme.muted).frame(width: 18)
-            Text(note.title).font(.ah(.callout)).foregroundStyle(theme.text)
+            Text(note.title).font(.ah(.body)).foregroundStyle(theme.text)
             Spacer(minLength: MacSpace.xs)
             if note.sync == .conflict {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(theme.danger)

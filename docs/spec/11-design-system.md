@@ -171,7 +171,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the next takes its place. The others are rows between hairlines: who asks, what in one line, and
   since when. A review alert is a row that opens its page.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 16 pt corners, as tall as what it
-  says, no edge. A ring appears only while the keyboard answers it.
+  says, no edge. A ring appears only while the keyboard answers it: round the card on iPhone and
+  iPad, on a Mac round the answer it's on.
 - **One plum** (`DecisionGround`), solid: the same in the Inbox, in a session and over the terminal.
 - **A control looks like what it does.** Circles and squares, at the left, only where you pick
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one

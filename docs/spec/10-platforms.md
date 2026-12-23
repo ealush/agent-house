@@ -238,12 +238,11 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 - Every control's tooltip names its keys. No keycaps rest on a button.
 - **The sidebar** runs to the top, beside the window's buttons: the search field,
   Inbox and Review, then every session on one 34 pt line, the same list on every
-  page. A line is the agent's mark, the name, the project while there's room, and
-  one mark at its end: a turning cyan ring and how long (working), a green dot and
+  page. A line is the agent's mark (no tile behind it), the name, and one mark at its end: a turning cyan ring and how long (working), a green dot and
   a bolder name (finished, not seen), *Needs you* filled in pink, *Limited*. Idle
   says nothing. The count beside Inbox is a quiet number: the lines under it say
   which. A session open on another device has that device's symbol, with "From iPad"
-  where there's room; opening it carries on from there. Its uncommitted files, pull request, terminal, fork and last words
+  where there's room; opening it carries on from there. Its project, uncommitted files, pull request, terminal, fork and last words
   are in its tooltip and on its page.
   - A Space heads its sessions in sentence case; with no Spaces there's no heading.
     New Session there, Pin and Terminate come up under the pointer, and are on the
@@ -257,15 +256,22 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
   - What needs you comes first, with no heading. The first request is open: its card,
-    as tall as what it asks, on the one quiet plum surface. The others wait as 44 pt
-    lines (who, what it asks, *Needs you*); a click, or Return, opens one where it
+    as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
+    lines, a hairline apart (who, what it asks, *Needs you*); a click, or Return, opens one where it
     is, and it stays open. Their count, in the sidebar, is all of them: sessions,
     reviews, jobs' decisions and interruptions.
-  - Titles share one text edge, 48 pt into the column, on cards and rows alike. A row
+  - Sessions that were cut off are one plain 48 pt line above it, with Dismiss and Restore at
+    its end; when, why and which are under it, a click away. What didn't come back is always said.
+  - *Finished* shows its three newest, then "4 more".
+  - Every word starts on one edge, 48 pt into the column: headings, titles, a card's
+    question, answers and buttons. Marks, circles and flags hang left of it, with no tile. A row
     with words is 48 pt, without them 36.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
+- **A question's card** (in the Inbox and over the composer) has no outline. Its answers are
+  48 pt, 36 without a description. The answer the arrows are on has a 2 pt ring in ink.
+  Chat About This and Answer in Terminal are behind "More ways to answer".
 - **The palette and the switcher** come and go with their keys at once (an 80 ms fade), and
   each step inside them is at once too. A row is one 32 pt line: its mark, its name, where a
   session is, and one thing at its end (a session's state, a command's keys, › for more
@@ -278,7 +284,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
 - **Type.** What you read is 14 pt, what goes with it 13 or 12, and nothing you read is
-  under 12, code and line numbers included. ⌘+ and ⌘− scale all of it.
+  under 12, code and line numbers included. Bold is for what's new or asks; a group's heading
+  is 12 pt, semibold. ⌘+ and ⌘− scale all of it.
 - **Search** (⇧⌘F) is the Inbox's column under the name Search: a 32 pt field, flat 28 pt
   filters, and one line a session, past conversation or note. **A note's** words are at most
   760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does

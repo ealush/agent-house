@@ -133,7 +133,7 @@ struct MacRaisedStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body).weight(.semibold))
             .foregroundStyle(enabled ? theme.text : theme.faint)
@@ -150,7 +150,7 @@ private struct MacQuietStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body))
             .foregroundStyle(enabled ? theme.text : theme.faint)
@@ -168,7 +168,7 @@ private struct MacFilledStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .font(.ah(.body).weight(.medium))
             // Not to be pressed yet: neutral, never a dim pink that still looks like the answer.

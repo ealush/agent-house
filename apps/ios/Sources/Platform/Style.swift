@@ -278,7 +278,11 @@ enum AhType {
         switch style {
         case .largeTitle, .title: .bold
         case .title2, .title3, .headline: .semibold
+        #if targetEnvironment(macCatalyst)
+        case .caption: .regular
+        #else
         case .caption: .medium
+        #endif
         default: .regular
         }
     }

@@ -124,6 +124,12 @@ enum DebugHooks {
                 trace("route inbox key \(id.dropFirst(10))")
                 return
             }
+            // `cmd:ask-key:down|up` moves the open question's cursor as the arrow keys do.
+            if id.hasPrefix("ask-key:") {
+                NotificationCenter.default.post(name: Notification.Name("dev.ealush.ah.debug.askKey"), object: String(id.dropFirst(8)))
+                trace("route ask key \(id.dropFirst(8))")
+                return
+            }
             // `cmd:group:project|status` groups the Inbox, as its menu does.
             if id.hasPrefix("group:"), let grouping = DevicePreferences.InboxGrouping(rawValue: String(id.dropFirst(6))) {
                 model?.app.preferences.inboxGrouping = grouping

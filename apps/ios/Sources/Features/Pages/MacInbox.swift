@@ -18,6 +18,8 @@ struct MacInbox: View {
     @State private var keyRow: String?
     /// The requests opened by hand, besides the first.
     @State private var opened: Set<String> = []
+    /// Every finished one, not just the three newest.
+    @State private var allFinished = false
     /// The rows' order while the pointer moves over them (`HeldOrder`).
     @State private var heldOrder: [String]?
     @State private var lastMove = Date.distantPast
@@ -34,7 +36,7 @@ struct MacInbox: View {
         let groups = groups(inbox)
         let requests = requests(sections)
         let folded = requests.filter { !isOpen($0, in: requests) }.map(\.id)
-        let order = groups.flatMap { $0.rows.map(\.key) }
+        let order = groups.flatMap { shown($0).map(\.key) }
         ScrollViewReader { proxy in
             List {
                 if !scene.workspace.sidebarVisible {
@@ -146,15 +148,25 @@ struct MacInbox: View {
 
     /// The first is open, and any you opened: only those are on the plum, so one answer at a time asks
     /// for the eye. What you opened stays open (folding it would move the page under the pointer).
+    /// What was interrupted is a line with its two answers on it, so it never takes that place.
     private func isOpen(_ request: Request, in all: [Request]) -> Bool {
-        request.id == all.first?.id || opened.contains(request.id)
+        opened.contains(request.id) || request.id == all.first { if case .interrupted = $0 { false } else { true } }?.id
+    }
+
+    private func isCard(_ request: Request, in all: [Request]) -> Bool {
+        if case .interrupted = request { false } else { isOpen(request, in: all) }
     }
 
     @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
         if !requests.isEmpty || !inbox.reviews.isEmpty {
             Section {
                 ForEach(requests) { request in
-                    if isOpen(request, in: requests) { card(request).modifier(MacCard()) } else { line(request).modifier(Plain()) }
+                    // Lines are told apart by a hairline; a card's own ground does it.
+                    let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }
+                    let ruled = after.map { !isCard($0, in: requests) } ?? false
+                    if isCard(request, in: requests) { card(request).modifier(MacCard(above: after != nil)) } else {
+                        line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
+                    }
                 }
                 ForEach(inbox.reviews, id: \.self) { alert in
                     MacRequestLine(title: alert.said, detail: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", symbol: "checkmark.rectangle.stack") {
@@ -168,8 +180,7 @@ struct MacInbox: View {
 
     @ViewBuilder private func card(_ request: Request) -> some View {
         switch request {
-        case .interrupted(let incident):
-            if let interruptions { InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) } }
+        case .interrupted: EmptyView()
         case .ask(let row): AskCard(row: row, scene: scene, hub: hub)
         case .job(let decision):
             if let jobs { JobDecisionCard(decision: decision, model: jobs) }
@@ -180,7 +191,9 @@ struct MacInbox: View {
         let lit = keyRow == request.id, open = { _ = opened.insert(request.id) }
         switch request {
         case .interrupted(let incident):
-            MacRequestLine(title: incident.title, detail: nil, symbol: "arrow.clockwise", lit: lit, open: open)
+            if let interruptions {
+                MacRecoveryRow(incident: incident, model: interruptions, lit: lit, open: Binding(get: { opened.contains(request.id) }, set: { if $0 { opened.insert(request.id) } else { opened.remove(request.id) } })) { row in scene.open(row.id) }
+            }
         case .ask(let row):
             MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.question ?? $0.command ?? $0.description }, agent: row.dto.agent, session: true, lit: lit, open: open)
                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
@@ -216,13 +229,31 @@ struct MacInbox: View {
     private func list(_ group: Group, sections: InboxSections) -> some View {
         Section {
             heading(group.title, group.rows.count)
-            ForEach(group.rows) { row in
+            ForEach(shown(group)) { row in
                 MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())
             }
+            let more = group.rows.count - shown(group).count
+            if more > 0 {
+                Button { allFinished = true } label: {
+                    Text("\(more) more").font(.ah(.callout)).foregroundStyle(theme.muted)
+                        .padding(.leading, MacInboxRow.edge)
+                        .frame(maxWidth: .infinity, minHeight: MacSidebar.row, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .ahHover(mac: MacInboxRow.shape)
+                .accessibilityLabel("\(more) more finished")
+                .modifier(Plain())
+            }
         }
+    }
+
+    /// The three that finished last; the rest are a click away.
+    private func shown(_ group: Group) -> [SessionRow] {
+        group.title == "Finished" && !allFinished && group.rows.count > 4 ? Array(group.rows.prefix(3)) : group.rows
     }
 
     private func quiet(_ rows: [SessionRow], open: Bool) -> some View {
@@ -241,7 +272,7 @@ struct MacInbox: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .ahHover(mac: MacInboxRow.shape)
             .accessibilityLabel("\(rows.count) quiet session\(rows.count == 1 ? "" : "s")")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("inbox-quiet")
@@ -252,7 +283,7 @@ struct MacInbox: View {
                         .buttonStyle(.plain)
                         .padding(.horizontal, MacSpace.l)
                         .background { if keyRow == row.key { MacInboxRow.lit(theme) } }
-                        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .ahHover(mac: MacInboxRow.shape)
                         .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                         .sessionSwipes(row: row, scene: scene, hub: hub)
                         .modifier(Plain())
@@ -276,10 +307,10 @@ struct MacInbox: View {
     /// A row, not the list's own header: those stick over what scrolls under them, off the measure.
     private func heading(_ title: String, _ count: Int?) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text2)
-            if let count { Text("\(count)").font(.ah(.callout)).foregroundStyle(theme.muted).monospacedDigit() }
+            Text(title).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
+            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.muted).monospacedDigit() }
         }
-        .padding(.leading, MacSpace.l)
+        .padding(.leading, MacInboxRow.edge)
         .padding(.bottom, MacSpace.s)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -325,10 +356,13 @@ struct MacInbox: View {
 
 /// What needs you, on the Mac: its card at the page's measure, one under another.
 private struct MacCard: ViewModifier {
+    /// Something is above it, so it keeps clear of that too.
+    let above: Bool
+
     func body(content: Content) -> some View {
         // In a stack of its own, so the card's own row insets (set inside it) aren't the row's.
         VStack(spacing: 0) { content }
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: MacSpace.m, trailing: 0))
+            .listRowInsets(EdgeInsets(top: above ? MacSpace.s : 0, leading: 0, bottom: MacSpace.s, trailing: 0))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }
@@ -349,7 +383,7 @@ private struct MacRequestLine: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                if session { AgentMark(agent: agent, size: 22) } else {
+                if session { AgentMark(agent: agent, size: 16, bare: true).frame(width: 22) } else {
                     Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
                 }
                 Text(title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
@@ -362,15 +396,71 @@ private struct MacRequestLine: View {
             }
             .lineLimit(1)
             .padding(.horizontal, MacSpace.l)
-            .frame(height: 44)
+            .frame(height: 48)
             .background { if lit { MacInboxRow.lit(theme) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .ahHover(mac: MacInboxRow.shape)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
+}
+
+/// Sessions that were cut off, on one line with its two answers. When, why and which are under it,
+/// a click away; what didn't come back is always said.
+private struct MacRecoveryRow: View {
+    let incident: InterruptedIncident
+    let model: InterruptionsModel
+    let lit: Bool
+    @Binding var open: Bool
+    let show: (HistoryRow) -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let restoring = model.busy.contains(incident.id)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: MacSpace.s) {
+                Button { open.toggle() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
+                        Text(incident.title).font(.ah(.body)).foregroundStyle(theme.text)
+                        Image(systemName: "chevron.forward").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(open ? 90 : 0))
+                        Spacer(minLength: MacSpace.m)
+                    }
+                    .lineLimit(1)
+                    .frame(height: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(words)
+                .accessibilityHint("Shows when and why")
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                HStack(spacing: MacSpace.s) {
+                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }.ahQuiet()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }.buttonStyle(MacRaisedStyle())
+                }
+                .lineLimit(1).fixedSize()
+                .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })
+            }
+            if open || !incident.failures.isEmpty || model.errors[incident.id] != nil {
+                VStack(alignment: .leading, spacing: MacSpace.s) {
+                    if open {
+                        Text(words).font(.ah(.callout)).foregroundStyle(theme.text2).frame(maxWidth: 740, alignment: .leading)
+                        if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: show) }
+                    }
+                    InterruptedFailures(incident: incident, error: model.errors[incident.id])
+                }
+                .padding(.leading, 32)
+                .padding(.bottom, MacSpace.m)
+            }
+        }
+        .padding(.horizontal, MacSpace.l)
+        .background { if lit { MacInboxRow.lit(theme) } }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var words: String { "\(incident.line { $0.formatted(date: .omitted, time: .shortened) }) \(incident.next)" }
 }
 
 /// A session with news, on the Mac's Inbox: its name and project, the last thing said, and its one
@@ -389,7 +479,7 @@ struct MacInboxRow: View {
         let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace) {}
         Button(action: open) {
             HStack(spacing: 10) {
-                AgentMark(agent: row.dto.agent, size: 22)
+                AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
                     HStack(spacing: 6) {
                         Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text).layoutPriority(1)
@@ -416,7 +506,7 @@ struct MacInboxRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .ahHover(mac: MacInboxRow.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words.spoken)
         .accessibilityIdentifier("session:\(row.title)")
@@ -432,7 +522,14 @@ struct MacInboxRow: View {
 
     /// The keyboard's row: a neutral tint, as every selection is.
     @MainActor static func lit(_ theme: Theme) -> some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.text.opacity(0.09))
+        shape.fill(theme.text.opacity(0.09))
+    }
+
+    static let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    /// Where the page's words start: its marks hang left of this edge.
+    static let edge: CGFloat = MacSpace.l + 22 + 10
+    @MainActor static func rule(_ theme: Theme) -> some View {
+        Rectangle().fill(theme.text.opacity(0.1)).frame(height: 0.5).padding(.leading, edge).padding(.trailing, MacSpace.l)
     }
 }
 /// A list of the Mac's as wide as it reads, in the middle of a wide window, as the Inbox's is.
@@ -479,7 +576,7 @@ struct MacSearchRow<Mark: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .ahHover(mac: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .ahHover(mac: MacInboxRow.shape)
         .modifier(MacSearchPlace())
     }
 }

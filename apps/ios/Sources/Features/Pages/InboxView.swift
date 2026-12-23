@@ -806,8 +806,8 @@ struct AskCard: View {
                 scene.open(row.key)
             } label: {
                 // The mark and the gap of the rows under it, so every name starts on one line.
-                HStack(spacing: 12) {
-                    AgentMark(agent: row.dto.agent, size: InboxView.rowMark)
+                HStack(spacing: MacCheck.on ? 10 : 12) {
+                    if MacCheck.on { AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22) } else { AgentMark(agent: row.dto.agent, size: InboxView.rowMark) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.title).font(.ah(.headline)).foregroundStyle(theme.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                         Text([row.place(multiHost: hub.multiHost), row.unavailable ? "unavailable" : nil, row.dto.project].compactMap { $0 }.joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
@@ -824,7 +824,7 @@ struct AskCard: View {
             if let ask = row.dto.ask {
                 // A question speaks for itself, in the form below.
                 if !AskParts.isForm(ask) {
-                    AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false)
+                    AskSummaryView(parts: AskParts(ask, detail: row.dto.detail), showTerminalText: false).padding(.leading, MacCheck.on ? 32 : 0)
                 }
             }
             AskPanelView(target: AskTarget(row: row, hub: hub) { text, error in scene.toast(text, error: error) }, compact: true, onReply: {

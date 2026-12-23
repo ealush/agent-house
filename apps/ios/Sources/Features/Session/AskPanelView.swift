@@ -212,7 +212,7 @@ struct AskPanelView: View {
                 }
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = questions.map(\.question).joined(separator: "\n")
-                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, leave: leave, chat: { await target.chatAbout(question: nil) }, kept: target.forms.map { ($0, id) }) { answers in
+                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: MacCheck.on ? onUseTerminal : nil, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
                     .id(id)
@@ -227,6 +227,7 @@ struct AskPanelView: View {
                         keys: keys,
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
+                        terminal: MacCheck.on ? onUseTerminal : nil,
                         kept: target.forms.map { ($0, "dialog\n" + dialog.question) }
                     ) { answers in
                         if let answer = answers.first { await target.answerDialog(question: dialog.question, answer: answer) }
@@ -245,12 +246,14 @@ struct AskPanelView: View {
                             .id((row.dto.askId ?? "") + ask.text)
                     }
                 }
-                if ask.gate?.back == true || onUseTerminal != nil {
+                // On a Mac a question's form has it, with the other way to answer.
+                let formHasTerminal = MacCheck.on && ask.kind == .choice && (!questions.isEmpty || dialog != nil)
+                if ask.gate?.back == true || (onUseTerminal != nil && !formHasTerminal) {
                     HStack(spacing: 12) {
                         if ask.gate?.back == true {
                             GateBackButton(target: target).modifier(AskSecondaryAction())
                         }
-                        if let onUseTerminal {
+                        if let onUseTerminal, !formHasTerminal {
                             Button(action: onUseTerminal) { Label("Answer in terminal", systemImage: "apple.terminal") }
                                 .modifier(AskSecondaryAction())
                         }
@@ -263,11 +266,18 @@ struct AskPanelView: View {
                 if keyboard != nil { AskKeyCatcher(keys: keys, wanted: keys.wanted) }
             }
             .onAppear { target.gate?.shown() }
+            #if DEBUG
+            // `cmd:ask-key:down|up` in the debug route hook: the arrow keys' move, for a snapshot.
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.askKey"))) { note in
+                if keyboard != nil { keys.press((note.object as? String) == "up" ? .up : .down) }
+            }
+            #endif
             .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
             // The tint of what needs you; a ring only while the keyboard answers it.
             // The composer's corner: the question rises out of it, as its suggestions and queue do.
-            .background { if !compact { DecisionGround(corner: 22) } }
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(!compact && keys.focused ? theme.brand : .clear, lineWidth: 1.5))
+            .background { if !compact { DecisionGround(corner: MacCheck.on ? 16 : 22) } }
+            // On a Mac the ring is on the answer the keyboard is on, never round the whole card.
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(!MacCheck.on && !compact && keys.focused ? theme.brand : .clear, lineWidth: 1.5))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(row.title) needs you")
             // The window asks for the answer controls: take the keyboard.
@@ -456,7 +466,12 @@ private struct CursorRing: ViewModifier {
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
-        content.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? theme.accent : .clear, lineWidth: 2))
+        if MacCheck.on {
+            // Ink, 2 pt, 2 clear of the row.
+            content.overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(on ? theme.text : .clear, lineWidth: 2).padding(.horizontal, -8))
+        } else {
+            content.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? theme.accent : .clear, lineWidth: 2))
+        }
     }
 }
 
@@ -828,6 +843,8 @@ struct QuestionFormView: View {
     var leave: () -> Void = {}
     /// The dialog's "Chat about this": decline the questions and talk it over instead.
     var chat: (() async -> Void)? = nil
+    /// Answer in the terminal, where the form has it (a Mac's More Ways to Answer).
+    var terminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @FocusState private var typing: Int?
@@ -836,14 +853,19 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Void) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, leave: @escaping () -> Void = {}, chat: (() async -> Void)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Void) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
         self.keys = keys
         self.leave = leave
         self.chat = chat
+        self.terminal = terminal
     }
+
+    /// Where a Mac's words start: a choice's circle hangs left of them, so the question, its
+    /// answers and what's under them share one edge.
+    private static let hang: CGFloat = MacCheck.on ? 32 : 0
 
     var body: some View {
         Group {
@@ -853,9 +875,9 @@ struct QuestionFormView: View {
                 Label("Answer sent.", systemImage: "checkmark").font(.ah(.callout)).foregroundStyle(theme.muted)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let progress { Text(progress).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if let progress { Text(progress).font(.ah(.caption)).foregroundStyle(theme.muted).padding(.leading, Self.hang) }
                     ForEach(Array(model.form.questions.enumerated()), id: \.offset) { qi, question in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: MacCheck.on ? 0 : 6) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 if let header = question.header {
                                     Text(header)
@@ -866,9 +888,11 @@ struct QuestionFormView: View {
                                         .background(theme.accent.opacity(0.14), in: Capsule())
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                (Text(question.question).font(.ah(.callout).weight(.medium)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                (Text(question.question).font(MacCheck.on ? Font.ah(.body).weight(.semibold) : Font.ah(.callout).weight(.medium)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            .padding(.leading, Self.hang)
+                            .padding(.bottom, MacCheck.on ? 8 : 0)
                             if question.hasPreviews {
                                 previewed(qi, question)
                             } else {
@@ -893,7 +917,9 @@ struct QuestionFormView: View {
                             .keyboardShortcut(.return, modifiers: .command)
                             .modifier(CursorRing(on: keys.focused && model.cursor == .submit))
                         }
-                        if let chat {
+                        if MacCheck.on, chat != nil || terminal != nil {
+                            otherWays
+                        } else if let chat {
                             Button {
                                 Task {
                                     chatting = true
@@ -918,6 +944,32 @@ struct QuestionFormView: View {
         }
     }
 
+    /// A Mac's two other ways to answer, behind one quiet word.
+    private var otherWays: some View {
+        Menu {
+            if let chat {
+                Button("Chat About This", systemImage: "bubble.left.and.text.bubble.right") {
+                    Task {
+                        chatting = true
+                        await chat()
+                    }
+                }
+                .disabled(model.phase != .idle)
+            }
+            if let terminal { Button("Answer in Terminal", systemImage: "apple.terminal", action: terminal) }
+        } label: {
+            HStack(spacing: 6) {
+                Text("More ways to answer")
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .font(.ah(.caption).weight(.medium)).foregroundStyle(theme.muted)
+            .frame(height: 28).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .padding(.leading, model.form.instant ? Self.hang : 0)
+        .accessibilityLabel("More ways to answer")
+    }
+
     /// The key that picks a row, at its end while the keyboard answers this form. Its room is
     /// always there, so the words don't re-wrap as it comes and goes.
     private func digit(_ n: Int) -> some View {
@@ -937,9 +989,9 @@ struct QuestionFormView: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
                     .foregroundStyle(on ? theme.accent : theme.faint)
-                    .frame(width: AskSecondaryAction.glyphWidth)
+                    .frame(width: MacCheck.on ? 22 : AskSecondaryAction.glyphWidth)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label).foregroundStyle(theme.text)
+                    Text(option.label).fontWeight(MacCheck.on ? .medium : nil).foregroundStyle(theme.text)
                     if let d = option.description { Text(d).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -947,9 +999,7 @@ struct QuestionFormView: View {
                 digit(oi + 1)
             }
             // A finger's worth of row: 4 points each way left a one-line choice 28 high.
-            .padding(.vertical, 8)
-            .padding(.horizontal, 6)
-            .contentShape(Rectangle())
+            .modifier(AnswerRoom(described: option.description != nil))
             .modifier(CursorRing(on: keys.focused && model.cursor == .option(qi, oi)))
         }
         .buttonStyle(.plain)
@@ -1003,13 +1053,11 @@ struct QuestionFormView: View {
             // One more choice, drawn as the others are: its own glyph where their circles are.
             Button { model.openOther(qi) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: "square.and.pencil").foregroundStyle(theme.faint).frame(width: AskSecondaryAction.glyphWidth)
+                    Image(systemName: "square.and.pencil").foregroundStyle(theme.faint).frame(width: MacCheck.on ? 22 : AskSecondaryAction.glyphWidth)
                     Text("Something else…").foregroundStyle(theme.text2).frame(maxWidth: .infinity, alignment: .leading)
                     digit(model.form.questions[qi].options.count + 1)
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 6)
-                .contentShape(Rectangle())
+                .modifier(AnswerRoom(described: false))
             }
             .buttonStyle(.plain)
             .ahHover()
@@ -1070,6 +1118,18 @@ private struct AskSecondaryAction: ViewModifier {
             .buttonStyle(.borderless)
             .frame(minHeight: 32)
             .contentShape(Rectangle())
+    }
+}
+
+/// An answer's room: a finger's on touch; on a Mac 48 pt with a description, 36 without.
+private struct AnswerRoom: ViewModifier {
+    let described: Bool
+    func body(content: Content) -> some View {
+        if MacCheck.on {
+            content.padding(.vertical, 6).frame(minHeight: described ? 48 : 36).contentShape(Rectangle())
+        } else {
+            content.padding(.vertical, 8).padding(.horizontal, 6).contentShape(Rectangle())
+        }
     }
 }
 

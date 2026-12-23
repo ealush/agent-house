@@ -263,10 +263,12 @@ struct JobDecisionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "flag.fill").foregroundStyle(theme.accent).accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: MacCheck.on ? 10 : 8) {
+                Image(systemName: MacCheck.on ? "flag" : "flag.fill").font(MacCheck.on ? .system(size: 13, weight: .medium) : nil).foregroundStyle(MacCheck.on ? theme.text2 : theme.accent).frame(width: MacCheck.on ? 22 : nil).accessibilityHidden(true)
                 Text(decision.title).font(.ah(.headline)).foregroundStyle(theme.text)
             }
+            .help(MacCheck.on ? "From \(source)" : "")
+            VStack(alignment: .leading, spacing: 10) {
             if !decision.body.isEmpty {
                 Text(expanded || decision.body.count <= 600 ? decision.body : String(decision.body.prefix(600)) + "…")
                     .font(.ah(.callout)).foregroundStyle(theme.text2)
@@ -278,6 +280,9 @@ struct JobDecisionCard: View {
                 }
             }
             if decision.isQuestion { question } else { goAhead }
+            }
+            // A Mac's words share the page's edge; the flag hangs left of it.
+            .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
         .decisionCard()
@@ -328,7 +333,8 @@ struct JobDecisionCard: View {
                 .ahQuiet()
                 .lineLimit(1).fixedSize()
             Spacer(minLength: 4)
-            Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1)
+            // On a Mac the title's tooltip says whose it is.
+            if !MacCheck.on { Text(decision.name).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).layoutPriority(-1) }
         }
     }
 }
