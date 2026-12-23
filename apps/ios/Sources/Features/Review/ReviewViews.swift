@@ -3035,6 +3035,11 @@ struct StatusTag: View {
     let color: Color
 
     var body: some View {
+        // A word in its color is enough on a Mac: a pill there is something to click.
+        if MacCheck.on { Text(text).font(.ah(.caption).weight(.medium)).foregroundStyle(color) } else { pill }
+    }
+
+    private var pill: some View {
         Text(text)
             .font(.ah(.caption2).weight(.semibold))
             .padding(.horizontal, 7)

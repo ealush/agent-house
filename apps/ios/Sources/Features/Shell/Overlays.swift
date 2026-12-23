@@ -732,7 +732,7 @@ struct ShortcutsView: View {
                 ForEach([CommandGroup.navigate, .session, .workspace], id: \.self) { group in
                     let commands = found.filter { $0.group == group }
                     if !commands.isEmpty {
-                        Section(group.rawValue) {
+                        Section {
                             ForEach(commands) { c in
                                 HStack(spacing: 10) {
                                     if !MacCheck.on { Image(systemName: CommandCatalog.icon(c.id)).frame(width: 22).foregroundStyle(theme.muted) }
@@ -756,16 +756,17 @@ struct ShortcutsView: View {
                                 .help(CommandCatalog.whenLabel(c.id))
                                 .ahRow()
                             }
+                        } header: {
+                            if MacCheck.on { AhSectionHeader(title: group.rawValue) } else { Text(group.rawValue) }
                         }
                     }
                 }
             }
-            .ahFormGround()
+            .modifier(SheetList())
             .searchable(text: $query, prompt: "Name or keys, like “ctrl shift p”")
             .navigationTitle("Keyboard Shortcuts")
             #if targetEnvironment(macCatalyst)
             .navigationBarTitleDisplayMode(.inline)
-            .environment(\.defaultMinListRowHeight, 32)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { scene.showingShortcuts = false }.keyboardShortcut(.cancelAction).tint(.primary) }.macFlat()

@@ -278,6 +278,12 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   session is, and one thing at its end (a session's state, a command's keys, › for more
   inside). Only the picked command says what it does. The picked row has the neutral tint.
   The pointer picks a row by moving onto it, not by the list scrolling under it.
+- **Jobs, Usage, Worktrees and Keyboard Shortcuts** are flat lists on their sheet: one text
+  edge, hairlines between rows, quiet headings, no cards. A job says when it runs next, or
+  what stops it; being scheduled says nothing more. Usage's totals are four numbers in a
+  row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
+  full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
+  a word in its color, not a pill: on a Mac a pill is something to click.
 - **Review** lists each stack once, on one 52 pt row in the Inbox's column: its title,
   repository, size and what holds it, and "0 of 3 reviewed". An open one is a 240 pt rail
   beside the layer being read. The rail alone has the stack's order and progress: `main` at
