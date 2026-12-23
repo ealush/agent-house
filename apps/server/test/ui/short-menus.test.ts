@@ -54,9 +54,9 @@ async function open(opts: BrowserContextOptions) {
   return { ctx, page, errors };
 }
 
-const PANELS = ['Terminal', 'Diff', 'Files', 'Chat', 'Queue', 'Snapshots', 'Preview', 'Stack'];
+const PANELS = ['Terminal', 'Diff', 'Files', 'Side chat', 'Queue', 'Snapshots', 'Preview', 'Stack'];
 /** What the menu held when it was one long list, and holds still (what an install without a clone, a split or the app adds is left out). */
-const KEPT = ['Rename session', 'Fork session…', 'Send to…', 'Pin', 'Move to Space…', 'Send later…', 'Usage…', 'Files', 'Chat', 'Snapshots', 'Preview', 'Continue in Codex', 'Keep going after limits and crashes', 'Scrollback as text', 'Copy attach command', 'All commands…', 'Terminate session'];
+const KEPT = ['Rename session', 'Fork session…', 'Send to…', 'Pin', 'Move to Space…', 'Send later…', 'Usage…', 'Files', 'Side chat', 'Snapshots', 'Preview', 'Continue in Codex', 'Keep going after limits and crashes', 'Scrollback as text', 'Copy attach command', 'All commands…', 'Terminate session'];
 
 test("the session's menu shows at most ten lines, the destructive one last, and every action is still in it", { skip, timeout: 90_000 }, async () => {
   for (const opts of [{ viewport: { width: 1440, height: 900 } }, { ...devices['iPhone 15 Pro'] }]) {
