@@ -200,6 +200,13 @@ export async function headInfo(dir: string): Promise<HeadInfo> {
   return { branch, head, dirty: status.split('\n').filter(Boolean).length };
 }
 
+/** How far `to` is from `from`: commits only `to` has, and commits only `from` has. Null when it can't be told (a commit that isn't there, a shallow clone). */
+export async function commitsBetween(dir: string, from: string, to: string): Promise<{ ahead: number; behind: number } | null> {
+  if (![from, to].every((s) => /^[0-9a-f]{7,64}$/.test(s))) return null;
+  const m = /^(\d+)\s+(\d+)/.exec(await git(dir, 'rev-list', '--left-right', '--count', `${from}...${to}`).catch(() => ''));
+  return m && { behind: Number(m[1]), ahead: Number(m[2]) };
+}
+
 export type WorktreeInfo = Worktree & {
   head: string;
   dirty: number;

@@ -17,6 +17,9 @@ enum StatusWord: String, CaseIterable, Sendable {
     /// The word where a line of text says how it stands; nil at rest, which needs no word.
     var said: String? { self == .idle ? nil : rawValue }
 
+    /// News you haven't seen: its name is bold in a list (`SessionDTO.Status.unseen`).
+    var unseen: Bool { self == .needsYou || self == .done || self == .newOutput }
+
     init(status: SessionDTO.Status, agent: String?, limit: String?) {
         // Stopped on the plan's usage limit is neither done nor idle: it can't go on yet.
         if let limit, !limit.isEmpty, status != .busy && status != .waiting {
