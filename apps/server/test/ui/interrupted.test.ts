@@ -121,7 +121,7 @@ test('a crash under three sessions: one card says so; Restore all brings them ba
     return ws.length === 3 ? ws : null;
   }, 20000, 'all three running');
   for (const s of [a, b, c]) assert.equal(back.find((w) => w.uid === s.uid)!.harnessId, s.harnessId);
-  await until(() => readFileSync(transcriptFile(ah, a.harnessId)!, 'utf8').includes('Got: [ah] This session was interrupted'), 30000, 'told where it stopped');
+  await until(() => readFileSync(transcriptFile(ah, a.harnessId)!, 'utf8').includes('Got: This session was interrupted'), 30000, 'told where it stopped');
   await shot(page, 'interrupted-desktop-restored.png');
   assert.deepEqual(errors, []);
   await ctx.close();

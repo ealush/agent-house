@@ -1,12 +1,13 @@
 {
   "forwarded": true,
-  "uid": "0b39045b",
+  "uid": "e5a766f3",
   "title": "test-asker needs you",
   "body": "files · Needs human review · Wants your answer",
   "status": "waiting",
   "ask": {
     "kind": "screen",
     "text": "Bash command\n  rm -rf build\nDo you want to proceed?",
+    "cut": false,
     "options": [
       {
         "key": "1",
@@ -20,8 +21,7 @@
         "key": "3",
         "label": "No, and tell Claude what to do differently (esc)"
       }
-    ],
-    "cut": false
+    ]
   },
   "askId": "91e328242b5c5fcc",
   "answerable": true

@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { agyEntry, agyMeta } from './feed/adapters/agy.ts';
-import { isEnvelopeLine } from './envelope.ts';
+import { isEnvelopeLine, questionOf } from './envelope.ts';
 
 export type Transcript = {
   harness: string;
@@ -152,8 +152,11 @@ export function promptTitle(text: unknown): string | null {
   let t = text.replace(/<\/?pasted_content\b[^>]*>/g, '').trim();
   // A message ah typed for another session, in its tag (server/envelope.ts: a worker's first,
   // from its Chief), is a prompt too: its words, without the tag's own lines.
+  // Your answer to its question isn't: a conversation that opens with one is named by the question.
   const lines = t.split('\n');
-  if (isEnvelopeLine(lines[0])) t = lines.slice(1).filter((l) => !isEnvelopeLine(l)).join('\n').trim();
+  const asked = isEnvelopeLine(lines[0]) && lines[0].includes('kind="answer"') ? questionOf(t) : null;
+  if (asked) t = asked;
+  else if (isEnvelopeLine(lines[0])) t = lines.slice(1).filter((l) => !isEnvelopeLine(l)).join('\n').trim();
   // A leading absolute path (an attached screenshot) is yours too, not a slash command:
   // it's left out of the title, but the prompt still counts.
   const path = /^\/[^\s/]*\//.test(t);

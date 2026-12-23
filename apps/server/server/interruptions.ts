@@ -22,6 +22,7 @@ import type { QueueItem } from './queue.ts';
 import type { SessionRecord } from './registry.ts';
 import type { ServerSeen } from './tmux.ts';
 import { DomainError } from './errors.ts';
+import { ahSays, wrapMessage } from './envelope.ts';
 
 export type InterruptCause = 'tmux_server' | 'host_restart' | 'window';
 
@@ -100,7 +101,7 @@ const when = (t: number) => new Date(t * 1000).toString().replace(/ \(.*\)$/, ''
 export function noteFor(i: Interrupted, step: string | null): string {
   const at = i.at - i.lastSeenAt > 10 ? `between ${when(i.lastSeenAt)} and ${when(i.at)}` : `at ${when(i.at)}`;
   return (
-    `[ah] This session was interrupted ${at}: ${WHY[i.cause]} while you were ${i.lastStatus === 'waiting' ? 'waiting for an answer' : 'working'}, and ah has restarted you in the same conversation.` +
+    `This session was interrupted ${at}: ${WHY[i.cause]} while you were ${i.lastStatus === 'waiting' ? 'waiting for an answer' : 'working'}, and ah has restarted you in the same conversation.` +
     (step ? ` The last step recorded: ${step}.` : '') +
     ' Check the state of whatever you were in the middle of (files being edited, commands or servers that were running) before you carry on from where you stopped.' +
     (i.lastStatus === 'waiting' ? ' If you still need the answer, ask again.' : '')
@@ -350,7 +351,7 @@ export class Interruptions {
         const t = await this.deps.transcript(uid).catch(() => null);
         const step = t ? await lastStep(t.file, t.adapter).catch(() => null) : null;
         this.stillInterrupted(uid, i);
-        this.deps.queue.first(uid, { id, text: noteFor(i, step), enter: true, at: now() });
+        this.deps.queue.first(uid, { id, text: wrapMessage(ahSays(uid, { kind: 'event', event: 'interrupted' }), noteFor(i, step)), enter: true, at: now() });
       }
       noted = true;
     }

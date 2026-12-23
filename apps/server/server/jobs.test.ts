@@ -59,7 +59,7 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
   await ensureMigrated(path);
   const db = getDb(path);
   const sessions = new Map<string, FakeSession>();
-  const sent: Array<{ uid: string; text: string; id: string }> = [];
+  const sent: Array<{ uid: string; text: string; id: string; from?: unknown }> = [];
   const launched: string[] = [];
   const alerts: string[] = [];
   let next = 0;
@@ -75,9 +75,9 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
       sent.push({ uid: o.uid, text: o.prompt, id: o.id });
       behave(s, o.prompt);
     },
-    send: async (target, text, id) => {
+    send: async (target, text, id, _actor, from) => {
       const s = sessions.get(target)!;
-      sent.push({ uid: target, text, id });
+      sent.push({ uid: target, text, id, ...(from ? { from } : {}) });
       behave(s, text);
       return { outcome: 'delivered', uid: target };
     },
@@ -329,7 +329,7 @@ test('scheduler: a session’s question is told back to it once, and never into 
   b.deps.send = send;
   await b.db.jobRun.update({ where: { id: run.id }, data: { scheduledFor: 0 } });
   await b.settle();
-  assert.deepEqual(b.sent, [{ uid: 'w1', id: run.id, text: `[ah] The user answered your question ${run.id} ("Which {{answer}} database?"): SQLite\nThey added: one file` }], 'even with nothing else allowed to run');
+  assert.deepEqual(b.sent, [{ uid: 'w1', id: run.id, text: 'SQLite\n\nNote: one file', from: { kind: 'answer', question: 'Which {{answer}} database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' } }], 'even with nothing else allowed to run');
   const out = await b.sched.run(run.id);
   assert.deepEqual([out.state, out.outcome.answer], ['succeeded', 'SQLite'], 'told is done, though the session is still at work');
   assert.deepEqual([(await b.sched.get(run.jobId)).state, (await b.sched.list()).length], ['done', 0], 'and it isn’t left among the jobs');
@@ -348,7 +348,9 @@ test('scheduler: a question nobody answers, one you close, one taken back, and o
   await b.settle();
   t.mock.timers.setTime(Date.parse('2026-12-21T00:10:00Z'));
   await b.settle();
-  assert.deepEqual(b.sent.map((x) => x.text.split('.')[0].split('\n')[0]), [`[ah] The user closed your question ${closed} ("Closed?") without choosing`, `[ah] No answer to your question ${late} ("Late?"): the time you gave it ran out`]);
+  assert.deepEqual(b.sent.map((x) => x.text.split('.')[0]), ['Your question "Closed?" was closed without an answer', 'Your question "Late?" got no answer in the time you gave it']);
+  const ofAh = { kind: 'event', session: 'w1', title: 'Agent House', by: 'ah' };
+  assert.deepEqual(b.sent.map((x) => x.from), [{ ...ofAh, event: 'closed', question: 'Closed?', run: closed }, { ...ofAh, event: 'expired', question: 'Late?', run: late }], 'ah’s word, not an answer of yours');
   const back = await ask('w1', 'Back?');
   assert.equal((await b.sched.withdraw(back)).state, 'cancelled');
   await assert.rejects(b.sched.withdraw(back), { code: 'not_waiting' });
@@ -1567,4 +1569,26 @@ test('scheduler: what a Chief is to be told while its machine is away is told on
   await b.db.job.update({ where: { id: beat.id }, data: { nextRunAt: 1 } });
   await b.settle();
   assert.equal((await b.sched.get(beat.id)).lastRun!.state, 'failed');
+});
+
+test('scheduler: what a session set to be said to itself is ah’s word; to another session, or a job of yours, it isn’t', async () => {
+  const b = await bed();
+  for (const uid of ['w1', 'w2']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
+  const say = async (createdBy: string, target: string, text: string) => {
+    const job = await b.sched.create({ name: text, action: { kind: 'send', target, text }, trigger: { kind: 'manual' }, createdBy });
+    await b.sched.runNow(job.id);
+    await b.settle();
+    return b.sent.find((x) => x.text === text)?.from;
+  };
+  assert.deepEqual(await say('session:w1', 'w1', 'Look at the build'), { kind: 'event', event: 'scheduled', session: 'w1', title: 'Agent House', by: 'ah' });
+  assert.equal(await say('session:w1', 'w2', 'Look at mine'), undefined, 'that session’s message, by who acts (Core.send)');
+  assert.equal(await say('you', 'w1', 'Every morning: triage'), undefined, 'your own words');
+  // What follows a decision of yours says so, and which.
+  const job = await b.sched.create({ name: 'Ship', action: { kind: 'decide', title: 'Ship it?', then: { kind: 'send', target: 'w1', text: 'Go: ship it' } }, trigger: { kind: 'manual' }, createdBy: 'session:w1' });
+  await b.sched.runNow(job.id);
+  await b.settle();
+  const run = b.sched.state().waiting[0].runId;
+  await b.sched.decide(run, { approve: true });
+  await b.settle();
+  assert.deepEqual(b.sent.find((x) => x.text === 'Go: ship it')?.from, { kind: 'event', event: 'decided', question: 'Ship it?', run, session: 'w1', title: 'Agent House', by: 'ah' });
 });

@@ -77,7 +77,8 @@ test('desktop: a question is answered with a click or in words, or closed, and t
   await shot(page, 'ask-1-inbox.png');
   await db.getByRole('button', { name: 'SQLite' }).click();
   await db.waitFor({ state: 'detached' });
-  await heard(w.uid, 'Which database should the job queue use?\\"): SQLite');
+  await heard(w.uid, 'question=\\"Which database should the job queue use?\\"');
+  assert.match((await transcriptOf(ah, w.uid))!, /\\nSQLite\\n<\/ah-message>/);
 
   const name = card('What should the package');
   assert.equal(await name.getByRole('button', { name: 'Answer' }).count(), 0, 'nothing to send yet');
@@ -91,7 +92,7 @@ test('desktop: a question is answered with a click or in words, or closed, and t
   const drop = card('Drop Node 22?');
   await drop.getByRole('button', { name: 'Dismiss' }).click();
   await drop.waitFor({ state: 'detached' });
-  await heard(w.uid, 'closed your question');
+  await heard(w.uid, 'was closed without an answer');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

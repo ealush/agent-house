@@ -5,7 +5,7 @@ import { open, stat } from 'node:fs/promises';
 import { IMAGE_PATH } from '../imagePaths.ts';
 import { ADAPTERS, DOC_ADAPTERS } from './feed.ts';
 import { isLinkHint } from '../sessionLinks.ts';
-import { isEnvelopeLine } from '../envelope.ts';
+import { isEnvelopeLine, unwrapMessage } from '../envelope.ts';
 import type { Entry } from './schema.ts';
 
 /**
@@ -99,7 +99,7 @@ const after = (mark: ConversationMark) => (e: Entry) => !e.at || e.at >= mark.at
 /** Null: unreadable, so taken as said (never typed twice). */
 function said(entries: Entry[] | null, lines: string[]): boolean {
   if (!entries) return true;
-  return entries.some((e) => e.role === 'user' && holds(e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), lines));
+  return entries.some((e) => e.role === 'user' && holds([...(e.from?.run ? [e.from.run] : []), ...e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join(' '), lines));
 }
 
 /**
@@ -115,6 +115,9 @@ export function linesFor(text: string): string[] | null {
   // The tag's lines go first, whole: a picture's path in a sender's title mustn't split one up.
   const words = text.split('\n').filter((l) => !isEnvelopeLine(l)).join('\n');
   const lines = words.split(IMAGE_PATH).flatMap((piece) => piece.split('\n')).filter((l) => !isLinkHint(l)).map((l) => squash(l)).filter(Boolean);
+  // An answer to a session's question can be one short word: its question's run tells it apart.
+  const run = unwrapMessage(text)?.from.run;
+  if (run) lines.unshift(run);
   return lines.some((l) => l.length >= 4) ? lines : null;
 }
 

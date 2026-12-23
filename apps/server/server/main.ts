@@ -27,7 +27,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { setEnvelopeKey } from './envelope.ts';
+import { ahSays, setEnvelopeKey } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { afresh, dial, listeners } from './procs.ts';
@@ -437,7 +437,8 @@ const scheduler = new Scheduler(getDb(), {
       // (even if the job was changed meanwhile, which is for its next run).
       await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: `run:${o.id}`, actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
     } else await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
-    await sessions.sendAs(o.uid, o.prompt, o.id);
+    // One another session scheduled is that session's word, as its `session_spawn` prompt is.
+    await sessions.sendAs(o.uid, o.prompt, o.id, null, jobActor ? { kind: 'message', session: jobActor } : undefined);
   },
   send: async (target, text, id, actor, from) => {
     // A run counts on it from here: queued for good, or asked again under the same id.
@@ -691,7 +692,7 @@ const recovery = new RecoveryEngine(getDb(), {
   },
   // An interrupted session (server/interruptions) comes back through its restore: told first
   // what happened (under the attempt's id), its queued prompts after.
-  send: async (uid, text, id) => (interruptions.pending(uid) ? { outcome: (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? 'queued' : 'resumed' } : sessions.sendAs(uid, text, id)),
+  send: async (uid, text, id) => (interruptions.pending(uid) ? { outcome: (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? 'queued' : 'resumed' } : sessions.sendAs(uid, text, id, null, ahSays(uid, { kind: 'event', event: 'continue' }))),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
   restartInPlace: (uid) => core.resumeInPlace(uid),
   queueIds: (uid) => sessions.queueIds(uid),

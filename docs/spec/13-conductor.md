@@ -405,8 +405,9 @@ Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah 
 - **It never holds the agent up.** An agent's own question dialog stops it until you answer; its
   tool's description, the MCP server's own instructions (which a session with no role gets too) and
   the playbooks say to ask here instead. The call returns the question's id (its run, `jr-…`); the agent
-  carries on. The answer comes to it as a message naming the question and what you said, typed
-  when it's idle, queued behind its turn when it's at work, and never typed into a prompt it has
+  carries on. The answer comes to it as a message naming the question and what you said, signed as
+  ah passing on your word and drawn as your answer, not as something you typed
+  ([gui.md](../gui.md)), typed when it's idle, queued behind its turn when it's at work, and never typed into a prompt it has
   up: that would answer the prompt. A relaunched session hears the answers to what it asked before.
 - **It's yours alone to answer** (403 for any session). Closing it (`approve: false`) or letting it
   expire tells the session there's no answer. The session, its supervisors or you can take it back
@@ -740,9 +741,9 @@ ah; it's survived like any other stop.
 **Restoring** is one step for one or all. Mid-turn ones go first, one after another, each
 resumed in its own conversation with its own launch choices (the resume path; never
 another model, provider or permission mode). Prompts you'd queued stay queued, in order.
-A mid-turn one is first sent a note, queued ahead of your prompts:
+A mid-turn one is first sent a note, as ah's own ([gui.md](../gui.md)), queued ahead of your prompts:
 
-> [ah] This session was interrupted at Sat Nov 14 2026 15:38:05 GMT+0200: the tmux server
+> This session was interrupted at Sat Nov 14 2026 15:38:05 GMT+0200: the tmux server
 > it ran in stopped while you were working, and ah has restarted you in the same
 > conversation. The last step recorded: you called Bash ("npm test"). Check the state of
 > whatever you were in the middle of (files being edited, commands or servers that were

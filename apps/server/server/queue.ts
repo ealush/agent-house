@@ -54,7 +54,8 @@ export function holdWords(reason: QueueHold): string {
 
 /** Who a queued message is from when it isn't you: a session, or the host about one. */
 const theirs = (q: QueueItem): MessageFrom | null => q.from ?? unwrapMessage(q.text)?.from ?? null;
-const sameEvent = (a: MessageFrom | null, b: MessageFrom) => a?.kind === 'event' && a.session === b.session && (a.event ?? '') === (b.event ?? '');
+/** What ah says itself (an expired question, a wake-up) is about something of its own each time: never one in another's place. */
+const sameEvent = (a: MessageFrom | null, b: MessageFrom) => !b.by && a?.kind === 'event' && a.session === b.session && (a.event ?? '') === (b.event ?? '');
 
 /**
  * A freshly (re)started agent is still drawing its UI, and its terminal may not

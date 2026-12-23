@@ -131,9 +131,13 @@ export function buildFtsMatch(raw: string): string | null {
 
 /**
  * Bump when entryText changes what it produces: every transcript is indexed
- * again once, so old rows don't keep the old text (2: calls as words, not JSON).
+ * again once, so old rows don't keep the old text (2: calls as words, not JSON; 3: what ah typed
+ * for a session or for itself isn't said by you).
  */
-const TEXT_VERSION = 2;
+const TEXT_VERSION = 3;
+
+/** Who said it, for `role:`: "user" is what you typed yourself, never what ah typed for another (server/envelope.ts). */
+const roleOf = (e: Entry) => (e.from ? 'system' : e.role);
 
 /** The words in a value: its strings, at any depth, without the JSON around them ("echo hi · Create hello.txt"). */
 function words(value: unknown, out: string[] = []): string[] {
@@ -395,7 +399,7 @@ export class SearchIndexer {
       if (!entry) return;
       const text = entryText(entry);
       if (!text) return;
-      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${entry.seq}, ${entry.role}, ${entry.at})`);
+      batch.push(Prisma.sql`(${text}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${entry.seq}, ${roleOf(entry)}, ${entry.at})`);
       if (batch.length >= BATCH) await flush();
     };
     // Only whole lines count: a line still being written (no newline yet) is read next pass.
@@ -431,7 +435,7 @@ export class SearchIndexer {
     if (!force && prev?.sig === sig) return;
     if (prev && prev.ref !== src.ref) await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${prev.ref}`;
     await this.db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${src.ref}`;
-    const rows = entries.filter((e) => entryText(e)).map((e) => Prisma.sql`(${entryText(e)}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${e.role}, ${e.at})`);
+    const rows = entries.filter((e) => entryText(e)).map((e) => Prisma.sql`(${entryText(e)}, ${src.title}, ${src.uid ?? ''}, ${src.ref}, ${src.harness}, ${src.harnessId}, ${src.cwd}, ${src.model ?? ''}, ${e.seq}, ${roleOf(e)}, ${e.at})`);
     for (let i = 0; i < rows.length; i += BATCH) {
       await this.db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) VALUES ${Prisma.join(rows.slice(i, i + BATCH))}`;
     }

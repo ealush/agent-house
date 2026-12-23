@@ -12,16 +12,28 @@
 // clients draw it as the session's, not as your bubble. `sig` is this host's HMAC over what the
 // tag says and the body's words: only a tag ah wrote is drawn as from a session. One typed by
 // hand, or by an agent, stays a message of yours. Pure apart from the key: text in, text out.
+//
+// What ah says itself has `by="ah"` and is about the session it's typed into (`ahSays`): your
+// answer to its question (`kind="answer"`, its body your words alone), a question that expired
+// or that you closed, a note that it was interrupted. `means` tells the agent how to take it:
+// an answer is your word, though ah typed it.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { MessageFrom } from './feed/schema.ts';
 
 export type { MessageFrom };
 
-const KINDS = new Set(['event', 'message', 'mail']);
+const KINDS = new Set(['event', 'message', 'mail', 'answer']);
 /** Every attribute, in the order written and signed. */
 const FIELDS = ['kind', 'event', 'session', 'title', 'agent', 'role', 'space', 'subject', 'mail'] as const;
-/** For the agent only: how to read the session, how to answer. Not signed, not carried. */
-const HINTS = ['read', 'reply'] as const;
+/** What ah says itself carries. Signed only where they're set: tags written before them still hold. */
+const OWN = ['by', 'question', 'run'] as const;
+const CARRIED = [...FIELDS, ...OWN] as const;
+/** For the agent only: how to take it, how to read the session, how to answer. Not signed, not carried. */
+const HINTS = ['means', 'read', 'reply'] as const;
+export type Hints = Partial<Record<(typeof HINTS)[number], string>>;
+
+/** ah's own word to `session`. Titled, so an app that doesn't know `by` still names who said it. */
+export const ahSays = (session: string, o: { kind: 'event' | 'answer' } & Pick<MessageFrom, 'event' | 'question' | 'run' | 'mail' | 'subject'>): MessageFrom => ({ ...o, session, title: 'Agent House', by: 'ah' });
 
 const OPEN = /^<ah-message((?:\s+[a-z-]+="[^"]*")*)\s*>[ \t]*\n/;
 const CLOSE = /\n[ \t]*<\/ah-message>\s*$/;
@@ -34,22 +46,31 @@ export function setEnvelopeKey(secret: string | Buffer): void {
   key = createHmac('sha256', secret).update('ah-message').digest();
 }
 
+/**
+ * As a joined host whose ah doesn't know `answer` can write it on the message (it takes a kind it
+ * doesn't know for you, typing): an event of ah's, its words saying whose answer it is, to what.
+ */
+export function forOlderHost(from: MessageFrom, text: string): { from: MessageFrom; text: string } {
+  if (from.kind !== 'answer') return { from, text };
+  return { from: { kind: 'event', event: 'answered', session: from.session, title: from.title }, text: `The user answered your question ${from.run} ("${from.question}"):\n${text}` };
+}
+
 const escape = (v: string) => v.replace(/[\r\n\t]+/g, ' ').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').trim();
 const unescape = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 /** Agents re-wrap and trim what they're given: the signature is over the words, not the spaces. */
 const squash = (s: string) => s.replace(/\s+/g, '');
 
 function sign(from: MessageFrom, body: string): string {
-  const said = FIELDS.map((f) => `${f}=${from[f] ?? ''}`).join('\n');
+  const said = [...FIELDS.map((f) => `${f}=${from[f] ?? ''}`), ...OWN.filter((f) => from[f]).map((f) => `${f}=${from[f]}`)].join('\n');
   return createHmac('sha256', key).update(said).update('\n\n').update(squash(body)).digest('base64url').slice(0, 22);
 }
 
-/** `body` in its tag, signed. `read`/`reply`: lines for the agent on reading the session, answering it. */
-export function wrapMessage(from: MessageFrom, text: string, hints: { read?: string; reply?: string } = {}): string {
+/** `body` in its tag, signed. `hints`: for the agent, on taking it, reading the session, answering it. */
+export function wrapMessage(from: MessageFrom, text: string, hints: Hints = {}): string {
   const body = defused(text);
-  const clean = { ...from, ...Object.fromEntries(FIELDS.map((f) => [f, from[f] === undefined ? undefined : escape(String(from[f]))])) } as MessageFrom;
+  const clean = { ...from, ...Object.fromEntries(CARRIED.map((f) => [f, from[f] === undefined ? undefined : escape(String(from[f]))])) } as MessageFrom;
   const attrs = [
-    ...FIELDS.filter((f) => clean[f]).map((f) => `${f}="${clean[f]}"`),
+    ...CARRIED.filter((f) => clean[f]).map((f) => `${f}="${clean[f]}"`),
     ...HINTS.filter((h) => hints[h]).map((h) => `${h}="${escape(hints[h]!)}"`),
     `sig="${sign(clean, body)}"`,
   ];
@@ -65,6 +86,12 @@ const defused = (text: string) => text.replace(/<(\s*\/?\s*)(ah-message)/gi, '&l
 /** Whether `line` is one of the tag's own lines (what's looked for in a transcript is the body). */
 export const isEnvelopeLine = (line: string) => /^<ah-message(\s[^>]*)?>$|^<\/ah-message>$/.test(line.trim());
 
+/** The question a wrapped answer is to, by its tag alone: a conversation's name, read off another host's transcript too. */
+export const questionOf = (text: string): string | null => {
+  const q = / question="([^"]*)"/.exec(OPEN.exec(text)?.[1] ?? '')?.[1];
+  return q ? unescape(q) : null;
+};
+
 /**
  * A message ah wrapped, as the conversation has it back: who it's from and its body. Null for
  * anything else, a tag without this host's signature included: that one is yours, as typed.
@@ -79,7 +106,7 @@ export function unwrapMessage(text: string): { from: MessageFrom; body: string }
   const attrs: Record<string, string> = {};
   for (const m of open[1].matchAll(ATTR)) attrs[m[1]] = m[2];
   if (!KINDS.has(attrs.kind) || !attrs.session || !attrs.sig) return null;
-  const from = Object.fromEntries(FIELDS.filter((f) => attrs[f] !== undefined).map((f) => [f, attrs[f]])) as MessageFrom;
+  const from = Object.fromEntries(CARRIED.filter((f) => attrs[f] !== undefined).map((f) => [f, attrs[f]])) as MessageFrom;
   const want = Buffer.from(sign(from, body));
   const got = Buffer.from(attrs.sig);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
