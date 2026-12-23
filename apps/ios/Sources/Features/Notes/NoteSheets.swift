@@ -110,6 +110,8 @@ struct NoteSendSheet: View {
                             }
                         }
                         .accessibilityAddTraits(target == d.key ? .isSelected : [])
+                        // At rest its line says nothing of how it stands: said aloud, as in the palettes.
+                        .accessibilityValue(scene.hub?.row(d.key).map { $0.word.said == nil ? "Idle" : "" } ?? "")
                     }
                 } header: {
                     Text(insert ? "Which Session’s Box" : "Send To")

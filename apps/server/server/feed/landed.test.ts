@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered, conversationHas, markConversation, needleFor } from './landed.ts';
+import { conversationAnswered, conversationHas, markConversation, linesFor } from './landed.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
 
 const user = (content: string) => JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
@@ -110,9 +110,34 @@ test("a new session's first prompt is found in a transcript that stamps no times
 
 test('a pasted screenshot path is no way to find a prompt: agents swap it for their own token', () => {
   const text = '/home/me/.cache/ah/uploads/a-paste.png /home/me/.cache/ah/uploads/b-paste.png We gotta be able to collapse the queue';
-  assert.equal(needleFor(text), 'Wegottabeabletocollapsethequeue');
-  assert.equal(needleFor('first\nthe "longest" line of the prompt'), 'the"longest"lineoftheprompt');
-  assert.equal(needleFor('/home/me/shot.png'), null, 'only a path: nothing to tell it by');
+  assert.deepEqual(linesFor(text), ['Wegottabeabletocollapsethequeue']);
+  assert.deepEqual(linesFor('first\n\nthe "longest" line of the prompt'), ['first', 'the"longest"lineoftheprompt']);
+  assert.equal(linesFor('/home/me/shot.png'), null, 'only a path: nothing to tell it by');
+});
+
+test('messages made from one template are told apart: one arriving is not the other', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('before'));
+    const mark = await markConversation('claude', file);
+    const ask = (pr: number) => `You are reviewing one layer of a stacked pull request: read the description, the diff and the tests.\n\nReview PR #${pr}`;
+    appendFileSync(file, user(ask(801)));
+    appendFileSync(file, JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'On it.' }] } }) + '\n');
+    assert.deepEqual([await conversationHas(mark, file, ask(801)), await conversationAnswered(mark, file, ask(801))], [true, true]);
+    assert.deepEqual([await conversationHas(mark, file, ask(802)), await conversationAnswered(mark, file, ask(802))], [false, false], 'the same opening, other work');
+    assert.equal(await conversationHas(mark, file, ask(80)), false, '#80 is not #801');
+    assert.equal(await conversationHas(mark, file, `${ask(801)}\nand merge it`), false, 'one that says more has not arrived');
+    // A stop that hands a prompt back has both in one message (Send Now); a picture's token can sit right at the end.
+    appendFileSync(file, user(`${ask(802)}\n\nStop and look at this[Image #1]`));
+    assert.equal(await conversationHas(mark, file, ask(802)), true);
+    assert.equal(await conversationHas(mark, file, 'Stop and look at this /tmp/shot.png'), true);
+    // Tags the feed takes out of what you pasted are no reason to type it again.
+    appendFileSync(file, user('<pasted_content id="1">\nthe build log\n</pasted_content>\nwhat broke?'));
+    assert.equal(await conversationHas(mark, file, '<pasted_content id="1">\nthe build log\n</pasted_content>\nwhat broke?'), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a message is answered once the agent says or does anything after it; stopped first, it is not', async () => {

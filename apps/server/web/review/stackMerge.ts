@@ -77,6 +77,9 @@ export function planStackMerge(stack: Stack, method: Method, opts: { markReviewe
   return { rows, upTo: lands.at(-1) ?? null, lands, review: rows.filter((r) => r.state === 'review').map((r) => r.layer), unreviewed, stop };
 }
 
+/** The head each of `layers` is shown at: what you agree to mark and merge, and nothing pushed since. */
+export const headsOf = (layers: Layer[]): Record<number, string> => Object.fromEntries(layers.map((l) => [l.pr, l.current?.headSha ?? l.headSha]));
+
 /**
  * The same merge, stopping once `pr` lands: what's above it stays in review.
  * Merging only the next layer is this, at the first layer that lands.
