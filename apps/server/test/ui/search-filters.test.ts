@@ -239,8 +239,13 @@ test("desktop: When's Custom range… asks for From and To; the range narrows th
   await page.goBack();
   await from.waitFor();
   assert.equal(await from.inputValue(), day(-1));
+  const kept = () => page.evaluate(() => ({ address: location.hash, search: sessionStorage.getItem('ah.search'), filters: sessionStorage.getItem('ah.search.filters'), worker: !!navigator.serviceWorker?.controller, shows: document.body.innerText.slice(0, 400) }));
+  const before = await kept();
   await page.reload({ waitUntil: 'networkidle' });
-  await from.waitFor();
+  // It was gone once in CI, for no reason found yet: should it be again, the error says what the page had and shows.
+  await from.waitFor().catch(async (cause) => {
+    throw new Error(`the range is gone after the reload: ${JSON.stringify({ before, after: await kept() })}`, { cause });
+  });
   assert.equal(await from.inputValue(), day(-1), 'the range survives a reload');
   assert.equal(await to.inputValue(), day(0));
   await live.waitFor();
