@@ -840,6 +840,7 @@ kbd {
   background: var(--raised);
 }
 
+.side-foot > .new-btn.on,
 .side-foot > .icon-btn.on {
   background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
@@ -9482,6 +9483,9 @@ li:first-child > .palette-section {
 }
 
 .ns-first {
+  /* A long one is cut before "Starting" is. */
+  min-height: 0;
+  overflow: hidden;
   align-self: flex-end;
   max-width: 85%;
   padding: 8px 12px;
@@ -9788,7 +9792,7 @@ li:first-child > .palette-section {
   }
 
   .ns-screen .ns-head {
-    padding-top: 24px;
+    padding-top: 20cqh;
   }
 
   /* The arrow's own edge on the column's, not its button's. */
@@ -9800,12 +9804,11 @@ li:first-child > .palette-section {
     container-type: size;
   }
 
-  /* The box stands a little above the middle, whatever is over it. */
+  /* The title, who, where and the box: one group, from a fifth of the way down. */
   .ns-screen .ns-body {
-    justify-content: flex-end;
-    min-height: calc(49cqh - 100px);
-    padding-block: 24px 8px;
-    gap: 8px;
+    /* With the form's own 12: 24 to the title and to the box. */
+    padding-block: 12px;
+    gap: 24px;
   }
 
   .ns-screen .ns-dock {
@@ -14473,7 +14476,7 @@ button.note-went {
   height: 32px;
   padding: 0 10px 0 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--muted);
   font: inherit;
@@ -14482,6 +14485,7 @@ button.note-went {
 }
 :root[data-touch] .ns-tile {
   min-height: 44px;
+  border-radius: 14px;
 }
 /* A phone's: its mark over its name, four and a bit in view, so the row says there are more. */
 .narrow .ns-tile {
@@ -14490,7 +14494,7 @@ button.note-went {
   min-width: 72px;
   height: auto;
   padding: 10px 8px 8px;
-  border-radius: 12px;
+  border-radius: 14px;
   font-size: var(--type-13);
 }
 .ns-tile:focus-visible {
@@ -14636,13 +14640,22 @@ button.note-went {
 .ns-screen .send-btn .confirm-keys {
   display: none;
 }
+/* Quiet words that open a menu, their folder under the agents' marks. */
 .ns-place {
-  padding: 6px 12px;
-  border: 1px solid var(--line);
+  min-height: 32px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+}
+:where(:root:not([data-touch])) .ns-place:hover,
+.ns-place[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+:root[data-touch] .ns-place {
+  min-height: 44px;
   border-radius: 999px;
-  background: var(--raised, var(--bg));
 }
 .ns-place-name {
   color: var(--text);
-  font-weight: 600;
 }

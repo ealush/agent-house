@@ -32,7 +32,9 @@ type Props = {
   onWorkspace?: (n: number) => void;
   state: State | null;
   error: string | null;
-  page: Page;
+  /** Null on New session, which is a place of its own (`starting`). */
+  page: Page | null;
+  starting: boolean;
   selected: string | null;
   /** Every session key currently on screen: one in single view, all panes in split view. */
   visibleKeys: string[];
@@ -85,7 +87,7 @@ function subdir(w: Win): string {
   return w.cwd.startsWith(`${w.projectPath}/`) ? w.cwd.slice(w.projectPath.length + 1) : w.cwd;
 }
 
-export function Sidebar({ workspaces, onWorkspace, state, error, page, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
+export function Sidebar({ workspaces, onWorkspace, state, error, page, starting, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
   useShortcutRevision();
   const windows = state?.windows ?? [];
   const visible = new Set(visibleKeys);
@@ -419,7 +421,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, selected,
       </div>
 
       <footer className="side-foot">
-        <NewButton label="New session" command="new-session" onClick={() => onNew()} />
+        <NewButton label="New session" command="new-session" here={starting} onClick={() => onNew()} />
         <button type="button" className="icon-btn small" aria-label="Worktrees" title={shortcutTitle('Worktrees', 'worktrees')} onClick={onWorktrees}>
           <Icon name="branch" size={16} />
         </button>
