@@ -131,7 +131,14 @@ host serves a newer build: when the host comes back after a drop (a deploy
 restarts it), when you return to the page, and every 15 minutes in front. It
 shows "ah was updated" with Reload; every draft reaches the host before the
 reload, and comes back in its box after it. Put down, the page reloads by
-itself, but never with a dialog open or a draft the host hasn't got.
+itself, but never with a dialog open, a draft the host hasn't got or words only
+the page has.
+A part of the page that the host no longer has loads the new build by itself,
+once, and never over those words either: whatever you've written in a box that
+nothing else keeps, a dictation, a half-given answer. It waits until they're
+sent, saved or gone and the host is there; after two seconds it says "ah was
+updated · What you've written may not be saved yet", with Reload anyway.
+Dictating goes on without its waves if they can't load.
 
 **Leaving a dialog by Escape.** Focus is back where it was at once and the
 dialog's motion goes on without it, so the letters typed right after Escape are

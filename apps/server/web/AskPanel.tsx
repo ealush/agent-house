@@ -8,6 +8,7 @@ import { Icon } from './icons.tsx';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
+import { useUnsent } from './unsent.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
@@ -423,6 +424,8 @@ export function QuestionForm({ keys, may = () => true, labelId, questions, initi
     setDraftsState(next);
   };
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  // Half answered: a pick of yours, or words.
+  useUnsent(state !== 'sent' && drafts.some((d, i) => !!d.text.trim() || String(d.picked) !== String(initial?.[i] ?? [])));
   const form = useRef<HTMLFormElement>(null);
   const instant = questions.length === 1 && !questions[0].multiSelect;
   // A lone question's pick is the answer, sent at once: buttons. Radios and boxes are for what you

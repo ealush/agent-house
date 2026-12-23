@@ -935,7 +935,7 @@ function SpaceMemoryEntry({
         </div>
         {file.truncated && <p className="hint">Only the first 256 KB is shown; saving keeps only what's here.</p>}
         {editing ? (
-          <textarea className="space-note-textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={file.name} />
+          <textarea data-saved={file.text} className="space-note-textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={file.name} />
         ) : (
           <div className="space-note-preview md">
             <Markdown text={file.text || '*Empty*'} />
@@ -1009,7 +1009,7 @@ function SpaceMemoryPane({
         {prefs ? (
           <>
             <div className="field">
-              <textarea className="mono" rows={9} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Space preferences" />
+              <textarea data-saved={prefs.saved} className="mono" rows={9} value={prefs.text} onChange={(e) => setPrefs({ ...prefs, text: e.target.value })} aria-label="Space preferences" />
             </div>
             <div className="actions">
               <button className="btn primary small" disabled={saving || prefs.text === prefs.saved} onClick={() => void savePrefs()}>

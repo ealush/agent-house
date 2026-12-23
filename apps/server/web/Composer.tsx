@@ -906,6 +906,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         <div className="composer-input">
           {isShell && <span className="prompt-sign">➜</span>}
           <textarea
+            data-unsent="kept"
             ref={area}
             rows={1}
             className={`${chips.length ? 'has-mentions' : ''} ${fades}`.trim() || undefined}

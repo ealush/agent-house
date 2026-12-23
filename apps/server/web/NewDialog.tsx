@@ -28,6 +28,7 @@ import { anchorFor, Setting } from './ComposerOptions.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { useFileDrop } from './useFileDrop.ts';
+import { alsoUnsent } from './unsent.ts';
 
 type Props = {
   /** Online machines; starting "here or there" is the same code path (F4). */
@@ -67,6 +68,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Kept = { host: string; prompt: string; files: Attachment[] };
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
+alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {

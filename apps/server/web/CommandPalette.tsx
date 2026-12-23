@@ -223,6 +223,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
+            data-unsent="search"
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
@@ -534,6 +535,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
+        data-unsent="search"
         onChange={(e) => {
           setQuery(e.target.value);
           setI(0);

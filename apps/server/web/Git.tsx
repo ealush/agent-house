@@ -230,7 +230,7 @@ function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi; uid: 
     <div className="picker branch-picker" aria-label="Switch branch">
       <div className="picker-title">Switch branch</div>
       <label className="field branch-search">
-        <input
+        <input data-unsent="search"
           autoFocus
           value={q}
           placeholder="Search or create a branch…"

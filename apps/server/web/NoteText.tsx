@@ -253,7 +253,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
         }}
       />
       <div className="note-box">
-        <textarea
+        <textarea data-unsent="kept"
           ref={area}
           className={`note-text ${chips.length ? 'has-mentions' : ''}`}
           aria-label="Note"
