@@ -800,20 +800,20 @@ test('phone: a conversation opens on its end, and a table finding out whether it
   await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=500`)).body.includes('Echoed **Read @table-notes.md'), 20_000, 'the replies');
   const { ctx, page, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', (page) =>
     page.addInitScript(() => {
-      // Where the conversation was last put, and what's left of it as a table is measured.
+      // Where the conversation stands as a table begins to find out, and once it is laid out to be
+      // measured: the same call. What else changes in that draw (the working line goes as the
+      // agent finishes) has moved the page before the first of the two, and isn't the table's doing.
       const w = window as unknown as { measured: number; moved: string[] };
       w.measured = 0;
       w.moved = [];
-      let put = 0;
-      const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+      let before = 0;
       const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
-      Object.defineProperty(Element.prototype, 'scrollTop', {
-        ...top,
-        set(this: Element, v: number) {
-          top.set!.call(this, v);
-          if (this.classList.contains('gui-scroll')) put = top.get!.call(this);
-        },
-      });
+      // The first thing it does, before it touches a rule: find its table.
+      const find = Element.prototype.querySelector;
+      Element.prototype.querySelector = function (this: Element, what: string) {
+        if (what === 'table' && this.classList.contains('md-table')) before = this.closest('.gui-scroll')?.scrollTop ?? 0;
+        return find.call(this, what);
+      } as typeof find;
       Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
         ...width,
         get(this: HTMLElement) {
@@ -821,8 +821,7 @@ test('phone: a conversation opens on its end, and a table finding out whether it
           const feed = this.tagName === 'TABLE' && this.closest('.gui-scroll');
           if (feed) {
             w.measured++;
-            const now = top.get!.call(feed);
-            if (now < put - 1) w.moved.push(`${put} to ${now}`);
+            if (feed.scrollTop !== before) w.moved.push(`${before} to ${feed.scrollTop}`);
           }
           return r;
         },
@@ -831,12 +830,13 @@ test('phone: a conversation opens on its end, and a table finding out whether it
   );
   await page.waitForFunction(() => (window as unknown as { measured: number }).measured > 0 && document.querySelector('.gui-scroll')!.scrollTop > 0, null, { timeout: 15_000 });
   await page.waitForTimeout(700);
-  const { moved, short } = await page.evaluate(() => {
+  const seen = await page.evaluate(() => {
     const el = document.querySelector('.gui-scroll')!;
-    return { moved: (window as unknown as { moved: string[] }).moved, short: el.scrollHeight - el.clientHeight - el.scrollTop };
+    const { measured, moved } = window as unknown as { measured: number; moved: string[] };
+    return { measured, moved, height: el.scrollHeight, short: el.scrollHeight - el.clientHeight - el.scrollTop };
   });
-  assert.deepEqual(moved, [], 'measuring moves nothing');
-  assert.ok(short <= 1, `on its end, not ${short} px above it`);
+  assert.deepEqual(seen.moved, [], `measuring moves nothing (${JSON.stringify(seen)})`);
+  assert.ok(seen.short <= 1, `on its end (${JSON.stringify(seen)})`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
