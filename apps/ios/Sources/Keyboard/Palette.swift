@@ -13,6 +13,9 @@ struct PaletteNode: Equatable, Sendable, Identifiable {
     var agent: String? = nil
     var detail: String? = nil
     var terms: [String] = []
+    /// A session with nothing to say about what it's doing: its detail doesn't, but "idle" finds
+    /// it and VoiceOver says it.
+    var atRest = false
     var action: PaletteAction? = nil
     var children: [PaletteNode]? = nil
 

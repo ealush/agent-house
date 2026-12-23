@@ -89,7 +89,8 @@ enum SessionActivities {
         } catch {
             // Nothing was sent: the activity says where it is from the next look, not "Approved".
             let wrapped = APIError.wrap(error)
-            if case .conflict = wrapped { throw LiveAnswer.Refused(reason: wrapped.message.contains("asking something else") ? "It’s asking something else now. Open it to see what." : "It’s no longer waiting on that.") }
+            if case .promptChanged = wrapped { throw LiveAnswer.Refused(reason: "It’s asking something else now. Open it to see what.") }
+            if case .conflict = wrapped { throw LiveAnswer.Refused(reason: "It’s no longer waiting on that.") }
             throw wrapped
         }
         let state = SessionActivityState(phase: .working, detail: approve ? "Approved" : "Denied", answerable: false, since: Date().timeIntervalSince1970)

@@ -273,7 +273,8 @@ beside when it last moved: uncommitted changes (a dot), and its branch's pull
 request — open, draft, failing checks, or merged (a closed one says nothing).
 The session's Commits chip and list say the same about each branch. The app's rows
 carry one mark, what the session is doing, so there the glyph is in the session alone,
-by its composer and in Commits, where it can be acted on. The host
+by its composer and in Commits, where it can be acted on; the chip is there before the first
+commit too, once files have changed. The host
 reads it in the background (`git status` per checkout every 10 s, one `gh pr
 list` per repository a minute) into windows' `scm` (feature `sourceControl`).
 `"sourceControl": false` in the config reads none and shows none.

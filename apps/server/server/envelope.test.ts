@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isEnvelopeLine, unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
-import { needleFor } from './feed/landed.ts';
+import { linesFor } from './feed/landed.ts';
 import { ADAPTERS } from './feed/feed.ts';
 import { lastSaid } from './replies.ts';
 import { formatFeedEntries } from './cliHelpers.ts';
@@ -66,9 +66,9 @@ test('the feed draws it as the session’s: its words, and `from`; never in your
 test('delivery is matched by its words, not by the tag around them', () => {
   const words = 'Finished.\nok';
   const sent = wrapMessage(event, words);
-  assert.equal(needleFor(sent), needleFor(words));
+  assert.deepEqual(linesFor(sent), linesFor(words));
   // A picture's path in the sender's title doesn't break the tag's line up into "words".
-  assert.equal(needleFor(wrapMessage({ ...event, title: 'Check ./screen.png output for the whole long title here' }, words)), needleFor(words));
+  assert.deepEqual(linesFor(wrapMessage({ ...event, title: 'Check ./screen.png output for the whole long title here' }, words)), linesFor(words));
   // A link's line ah adds to the words goes inside the tag, and is still read back without it.
   const hinted = linkHints('Compare with #abcd1234', (uid) => (uid === 'abcd1234' ? 'Rust' : null), 'ah');
   const entry = ADAPTERS.claude(claudeLine(wrapMessage(event, hinted)), 1)!;
