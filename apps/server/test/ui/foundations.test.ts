@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { openLevel } from './menus.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
@@ -69,6 +70,8 @@ after(async () => {
 /** A page that records every script and console error, to be asserted empty. */
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
+  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
@@ -126,7 +129,7 @@ test("phone: a quick flick opens a row's actions, and a flick back shuts them, w
   assert.equal(await row.evaluate((el) => el.classList.contains('open')), true, 'a flick opens the actions');
 
   // Shut it, then drag it open slowly past half, and flick back a little.
-  await page.locator('.tagline').first().tap();
+  await page.locator('.page-head').tap();
   await page.waitForFunction((el) => !el.classList.contains('open'), await row.elementHandle());
   await still(page);
   const slow = line(from, { x: from.x - 130, y }, 13, 40);
@@ -201,7 +204,7 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
   assert.deepEqual(await felt(page), [14, 14], 'a threshold tick each way past the point');
 
   // Held: the row lifts into its menu.
-  await page.locator('.tagline').first().tap();
+  await page.locator('.page-head').tap();
   await still(page);
   const mid = { x: box.x + box.width / 2, y };
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...mid, id: 1 }] });
@@ -293,6 +296,12 @@ test('desktop: toasts stack four at most, wait while the pointer is on them, and
   await page.locator('.toast', { hasText: 'Toast number 5' }).waitFor();
   assert.deepEqual(await toasts.allInnerTexts(), ['Toast number 2', 'Toast number 3', 'Toast number 4', 'Toast number 5']);
 
+  // Small, in the window's bottom corner.
+  const stack = (await page.locator('.toast-stack').boundingBox())!;
+  assert.equal(stack.width, 320);
+  assert.equal(Math.round(stack.x + stack.width), 1424);
+  assert.equal(Math.round(stack.y + stack.height), 884);
+
   // The pointer on them: none goes, however long it rests there.
   await page.locator('.toast', { hasText: 'Toast number 5' }).hover();
   await page.waitForTimeout(3500);
@@ -322,14 +331,14 @@ test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape ba
   await menu.waitFor();
   // Items a screen reader hears as a menu's, the first one current.
   const items = menu.getByRole('menuitem');
-  assert.ok((await items.count()) > 8, 'menu items');
+  assert.ok((await items.count()) >= 5, 'menu items');
   await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
   assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/);
   await page.keyboard.press('ArrowDown');
   assert.doesNotMatch(await page.evaluate(() => document.activeElement!.textContent!), /^Rename/, 'arrows move');
   // Typeahead: typing a name goes to it.
-  await page.keyboard.type('Scro');
-  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Scrollback as text/);
+  await page.keyboard.type('Term');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^Terminate session/);
   // The pointer wandering off it closes nothing.
   const box = (await menu.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 20);
@@ -342,6 +351,7 @@ test("desktop: the session's ··· menu is a menu: arrows, typeahead, Escape ba
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
   // Its items still act: Terminal's panel from the menu.
   await more.click();
+  await openLevel(page, 'More');
   await page.getByRole('menuitem', { name: 'Scrollback as text' }).click();
   await menu.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
@@ -385,6 +395,11 @@ test("desktop: with React Aria's chunk out of reach, the ··· menu still opens
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More', null, { timeout: 5000 });
   // Its items act.
   await more.click();
+  // The second level turns in place, and Escape there goes back to its line first.
+  await openLevel(page, 'More');
+  await page.keyboard.press('Escape');
+  assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^More/);
+  await page.keyboard.press('ArrowRight');
   await menu.getByRole('menuitem', { name: 'Scrollback as text' }).click();
   await menu.waitFor({ state: 'detached' });
   await page.locator('dialog.capture').waitFor();
@@ -451,7 +466,7 @@ test('desktop: every dialog has a name: its own, or its heading\'s', { skip, tim
   assert.equal(await named(), 'Search or jump');
   await page.keyboard.press('Escape');
   await page.locator('dialog[open]').waitFor({ state: 'detached' });
-  await page.locator('.tagline').first().click();
+  await page.locator('.page-head').click();
   await page.keyboard.press('Control+Shift+Slash');
   await page.locator('dialog[open]').waitFor();
   assert.equal(await named(), 'Keyboard shortcuts');
@@ -515,21 +530,32 @@ test("desktop: the sidebar row's and the inbox title's menus are menus: named, i
   await ctx.close();
 });
 
-test("desktop: a session's dot says its status in words, and it's working that pulses, not needing you", { skip, timeout: 90_000 }, async () => {
+test("desktop: a session's mark says its status in words, and it's working that pulses, not needing you", { skip, timeout: 90_000 }, async () => {
   ah.tmux('new-window', '-t', 'fdn', '-n', 'busy-dot', "bash -c 'i=0; while true; do i=$((i+1)); echo tick $i; sleep 0.4; done'");
   await asking('ask-dot', 3);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
   const row = (name: string) => page.locator('.side-row', { hasText: name }).locator('.side-session');
   await row('busy-dot').locator('.dot.busy').waitFor({ timeout: 20_000 });
-  await row('ask-dot').locator('.dot.waiting').waitFor({ timeout: 20_000 });
+  await row('ask-dot').locator('.need-label').waitFor({ timeout: 20_000 });
   // A screen reader hears the status with the name (a colour says nothing to one).
   assert.match((await row('busy-dot').getAttribute('aria-label')) ?? (await row('busy-dot').innerText()), /working/);
-  assert.match(await row('ask-dot').innerText(), /needs you/);
+  assert.match(await row('ask-dot').innerText(), /Needs you/);
   // Working pulses; needs you is still (its pink and its word carry it), as in the app.
   const moving = (sel: string) => page.evaluate((s) => document.querySelector(s)!.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length, sel);
   assert.ok((await moving('.side-row:has(.dot.busy) .dot.busy')) > 0, 'working pulses');
-  assert.equal(await moving('.side-row:has(.dot.waiting) .dot.waiting'), 0, 'needs you is still');
+  assert.equal(await moving('.side-row:has(.need-label) .need-label'), 0, 'needs you is still');
+  // The title comes before the label: with no room for both, the words become a round "?", and a
+  // screen reader still hears them.
+  const ends = () => row('ask-dot').evaluate((r) => {
+    const [name, word, mark] = ['.name', '.need-word', '.need-mark'].map((s) => r.querySelector<HTMLElement>(s)!);
+    return { cut: name.scrollWidth > name.clientWidth, words: word.offsetWidth > 20, mark: mark.offsetWidth, slot: mark.parentElement!.offsetWidth };
+  });
+  assert.deepEqual({ ...(await ends()), slot: 0 }, { cut: false, words: true, mark: 0, slot: 0 }, 'room for both');
+  ah.tmux('rename-window', '-t', 'fdn:ask-dot', 'ask-dot with far more to say than a row has room for');
+  await row('far more to say').waitFor({ timeout: 20_000 });
+  assert.deepEqual(await ends(), { cut: true, words: false, mark: 16, slot: 16 }, 'cut only once the label is as small as it gets');
+  assert.match(await row('ask-dot').ariaSnapshot(), /Needs you/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -629,14 +655,18 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await page.waitForFunction(() => /(^|\) )Inbox · ah$/.test(document.title));
   assert.equal(await page.locator('h1').count(), 1, 'the inbox: one h1');
-  // A row of tabs (Group by: Status, Space) is one stop: Tab goes in on the chosen one, Tab again goes past it.
-  const tabs = page.getByRole('tablist', { name: 'Group by' });
+  // A row of tabs (a Space's Sessions, Notes) is one stop: Tab goes in on the chosen one, Tab again goes past it.
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Tabs', projects: [] } })).status, 201);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menuitemradio', { name: 'Tabs' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Tabs: sessions or notes' });
   await tabs.getByRole('tab').first().focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-selected')), 'true', 'in on the chosen tab');
   await page.keyboard.press('Tab');
-  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role="tablist"]')?.getAttribute('aria-label') ?? null), 'Group by', 'one Tab and it is past the row');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role="tablist"]')?.getAttribute('aria-label') ?? null), 'Tabs: sessions or notes', 'one Tab and it is past the row');
   // A session: its title in the tab, and its own h1 for a screen reader.
   await page.evaluate((uid) => (location.hash = uid), await uidOf('alpha'));
   await page.waitForFunction(() => /(^|\) )alpha · ah$/.test(document.title));
@@ -654,6 +684,11 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await tip.waitFor();
   assert.equal(await tip.innerText(), 'More');
   assert.equal(await more.getAttribute('aria-label'), 'More', 'still named while the tooltip shows');
+  // Something new under a mouse that lies still (a terminal draws) isn't the mouse moving: the tooltip stays.
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('div'), { id: 'arrives', style: 'position:fixed;inset:0;z-index:9999' })));
+  await page.waitForFunction(() => document.querySelector('#arrives')!.matches(':hover'));
+  assert.equal(await tip.isVisible(), true, 'the mouse did not move');
+  await page.evaluate(() => document.querySelector('#arrives')!.remove());
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'hidden' });
   assert.equal(await more.getAttribute('title'), 'More', 'its title back');
@@ -698,6 +733,39 @@ test('phone: the page can be pinch-zoomed, and no text field is small enough for
   assert.ok((await page.evaluate(() => (window as unknown as { fieldsSeen: number }).fieldsSeen)) >= 2, 'fields were there to look at');
   assert.deepEqual(small, []);
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('New session: who, where, how and the box share one edge within 720 px; only what you changed is named; starting it moves nothing', { skip, timeout: 90_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page } = await open(ctx);
+  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.keyboard.press('Control+Shift+Enter');
+  const box = page.locator('#ns-prompt');
+  await box.waitFor();
+  const at = (q: string) => page.locator(q).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) }; });
+  const edge = (await at('.ns-prompt')).left;
+  for (const q of ['.ns-agents', '.ns-place']) assert.equal((await at(q)).left, edge, q);
+  assert.ok((await at('.ns-prompt')).width <= 720);
+  assert.equal(await page.locator('.ns-screen').getByText(/is ready/).count(), 0);
+  // A start that fails gives the words back, where they were.
+  let fail!: () => void;
+  const held = new Promise<void>((r) => (fail = r));
+  await page.route('**/api/windows', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    await route.abort();
+  });
+  await box.fill('Look into the slow test');
+  const before = await at('.ns-prompt');
+  await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+  await page.locator('.ns-first', { hasText: 'Look into the slow test' }).waitFor();
+  await page.locator('.ns-stage').getByText(/^Starting /).waitFor();
+  assert.deepEqual(await at('.ns-prompt'), before, 'the box stays');
+  fail();
+  await page.locator('.ns-stage').waitFor({ state: 'detached' });
+  assert.equal(await box.isVisible(), true);
+  assert.equal(await box.inputValue(), 'Look into the slow test');
   await ctx.close();
 });
 
