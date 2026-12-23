@@ -1699,7 +1699,7 @@ server.listen(PORT, HOST, async () => {
     console.warn('⚠ auth is off ("auth": {"mode": "off"}): anyone who can reach this port gets a shell.');
   } else if (!auth.enrolled && !joined) {
     const code = auth.issueCode('startup');
-    console.log(`\n  Set up your first device: open ah and enter this one-time code (valid 10 minutes):\n\n      ${code}\n\n  Need another later? Run \`node bin/ah.js auth code\` on this machine.\n`);
+    console.log(`\n  Set up your first device: on this machine, open http://localhost:${port} (by that name: passkeys don't work on 127.0.0.1)\n  and enter this one-time code (valid 10 minutes):\n\n      ${code}\n\n  Need another later? Run \`node bin/ah.js auth code\` on this machine.\n`);
   }
   const exposed = await serveStatus(port);
   console.log(exposed ? `Reachable on your tailnet at ${exposed} (tailscale serve)` : 'Not on your tailnet yet: run `node bin/ah.js setup tailscale` once.');
