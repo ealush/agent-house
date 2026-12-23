@@ -277,6 +277,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   row, what each counts in its tooltip; its bars are neutral, the day under the pointer in
   full ink with its numbers under the chart. A limit takes a color from 70% used. A state is
   a word in its color, not a pill: on a Mac a pill is something to click.
+- **Type.** What you read is 14 pt, what goes with it 13 or 12, and nothing you read is
+  under 12, code and line numbers included. ⌘+ and ⌘− scale all of it.
 - **Search** (⇧⌘F) is the Inbox's column under the name Search: a 32 pt field, flat 28 pt
   filters, and one line a session, past conversation or note. **A note's** words are at most
   760 pt wide in the middle of the window, its scroll bar at the window's edge; what it does
