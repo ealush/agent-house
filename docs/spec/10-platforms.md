@@ -271,9 +271,9 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   The other sessions are one closed row, "6 quiet"; it starts open while the
   sidebar, which lists them all, is hidden. Grouped by Space, the same rows stand
   under their Spaces. Nothing to say, it says "Nothing needs you."
-  - What needs you comes first, with no heading. The first request is open: its card,
+  - What needs you comes first, under "Needs you 3". The first request is open: its card,
     as tall as what it asks, on the one quiet plum surface. The others wait as 48 pt
-    lines, a hairline apart (who, what it asks, *Needs you*); a click, or Return, opens one where it
+    lines, a hairline apart (who, what it asks, since when: the heading says they wait); a click, or Return, opens one where it
     is, and it stays open. Their count, in the sidebar, is all of them: sessions,
     reviews, jobs' decisions and interruptions.
   - Sessions that were cut off are one plain 48 pt line above it, with Dismiss and Restore at
@@ -282,6 +282,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - Every word starts on one edge, 48 pt into the column: headings, titles, a card's
     question, answers and buttons. Marks, circles and flags hang left of it, with no tile. A row
     with words is 48 pt, without them 36.
+  - A row's last words are plain words, in every list: a table in a message isn't read out as bars
+    and dashes, only what stands around it.
   - ↑ and ↓ move a neutral highlight over the rows, Return opens one, ⌘⌫ asks to
     end it, Esc lets go. While the pointer moves over the list, rows keep their
     places; a change of order waits until it rests.
