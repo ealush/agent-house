@@ -143,6 +143,19 @@ export function parseClaudeSubagentLine(d: any, seq: number): Entry | null {
   return parseClaudeEntry(d, seq);
 }
 
+/**
+ * Whether a turn is one somebody sent, by what Claude Code records of where it came from, however
+ * its words read: a task's notice, another agent's report and a continuation of its own aren't
+ * (`origin.kind`), nor what it scheduled (`turnOrigin`). A line that doesn't say, or says something
+ * not known here, is taken as sent: what you typed is never hidden on a guess.
+ */
+const NOT_SENT = new Set(['task_notification', 'scheduled', 'peer', 'auto_continuation']);
+function byHand(d: any): boolean {
+  if (Array.isArray(d.message?.content) && d.message.content.some((c: any) => c?.type === 'tool_result')) return true;
+  const from = d.origin?.kind ?? (d.promptSource === 'system' ? d.turnOrigin : undefined);
+  return typeof from !== 'string' || !NOT_SENT.has(from.replaceAll('-', '_'));
+}
+
 function parseClaudeEntry(d: any, seq: number): Entry | null {
   const at = ms(d.timestamp);
   const id = typeof d.uuid === 'string' ? d.uuid : String(seq);
@@ -161,7 +174,7 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
     return p ? { seq, id, role: 'user', step: 'message', at, parts: [p] } : null;
   }
   if (d.type !== 'user' && d.type !== 'assistant') return null;
-  if (d.isMeta || d.isCompactSummary) return null;
+  if (d.isMeta || d.isCompactSummary || (d.type === 'user' && !byHand(d))) return null;
   const content = d.message?.content;
   const parts: Part[] = [];
 

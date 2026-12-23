@@ -588,6 +588,18 @@ test('claude: a message typed while it worked shows where it went in; a subagent
   assert.equal(parseClaudeLine({ type: 'attachment', uuid: 'e', timestamp: at, attachment: { type: 'environment' } }, 4), null);
 });
 
+test('claude: a turn nobody sent isn’t yours, by where it came from and not by its words', () => {
+  const user = (content: unknown, extra = {}) => parseClaudeLine({ type: 'user', uuid: 'u', timestamp: at, message: { content }, ...extra }, 1);
+  const note = '[SYSTEM NOTIFICATION - NOT USER INPUT]\nA background task finished.';
+  assert.equal(user(note, { origin: { kind: 'task-notification', producer: 'bash' }, promptSource: 'system', turnOrigin: 'task_notification' }), null);
+  assert.equal(user('Check the deploy again', { promptSource: 'system', turnOrigin: 'scheduled' }), null, 'one it scheduled');
+  assert.equal(user('Done: three files', { origin: { kind: 'peer', from: 'a1' }, promptSource: 'system' }), null);
+  // The same words, typed: yours. So is a line that doesn't say.
+  for (const extra of [{ origin: { kind: 'human' }, promptSource: 'typed', turnOrigin: 'human' }, {}, { promptSource: 'sdk', turnOrigin: 'sdk' }, { origin: { kind: 'something-new' } }]) assert.deepEqual(user(note, extra)?.parts, [{ type: 'text', text: note }]);
+  // What a tool answered in a turn like that is still its result.
+  assert.equal(user([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }], { turnOrigin: 'scheduled', promptSource: 'system' })?.role, 'tool');
+});
+
 test('copilot: events.jsonl fixture parses user, reasoning, tool requests and results', async () => {
   const feed = new TranscriptFeed(fixture('copilot.jsonl'), ADAPTERS.copilot);
   await feed.update();

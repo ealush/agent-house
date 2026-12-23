@@ -68,6 +68,9 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   agent mark and name (a chip that opens it), events folded to a line, never as
   your bubble, your prompts' rail or your recent prompts. Only a tag carrying
   this host's HMAC counts; one typed by hand stays your message, as typed.
+- **A turn nobody sent isn't yours**: Claude Code's background-task notices, other agents' reports and
+  its own scheduled prompts are left out by the origin it records with each (`origin`, `turnOrigin`),
+  never by how they read. A turn that doesn't say, or says something unknown, stays your message.
 - **Some things exist only in the terminal**: other pickers the agent draws
   (`/model`) and raw keys. The GUI offers "More ways to answer → Answer in terminal" for those.
 
