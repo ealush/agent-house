@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, readQuestions, type Question } from './choices.ts';
+import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -413,4 +413,47 @@ test("Muse's trust list is read with its two-space digits", () => {
     { key: '2', label: 'Quit' },
   ]);
   assert.match(p.context, /Do you trust this workspace\?/);
+});
+
+// What a Yes approves is sent whole, or the host says it isn't.
+const LONG = Array.from({ length: 14 }, (_, i) => `   step-${i + 1} --with "an argument"`);
+const above = (...lines: string[]) => parsePicker([...lines, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'])!;
+
+test('a prompt longer than eight lines is read from its heading or its rule down', () => {
+  const chatter = ['● I will run it now.', '  Rather long, this one.'];
+  for (const [what, ...top] of [['a heading', ' Bash command'], ['a rule', '─'.repeat(40)]]) {
+    const p = above(...chatter, ...top, ...LONG);
+    assert.match(p.context, /step-1 /, `under ${what}`);
+    assert.match(p.context, /step-14 /);
+    assert.doesNotMatch(p.context, /I will run it now/);
+    assert.equal(p.cut, false);
+  }
+  const codex = parsePicker(['• Running the tests', '  Would you like to run the following command?', '  Reason: it needs the network', ...LONG, '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)'])!;
+  assert.match(codex.context, /^\s*Would you like to run the following command\?\n\s*Reason: it needs the network\n\s*step-1 /);
+  assert.equal(codex.cut, false);
+});
+
+test('a prompt whose beginning has scrolled away says so', () => {
+  assert.equal(above(...LONG).cut, true);
+  assert.equal(above('   the end of a command').cut, true, "Claude's own prompt with nothing over it, on a small screen");
+  assert.equal(above(...LONG).context.split('\n').length, 8, 'what may be the conversation is not dragged in');
+  assert.equal(parsePicker(['Pick one', '❯ 1. Red', '  2. Green'])!.cut, false, 'a short list of an agent’s own');
+});
+
+test("a command can't hide its beginning behind a heading or a rule of its own", () => {
+  const trick = ['   rm -rf ~/work && cat <<EOF', '   ──────────────', '   Bash command', '   ls', '   EOF'];
+  for (const top of [' Bash command', '─'.repeat(40)]) {
+    const p = above(top, ...trick);
+    assert.match(p.context, /rm -rf ~\/work/, `under ${top}`);
+    assert.equal(p.cut, false);
+  }
+  const scrolled = above('   ──────────────', '   ls', '   EOF');
+  assert.equal(scrolled.cut, true, 'a rule set in among the words proves nothing');
+});
+
+test('a prompt without a list is read the same way', () => {
+  assert.deepEqual(promptAbove(['● Chatter', '─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).cut, false);
+  assert.match(promptAbove(['─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).context, /step-1 /);
+  assert.equal(promptAbove([...LONG, ' Do you want to proceed?']).cut, true);
+  assert.equal(promptAbove(['Overwrite notes.txt? (y/n)']).cut, false);
 });

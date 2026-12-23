@@ -268,6 +268,7 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined): { rule: str
     return { rule: `gate_${ask.gate.kind}`, reason: `${ask.gate.kind} gates must be handled by the user (forward it instead)` };
   }
   const text = ask.text ?? '';
+  if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
   for (const { rule, re } of DANGEROUS_APPROVAL_RULES) {
     if (re.test(text)) {
       return { rule, reason: `blocked by external guardrail (${rule}): forward this prompt to the user instead of auto-approving` };

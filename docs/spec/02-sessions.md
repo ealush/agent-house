@@ -131,7 +131,10 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
 Approve / Deny, a picker option, or Claude's question form, from the Inbox
 card, the session (GUI ask panel or the terminal's answer card), the palette,
 chords (⌃⌥↵ / ⌃⌥⌫, digits), or push → open. The server re-reads the screen
-and types keys only if the same prompt is still there and untouched. Pickers
+and types keys only if the same prompt is still there and untouched. What an answer
+approves is sent whole, from the prompt's rule or heading down; when its beginning has
+scrolled off the screen the host says so (`ask.cut`), and an agent can't approve it for
+another: it goes to you. Pickers
 ah can't drive (`/model`) say **Answer in terminal**.
 
 ## SES-8 · Stop the turn — shipped
