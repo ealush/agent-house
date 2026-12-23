@@ -283,7 +283,7 @@ struct NoteComposerBar: View {
             .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .ahGlass(interactive: true, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .accessibilityLabel(title)

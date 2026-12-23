@@ -22,13 +22,21 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         let route: SceneSnapshot.Route
     }
 
-    private unowned let scene: SceneModel
+    private unowned let root: SceneRootController
+    private var scene: SceneModel { root.scene }
     private let page: UIHostingController<Themed<SearchPage>>
     private let field: UISearchTextField
     private let fieldGlass = UIVisualEffectView(effect: UIGlassEffect())
     /// The search put away, back on the tab it was opened from.
-    private let close = UIButton(configuration: .glass())
+    private let close = UIButton(configuration: .plain())
+    private let closeGlass: UIVisualEffectView = {
+        let effect = UIGlassEffect()
+        effect.isInteractive = true
+        return UIVisualEffectView(effect: effect)
+    }()
     private let row = UIStackView()
+    /// The field's and ✕'s, on their glass.
+    private let grounds = [GlassGroundView(frame: CGRect(x: 0, y: 0, width: 48, height: 48)), GlassGroundView(frame: CGRect(x: 0, y: 0, width: 48, height: 48))]
     private let edge = UIScrollEdgeElementContainerInteraction()
     /// The last ⌘F (or the session menu's Search) that raised the keyboard.
     private var raisedFor: Int?
@@ -39,7 +47,7 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
     var leave: () -> Void = {}
 
     init(root: SceneRootController) {
-        scene = root.scene
+        self.root = root
         let field = UISearchTextField()
         self.field = field
         page = root.host(SearchPage(scene: root.scene) { [weak field] in
@@ -77,7 +85,12 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         fieldGlass.contentView.addSubview(field)
 
         close.configuration?.image = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(weight: .medium))
-        close.configuration?.cornerStyle = .capsule
+        close.configuration?.baseForegroundColor = .label
+        close.frame = closeGlass.contentView.bounds
+        close.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        closeGlass.cornerConfiguration = .capsule()
+        closeGlass.contentView.addSubview(close)
+        for (ground, glass) in zip(grounds, [fieldGlass, closeGlass]) { ground.lie(on: glass) }
         close.accessibilityLabel = "Close"
         close.addAction(UIAction { [weak self] _ in self?.leave() }, for: .primaryActionTriggered)
         showOrigin()
@@ -85,7 +98,7 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         row.axis = .horizontal
         row.spacing = 10
         row.alignment = .center
-        for part in [fieldGlass, close] as [UIView] { row.addArrangedSubview(part) }
+        for part in [fieldGlass, closeGlass] { row.addArrangedSubview(part) }
         row.translatesAutoresizingMaskIntoConstraints = false
         row.addInteraction(edge)
         edge.edge = .bottom
@@ -106,8 +119,8 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
             row.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
             row.bottomAnchor.constraint(equalTo: guide.topAnchor, constant: -8),
             fieldGlass.heightAnchor.constraint(equalToConstant: height),
-            close.widthAnchor.constraint(equalToConstant: height),
-            close.heightAnchor.constraint(equalToConstant: height),
+            closeGlass.widthAnchor.constraint(equalToConstant: height),
+            closeGlass.heightAnchor.constraint(equalToConstant: height),
 
             field.leadingAnchor.constraint(equalTo: fieldGlass.contentView.leadingAnchor, constant: 14),
             field.trailingAnchor.constraint(equalTo: fieldGlass.contentView.trailingAnchor, constant: -10),
@@ -130,6 +143,8 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
     /// chosen (the page says so under its title too, which scrolls away).
     override func updateProperties() {
         super.updateProperties()
+        let theme = root.theme.theme(scene.app.preferences.appearance)
+        grounds.forEach { $0.paint(theme) }
         let q = scene.search?.q ?? ""
         if field.text != q { field.text = q }
         let placeholder = scene.shownInboxProject.map { $0.isOutside ? "Search outside Spaces" : "Search \($0.title)" } ?? "Sessions, history, what was said"

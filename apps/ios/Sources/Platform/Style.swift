@@ -168,11 +168,12 @@ struct Theme: Hashable, Sendable {
     }
     /// Its edge, on the page and on that ground: opaque, as it's a ring around the ground. Stronger
     /// with Increase Contrast.
-    var uiPlatterEdge: UIColor {
+    var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
+    func platterEdge(quiet: Bool) -> UIColor {
         let palette = palette, follows = followsSystem
         return UIColor { traits in
             let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
-            return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high))
+            return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet))
         }
     }
     /// A warning for UIKit's own controls (a bar button's glyph).

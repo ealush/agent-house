@@ -82,23 +82,14 @@ final class PhoneTabBarController: UITabBarController {
     }
 }
 
-/// The ground and edge behind a platter the system draws as glass: with the glass it's what the
-/// glass stands on; without it the control still has its shape, and nothing reads through it.
+/// The ground of one of the bar's platters, at its frame.
 @MainActor
-final class PlatterGround: UIView {
+final class PlatterGround: GlassGroundView {
     private(set) weak var platter: UIView?
-    private let fill = UIView()
 
     init(under platter: UIView) {
         self.platter = platter
         super.init(frame: platter.frame)
-        isUserInteractionEnabled = false
-        isAccessibilityElement = false
-        cornerConfiguration = .capsule()
-        fill.frame = bounds.insetBy(dx: 1, dy: 1)
-        fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        fill.cornerConfiguration = .capsule()
-        addSubview(fill)
         // The platter sizes itself for its tabs and the text size, in its own animations: a view in
         // it that sizes with it says so in the same pass.
         let watch = PlatterWatch(frame: platter.bounds) { [weak self] in self?.follow() }
@@ -121,11 +112,6 @@ final class PlatterGround: UIView {
         center = platter.center
         alpha = platter.alpha
         isHidden = platter.isHidden
-    }
-
-    func paint(_ theme: Theme) {
-        backgroundColor = theme.uiPlatterEdge
-        fill.backgroundColor = theme.uiPlatter
     }
 }
 

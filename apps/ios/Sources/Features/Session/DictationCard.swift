@@ -27,7 +27,7 @@ struct DictationCard: View {
                     Spacer(minLength: 0)
                     Button("Dismiss") { dictation.dismiss() }.foregroundStyle(theme.muted)
                     if retry {
-                        Button("Try Again") { Task { await dictation.retry(into: composer) } }.buttonStyle(.glassProminent)
+                        Button("Try Again") { Task { await dictation.retry(into: composer) } }.ahGlassButton(prominent: true)
                     }
                 }
             case .denied:
@@ -35,7 +35,7 @@ struct DictationCard: View {
                 HStack(spacing: 12) {
                     Spacer(minLength: 0)
                     Button("Dismiss") { dictation.dismiss() }.foregroundStyle(theme.muted)
-                    Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }.buttonStyle(.glassProminent)
+                    Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }.ahGlassButton(prominent: true)
                 }
             default:
                 EmptyView()
@@ -44,7 +44,7 @@ struct DictationCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .ahGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictation")
     }

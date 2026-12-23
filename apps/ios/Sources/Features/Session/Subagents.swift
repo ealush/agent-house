@@ -312,7 +312,7 @@ struct SubagentFooter: View {
                     Label(parentTitle.map { "Back to \($0)" } ?? "Back to Parent", systemImage: "arrow.up.left")
                         .lineLimit(1)
                 }
-                .buttonStyle(.glass)
+                .ahGlassButton()
                 .accessibilityIdentifier("subagent-parent")
                 .disabled(scene.subagentParentKey(of: session) == nil)
                 if node?.capabilities.continue == true {
@@ -325,7 +325,7 @@ struct SubagentFooter: View {
                     } label: {
                         Label("Continue as Own Session", systemImage: "play")
                     }
-                    .buttonStyle(.glass)
+                    .ahGlassButton()
                     .disabled(continuing)
                     .accessibilityHint("Starts it as a session of its own, carrying on its conversation")
                 }
@@ -334,7 +334,7 @@ struct SubagentFooter: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .ahGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)

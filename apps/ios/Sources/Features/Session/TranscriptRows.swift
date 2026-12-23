@@ -22,7 +22,7 @@ struct CatchingUp: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .glassEffect(.regular, in: Capsule())
+            .ahGlass(in: Capsule())
             .accessibilityElement(children: .combine)
             .afterABeat()
         }
