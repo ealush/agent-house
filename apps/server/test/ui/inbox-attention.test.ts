@@ -17,7 +17,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** A decision that waits, by its title. */ decision?: string; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -29,6 +29,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   state.windows = Object.entries(sessions).map(([title, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
     status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : null,
     ask: status === 'waiting' ? { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: [{ key: '1', label: 'Postgres' }] } : null,
   }));
@@ -414,6 +415,31 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await push({ One: 'attention', Two: 'busy' });
     await reads(page, ['Working', 'Two', 'Finished', 'One'], 'moved');
     assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /One/, 'the focus went with it');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('the highlight stays on the session on screen when the sidebar puts it in another place', async () => {
+    const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' });
+    const on = page.locator('.side-session.on');
+    await page.locator('.side-session', { hasText: 'B' }).first().click();
+    await on.waitFor();
+    // How far the highlight is from its row, once nothing in the sidebar moves any more.
+    const off = async () => {
+      await page.waitForFunction(() => document.getAnimations().every((a) => !(a.effect as KeyframeEffect).target?.closest('.sidebar') || a.playState !== 'running' || a.effect!.getComputedTiming().iterations === Infinity));
+      return on.evaluate((row) => {
+        const lit = [...document.querySelectorAll('.side-glide.shown')].find((g) => g.parentElement!.contains(row))!.getBoundingClientRect();
+        const at = row.getBoundingClientRect();
+        return Math.round(Math.abs(lit.top - at.top) + Math.abs(lit.height - at.height));
+      });
+    };
+    const top = () => on.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    assert.ok((await off()) <= 1);
+    const was = await top();
+    // Answered: it works now, and goes above the one that finished.
+    await push({ A: 'attention', B: 'busy', C: 'idle' }, { used: 'B' });
+    await page.waitForFunction((y) => document.querySelector('.side-session.on')!.getBoundingClientRect().top < y - 20, was);
+    assert.ok((await off()) <= 1, 'the highlight went with it');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
