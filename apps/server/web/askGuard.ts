@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Ask, Win } from './api.ts';
+import { lastPress } from './pointer.ts';
 
 // A key pressed before you could have read a question never answers it. Keys come in bursts (held down,
 // pressed twice, words being typed): a burst that began before the question was on screen, or before the
@@ -70,6 +71,62 @@ export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   const ask = nameOf(w);
   if (seen.current.ask !== ask) seen.current = { ask, at: ask === null ? -Infinity : performance.now() };
   return seen.current.at;
+}
+
+/** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
+ *  stands: it came under a finger that was after something else, or pressed twice. */
+export const SETTLE_MS = 400;
+
+/** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
+let usedIn: string | null = null;
+const requestOf = (w: Win | undefined) => (w?.ask ? `${w.uid} ${nameOf(w)}` : null);
+const wasUsed = (w: Win | undefined) => usedIn !== null && usedIn === requestOf(w);
+
+/**
+ * Whether a session now asks the next part of what it asked before. Nothing names a question over its parts,
+ * so everything that can must agree: the session, its turn, how many parts, and one more of them answered.
+ * If one doesn't, or isn't known, it's another request. The look back, which sends it all, is no part.
+ */
+export const nextPart = (was?: Win, now?: Win): boolean => {
+  const [a, b] = [was?.ask?.dialog, now?.ask?.dialog];
+  return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
+};
+
+/**
+ * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
+ * `itself`: it opened by itself. `before`: what it asked when it last stood here.
+ * The next part of a question you answered counts from your last press, however late it comes: nothing is
+ * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
+ */
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win): { asked: number; held: boolean; used: () => void } {
+  const asked = useAskShown(w);
+  // Counted, so one that changes again while it waits waits from then.
+  const [wait, setWait] = useState(itself ? 1 : 0);
+  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const now = useRef(w);
+  now.current = w;
+  if (asked !== was.at) {
+    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
+    // the words may change under your eyes: only once you used it.
+    if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
+  }
+  const part = was.part;
+  // Before it's drawn: a part that comes late enough is never seen taking no press.
+  useLayoutEffect(() => {
+    if (!wait) return;
+    const stood = performance.now();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      const left = (part ? lastPress() : stood) + SETTLE_MS - performance.now();
+      if (left <= 0) setWait(0);
+      else t = setTimeout(look, left);
+    };
+    look();
+    return () => clearTimeout(t);
+  }, [wait, part]);
+  const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
+  return { asked, held: !!wait, used };
 }
 
 /** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back

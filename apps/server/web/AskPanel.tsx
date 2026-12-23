@@ -5,6 +5,7 @@ import { landing, mayAnswer, useAskShown } from './askGuard.ts';
 import { haptic } from './haptic.ts';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
+import { useStanding } from './standing.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
@@ -47,6 +48,8 @@ type Props = {
   onUseTerminal?: () => void;
   /** Inbox cards: no headings, tighter rows. */
   compact?: boolean;
+  /** The card around it takes no press while it's new there (the Inbox's), so the panel needn't. */
+  guarded?: boolean;
 };
 
 export { cleanScreen, questionLine } from './screenText.ts';
@@ -92,7 +95,8 @@ export function AskSummary({ w, terminalText = true, id }: { w: Win; terminalTex
   );
 }
 
-export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact }, ref) {
+export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, client, onAnswer, onReply, onUseTerminal, compact, guarded }, ref) {
+  const standing = useStanding(w, guarded);
   const ask = w.ask;
   const root = useRef<HTMLDivElement>(null);
   const keys = useRef<AskKeys['current']>(null);
@@ -122,6 +126,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       role="group"
       aria-label={`${w.title} needs you`}
       aria-describedby={asked}
+      {...standing}
       onFocusCapture={(e) => {
         landed.current = landing();
         if (!e.currentTarget.contains(e.relatedTarget)) came.current = landed.current;

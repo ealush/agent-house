@@ -8,9 +8,14 @@
 // never sets it.
 
 let installed = false;
+let last = -Infinity;
+
+/** When you last pressed or let go of anything on this page; -Infinity since it loaded: no finger is on its way to something then. */
+export const lastPress = (): number => last;
 
 export function installPointer() {
   if (installed || typeof window === 'undefined') return;
+  for (const t of ['keydown', 'pointerdown', 'pointerup'] as const) window.addEventListener(t, () => void (last = performance.now()), { capture: true, passive: true });
   installed = true;
   const root = document.documentElement;
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);

@@ -164,10 +164,17 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
   });
 }
 
-test('a click answers what it is on, at once, each time; so does a screen reader, whose click has no press', { skip, timeout: 60_000 }, async () => {
+// What it's on, it has had before it: a request takes no press for the first 400 ms it stands (ask-tap.test.ts).
+const STOOD = 500;
+
+test('a click answers what has stood under it, at once, each time; so does a screen reader, whose click has no press', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-click');
+  await on(page, 1).waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
   await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click({ timeout: 30_000 });
   await until(async () => answers().length > 0, 10_000, 'the first answer');
+  await on(page, 2).waitFor();
+  await page.waitForTimeout(STOOD);
   await on(page, 2).locator('.ask-option', { hasText: 'No' }).click();
   await until(async () => answers().length > 1, 10_000, 'the second answer');
   await page.waitForTimeout(700);
@@ -181,6 +188,7 @@ test('an answer names the request it was drawn for; refused because that one has
   const { page, answers } = await asking('zz-named');
   const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
   await yes.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
   const { askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-named');
   assert.ok(askId, 'the host names its request');
   // What a host answers when the agent has moved on.
@@ -209,6 +217,7 @@ test('phone: a tap on Yes in the Inbox answers at once, though the keyboard was 
   const card = page.locator('.card-needs', { hasText: 'zz-tap' });
   const yes = card.locator('.ask-option', { hasText: 'Yes' });
   await yes.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
   assert.equal(await card.evaluate((el) => el.contains(document.activeElement)), false, 'the keyboard is elsewhere');
   await yes.tap();
   await until(async () => readFileSync(log, 'utf8').startsWith('1:1\n'), 5000, 'the answer');

@@ -10,6 +10,7 @@ import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from '.
 import { AskPanel, AskSummary } from './AskPanel.tsx';
 import { KIND_LABEL } from './askView.ts';
 import { useMayAnswer } from './askGuard.ts';
+import { useStanding, useSteady } from './standing.ts';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
@@ -186,6 +187,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
     return w && (() => onOpen(w));
   };
   const needs = waiting.length + reviews.length + decisions.length + incidents.length;
+  // One that moves up when another is answered comes under the finger that answered it.
+  const steady = useSteady([...incidents.map((i) => i.id), ...waiting.map((w) => w.key), ...reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`), ...decisions.map((d) => d.runId)]);
   const { rows: topLevel, workers } = useMemo(() => inboxTeams(state.windows), [state.windows]);
   const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
   const queued = state.windows.reduce((n, w) => n + w.queued, 0);
@@ -454,7 +457,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, g
                 <h2 className="section-label waiting first" data-flip="h:waiting">
                   Needs you <span className="count">{needs}</span>
                 </h2>
-                <div className="cards requests">
+                <div className="cards requests" onClickCapture={steady}>
                   {incidents.map((i) => (
                     <InterruptedCard key={i.id} incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />
                   ))}
@@ -581,6 +584,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
   const modelLabel = shortModel(w.model);
   const ask = w.ask;
   const may = useMayAnswer(w);
+  const standing = useStanding(w);
   // Answerable right here: the agent's questions, the rows of its picker, or the
   // screen in front of its prompt (its link, code and box).
   const inline = !!ask && ((ask.kind === 'choice' && (!!ask.questions?.length || !!ask.dialog)) || !!ask.options?.length || !!ask.gate);
@@ -590,6 +594,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
       className="card card-needs"
       data-flip={w.key}
       style={{ '--agent': color } as React.CSSProperties}
+      {...standing}
       onKeyDown={(e) => {
         // The keys drawn on the choices answer from anywhere on the card, the title
         // included (where ↓ lands), not only once Tab has reached the choices.
@@ -615,7 +620,7 @@ function AskCard({ w, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; c
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && (form ? <div className="card-kind">{KIND_LABEL[ask.kind]}</div> : <AskSummary w={w} terminalText={!narrow} />)}
-      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact />}
+      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
       <div className="card-foot">
         {inline ? (
           <button className="btn" onClick={() => onOpen(w)}>

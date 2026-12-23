@@ -208,6 +208,12 @@ place, or appears as you type, isn't answered by it. A message in the box that w
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
 
+**A tap answers only what has stood there** (`standing.ts`): what a session asks takes no press of a finger
+or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
+of two quick taps isn't a yes to the next command, nor to "Submit answers". The next part of the same
+question counts from your last press. A press on what has stood answers at once, and a key's or a screen
+reader's press isn't held back by this. The decisions on the Jobs page hold the same when one moves up.
+
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
