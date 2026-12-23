@@ -26,7 +26,7 @@ body,
 }
 ::-webkit-scrollbar-thumb {
   background: var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--brand);
@@ -123,7 +123,7 @@ body,
 }
 .list-row {
   position: relative;
-  border-radius: var(--radius);
+  border-radius: var(--corner-row);
 }
 .list-row-main {
   display: flex;
@@ -333,7 +333,7 @@ button.pill {
 .card-needs {
   padding: 16px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--corner-card);
   background: var(--ask-ground);
 }
 
@@ -793,7 +793,7 @@ a.card-title {
   margin: 16px 0 0 -8px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-row);
   background: none;
   color: var(--muted);
   font-size: var(--type-12);
@@ -908,7 +908,7 @@ a.card-title {
   color: var(--text-2);
   font-size: var(--type-13);
   font-weight: 500;
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-row);
 }
 :where(:root:not([data-touch])) .team-disclosure:hover,
 .team-disclosure:focus-visible {
@@ -1069,7 +1069,7 @@ a.card-title {
 
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
 .stop-btn { gap: 4px; align-items: center; }
-:root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: 6px; font-size: var(--type-12); }
+:root:not([data-touch]) .session-title .stop-btn { height: 28px; min-height: 28px; padding: 0 6px; border-radius: var(--corner-block); font-size: var(--type-12); }
 .stop-btn .icon { flex: none; }
 
 .sec-card .sec-sub { margin: 6px 0 0; font-size: var(--type-12); font-weight: 600; color: var(--muted); }

@@ -125,26 +125,21 @@
   --measure-prose: 740px;
   --measure-list: 920px;
 
-  /* shape: radius-xs 4 · sm 6 · md 10 · lg 12 · xl 16 · field 22 · full 999 */
-  --radius-xs: 4px; /* keycaps, inline code */
-  --radius-sm: 6px; /* code blocks inside cards */
-  --radius: 10px; /* buttons, fields, rows, options (radius-md) */
-  --radius-lg: 12px; /* cards, tool rows, menus */
-  --radius-xl: 16px; /* panels, dialogs, sheets */
-  --radius-field: 22px; /* the composer's one field of glass (the app's ComposerBox corner) */
-  --radius-full: 999px; /* pills, chips, segmented controls, glass buttons */
-
-  /* corners by what a thing is; a finger's are under (pointer: coarse). Inside another corner:
-     that one less the gap between them. */
+  /* Corners, by what a thing is; a finger's are under (pointer: coarse). No other corner is allowed
+     (test/design.test.ts). Inside another corner: that one less the gap between them. */
+  --radius-full: 999px; /* a state label, a segmented control, whatever is a capsule */
   --corner-card: 16px; /* a request that waits on you */
   --corner-button: 10px; /* a button with words; an icon's is --corner-icon */
   --corner-icon: 10px;
-  --corner-row: 10px; /* the row you're on, or point at */
+  --corner-row: 10px; /* the row you're on, or point at; an answer; a menu's rows */
   --corner-field: 12px;
-  --corner-menu: 14px; /* its rows: --corner-row */
+  --corner-menu: 14px;
   --corner-code: 12px;
+  --corner-block: var(--corner-code); /* anything else on its own ground: a notice, a picture, a bubble */
   --corner-composer: 24px;
   --corner-sheet: 20px;
+  --corner-mark: 4px; /* inside a line of text: a key, inline code, a box to tick */
+  --corner-tile: 25%; /* an agent's or a project's picture, at any size */
 
   /* motion (web/motion.ts has the same values for script): a curve and two speeds for
      state changes and arrivals; an iPhone sheet's curve for what slides in from an edge;
@@ -336,7 +331,6 @@
   --on-accent: var(--accent-ink);
   --accent-tint: var(--accent-bg);
   --working: var(--run);
-  --radius-md: var(--radius);
   --duration-1: var(--dur-1);
   --duration-2: var(--dur-2);
   --font-ui: var(--ui);

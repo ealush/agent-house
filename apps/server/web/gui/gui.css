@@ -55,7 +55,7 @@
 .gui .jump-mark {
   --peak: 0.16;
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--corner-tile);
   background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
   animation: jump-mark var(--dur-mark) ease-out both;
 }
@@ -73,7 +73,7 @@
   top: 4px;
   bottom: 4px;
   width: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent);
   opacity: min(0.95, calc(var(--mark) * 5));
   pointer-events: none;
@@ -198,7 +198,7 @@
 .gui .msg.user .bubble {
   max-width: min(85%, 640px);
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: color-mix(in srgb, var(--text) 8%, var(--canvas, var(--bg)));
   overflow-wrap: anywhere;
 }
@@ -210,7 +210,7 @@
   min-width: 0;
   max-width: 640px;
   padding: 7px 11px 8px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   border: 1px dashed var(--line-2);
   background: color-mix(in srgb, var(--raised) 45%, transparent);
   overflow-wrap: anywhere;
@@ -260,7 +260,7 @@
   width: 22px;
   height: 22px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-mark);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -309,7 +309,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--sunken);
   color: var(--text);
@@ -326,7 +326,7 @@
 
 .gui .pic {
   display: block;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   -webkit-tap-highlight-color: transparent;
   cursor: zoom-in;
 }
@@ -340,7 +340,7 @@
   width: 120px;
   height: 120px;
   object-fit: cover;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--sunken);
 }
@@ -357,7 +357,7 @@
   width: 136px;
   height: 136px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   -webkit-tap-highlight-color: transparent;
   cursor: zoom-in;
 }
@@ -370,7 +370,7 @@
   height: 116px;
   box-sizing: border-box;
   object-fit: cover;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line-2);
   background: var(--sunken);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
@@ -424,7 +424,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgb(0 0 0 / 0.6);
   color: #fff;
   font-size: var(--type-12);
@@ -481,7 +481,7 @@
   color: var(--faint);
   padding: 2px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 .gui .notice.interrupted {
@@ -703,7 +703,7 @@
   font: 0.86em var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   background: var(--raised);
   /* A span that wraps keeps its padding and corners on both lines. */
   -webkit-box-decoration-break: clone;
@@ -714,7 +714,7 @@
 .gui .code-block {
   margin: 0.5em 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-code);
   background: var(--sunken);
   border: 1px solid var(--line);
   font: var(--type-13)/1.55 var(--mono);
@@ -1032,7 +1032,7 @@
 .gui .mermaid-diagram {
   overflow-x: auto;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-code);
   border: 1px solid var(--line);
   background: var(--sunken);
   text-align: center;
@@ -1153,7 +1153,7 @@
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 0;
   background: none;
   text-align: left;
@@ -1236,7 +1236,7 @@
   margin-inline: -8px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   background: none;
   color: var(--muted);
   font-size: var(--type-13);
@@ -1292,7 +1292,7 @@
   --ground: color-mix(in srgb, var(--text) 6%, var(--canvas, var(--bg)));
   margin-inline: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--corner-block);
   background: var(--ground);
   display: flex;
   flex-direction: column;
@@ -1468,7 +1468,7 @@
   height: 36px;
   min-height: 36px;
   padding-inline: 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 /* A finger's 44, though it looks smaller. */
@@ -1521,7 +1521,7 @@
   flex: none;
   width: 12px;
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   border: 1.5px solid var(--line-2);
   transform: translateY(1px);
 }
@@ -1614,7 +1614,7 @@
   height: 16px;
   min-width: 2px;
   background: var(--gui-bar);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--corner-mark) var(--corner-mark) 0;
 }
 
 :where(:root:not([data-touch])) .gui .bar-row:hover .bar {
@@ -1628,7 +1628,7 @@
 
 .gui .progress {
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   overflow: hidden;
 }
@@ -1637,7 +1637,7 @@
   display: block;
   height: 100%;
   background: var(--gui-bar);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 .gui .links {
@@ -1648,7 +1648,7 @@
 .gui .widget-img {
   max-width: 100%;
   max-height: 480px;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   align-self: flex-start;
 }
@@ -1657,13 +1657,13 @@
 
 .gui .approval {
   padding: 16px;
-  border-radius: 16px;
+  border-radius: var(--corner-card);
   border: 1px solid transparent;
   background: var(--ask-ground);
 }
 
 :root[data-touch] .gui .approval {
-  border-radius: 20px;
+  border-radius: var(--corner-card);
 }
 
 .gui .approval .actions {
@@ -1744,7 +1744,7 @@
   height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   /* The sheet's thicker glass: a label over moving text has to stay legible. */
   background: var(--glass-sheet-fill);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -1867,7 +1867,7 @@
   content: '';
   width: 8px;
   height: 2.5px;
-  border-radius: 2px;
+  border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--faint) 55%, transparent);
 }
 
@@ -1917,7 +1917,7 @@
   /* Between the edge and the column's words, however wide the pane is. */
   max-width: clamp(140px, calc((100cqw - var(--measure-prose)) / 2 - 78px), 320px);
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-block);
   border: 1px solid var(--line);
   background: var(--raised);
   box-shadow: var(--elev-1);
@@ -1950,7 +1950,7 @@
   width: min(280px, calc(100vw - 32px));
   max-width: none;
   padding: 8px 12px;
-  border-radius: 16px;
+  border-radius: var(--corner-block);
   transform: translateY(calc(-100% - 28px));
   white-space: normal;
   display: -webkit-box;
@@ -1967,7 +1967,7 @@
   transform: translateX(-50%);
   font-size: var(--type-12);
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   color: var(--muted);
 }
@@ -2029,7 +2029,7 @@
 .gui .msg:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 4px;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
 }
 
 .gui .msg:focus-visible .msg-meta .msg-copy,
@@ -2156,7 +2156,7 @@
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   -webkit-user-drag: none;
 }
 
@@ -2197,7 +2197,7 @@
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgb(255 255 255 / 0.12);
   color: #fff;
   cursor: pointer;
@@ -2252,7 +2252,7 @@
   display: flex;
   gap: 2px;
   padding: 4px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgb(0 0 0 / 0.35);
 }
 
@@ -2275,7 +2275,7 @@
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgb(255 255 255 / 0.4);
   transition: background-color var(--dur-2) ease, transform var(--dur-2) ease;
 }
@@ -2330,7 +2330,7 @@
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   box-shadow: var(--elev-2);
   color: var(--text);
@@ -2360,7 +2360,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--line);
   color: var(--muted);
   opacity: 0;
@@ -2382,7 +2382,7 @@
    React at its end, small, over the page. The reactions: a pill over the block (under it when
    there's no room), the block lit while they're open. */
 .gui .md .reacting {
-  border-radius: 6px;
+  border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
 }
@@ -2395,7 +2395,7 @@
   height: 26px;
   padding: 2px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   box-shadow: var(--elev-2);
 }
@@ -2407,7 +2407,7 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -2426,7 +2426,7 @@
   height: 46px;
   padding: 4px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--raised);
   box-shadow: var(--elev-2);
 }
@@ -2438,7 +2438,7 @@
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: none;
   font-size: var(--type-22);
   line-height: 1;
@@ -2497,7 +2497,7 @@
   min-height: 36px;
   padding: 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-row);
   background: none;
   color: var(--text);
   font: inherit;
@@ -2514,7 +2514,7 @@
 
 :root[data-touch] .gui .gui-starter {
   min-height: 48px;
-  border-radius: 14px;
+  border-radius: var(--corner-row);
 }
 
 /* One or the other: the row that opens the search, or the sessions themselves. */
@@ -2561,7 +2561,7 @@
   display: block;
   width: 3px;
   height: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: currentColor;
 }
 
