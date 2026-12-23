@@ -611,8 +611,12 @@ final class ConversationLayoutUITests: XCTestCase {
         let layer = app.buttons["Review #101"].firstMatch
         XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
         layer.tap()
-        let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send ' AND label CONTAINS ' to '")).firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session on the layer")
+        // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
+        let more = app.buttons["More for #101"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        more.tap()
+        let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send to '")).firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "no Send to the session in the layer's menu")
         send.tap()
         let message = app.textViews["review-message"]
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the message to the agent isn't the composer's box")
@@ -620,8 +624,16 @@ final class ConversationLayoutUITests: XCTestCase {
         settle()
         paste(into: message)
         XCTAssertTrue(app.descendants(matching: .any)["composer-snippets"].waitForExistence(timeout: 5), "a long paste into the message to the agent made no chip")
+        // And it goes: the demo's stack has no session yet, so to a new agent. GitHub isn't asked for.
+        message.tap()
+        message.typeText("Look at this first.")
         keep("dispatch-chip")
-        app.buttons["Cancel"].firstMatch.tap()
+        let go = app.navigationBars.buttons["Send"].firstMatch
+        XCTAssertTrue(go.isEnabled, "the message can't be sent")
+        go.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to ' OR label BEGINSWITH 'Queued for '")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15), "nothing says the message was sent")
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "the message's sheet stayed after sending")
     }
 
     /// 27. A chip in the box is still a chip after the app is closed and opened again: the host keeps
