@@ -111,13 +111,12 @@ struct MacSessionRow: View {
     var body: some View {
         HStack(spacing: when ? 10 : MacSpace.s) {
             AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: when ? 22 : 18)
+            // The title comes first: it isn't cut to make room for "Needs you".
             ViewThatFits(in: .horizontal) {
-                if when, let place { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize() }
-                title
+                if when, let place { HStack(spacing: 10) { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize(); Spacer(minLength: MacSpace.xs); end() } }
+                HStack(spacing: MacSpace.s) { title.fixedSize(); Spacer(minLength: MacSpace.xs); end() }
+                HStack(spacing: MacSpace.s) { title; Spacer(minLength: MacSpace.xs); end(tight: true) }
             }
-            Spacer(minLength: MacSpace.xs)
-            if let from { DeviceMark(name: from) }
-            marks
             if when { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
         }
         .lineLimit(1)
@@ -135,14 +134,19 @@ struct MacSessionRow: View {
         Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
     }
 
-    @ViewBuilder private var marks: some View {
+    @ViewBuilder private func end(tight: Bool = false) -> some View {
+        if let from { DeviceMark(name: from) }
+        marks(tight: tight)
+    }
+
+    @ViewBuilder private func marks(tight: Bool) -> some View {
         if row.dto.supervision?.role == .chief { glyph("crown.fill") }
         if row.dto.pinned { glyph("pin.fill") }
         if SessionSnippet.showsDraft(row.dto, open: isOpen) { glyph("pencil") }
         if row.dto.queued > 0 {
             Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
         }
-        if row.unavailable { glyph("wifi.slash") } else { MacStatusMark(row: row) }
+        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight) }
     }
 
     private func glyph(_ symbol: String) -> some View {

@@ -528,7 +528,7 @@ private struct MacBarTitle: View {
     @ViewBuilder private func state(_ session: SessionModel) -> some View {
         if let note = scene.connectionNote(session.key) {
             Text(note).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger)
-        } else if let row = session.row {
+        } else if let row = session.row, !(row.word == .needsYou && session.requestShown) {
             MacStatusMark(row: row, words: true)
         }
     }

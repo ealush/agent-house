@@ -15,7 +15,7 @@ struct MacPaneHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: MacSpace.s) {
-                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 18)
+                AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 18, bare: true)
                     .modifier(PaneDragHandle(pane: pane))
                 Text(session.title)
                     .font(.ah(.body).weight(.semibold))
@@ -26,7 +26,7 @@ struct MacPaneHeader: View {
                 if let note = scene.connectionNote(session.key) {
                     // Its state is as of the host's last word: say that instead.
                     Label(note, systemImage: "wifi.slash").font(.ah(.caption).weight(.medium)).foregroundStyle(theme.danger).fixedSize()
-                } else if let row = session.row {
+                } else if let row = session.row, !(row.word == .needsYou && session.requestShown) {
                     MacStatusMark(row: row)
                 }
                 if !context.isEmpty {

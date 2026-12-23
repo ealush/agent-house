@@ -233,6 +233,14 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 - **A session with nothing said** has its suggestions, flat 36 pt rows without a box, and
   the conversations to pick up, one line each with when at its end. Whose it is and where
   it works are in the bar.
+- **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
+  36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
+  at its end. The terminal and talking it over are under "More ways to answer". The ring is
+  on the answer the keys are on.
+- **Needs you is said once.** While the request is on screen the session's header leaves it
+  out; scrolled away, the round button at the foot says "Question" and goes there. In the
+  sidebar the title comes first: without room for both, the label is a 16 pt pink circle
+  with a question mark.
 - **A permission** says what it wants in the text's color: the plum says it's yours to
   answer, and the pink is the answer's alone. Its command is one flat block, and in the
   Inbox its answers start where the command does.

@@ -165,6 +165,8 @@ struct TranscriptCollection: View {
             // trust question, a sign-in) the question is the transcript's last row, and this
             // would cover it and take its taps. The question says what it is; this steps aside.
             .overlay { if !AskRow.shows(session) { status(blocks) } }
+            .onChange(of: AskRow.shows(session) && !scroll.askOffscreen, initial: true) { session.requestShown = $1 }
+            .onDisappear { session.requestShown = false }
             .overlay(alignment: .bottom) {
                 // Animated here alone: on the whole transcript, leaving the end handed the
                 // animation to every row that changed with it (a page going in), and they grew
@@ -185,12 +187,17 @@ struct TranscriptCollection: View {
                                 scroll.controller?.toEnd(animated: true)
                             }
                         } label: {
-                            Image(systemName: waiting ? "hand.point.up.fill" : "arrow.down")
-                                .font(.system(size: 15, weight: .semibold))
-                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                                .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
-                                .frame(width: 40, height: 40)
-                                .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Circle())
+                            HStack(spacing: 6) {
+                                // A Mac's header leaves "Needs you" to the request: out of sight, this says it.
+                                if MacCheck.on, waiting { Text("Question").font(.ah(.callout).weight(.semibold)) }
+                                Image(systemName: waiting && !MacCheck.on ? "hand.point.up.fill" : "arrow.down")
+                                    .font(.system(size: MacCheck.on ? 13 : 15, weight: .semibold))
+                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            }
+                            .foregroundStyle(emphasized ? theme.accentInk : theme.text2)
+                            .padding(.horizontal, MacCheck.on && waiting ? 14 : 0)
+                            .frame(minWidth: MacCheck.on ? 32 : 40, minHeight: MacCheck.on ? 32 : 40)
+                            .glassEffect(emphasized ? .regular.tint(theme.accentStrong).interactive() : .regular.interactive(), in: Capsule())
                                 .touchTarget()
                         }
                         .buttonStyle(.ahPress)

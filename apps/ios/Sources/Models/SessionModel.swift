@@ -283,6 +283,8 @@ final class SessionModel: Identifiable {
     /// Its agent is at work: a row's status, or for a subagent, what its host says of it.
     var working: Bool { child != nil ? subagentNode?.state == .running : row?.dto.status == .busy }
     var waiting: Bool { row?.dto.status == .waiting }
+    /// Its request is on screen, in the conversation: the header needn't say it wants you.
+    var requestShown = false
     /// A screen in front of the agent's prompt (its folder-trust question, a sign-in, setup):
     /// what's sent waits in the queue until it's answered. An older host says only `trust`.
     var gate: AskDTO.Gate? {
@@ -343,7 +345,8 @@ final class SessionModel: Identifiable {
     /// Where each finished turn ends, how long it took and when: worked out once per change,
     /// not each time the transcript draws (it reads every entry and block).
     var turnEnds: [String: TurnEnd] {
-        let last = feed.entries.last?.seq ?? -1, working = working
+        // A turn that asks you something isn't over.
+        let last = feed.entries.last?.seq ?? -1, working = working || waiting
         if let cache = endsCache, cache.count == feed.entries.count, cache.epoch == feed.epoch, cache.last == last, cache.working == working { return cache.ends }
         let ends = FeedProjection.turnEnds(blocks, durations: FeedProjection.turnDurations(feed.entries), working: working)
         endsCache = (feed.entries.count, feed.epoch, last, working, ends)
